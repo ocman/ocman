@@ -905,7 +905,12 @@ describe('useSession — initial load', () => {
     await act(async () => { await result.current.loadReadingGap?.(); });
     expect(loaded()).toEqual([...range(0), ...range(30), ...range(300)]);
     expect(result.current.oldestStoredAt).toBeUndefined();
-    expect([hidden(1_590), hidden(1_601)]).toEqual([false, true]);
+    expect([hidden(1_590), hidden(1_595), hidden(1_600)]).toEqual([false, false, true]);
+    for (let page = 0; page < 10 && result.current.loadReadingGap; page++) await act(async () => { await result.current.loadReadingGap?.(); });
+    // 240 messages were missing: eight more pages, and the last one knows that nothing is left.
+    expect(result.current.historyGap).toBeUndefined();
+    const [first] = loaded();
+    expect(loaded()).toEqual(Array.from({ length: 330 - first }, (_, i) => first + i));
   });
 
   it('loads one bounded window for a deep reading anchor and continues paging from there', async () => {

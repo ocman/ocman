@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -72,6 +73,13 @@ func TestDirectSendSharesAReferencedAside(t *testing.T) {
 	}
 	if sent := q.sentMessages(); !strings.Contains(sent[2], `["btw-1","why?","because"]`) {
 		t.Fatalf("a reference right after a link was dropped: %q", sent[2])
+	}
+	const link = "see <https://x.dev/a]@btw-1>"
+	if rr := postMessage(t, srv, "s1", `{"message":"`+link+`","shareAsides":true}`); rr.Code != http.StatusNoContent {
+		t.Fatal(rr.Code, rr.Body)
+	}
+	if sent := q.sentMessages(); sent[3] != link {
+		t.Fatalf("a name inside a link shared its answer: %q", sent[3])
 	}
 }
 
@@ -297,8 +305,11 @@ func TestQueuedReferenceRestartsAStoppedRuntime(t *testing.T) {
 				},
 			}}
 			reg.Register(platform)
-			started := 0
+			started, broken := 0, true
 			srv.hostRouter = hostsvc.NewRouter(&ensureHost{ensure: func(context.Context, hostsvc.EnsureProjectOpencodeRequest) (*hostsvc.EnsureRuntimeResult, error) {
+				if broken {
+					return nil, errors.New("disk full")
+				}
 				started++
 				platform.running.Store(true)
 				return &hostsvc.EnsureRuntimeResult{Launched: true}, nil
@@ -307,6 +318,14 @@ func TestQueuedReferenceRestartsAStoppedRuntime(t *testing.T) {
 			if rr := postMessage(t, srv, "s1", `{"message":"use @btw-1","queue":true,"shareAsides":true}`); rr.Code != http.StatusNoContent {
 				t.Fatal(rr.Code, rr.Body)
 			}
+			// Nothing was sent, so failed restarts don't use up its attempts.
+			for range 6 {
+				srv.queueSvc().Flush(t.Context(), "fake", "s1")
+			}
+			if row, err := srv.stateDB.HeadQueuedMessage(t.Context(), "fake", "s1"); err != nil || row == nil || row.Attempts != 0 {
+				t.Fatalf("after failed restarts: %+v, %v", row, err)
+			}
+			broken = false
 			srv.queueSvc().Flush(t.Context(), "fake", "s1")
 			held, err := srv.queueSvc().List(t.Context(), "fake", "s1")
 			if err != nil || started != 1 {

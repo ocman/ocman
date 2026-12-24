@@ -103,7 +103,7 @@ func TestHeldMessageRestartsAStoppedRuntime(t *testing.T) {
 			return true
 		}, queuesvc.ErrDeferred, 0},
 		{"still unreadable", func(*nativeQueueFake) bool { return true }, queuesvc.ErrDeferred, 0},
-		{"cannot restart", func(*nativeQueueFake) bool { return false }, platforms.ErrPlatformUnreachable, 0},
+		{"cannot restart", func(*nativeQueueFake) bool { return false }, queuesvc.ErrDeferred, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			adapter := &nativeQueueFake{Fake: &platformtest.Fake{}, err: stopped}

@@ -198,9 +198,9 @@ export function useSession(sessionId: string | undefined, options: UseSessionOpt
       const count = platformMessageCount(before.messages.filter(m => storedIdsRef.current.has(m.id)));
       const page = boundary
         ? await readAdjacentHistory(boundary, pageSize, forward, forward ? window?.newest : window?.oldest, controller.signal, fetchPage)
-        : { detail: await fetchPage(pageSize, count), offset: count };
+        : { detail: await fetchPage(pageSize, count), offset: count, next: undefined };
       if (!page) return;
-      const { detail, offset } = page;
+      const { detail, offset, next } = page;
       if (controller.signal.aborted) return;
       // SSE or navigation may have changed the view while this request waited.
       const current = viewRef.current;
@@ -225,9 +225,9 @@ export function useSession(sessionId: string | undefined, options: UseSessionOpt
       if (window) setReadingWindow({ ...window,
         oldest: !forward && ids.length ? { id: ids[0], offset: offset + ids.length - 1 } : window.oldest,
         start: window.start || !forward && offset + ids.length >= (detail.totalMessages || detail.session.messageCount || Infinity),
-        nextAt: forward && newest ? undefined : window.nextAt,
+        nextAt: forward ? next?.at : window.nextAt,
         newest: forward && newest ? { id: newest, offset: offset + ids.length - 1 - ids.indexOf(newest) } : window.newest,
-        gap: window.gap && (!forward || !ids.some(id => current.messages.slice(newestIndex + 1).some(m => m.id === id)) && offset > 0) });
+        gap: window.gap && (!forward || offset > 0 && ![...ids, next?.id].some(id => current.messages.slice(newestIndex + 1).some(m => m.id === id))) });
       const existingPartIds = new Set(current.parts.map((p) => p.id));
       dispatch({ type: 'load', view: {
         ...current,

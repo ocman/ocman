@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -145,8 +146,15 @@ func TestToolFreeHelperFreesItsSlotWhenAChildKeepsStdoutOpen(t *testing.T) {
 		t.Fatalf("after %s: %+v, %v", time.Since(started), result, err)
 	}
 	data, _ := os.ReadFile(filepath.Join(dir, "child"))
-	if pid, _ := strconv.Atoi(string(data)); pid <= 0 || !errors.Is(syscall.Kill(pid, 0), syscall.ESRCH) {
-		t.Fatalf("child %d outlived its helper", pid)
+	pid, _ := strconv.Atoi(string(data))
+	if pid <= 0 {
+		t.Fatalf("no child: %q", data)
+	}
+	// Stopped is enough: a container's PID 1 may reap it later, or never.
+	stat, err := exec.Command("ps", "-o", "stat=", "-p", strconv.Itoa(pid)).Output()
+	var absent *exec.ExitError
+	if state := strings.TrimSpace(string(stat)); err != nil && !errors.As(err, &absent) || state != "" && !strings.HasPrefix(state, "Z") {
+		t.Fatalf("child %d outlived its helper: %q, %v", pid, state, err)
 	}
 	slots, err := filepath.Glob(filepath.Join(p.slots, "aside-*"))
 	if err != nil || len(slots) == 0 {

@@ -50,10 +50,9 @@ func (s *Module) PrepareSend(ctx context.Context, platformID string, req platfor
 		if errors.Is(err, platforms.ErrPlatformUnreachable) && s.d.Recover != nil {
 			// The shared sender restarts a stopped runtime, but only after this
 			// check. Nothing else would, so the message would wait forever.
-			if !s.d.Recover(ctx, platformID, req.SessionID) {
-				return nil, err
+			if s.d.Recover(ctx, platformID, req.SessionID) {
+				views, err = s.nativeQueued(ctx, platformID, req.SessionID)
 			}
-			views, err = s.nativeQueued(ctx, platformID, req.SessionID)
 		}
 		// The platform could still drop it from its own queue after ocman
 		// recorded what it shares. Wait until it is known that nothing is ahead of it.

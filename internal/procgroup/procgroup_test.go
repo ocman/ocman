@@ -13,6 +13,10 @@ func TestRunningIgnoresZombies(t *testing.T) {
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+	})
 	group := cmd.Process.Pid
 	if running, err := Running(group); err != nil || !running {
 		t.Fatalf("started: %v, %v", running, err)
@@ -33,7 +37,6 @@ func TestRunningIgnoresZombies(t *testing.T) {
 			t.Fatal("a zombie counts as running")
 		}
 	}
-	_ = cmd.Wait()
 }
 
 func TestRunningReportsAFailedProbe(t *testing.T) {

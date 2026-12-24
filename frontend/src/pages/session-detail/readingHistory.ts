@@ -9,7 +9,22 @@ export function nativeHistoryIds(detail: SessionDetail) {
   return storedMessageIds({ ...detail, messages: detail.messages?.filter(m => m.data?.role !== 'notice') });
 }
 
-/** Use the last known offset, but never accept a page without the boundary. */
+/** The first stored message after a page. */
+export interface NextMessage { id: string; at: number }
+
+/** Takes the row that was read only to know what follows off the end of the page. */
+function splitNext(detail: SessionDetail): { detail: SessionDetail; next?: NextMessage } {
+  const id = nativeHistoryIds(detail).at(-1);
+  const index = detail.messages.findIndex(m => m.id === id);
+  if (!id || index < 1) return { detail };
+  const messages = detail.messages.slice(0, index);
+  const kept = new Set(messages.map(m => m.id));
+  return { detail: { ...detail, messages, parts: detail.parts?.filter(part => kept.has(part.messageId)) },
+    next: { id, at: detail.messages[index].timeCreated } };
+}
+
+/** Use the last known offset, but never accept a page without the boundary. A
+ *  forward page says what comes `next`, unless it reaches the end. */
 export async function readAdjacentHistory(
   id: string, pageSize: number, forward: boolean, hint: HistoryBoundary | undefined,
   signal: AbortSignal, fetchPage: (limit: number, offset: number) => Promise<SessionDetail>,
@@ -17,9 +32,11 @@ export async function readAdjacentHistory(
   const read = async (anchorOffset: number) => {
     const count = forward ? Math.min(pageSize, anchorOffset) : pageSize;
     const offset = forward ? anchorOffset - count : anchorOffset;
-    const detail = await fetchPage(count + 1, offset);
+    const more = forward && offset > 0 ? 1 : 0;
+    const read = await fetchPage(count + 1 + more, offset - more);
+    const { detail, next } = more ? splitNext(read) : { detail: read, next: undefined };
     const ids = nativeHistoryIds(detail);
-    return (forward ? ids[0] : ids.at(-1)) === id ? { detail, offset } : null;
+    return (forward ? ids[0] : ids.at(-1)) === id ? { detail, offset, next } : null;
   };
   if (hint?.id === id) {
     const page = await read(hint.offset);

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -65,35 +66,44 @@ func references(text string, limit int) []int {
 	}
 }
 
-// inLink reports whether a web link is still open where before ends. Commas and
-// brackets are legal in one, so linkBytes alone does not tell. A link ends at a
-// space, a quote, an angle bracket or a closing bracket it didn't open.
+// autolink is the start of a link in angle brackets.
+var autolink = regexp.MustCompile(`^<[a-z][a-z0-9+.-]*:`)
+
+// inLink reports whether a web link is still open where before ends, with the
+// boundaries the transcript renders: a bare link runs to a space or "<", one in
+// angle brackets to ">", and a Markdown target to its closing parenthesis.
+// linkBytes alone does not tell, because any punctuation is legal in one.
 func inLink(before string) bool {
 	word := strings.ToLower(before[strings.LastIndexAny(before, " \t\r\n")+1:])
-	open, depth := false, 0
+	const none, bare, angle, target = 0, 1, 2, 3
+	in, depth := none, 0
 	for i := 0; i < len(word); i++ {
-		if !open {
-			for _, start := range []string{"](", "://", "www."} {
-				if strings.HasPrefix(word[i:], start) {
-					open, depth, i = true, 0, i+len(start)-1
-					break
-				}
-			}
-			continue
+		rest := word[i:]
+		if in == bare && (rest[0] == '<' || strings.HasPrefix(rest, "](")) {
+			in = none // the label of a link, or the start of the next one
 		}
-		switch word[i] {
-		case '(', '[':
+		switch {
+		case in == none && strings.HasPrefix(rest, "](<"):
+			in, i = angle, i+2
+		case in == none && strings.HasPrefix(rest, "]("):
+			in, depth, i = target, 0, i+1
+		case in == none && autolink.MatchString(rest):
+			in = angle
+		case in == none && (strings.HasPrefix(rest, "://") || strings.HasPrefix(rest, "www.")):
+			in = bare
+		case (in == angle || in == target) && rest[0] == '\\':
+			i++ // an escaped character closes nothing
+		case in == angle && rest[0] == '>':
+			in = none
+		case in == target && rest[0] == '(':
 			depth++
-		case ')', ']':
+		case in == target && rest[0] == ')':
 			if depth--; depth < 0 {
-				open = false
-				i-- // "](" can follow
+				in = none
 			}
-		case '<', '>', '"', '`':
-			open = false
 		}
 	}
-	return open
+	return in != none
 }
 
 // linkBytes before a token mean it is part of a link or address.

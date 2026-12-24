@@ -1766,8 +1766,8 @@ the conversation's root ID. Nothing passes through sending, the queue or the
 conversation lock. Remote sessions use the `Asides` RPC, which carries the
 transcript snapshot and fails when the owner is disconnected or too old. The
 owner publishes `ocman.asides.changed`; browsers refetch on it, poll while an
-answer is pending, and poll slowly for sessions on another machine, whose events
-don't reach them. Helpers are recorded before
+answer is pending, and poll slowly for sessions on another machine that have a side
+question, because its events don't reach them. Helpers are recorded before
 they start and removed after success, failure, stop or the next start. The owner
 bounds waiting and running questions per conversation and per machine, and the
 size of the list it returns.
@@ -1804,7 +1804,7 @@ flowchart LR
     Owner --> Store[(state.db asides)]
     Owner --> Helper[Tool-free helper]
     Owner -->|ocman.asides.changed, same machine only| Card
-    Card -->|poll while answering, and slowly for a remote session| Hub
+    Card -->|poll while answering, and slowly for a remote session that has one| Hub
     Send[prepareSendNow] -->|quote @btw-N, then mark shared| Hub
 ```
 
