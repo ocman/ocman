@@ -1747,7 +1747,8 @@ temporary native session that the platform itself keeps from using tools.
   ocman.
 - Claude runs one process with every tool denied, outside the supervisor, and
   discards the run unless its first event lists no tools. The process has its own
-  process group, and keeps its helper slot until that whole group is gone.
+  process group, and keeps its helper slot until nothing in that group runs
+  (`internal/procgroup`).
 - Codex and Antigravity can't guarantee this, so they don't offer it.
 - `owned.Adapter` stores the helper's tokens and cost, but not how it ended, in
   `statev2` under a separate source, linked to the conversation that asked.
@@ -1803,7 +1804,7 @@ flowchart LR
     Owner --> Store[(state.db asides)]
     Owner --> Helper[Tool-free helper]
     Owner -->|ocman.asides.changed, same machine only| Card
-    Card -->|poll while answering, also remote| Hub
+    Card -->|poll while answering, and slowly for a remote session| Hub
     Send[prepareSendNow] -->|quote @btw-N, then mark shared| Hub
 ```
 

@@ -94,6 +94,7 @@ import { asideName, AsidesContext, type AsideDraft } from '../../lib/asides';
 import { InlineAlert } from '../../components/InlineAlert';
 import { platformMessageCount, useSession } from './useSession';
 import { useAsideSeek } from './useAsideSeek';
+import { inUnloadedHistory } from '../../lib/historyGap';
 import { usePendingSend } from './usePendingSend';
 import { StartProgress } from './StartProgress';
 import { useStartHandoff } from './startHandoffs';
@@ -586,7 +587,7 @@ export function SessionDetail({ id }: SessionDetailProps) {
     } : undefined }), [asides.context, caps.composer, session, id, navigateToSession]);
   // A reply can target a card from before the loaded history.
   const asideAskedAt = asides.context.byNumber.get(asideScroll?.number ?? 0)?.askedAt;
-  const asideNotLoaded = asideAskedAt !== undefined && view.oldestStoredAt !== undefined && asideAskedAt < view.oldestStoredAt;
+  const asideNotLoaded = asideAskedAt !== undefined && inUnloadedHistory(asideAskedAt, view.oldestStoredAt, view.historyGap);
   const asideSeek = useAsideSeek(asideScroll, asideAskedAt, !asideNotLoaded, view.historyReady ? view.seekReadingPosition : undefined);
   const handleAside = async (draft: AsideDraft) => {
     const number = await asides.ask(draft);
@@ -856,6 +857,7 @@ export function SessionDetail({ id }: SessionDetailProps) {
               compactions={view.compactions}
               asides={asides.asides}
               oldestStoredAt={view.oldestStoredAt}
+              historyGap={view.historyGap}
               messages={messages}
               parts={parts}
               sessionId={session.id}

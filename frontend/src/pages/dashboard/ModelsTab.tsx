@@ -40,6 +40,7 @@ export function ModelsTab() {
       (asc ? 1 : -1) * (key === 'name' ? a.name.localeCompare(b.name) : (a[key] ?? -Infinity) - (b[key] ?? -Infinity)),
   );
   const labels = [...new Set(points.map((p) => p.date))];
+  const current = new Set(points.map((p) => p.name)); // a side question costs money without a request
   const costs = new Map(points.map((p) => [JSON.stringify([p.name, p.date]), p.effective]));
   return (
     <>
@@ -74,7 +75,7 @@ export function ModelsTab() {
                 data={{
                   labels,
                   datasets: rows
-                    .filter((r) => r.requests)
+                    .filter((r) => current.has(r.name))
                     .map(({ name }, i) => ({
                       label: name || 'Unknown',
                       backgroundColor: CHART_COLORS[i % CHART_COLORS.length],

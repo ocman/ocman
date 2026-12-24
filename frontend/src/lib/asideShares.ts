@@ -9,11 +9,21 @@ const SUFFIX = 'End of Ocman side questions.';
 // Same rule as References in reference.go: never part of a word, link, address or longer name.
 const TOKEN = /(?<![\w\-\u0080-\uffff/=?&#%.+~:])@btw-([1-9]\d{0,8})(?![\w\-\u0080-\uffff]|\.[\w\-\u0080-\uffff])/g;
 
-/** Whether the word that ends at index is a web link so far. Commas and brackets are legal in one. */
+/** Whether a web link is still open at index. Commas and brackets are legal in one; it
+ *  ends at a space, a quote, an angle bracket or a closing bracket it didn't open. */
 function inLink(text: string, index: number) {
   let start = index;
   while (start > 0 && !' \t\r\n'.includes(text[start - 1])) start--;
-  return /:\/\/|\]\(|www\./i.test(text.slice(start, index));
+  let depth = -1; // open brackets in the link, -1 outside one
+  for (const [part] of text.slice(start, index).matchAll(/\]\(|:\/\/|www\.|./gi)) {
+    if (depth >= 0) {
+      if ('<>"`'.includes(part)) depth = -1;
+      else if (part === ')' || part === ']') depth--;
+      else if (part === '(' || part === '[') depth++;
+      else if (part === '](' && depth === 0) depth = 0; // the label's own link
+    } else if (part.length > 1) depth = 0;
+  }
+  return depth >= 0;
 }
 
 /** Splits text into plain strings and the numbers of the asides it references. */

@@ -202,7 +202,8 @@ stored-message guesses.
   only when `SendMessageRequest.ExpandAsides` is set. Set it only for text a user
   typed: on the message route the composer asks for it with `shareAsides`. Stored
   queue rows keep the token. Such messages skip the platform's own queue, which
-  couldn't expand them.
+  couldn't expand them, and wait until that queue is known to be empty. A stopped
+  runtime is restarted on its owner and asked again first.
 - Continue as session only composes a first message (`internal/asides/start.go`).
   The browser creates the session through `/api/sessions/start`, like any other.
 - `internal/asides/reference.go` and `frontend/src/lib/asideShares.ts` share the

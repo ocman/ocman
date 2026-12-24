@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { asidesAPI, isAnswering, type Aside, type AsideDraft, type AsideOperation, type AsideResult, type AsidesContextValue } from './asides';
-import { pollingQuery } from './resilientPolling';
+import { pollingQuery, pollInterval } from './resilientPolling';
 import { onAsidesChanged, onSseConnect } from './useGlobalEvents';
 
 /** Events cover this machine; polling while something runs also covers remote owners. */
@@ -19,7 +19,7 @@ export function useAsides(id: string | undefined, platform: string | undefined, 
     enabled: !!id && !!platform,
     queryFn: polling.queryFn,
     refetchInterval: (current) => current.state.data?.some(isAnswering) ? polling.refetchInterval(current)
-      : remote && current.state.data?.length ? REMOTE_POLL_MS : false,
+      : remote && current.state.data?.length ? pollInterval(REMOTE_POLL_MS)(current) : false,
     // A platform switch keeps the conversation, so keep its cards on screen.
     placeholderData: (previous, previousQuery) => previousQuery?.queryKey[1] === id ? previous : undefined,
   });

@@ -62,6 +62,22 @@ it('sees what another machine did to a settled card', async () => {
   await waitFor(() => expect(result.current.asides?.[0].exchanges[0].answer).toBe('two'));
 });
 
+it('asks a machine that went away less and less, and recovers', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  responses = [[aside('answered', 'one')]];
+  const { result } = mount('one', true);
+  await waitFor(() => expect(result.current.asides).toHaveLength(1));
+  const answer = vi.mocked(fetch).getMockImplementation()!;
+  vi.mocked(fetch).mockClear().mockImplementation(async () => new Response('offline', { status: 503 }));
+  await act(() => vi.advanceTimersByTimeAsync(150_000));
+  expect(vi.mocked(fetch).mock.calls.length).toBeLessThanOrEqual(5); // ten without backoff
+  expect(result.current.asides).toHaveLength(1);
+  vi.mocked(fetch).mockImplementation(answer);
+  responses = [[aside('answered', 'two')]];
+  await act(() => vi.advanceTimersByTimeAsync(61_000));
+  await waitFor(() => expect(result.current.asides?.[0].exchanges[0].answer).toBe('two'));
+});
+
 it('refetches on its own change event and keeps cards across a platform switch', async () => {
   responses = [[aside('answered', 'one')], [aside('answered', 'two')]];
   const { result, rerender } = mount();

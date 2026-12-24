@@ -965,7 +965,7 @@ export interface MetricsDashboard {
 }
 
 export interface SpendPoint {
- date:string; name:string; requests:number; tokens:number; reported:number; effective:number; savings?:number;
+ date:string; name:string; requests:number; tokens:number; reported:number; effective:number; requestEffective:number; savings?:number;
 }
 export type MetricsPerformance = {breakdown?:SpendPoint[]; retryEvents?:number} & Pick<MetricsDashboard,
   'availableAgents' | 'availableModels' | 'summary' | 'series' |

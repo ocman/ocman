@@ -2,6 +2,7 @@ package claudeprovider
 
 import (
 	"errors"
+	"os/exec"
 	"sync/atomic"
 	"syscall"
 	"testing"
@@ -19,18 +20,19 @@ func TestHelperKeepsItsSlotWhileAProcessLingers(t *testing.T) {
 	t.Setenv("FAKE_CLAUDE_HELPER", "answers")
 	t.Setenv("FAKE_CLAUDE_HELPER_DIR", t.TempDir())
 	var gone atomic.Bool
-	kill := killGroup
-	killGroup = func(int, syscall.Signal) error {
+	signal, running := signalGroup, groupRunning
+	signalGroup = func(int, syscall.Signal) error { return nil }
+	groupRunning = func(int) (bool, error) {
 		if gone.Load() {
-			return syscall.ESRCH
+			return false, nil
 		}
-		return nil
+		return false, errors.New("cannot look") // not proof that it stopped
 	}
 	slots, id := t.TempDir(), platforms.NewHelperID()
 	t.Cleanup(func() {
 		gone.Store(true)
 		waitGone(t, id)
-		killGroup = kill
+		signalGroup, groupRunning = signal, running
 	})
 	result, err := ToolFreeHelper(t.Context(), slots, claudetest.Binary(t), platforms.ToolFreeHelperRequest{ID: id, Prompt: "q"})
 	if !errors.Is(err, platforms.ErrHelperNotCleaned) || result == nil || result.Text == "" {
@@ -49,6 +51,22 @@ func TestHelperKeepsItsSlotWhileAProcessLingers(t *testing.T) {
 		t.Fatalf("the slot is still taken: %v", err)
 	}
 	release()
+}
+
+// A container's PID 1 may never reap what a helper left behind.
+func TestAnUnreapedProcessDoesNotHoldTheSlot(t *testing.T) {
+	cmd := exec.Command("sleep", "60")
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = cmd.Wait() })
+	if !endGroup(cmd.Process.Pid) {
+		t.Fatal("a zombie counts as running")
+	}
+	if err := syscall.Kill(-cmd.Process.Pid, 0); errors.Is(err, syscall.ESRCH) {
+		t.Fatal("the group was reaped, so this proves nothing")
+	}
 }
 
 func waitGone(t *testing.T, id string) {

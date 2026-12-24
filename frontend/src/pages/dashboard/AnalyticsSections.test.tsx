@@ -304,6 +304,7 @@ describe('analytics sections', () => {
       tokens: 100,
       reported: 1,
       effective: 2,
+      requestEffective: 2,
       savings: 0.1,
     };
     useMetrics.mockReturnValue(query({ ...metrics, breakdown: [point, { ...point, name: 'other', effective: 4 }] }));
@@ -318,6 +319,16 @@ describe('analytics sections', () => {
     fireEvent.change(screen.getByLabelText('Group by'), { target: { value: 'agent' } });
     expect(screen.getAllByRole('link')[0].getAttribute('href')).toContain('agent=');
     expect(screen.getByTestId('bar-chart')).toAppearBefore(screen.getByRole('table'));
+  });
+
+  it('charts what side questions cost without a request, but not groups from the earlier period only', () => {
+    const point = { name: 'side', date: '2026-09-01', requests: 0, tokens: 10, reported: 1, effective: 1, requestEffective: 0 };
+    useMetrics.mockImplementation((_: unknown, options?: unknown) =>
+      query({ ...metrics, breakdown: options ? [{ ...point, name: 'gone' }] : [point] }));
+    renderTab(<ModelsTab />, '/?from=2026-09-01&to=2026-09-01&compare=1');
+    const chart = JSON.parse(screen.getByTestId('bar-chart').getAttribute('data-chart') ?? '{}');
+    expect(chart.datasets.map((set: { label: string; data: number[] }) => [set.label, set.data])).toEqual([['side', [1]]]);
+    expect(screen.getByRole('link', { name: 'gone' })).toBeVisible();
   });
 
   it('switches the daily series and comparison', () => {

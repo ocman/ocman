@@ -7,19 +7,34 @@ import (
 	"time"
 
 	"github.com/ocman/ocman/internal/platforms"
+	"github.com/ocman/ocman/internal/procgroup"
 )
 
 // groupTimeout bounds how long a helper waits for its processes to disappear.
 const groupTimeout = 2 * time.Second
 
-// killGroup is replaced in tests to play a process that will not go away.
-var killGroup = func(group int, signal syscall.Signal) error { return syscall.Kill(-group, signal) }
+// signalGroup and groupRunning are replaced in tests to play a process that
+// will not go away.
+var (
+	signalGroup  = func(group int, signal syscall.Signal) error { return syscall.Kill(-group, signal) }
+	groupRunning = procgroup.Running
+)
+
+// groupGone signals the group and reports whether nothing in it executes any
+// more. An unreaped zombie holds no resources; a failed look counts as running.
+func groupGone(group int, signal syscall.Signal) bool {
+	if errors.Is(signalGroup(group, signal), syscall.ESRCH) {
+		return true
+	}
+	running, err := groupRunning(group)
+	return err == nil && !running
+}
 
 // endGroup kills what is left of a process group whose leader exited and
-// reports whether all of it is gone.
+// reports whether all of it stopped.
 func endGroup(group int) bool {
-	for deadline := time.Now().Add(groupTimeout); ; time.Sleep(10 * time.Millisecond) {
-		if errors.Is(killGroup(group, syscall.SIGKILL), syscall.ESRCH) {
+	for deadline := time.Now().Add(groupTimeout); ; time.Sleep(20 * time.Millisecond) {
+		if groupGone(group, syscall.SIGKILL) {
 			return true
 		}
 		if time.Now().After(deadline) {
@@ -43,7 +58,7 @@ func (l *lingeringGroups) add(id string, group int, release func()) {
 	l.mu.Unlock()
 	go func() {
 		// Only look: by now the number could belong to someone else.
-		for !errors.Is(killGroup(group, 0), syscall.ESRCH) {
+		for !groupGone(group, 0) {
 			time.Sleep(time.Second)
 		}
 		release()

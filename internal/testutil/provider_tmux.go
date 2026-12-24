@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/ocman/ocman/internal/procgroup"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -113,14 +114,14 @@ func StopProcessGroup(pid int) error {
 			return nil
 		} else if err != nil {
 			// macOS can return EPERM for a group containing only zombies.
-			if running, probeErr := processGroupRunning(pid); probeErr == nil && !running {
+			if running, probeErr := procgroup.Running(pid); probeErr == nil && !running {
 				return nil
 			}
 			return err
 		}
 		deadline := time.Now().Add(time.Second)
 		for {
-			running, err := processGroupRunning(pid)
+			running, err := procgroup.Running(pid)
 			if err != nil {
 				_ = syscall.Kill(-pid, syscall.SIGKILL)
 				return err
@@ -135,22 +136,6 @@ func StopProcessGroup(pid int) error {
 		}
 	}
 	return fmt.Errorf("process group %d did not exit", pid)
-}
-
-func processGroupRunning(pid int) (bool, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-	defer cancel()
-	out, err := exec.CommandContext(ctx, "ps", "-axo", "pgid=,stat=").Output()
-	if err != nil {
-		return false, fmt.Errorf("checking test process group: %w", err)
-	}
-	for line := range strings.SplitSeq(string(out), "\n") {
-		fields := strings.Fields(line)
-		if len(fields) == 2 && fields[0] == strconv.Itoa(pid) && !strings.HasPrefix(fields[1], "Z") {
-			return true, nil
-		}
-	}
-	return false, nil
 }
 
 // Beside the launcher, ownerFile holds the PID of the test process whose exit

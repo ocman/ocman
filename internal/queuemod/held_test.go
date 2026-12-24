@@ -3,6 +3,7 @@ package queuemod
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/ocman/ocman/internal/platforms"
@@ -83,5 +84,47 @@ func TestMessageHeldHereNeverJoinsTheNativeQueue(t *testing.T) {
 	adapter.err = nil
 	if err := send("ours"); err != nil || prepared[1] != "ours" {
 		t.Fatalf("after the native queue = %v, prepared %q", err, prepared)
+	}
+}
+
+// A stopped runtime can't say what it holds. It is restarted once and asked
+// again, and only then may the message go.
+func TestHeldMessageRestartsAStoppedRuntime(t *testing.T) {
+	stopped := fmt.Errorf("no instance: %w", platforms.ErrPlatformUnreachable)
+	for _, tc := range []struct {
+		name    string
+		recover func(*nativeQueueFake) bool
+		want    error
+		sent    int
+	}{
+		{"empty after restart", func(f *nativeQueueFake) bool { f.err = nil; return true }, nil, 1},
+		{"older message after restart", func(f *nativeQueueFake) bool {
+			f.err, f.held = nil, []platforms.NativeQueuedMessage{{ID: "msg_1"}}
+			return true
+		}, queuesvc.ErrDeferred, 0},
+		{"still unreadable", func(*nativeQueueFake) bool { return true }, queuesvc.ErrDeferred, 0},
+		{"cannot restart", func(*nativeQueueFake) bool { return false }, platforms.ErrPlatformUnreachable, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			adapter := &nativeQueueFake{Fake: &platformtest.Fake{}, err: stopped}
+			recovered, prepared := 0, 0
+			m := NewModule(Deps{
+				Store:    statetest.Open(t),
+				Adapter:  func(context.Context, string, string) (platforms.Platform, bool) { return adapter, true },
+				HoldHere: func(platforms.SendMessageRequest) bool { return true },
+				Recover: func(_ context.Context, platform, id string) bool {
+					recovered++
+					return platform == "opencode" && id == "s1" && tc.recover(adapter)
+				},
+				PrepareSend: func(context.Context, string, platforms.SendMessageRequest) (func(context.Context) error, error) {
+					prepared++
+					return func(context.Context) error { return nil }, nil
+				},
+			})
+			_, err := m.PrepareSend(t.Context(), "opencode", platforms.SendMessageRequest{SessionID: "s1", Message: "ours"})
+			if !errors.Is(err, tc.want) || recovered != 1 || prepared != tc.sent {
+				t.Fatalf("err = %v, recovered %d, prepared %d", err, recovered, prepared)
+			}
+		})
 	}
 }

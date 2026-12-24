@@ -46,14 +46,22 @@ func (s *Module) sendHeld(ctx context.Context, platformID string, req platforms.
 // PrepareSend completes ordering and shared sender discovery before admission.
 func (s *Module) PrepareSend(ctx context.Context, platformID string, req platforms.SendMessageRequest) (func(context.Context) error, error) {
 	views, err := s.nativeQueued(ctx, platformID, req.SessionID)
-	native := len(views) > 0
-	if native || err != nil {
+	if s.d.HoldHere != nil && s.d.HoldHere(req) {
+		if errors.Is(err, platforms.ErrPlatformUnreachable) && s.d.Recover != nil {
+			// The shared sender restarts a stopped runtime, but only after this
+			// check. Nothing else would, so the message would wait forever.
+			if !s.d.Recover(ctx, platformID, req.SessionID) {
+				return nil, err
+			}
+			views, err = s.nativeQueued(ctx, platformID, req.SessionID)
+		}
 		// The platform could still drop it from its own queue after ocman
 		// recorded what it shares. Wait until it is known that nothing is ahead of it.
-		if s.d.HoldHere != nil && s.d.HoldHere(req) {
+		if err != nil || len(views) > 0 {
 			return nil, queuesvc.ErrDeferred
 		}
 	}
+	native := len(views) > 0
 	if native {
 		req.Delivery = "queue"
 	}

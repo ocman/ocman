@@ -79,10 +79,8 @@ func jsonLen(text string) int {
 		}
 		r, size := utf8.DecodeRuneInString(text[i:])
 		i += size
-		switch r {
-		case utf8.RuneError:
-			size = 3 // an invalid byte becomes U+FFFD
-		case '\u2028', '\u2029':
+		// An invalid byte is written as U+FFFD, which some Go versions escape.
+		if r == '\u2028' || r == '\u2029' || r == utf8.RuneError && size == 1 {
 			size = 6
 		}
 		n += size

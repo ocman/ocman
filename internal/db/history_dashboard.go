@@ -619,13 +619,15 @@ func projectLog(ctx context.Context, groups []dashboardGroup, opts MetricsDashbo
 
 // SpendPoint keeps the payload proportional to visible groups and days.
 type SpendPoint struct {
-	Date      string   `json:"date"`
-	Name      string   `json:"name"`
-	Requests  int      `json:"requests"`
-	Tokens    int64    `json:"tokens"`
-	Reported  float64  `json:"reported"`
-	Effective float64  `json:"effective"`
-	Savings   *float64 `json:"savings,omitempty"`
+	Date      string  `json:"date"`
+	Name      string  `json:"name"`
+	Requests  int     `json:"requests"`
+	Tokens    int64   `json:"tokens"`
+	Reported  float64 `json:"reported"`
+	Effective float64 `json:"effective"`
+	// RequestEffective leaves out side questions, which count as no request.
+	RequestEffective float64  `json:"requestEffective"`
+	Savings          *float64 `json:"savings,omitempty"`
 }
 
 func spendBreakdown(groups []dashboardGroup, opts MetricsDashboardOptions, owners map[string]string) []SpendPoint {
@@ -661,6 +663,9 @@ func spendBreakdown(groups []dashboardGroup, opts MetricsDashboardOptions, owner
 		p.Reported += g.pricedCost
 		price := g.price(opts.Pricing)
 		p.Effective += price.effective
+		if !g.helper {
+			p.RequestEffective += price.effective
+		}
 		if opts.Pricing != nil && g.read > 0 {
 			regular := opts.Pricing.CalcCost(g.model, g.read, 0, 0, 0)
 			if regular > 0 {

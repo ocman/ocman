@@ -112,6 +112,13 @@ func (s *Server) prepareBoundSend(ctx context.Context, platformID string, req pl
 	}, nil
 }
 
+// recoverSessionRuntime is the queue's bounded relaunch.
+func (s *Server) recoverSessionRuntime(ctx context.Context, platformID, sessionID string) bool {
+	read, cancel := context.WithTimeout(ctx, sendPreparationTimeout)
+	defer cancel()
+	return s.relaunchOpencodeForSession(read, platformID, sessionID)
+}
+
 // Relaunch only on the adapter's owner, never inferred directory ownership.
 func (s *Server) relaunchOpencodeForSession(ctx context.Context, platformID, sessionID string) bool {
 	adapter, key, ok := s.resolveSessionAdapter(ctx, platformID, sessionID)

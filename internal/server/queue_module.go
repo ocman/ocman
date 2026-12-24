@@ -28,6 +28,7 @@ func (s *Server) queueModule() *queuemod.Module {
 			},
 			PrepareSend: s.prepareQueuedSend,
 			HoldHere:    referencesAsides,
+			Recover:     s.recoverSessionRuntime,
 			FlushScope:  s.idleQueueScope,
 			Broadcast:   s.broadcastGlobalEvent, SessionChanged: s.broadcastSessionChanged,
 		}

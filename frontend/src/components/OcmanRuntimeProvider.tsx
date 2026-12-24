@@ -24,11 +24,13 @@ import type { A2UIAction } from '../lib/a2ui';
 import { withCompactionTimeline } from '../lib/compactionTimeline';
 import type { SessionCompaction } from '../lib/api.types';
 import { withAsideTimeline, type Aside } from '../lib/asides';
+import type { HistoryGap } from '../lib/historyGap';
 
 interface Props {
   compactions?: SessionCompaction[];
   asides?: Aside[];
   oldestStoredAt?: number;
+  historyGap?: HistoryGap;
   messages: Message[];
   parts: Part[];
   sessionId: string;
@@ -68,6 +70,7 @@ export function OcmanRuntimeProvider({
   compactions,
   asides,
   oldestStoredAt,
+  historyGap,
   messages,
   parts,
   sessionId,
@@ -139,7 +142,7 @@ export function OcmanRuntimeProvider({
   );
 
   const converted = useMemo(() => {
-    const serverMessages = withAsideTimeline(withCompactionTimeline(convert(messages, parts, pendingAgent, taskLiveOutput, projectDirectory, failedById, showReasoning, turnStatsMap), compactions, oldestStoredAt), asides, oldestStoredAt);
+    const serverMessages = withAsideTimeline(withCompactionTimeline(convert(messages, parts, pendingAgent, taskLiveOutput, projectDirectory, failedById, showReasoning, turnStatsMap), compactions, oldestStoredAt), asides, oldestStoredAt, historyGap);
     const serverIds = new Set(serverMessages.map((message) => message.id));
     const missingFailures = (failedSends ?? []).filter((entry) => !serverIds.has(entry.id) && entry.id !== pendingSend?.id);
     if (missingFailures.length === 0 && !pendingSend) return serverMessages;
@@ -160,7 +163,7 @@ export function OcmanRuntimeProvider({
       createdAt: new Date(entry.failedAt),
       metadata: { custom: { failed: { error: entry.error, imagesDropped: !!entry.imagesDropped } } },
     })), ...optimistic];
-  }, [convert, messages, parts, pendingAgent, taskLiveOutput, projectDirectory, failedById, failedSends, pendingSend, showReasoning, turnStatsMap, compactions, asides, oldestStoredAt]);
+  }, [convert, messages, parts, pendingAgent, taskLiveOutput, projectDirectory, failedById, failedSends, pendingSend, showReasoning, turnStatsMap, compactions, asides, oldestStoredAt, historyGap]);
   const speech = useTurnSpeech(messages, parts, turnStatsMap,
     `${platformId ?? ''}:${sessionId}`, sessionStatus, speechConnected, speechReconciled);
 

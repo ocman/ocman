@@ -12,6 +12,7 @@ export function compareRows(points: SpendPoint[], prior?: SpendPoint[]) {
       before: 0,
       effective: 0,
       reported: 0,
+      requestEffective: 0,
       tokens: 0,
       requests: 0,
       savings: undefined,
@@ -21,6 +22,7 @@ export function compareRows(points: SpendPoint[], prior?: SpendPoint[]) {
       total += p.effective;
       row.effective += p.effective;
       row.reported += p.reported;
+      row.requestEffective += p.requestEffective;
       row.requests += p.requests;
       row.tokens += p.tokens;
       if (p.savings != null) row.savings = (row.savings ?? 0) + p.savings;
@@ -29,7 +31,7 @@ export function compareRows(points: SpendPoint[], prior?: SpendPoint[]) {
   }
   points.forEach((p) => add(p, false));
   prior?.forEach((p) => add(p, true));
-  return [...map.values()].map(({ name, effective, reported, tokens, requests, savings, before }) => ({
+  return [...map.values()].map(({ name, effective, reported, requestEffective, tokens, requests, savings, before }) => ({
     name,
     effective,
     reported,
@@ -38,7 +40,7 @@ export function compareRows(points: SpendPoint[], prior?: SpendPoint[]) {
     change: prior ? effective - before : null,
     tokens,
     requests,
-    unit: requests ? effective / requests : null,
+    unit: requests ? requestEffective / requests : null,
     perMillion: tokens ? (effective * 1e6) / tokens : null,
     savings,
   }));

@@ -43,7 +43,8 @@ fake before enabling it.
 - Claude runs one `claude -p` with every tool denied, no hooks, MCP servers or
   saved session, in a neutral directory. The run is discarded unless its init
   event lists zero tools. It leads its own process group; stopping and cleanup end
-  the whole group, and the slot stays taken until it is gone.
+  the whole group, and the slot stays taken while any of it runs. Unreaped zombies
+  don't count.
 - Codex and Antigravity have no switch that removes every tool, so they don't
   implement it.
 - `owned.Adapter` records helper usage through `statev2.RecordHelperUsage`,

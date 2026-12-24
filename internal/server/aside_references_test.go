@@ -1,12 +1,16 @@
 package server
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/ocman/ocman/internal/asides"
+	"github.com/ocman/ocman/internal/db"
+	"github.com/ocman/ocman/internal/hostsvc"
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/sessionhandoff"
 	"github.com/ocman/ocman/internal/sessionsvc"
@@ -62,6 +66,12 @@ func TestDirectSendSharesAReferencedAside(t *testing.T) {
 	}
 	if sharedThrough(t, srv, "s1", 1) != 1 {
 		t.Fatal("btw-1 is not marked as shared")
+	}
+	if rr := postMessage(t, srv, "s1", `{"message":"see [docs](https://x.dev)@btw-1","shareAsides":true}`); rr.Code != http.StatusNoContent {
+		t.Fatal(rr.Code, rr.Body)
+	}
+	if sent := q.sentMessages(); !strings.Contains(sent[2], `["btw-1","why?","because"]`) {
+		t.Fatalf("a reference right after a link was dropped: %q", sent[2])
 	}
 }
 
@@ -251,5 +261,63 @@ func TestQueuedSendReasonsAreSafeToShow(t *testing.T) {
 		if got := queuedSendReason(err); got != want {
 			t.Errorf("reason for %v = %q, want %q", err, got, want)
 		}
+	}
+}
+
+// stoppedQueue is a platform whose own queue can only be read once its runtime runs.
+type stoppedQueue struct {
+	*fakePlatform
+	running atomic.Bool
+	held    []platforms.NativeQueuedMessage
+}
+
+func (p *stoppedQueue) NativeQueued(context.Context, string) ([]platforms.NativeQueuedMessage, error) {
+	if !p.running.Load() {
+		return nil, platforms.ErrPlatformUnreachable
+	}
+	return p.held, nil
+}
+
+func (*stoppedQueue) CancelNativeQueued(context.Context, platforms.CancelNativeQueuedRequest) error {
+	return nil
+}
+
+// Only the send itself used to restart a stopped runtime, so a held message that
+// shares an aside must do it before it checks what is ahead.
+func TestQueuedReferenceRestartsAStoppedRuntime(t *testing.T) {
+	for name, older := range map[string][]platforms.NativeQueuedMessage{"nothing ahead": nil, "older message ahead": {{ID: "msg_1"}}} {
+		t.Run(name, func(t *testing.T) {
+			srv, reg := newSessionsTestServer(t)
+			var sent []string
+			platform := &stoppedQueue{held: older, fakePlatform: &fakePlatform{
+				PlatformID: "fake", SessionList: []db.Session{mkSession("fake", "s1", "t", 1)},
+				SendMessageFn: func(req platforms.SendMessageRequest) error { sent = append(sent, req.Message); return nil },
+				SessionFn: func(id string) (*platforms.SessionDetail, error) {
+					return &platforms.SessionDetail{Session: &db.Session{ID: id, Status: "done", Directory: "/home/u/proj"}}, nil
+				},
+			}}
+			reg.Register(platform)
+			started := 0
+			srv.hostRouter = hostsvc.NewRouter(&ensureHost{ensure: func(context.Context, hostsvc.EnsureProjectOpencodeRequest) (*hostsvc.EnsureRuntimeResult, error) {
+				started++
+				platform.running.Store(true)
+				return &hostsvc.EnsureRuntimeResult{Launched: true}, nil
+			}})
+			storeAside(t, srv, "s1", 1, asides.Answered, "because")
+			if rr := postMessage(t, srv, "s1", `{"message":"use @btw-1","queue":true,"shareAsides":true}`); rr.Code != http.StatusNoContent {
+				t.Fatal(rr.Code, rr.Body)
+			}
+			srv.queueSvc().Flush(t.Context(), "fake", "s1")
+			held, err := srv.queueSvc().List(t.Context(), "fake", "s1")
+			if err != nil || started != 1 {
+				t.Fatalf("started %d times, %v", started, err)
+			}
+			if older == nil && (len(held) != 0 || len(sent) != 1 || !strings.Contains(sent[0], `["btw-1","why?","because"]`)) {
+				t.Fatalf("sent %q, held %+v", sent, held)
+			}
+			if older != nil && (len(held) != 1 || held[0].Attempts != 0 || len(sent) != 0) {
+				t.Fatalf("overtook an older message: sent %q, held %+v", sent, held)
+			}
+		})
 	}
 }

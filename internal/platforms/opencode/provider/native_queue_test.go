@@ -170,6 +170,23 @@ func TestNativeQueued_EmptyAndErrors(t *testing.T) {
 	}
 }
 
+// The queue restarts a stopped server, but not one that merely answers badly.
+func TestNativeQueued_StoppedServerIsUnreachable(t *testing.T) {
+	sid, dir := "sess-nq-stopped", "/tmp/proj-nq-stopped"
+	f := newV2Fake(t, true, func(w http.ResponseWriter, _ *http.Request) bool {
+		http.Error(w, "busy", http.StatusInternalServerError)
+		return true
+	})
+	a := nativeQueueAdapter(t, sid, dir, f)
+	if _, err := a.NativeQueued(t.Context(), sid); err == nil || errors.Is(err, platforms.ErrPlatformUnreachable) {
+		t.Fatalf("failing server = %v", err)
+	}
+	f.server.Close()
+	if _, err := a.NativeQueued(t.Context(), sid); !errors.Is(err, platforms.ErrPlatformUnreachable) {
+		t.Fatalf("stopped server = %v", err)
+	}
+}
+
 func TestCancelNativeQueued(t *testing.T) {
 	for _, tc := range []struct {
 		name    string

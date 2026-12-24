@@ -165,6 +165,36 @@ test('shows a reply to a side question from far before the loaded history', asyn
   expect(Math.max(...reads.map((read) => read.limit))).toBeLessThanOrEqual(31);
 });
 
+test('shows replies to side questions from different old parts, each between its own messages', async ({ mockedPage: page }) => {
+  const total = 180;
+  const start = Date.now() - 3_600_000;
+  const asked = (number: number, at: number) => ({ number, askedAt: at, exchanges: [{ id: 1, question: `old ${number}?`, answer: 'yes', status: 'answered', askedAt: at, finishedAt: at }] });
+  // One before the first message, one near it, one in between.
+  await mockAsides(page, [asked(1, start - 500), asked(2, start + 40_500), asked(3, start + 100_500)]);
+  const rows = Array.from({ length: total }, (_, i) => ({ id: `m${i}`, sessionId: MOCK_SESSION.id, timeCreated: start + i * 1_000, data: { role: i % 2 ? 'assistant' : 'user', time: { created: start + i * 1_000 } } }));
+  await page.route(new RegExp(`/api/session/${MOCK_SESSION.id}(\\?|$)`), (route) => {
+    const query = new URL(route.request().url()).searchParams;
+    const [limit, offset] = [Number(query.get('limit') || 30), Number(query.get('offset'))];
+    const messages = rows.slice(Math.max(0, total - offset - limit), total - offset);
+    return route.fulfill({ json: { session: { ...mockSessionWithLiveConnection(), status: 'idle' }, totalMessages: total, messages,
+      parts: messages.map((row) => ({ id: `p-${row.id}`, messageId: row.id, sessionId: row.sessionId, data: { type: 'text', text: `text ${row.id}.` } })) } });
+  });
+  await page.reload();
+  await expect(page.getByText('text m179.')).toBeVisible();
+  const composer = page.getByRole('textbox', { name: 'Message' });
+  for (const [number, neighbour] of [[2, 'text m40.'], [3, 'text m100.'], [1, 'text m0.']] as const) {
+    await composer.fill(`/btw @btw-${number} and now?`);
+    await composer.press('Enter');
+    await expect(card(page, number)).toContainText('Answer to: and now?');
+    await expect(card(page, number)).toBeInViewport();
+    const [cardBox, rowBox] = await Promise.all([card(page, number).boundingBox(), page.getByText(neighbour).boundingBox()]);
+    const [upper, lower] = number === 1 ? [cardBox!, rowBox!] : [rowBox!, cardBox!];
+    expect(lower.y).toBeGreaterThanOrEqual(upper.y + upper.height - 1);
+    expect(lower.y - upper.y - upper.height).toBeLessThan(120);
+  }
+  await expect(page.getByText('is out of view')).toHaveCount(0);
+});
+
 test('says that side questions could not be loaded where asking is not offered', async ({ mockedPage: page }) => {
   await mockAsides(page, [], false);
   await page.route(new RegExp(`/api/session/${MOCK_SESSION.id}/asides`), (route) => route.fulfill({ status: 500, body: 'offline' }));

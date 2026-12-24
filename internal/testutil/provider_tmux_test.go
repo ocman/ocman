@@ -9,6 +9,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/ocman/ocman/internal/procgroup"
 )
 
 func TestStopProcessGroupRejectsUnsafeIDs(t *testing.T) {
@@ -27,7 +29,7 @@ func TestStopProcessGroupAcceptsExitedUnreapedChild(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = cmd.Wait() })
 	WaitFor(t, 5*time.Second, "unreaped child exited", func() bool {
-		running, err := processGroupRunning(cmd.Process.Pid)
+		running, err := procgroup.Running(cmd.Process.Pid)
 		return err == nil && !running
 	})
 	if err := StopProcessGroup(cmd.Process.Pid); err != nil {
@@ -53,7 +55,7 @@ func TestStopProcessGroupEscalates(t *testing.T) {
 	if err := cmd.Wait(); err == nil {
 		t.Fatal("signal-ignoring process exited successfully instead of being killed")
 	}
-	if running, err := processGroupRunning(cmd.Process.Pid); err != nil || running {
+	if running, err := procgroup.Running(cmd.Process.Pid); err != nil || running {
 		t.Fatalf("group still executing: running=%v err=%v", running, err)
 	}
 	if err := StopProcessGroup(cmd.Process.Pid); err != nil {
@@ -139,7 +141,7 @@ func testProviderGroupStopsWhenOwnerExits(t *testing.T, reaped, isolated bool) {
 		t.Fatal(err)
 	}
 	group, _ := strconv.Atoi(string(data))
-	if running, err := processGroupRunning(group); err != nil || !running {
+	if running, err := procgroup.Running(group); err != nil || !running {
 		t.Fatalf("provider not running: running=%v err=%v", running, err)
 	}
 
@@ -153,7 +155,7 @@ func testProviderGroupStopsWhenOwnerExits(t *testing.T, reaped, isolated bool) {
 		})
 	}
 	WaitFor(t, 5*time.Second, "provider group stopped after its owner exited", func() bool {
-		running, err := processGroupRunning(group)
+		running, err := procgroup.Running(group)
 		return err == nil && !running
 	})
 }

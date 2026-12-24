@@ -19,9 +19,9 @@ describe('analytics view', () => {
 import { compareRows } from './spend';
 
 it('separates fallback cost from reported spend, including prior-only groups', () => {
-  const row = { name: 'one', date: '2026-01-01', effective: 3, reported: 2, requests: 2, tokens: 10, savings: 0.1 };
+  const row = { name: 'one', date: '2026-01-01', effective: 3, requestEffective: 2, reported: 2, requests: 2, tokens: 10, savings: 0.1 };
   const [current, retired] = compareRows([row, { ...row, date: '2026-01-02' }], [row, { ...row, name: 'old' }]);
-  expect(current).toMatchObject({ effective: 6, estimated: 2, change: 3, unit: 1.5, perMillion: 300000, savings: 0.2 });
+  expect(current).toMatchObject({ effective: 6, estimated: 2, change: 3, unit: 1, perMillion: 300000, savings: 0.2 });
   expect(retired).toMatchObject({ change: -3, unit: null, perMillion: null, savings: undefined });
   expect(compareRows([row])[0].change).toBeNull();
 });

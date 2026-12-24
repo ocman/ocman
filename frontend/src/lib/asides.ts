@@ -2,6 +2,7 @@ import { createContext, useContext } from 'react';
 import type { ThreadMessageLike } from '@assistant-ui/react';
 import { fetchJSON, postJSON, queryString } from './api.requests';
 import { interleave } from './compactionTimeline';
+import { inUnloadedHistory, type HistoryGap } from './historyGap';
 
 export interface AsideExchange {
   id: number;
@@ -60,8 +61,8 @@ export function parseAsideDraft(text: string): AsideDraft | null {
 }
 
 /** Display-only cards, placed where they were asked. They never enter the transcript, chat stats or paging. */
-export function withAsideTimeline(messages: readonly ThreadMessageLike[], asides?: readonly Aside[], oldestStoredAt = -Infinity): readonly ThreadMessageLike[] {
-  return interleave(messages, (asides ?? []).filter(aside => aside.askedAt >= oldestStoredAt).map(aside => ({
+export function withAsideTimeline(messages: readonly ThreadMessageLike[], asides?: readonly Aside[], oldestStoredAt?: number, gap?: HistoryGap): readonly ThreadMessageLike[] {
+  return interleave(messages, (asides ?? []).filter(aside => !inUnloadedHistory(aside.askedAt, oldestStoredAt, gap)).map(aside => ({
     id: `ocman:aside:${aside.number}`, at: aside.askedAt, custom: { aside: aside.number },
   })));
 }

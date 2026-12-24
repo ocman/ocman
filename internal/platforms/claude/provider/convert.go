@@ -18,7 +18,7 @@ import (
 type Converter struct {
 	SessionID string
 	// Children maps a Task/Agent tool_use id to its subagent session id.
-	Children map[string]string
+	Children         map[string]string
 	Messages         []db.Message
 	Parts            []db.Part
 	cur              *group

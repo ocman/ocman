@@ -65,11 +65,35 @@ func references(text string, limit int) []int {
 	}
 }
 
-// inLink reports whether the word before ends with is a web link so far. Commas
-// and brackets are legal in one, so linkBytes alone does not tell.
+// inLink reports whether a web link is still open where before ends. Commas and
+// brackets are legal in one, so linkBytes alone does not tell. A link ends at a
+// space, a quote, an angle bracket or a closing bracket it didn't open.
 func inLink(before string) bool {
-	word := before[strings.LastIndexAny(before, " \t\r\n")+1:]
-	return strings.Contains(word, "://") || strings.Contains(word, "](") || strings.Contains(strings.ToLower(word), "www.")
+	word := strings.ToLower(before[strings.LastIndexAny(before, " \t\r\n")+1:])
+	open, depth := false, 0
+	for i := 0; i < len(word); i++ {
+		if !open {
+			for _, start := range []string{"](", "://", "www."} {
+				if strings.HasPrefix(word[i:], start) {
+					open, depth, i = true, 0, i+len(start)-1
+					break
+				}
+			}
+			continue
+		}
+		switch word[i] {
+		case '(', '[':
+			depth++
+		case ')', ']':
+			if depth--; depth < 0 {
+				open = false
+				i-- // "](" can follow
+			}
+		case '<', '>', '"', '`':
+			open = false
+		}
+	}
+	return open
 }
 
 // linkBytes before a token mean it is part of a link or address.

@@ -79,10 +79,13 @@ func FuzzEncodedSize(f *testing.F) {
 		f.Add(text, 40)
 	}
 	f.Fuzz(func(t *testing.T, text string, limit int) {
-		if item := (Item{"user", text}); item.size() != len(item.Line()) {
-			t.Fatalf("size(%q) = %d, want %d", text, item.size(), len(item.Line()))
+		// Never less than what is written, and exact for valid text.
+		item := Item{"user", text}
+		if size, want := item.size(), len(item.Line()); size < want || size != want && utf8.ValidString(text) {
+			t.Fatalf("size(%q) = %d, want %d", text, size, want)
 		}
-		if short := ShortenJSON(text, limit); limit > 0 && jsonLen(short) > limit {
+		short := ShortenJSON(text, limit)
+		if encoded, _ := json.Marshal(short); limit > 0 && (jsonLen(short) > limit || len(encoded)-2 > limit) {
 			t.Fatalf("ShortenJSON(%q, %d) = %q", text, limit, short)
 		}
 	})

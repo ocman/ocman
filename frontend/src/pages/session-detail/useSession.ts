@@ -1,6 +1,6 @@
 // Reducer-backed session view. Connection/loading and cache mirroring live in
 // their own hooks; pagination and memory trimming stay with the view.
-import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState, type Dispatch } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type Dispatch } from 'react';
 import { api, type Message, type Part, type SessionDetail } from '../../lib/api';
 import { useApiStore } from '../../lib/apiStore';
 import { initialSessionView, type SessionAction, type SessionMetadata, type SessionView } from '../../lib/sessionReducer';
@@ -13,11 +13,19 @@ import type { StreamDebugEvent } from '../../lib/conversation/conversationStream
 import { HISTORY_SYNC_STALLED } from '../../lib/historySyncRetry';
 import { platformMessageCount, storedMessageIds } from './sessionView';
 import { nativeHistoryIds, readAdjacentHistory, readHistoryPage, type HistoryBoundary, type ReadingSeekResult } from './readingHistory';
+import type { HistoryGap } from '../../lib/historyGap';
 import { useSessionCache } from './useSessionCache';
 import { useSessionLifecycle } from './useSessionLifecycle';
 import { patchSessionLists } from '../../lib/sessionsCache';
 
 export { latestPage, platformMessageCount } from './sessionView';
+
+/** Where the messages after a gap start: past its last message and the notices that belong to it. */
+function gapEnd(messages: Message[], newest: string, stored: ReadonlySet<string>) {
+  const last = messages.findIndex(m => m.id === newest);
+  const next = messages.findIndex((m, i) => i > last && stored.has(m.id) && m.data?.role !== 'notice');
+  return next < 0 ? messages.length : next;
+}
 
 export type UseSessionStatus = 'loading' | 'live' | 'reconnecting' | 'error';
 
@@ -55,7 +63,9 @@ export interface UseSessionResult extends SessionView {
   seekReadingPosition: (target: string | { at: number }, signal: AbortSignal) => Promise<ReadingSeekResult>;
   /** `storedIds` names the messages that are stored history, for paging. */
   hydrateHistory: (messages: Message[], parts: Part[], storedIds: readonly string[]) => void;
+  /** When the oldest loaded message was sent; undefined once the start is loaded. */
   oldestStoredAt?: number;
+  historyGap?: HistoryGap;
   loading: boolean;
   loadingMore: boolean;
   /** The first server read has established which messages count toward paging. */
@@ -116,12 +126,14 @@ export function useSession(sessionId: string | undefined, options: UseSessionOpt
   const storedIdsRef = useRef<Set<string>>(new Set());
   const [storedIds, setStoredIds] = useState<ReadonlySet<string>>(() => new Set(cached ? cached.storedIds ?? storedMessageIds(cached) : []));
   const syncStoredIds = useCallback(() => setStoredIds(new Set(storedIdsRef.current)), []);
-  const [readingWindow, setReadingWindow] = useState<{ sessionId: string; platform?: string; oldest: HistoryBoundary; newest: HistoryBoundary; gap: boolean } | null>(null);
+  const [readingWindow, setReadingWindow] = useState<{ sessionId: string; platform?: string; oldest: HistoryBoundary; newest: HistoryBoundary; gap: boolean; nextAt?: number; start: boolean } | null>(null);
   const [readingGapError, setReadingGapError] = useState(false);
   const window = readingWindow?.sessionId === sessionId && readingWindow?.platform === view.session?.platform &&
     view.messages.some(m => m.id === readingWindow?.newest.id) ? readingWindow : null;
   const viewRef = useRef(view);
   useLayoutEffect(() => { viewRef.current = view; markSseCommit(); }, [view]);
+  const windowRef = useRef(window);
+  useLayoutEffect(() => { windowRef.current = window; }, [window]);
 
   const clearPrompt = useCallback((kind: 'permission' | 'question', id: string) => {
     dispatch({ type: 'clearPrompt', kind, id });
@@ -212,6 +224,8 @@ export function useSession(sessionId: string | undefined, options: UseSessionOpt
       const retained = new Set(combined.map(m => m.id));
       if (window) setReadingWindow({ ...window,
         oldest: !forward && ids.length ? { id: ids[0], offset: offset + ids.length - 1 } : window.oldest,
+        start: window.start || !forward && offset + ids.length >= (detail.totalMessages || detail.session.messageCount || Infinity),
+        nextAt: forward && newest ? undefined : window.nextAt,
         newest: forward && newest ? { id: newest, offset: offset + ids.length - 1 - ids.indexOf(newest) } : window.newest,
         gap: window.gap && (!forward || !ids.some(id => current.messages.slice(newestIndex + 1).some(m => m.id === id)) && offset > 0) });
       const existingPartIds = new Set(current.parts.map((p) => p.id));
@@ -244,7 +258,13 @@ export function useSession(sessionId: string | undefined, options: UseSessionOpt
     if (superseded() || current.sessionId !== sessionId || current.session?.platform !== before.session?.platform) return 'aborted';
     if (typeof page === 'string') return page;
     if (page.detail.session.id !== sessionId || page.detail.session.platform !== current.session?.platform) return 'failed';
-    const existing = new Set(current.messages.map(message => message.id));
+    // One older part fits beside the tail, so a page from the gap or before it
+    // replaces the part that was there.
+    const part = windowRef.current;
+    const loaded = new Set(current.messages.map(m => m.id));
+    const kept = part?.gap && (typeof target !== 'string' || nativeHistoryIds(page.detail).some(id => !loaded.has(id)))
+      ? current.messages.slice(gapEnd(current.messages, part.newest.id, storedIdsRef.current)) : current.messages;
+    const existing = new Set(kept.map(message => message.id));
     const stored = storedMessageIds(page.detail);
     const ids = nativeHistoryIds(page.detail);
     const older = page.detail.messages.filter(message => stored.includes(message.id) && !existing.has(message.id));
@@ -267,11 +287,12 @@ export function useSession(sessionId: string | undefined, options: UseSessionOpt
         parts: [...current.parts, ...page.detail.parts.filter(p => olderIds.has(p.messageId))] } });
       return 'found';
     }
-    const tail = maxMessages > 0 ? current.messages.slice(-Math.max(1, trimTo - older.length)) : current.messages;
+    const tail = maxMessages > 0 ? kept.slice(-Math.max(1, trimTo - older.length)) : kept;
     const tailIds = new Set(tail.map(message => message.id));
     setReadingGapError(false);
     const hint = (id: string) => ({ id, offset: page.nextOffset - 1 - ids.indexOf(id) });
     setReadingWindow({ sessionId, platform: current.session?.platform, oldest: hint(anchors[0]), newest: hint(anchors.at(-1)!),
+      nextAt: page.nextAt, start: page.start,
       gap: page.nextOffset - ids.length > platformMessageCount(tail.filter(m => storedIdsRef.current.has(m.id))) });
     dispatch({ type: 'load', view: { ...current, messages: [...older, ...tail],
       parts: [...page.detail.parts.filter(part => olderIds.has(part.messageId)), ...current.parts.filter(part => tailIds.has(part.messageId))] } });
@@ -302,7 +323,13 @@ export function useSession(sessionId: string | undefined, options: UseSessionOpt
   const liveTurn = lifecycle.status === 'live' && view._statusFresh && liveStatus === 'busy';
   const refreshError = liveTurn && lifecycle.refreshError === HISTORY_SYNC_STALLED ? null : lifecycle.refreshError;
   const stored = view.messages.filter(m => storedIds.has(m.id));
-  const oldestStoredAt = window?.gap || stored.length < totalMessages ? stored[0]?.timeCreated ?? Infinity : undefined;
-  return { ...view, ...lifecycle, refreshError, oldestStoredAt, loadMore, loadReadingGap: window?.gap ? loadReadingGap : undefined, readingGapError, seekReadingPosition, hydrateHistory, loadingMore, totalMessages,
+  // Trimming can drop the start again, so it counts only while its first message is there.
+  const atStart = window?.start && stored.find(m => m.data?.role !== 'notice')?.id === window.oldest.id
+    || !window?.gap && stored.length >= totalMessages;
+  const oldestStoredAt = atStart ? undefined : stored[0]?.timeCreated ?? Infinity;
+  const gapFrom = window?.gap ? window.nextAt ?? (view.messages.find(m => m.id === window.newest.id)?.timeCreated ?? 0) + 1 : undefined;
+  const gapTo = window?.gap ? view.messages[gapEnd(view.messages, window.newest.id, storedIds)]?.timeCreated ?? Infinity : undefined;
+  const historyGap = useMemo(() => gapFrom === undefined || gapTo === undefined ? undefined : { from: gapFrom, to: gapTo }, [gapFrom, gapTo]);
+  return { ...view, ...lifecycle, refreshError, oldestStoredAt, historyGap, loadMore, loadReadingGap: window?.gap ? loadReadingGap : undefined, readingGapError, seekReadingPosition, hydrateHistory, loadingMore, totalMessages,
     clearPrompt, setPendingPermission, setPendingQuestion, patchSession, dispatch };
 }

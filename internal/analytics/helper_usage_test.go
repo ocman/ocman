@@ -168,6 +168,17 @@ func TestHelperUsageStaysOutOfRequestMetrics(t *testing.T) {
 		return requests
 	}
 	same("breakdown requests", total(perfAfter.Breakdown), total(perfBefore.Breakdown))
+	costs := func(points []db.SpendPoint) (all, requests float64) {
+		for _, p := range points {
+			all, requests = all+p.Effective, requests+p.RequestEffective
+		}
+		return all, requests
+	}
+	allBefore, requestsBefore := costs(perfBefore.Breakdown)
+	allAfter, requestsAfter := costs(perfAfter.Breakdown)
+	if allBefore == 0 || requestsBefore != allBefore || requestsAfter != requestsBefore || allAfter <= allBefore {
+		t.Errorf("breakdown cost from %v to %v, of requests from %v to %v", allBefore, allAfter, requestsBefore, requestsAfter)
+	}
 
 	// A window with side questions only has spend, but no requests or sessions.
 	only, _, _ := read(db.MetricsDashboardOptions{Days: 1, Since: now.UnixMilli() - 95_000, ModelFilter: "p/side"})

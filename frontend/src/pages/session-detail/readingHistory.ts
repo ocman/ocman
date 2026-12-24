@@ -36,14 +36,15 @@ export async function readAdjacentHistory(
 }
 
 /** Search bounded pages without mounting or retaining intermediate messages. A
- *  time finds the page that was current then, or the oldest one. */
+ *  time finds the page that was current then, or the oldest one. `nextAt` is when
+ *  the first message after the page was sent, `start` that nothing precedes it. */
 export async function readHistoryPage(
   target: string | { at: number }, limit: number, signal: AbortSignal,
   fetchPage: (limit: number, offset: number) => Promise<SessionDetail>,
-): Promise<Exclude<ReadingSeekResult, 'found'> | { detail: SessionDetail; nextOffset: number; anchorOffset: number | null }> {
+): Promise<Exclude<ReadingSeekResult, 'found'> | { detail: SessionDetail; nextOffset: number; anchorOffset: number | null; nextAt?: number; start: boolean }> {
   let offset = 0;
   // Only keep the previous boundary, to catch a repeated or ignored offset.
-  let previousFirst: string | undefined;
+  let previousFirst: string | undefined, nextAt: number | undefined;
   try {
     while (!signal.aborted) {
       const detail = await fetchPage(limit, offset);
@@ -55,13 +56,15 @@ export async function readHistoryPage(
         : detail.messages.find(m => m.id === ids[0] && (m.timeCreated <= target.at || offset + ids.length >= total))?.id;
       if (messageId && storedMessageIds(detail).includes(messageId)) {
         const index = ids.indexOf(messageId);
-        return { detail, nextOffset: offset + ids.length, anchorOffset: index < 0 ? null : offset + ids.length - 1 - index };
+        return { detail, nextOffset: offset + ids.length, anchorOffset: index < 0 ? null : offset + ids.length - 1 - index,
+          nextAt, start: !!total && offset + ids.length >= total };
       }
       if (!ids.length) return 'missing';
       if (ids[0] === previousFirst) return 'failed';
       offset += ids.length;
       if (total && offset >= total) return 'missing';
       previousFirst = ids[0];
+      nextAt = detail.messages.find(m => m.id === ids[0])?.timeCreated;
     }
     return 'aborted';
   } catch {

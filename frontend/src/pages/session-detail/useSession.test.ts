@@ -7,6 +7,7 @@
 // idle. We do not re-test the reducer here — see
 // `sessionReducer.test.ts` for the state-transition table.
 
+import { inUnloadedHistory } from '../../lib/historyGap';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act, waitFor } from '@testing-library/react';
 import type { SessionDetail } from '../../lib/api';
@@ -869,6 +870,42 @@ describe('useSession — initial load', () => {
     await act(async () => { expect(await result.current.seekReadingPosition('m-45', new AbortController().signal)).toBe('found'); });
     await act(async () => { await result.current.loadReadingGap?.(); });
     expect(result.current.messages.slice(29, 32).map(m => m.id)).toEqual(['m-59', 'failure', 'm-60']);
+  });
+
+  it('knows which times are missing around parts loaded by time', async () => {
+    const rows = Array.from({ length: 330 }, (_, i) => ({ id: `m-${i}`, sessionId: SID, timeCreated: 1_000 + i * 10, data: { role: 'assistant' as const } }));
+    const fetchSession = vi.fn(async (_id: string, limit: number, offset: number) => {
+      const end = rows.length - offset;
+      return makeDetail({ totalMessages: rows.length, messages: rows.slice(Math.max(0, end - limit), end) });
+    });
+    const { result } = renderHook(() => useSession(SID, { fetchSession, maxMessages: 240, trimTo: 150 }));
+    await waitFor(() => expect(result.current.historyReady).toBe(true));
+    const seek = (at: number) => act(async () => { expect(await result.current.seekReadingPosition({ at }, new AbortController().signal)).toBe('found'); });
+    const loaded = () => result.current.messages.map(m => Number(m.id.slice(2)));
+    const range = (from: number) => Array.from({ length: 30 }, (_, i) => from + i);
+    const hidden = (at: number) => inUnloadedHistory(at, result.current.oldestStoredAt, result.current.historyGap);
+
+    await seek(1_000 + 65 * 10);
+    expect(loaded()).toEqual([...range(60), ...range(300)]);
+    expect([hidden(1_599), hidden(1_600), hidden(1_899), hidden(1_900), hidden(3_999), hidden(4_000)]).toEqual([true, false, false, true, true, false]);
+    // Between two parts: that page takes the place of the older one, in order.
+    await seek(1_000 + 155 * 10);
+    expect(loaded()).toEqual([...range(150), ...range(300)]);
+    expect([hidden(1_650), hidden(2_550), hidden(2_800)]).toEqual([true, false, true]);
+    // Right after a page's last message is still next to it.
+    await seek(1_000 + 89 * 10 + 5);
+    expect(loaded()).toEqual([...range(60), ...range(300)]);
+    expect(hidden(1_895)).toBe(false);
+    // Before the very first message: the start is loaded, although a gap follows.
+    await seek(5);
+    expect(loaded()).toEqual([...range(0), ...range(300)]);
+    expect(result.current.oldestStoredAt).toBeUndefined();
+    expect([hidden(5), hidden(1_295), hidden(1_300)]).toEqual([false, false, true]);
+    // Loading on from there moves the edge and never closes the gap early.
+    await act(async () => { await result.current.loadReadingGap?.(); });
+    expect(loaded()).toEqual([...range(0), ...range(30), ...range(300)]);
+    expect(result.current.oldestStoredAt).toBeUndefined();
+    expect([hidden(1_590), hidden(1_601)]).toEqual([false, true]);
   });
 
   it('loads one bounded window for a deep reading anchor and continues paging from there', async () => {

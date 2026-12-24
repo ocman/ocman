@@ -35,7 +35,10 @@ type Deps struct {
 	PrepareSend func(context.Context, string, platforms.SendMessageRequest) (func(context.Context) error, error)
 	// HoldHere reports a message only ocman can complete when it is sent, so a
 	// platform's own queue must not take it early.
-	HoldHere       func(platforms.SendMessageRequest) bool
+	HoldHere func(platforms.SendMessageRequest) bool
+	// Recover restarts a session's stopped runtime on its owner and reports
+	// whether it is reachable again.
+	Recover        func(ctx context.Context, platformID, sessionID string) bool
 	Broadcast      func(string, []byte)
 	SessionChanged func(platformID, sessionID string)
 	// FlushScope picks the platform scope whose held messages an idle edge

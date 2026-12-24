@@ -3,9 +3,11 @@ package opencode
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
+	"syscall"
 
 	"github.com/ocman/ocman/internal/platforms"
 )
@@ -20,6 +22,9 @@ func (a *Adapter) NativeQueued(ctx context.Context, sessionID string) ([]platfor
 		return nil, err
 	}
 	body, err := a.getJSON(ctx, port, "/api/session/"+url.PathEscape(sessionID)+"/inbox")
+	if errors.Is(err, syscall.ECONNREFUSED) {
+		return nil, fmt.Errorf("%w: %w", platforms.ErrPlatformUnreachable, err) // stopped, not just slow
+	}
 	if err != nil {
 		return nil, err
 	}
