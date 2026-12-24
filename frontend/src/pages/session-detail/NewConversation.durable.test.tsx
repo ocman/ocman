@@ -169,6 +169,9 @@ it('waits for the chosen server route before mounting or autosaving recovered se
   const params = { ...record.metadata };
   const view = render(<NewConversation params={params} composerRef={null} navigate={navigate} navigateToSession={vi.fn()} />);
   await screen.findByRole('textbox');
+  // The composer can be visible before its effects run. Let the first autosave
+  // finish, so the conflict below reaches a subscribed view and is not cleared.
+  await waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([, options]) => options?.method === 'PUT')).toBe(true));
   record = { ...record, revision: 'peer', metadata: { draftId: id, directory: '/peer/repo', remoteId: 'peer', platform: 'opencode',
     text: 'Peer prompt', model: 'peer/model', agent: 'peer-agent', reasoning: 'high', target: 'current',
     clone: { url: 'https://example.com/peer.git', source: { directory: '/source', remoteId: 'peer' } } } };
