@@ -70,8 +70,9 @@ func references(text string, limit int) []int {
 var autolink = regexp.MustCompile(`^<[a-z][a-z0-9+.-]*:`)
 
 // inLink reports whether a web link is still open where before ends, with the
-// boundaries the transcript renders: a bare link runs to a space or "<", one in
-// angle brackets to ">", and a Markdown target to its closing parenthesis.
+// boundaries the transcript renders (conversationURLs in the frontend): a bare
+// link runs to a space, quote, angle bracket or unmatched closing parenthesis,
+// one in angle brackets to ">", and a Markdown target to its closing parenthesis.
 // linkBytes alone does not tell, because any punctuation is legal in one.
 func inLink(before string) bool {
 	word := strings.ToLower(before[strings.LastIndexAny(before, " \t\r\n")+1:])
@@ -79,8 +80,8 @@ func inLink(before string) bool {
 	in, depth := none, 0
 	for i := 0; i < len(word); i++ {
 		rest := word[i:]
-		if in == bare && (rest[0] == '<' || strings.HasPrefix(rest, "](")) {
-			in = none // the label of a link, or the start of the next one
+		if in == bare && strings.IndexByte("<>\"'`", rest[0]) >= 0 {
+			in = none // "<" can start the next one
 		}
 		switch {
 		case in == none && strings.HasPrefix(rest, "](<"):
@@ -90,14 +91,14 @@ func inLink(before string) bool {
 		case in == none && autolink.MatchString(rest):
 			in = angle
 		case in == none && (strings.HasPrefix(rest, "://") || strings.HasPrefix(rest, "www.")):
-			in = bare
+			in, depth = bare, 0
 		case (in == angle || in == target) && rest[0] == '\\':
 			i++ // an escaped character closes nothing
 		case in == angle && rest[0] == '>':
 			in = none
-		case in == target && rest[0] == '(':
+		case (in == bare || in == target) && rest[0] == '(':
 			depth++
-		case in == target && rest[0] == ')':
+		case (in == bare || in == target) && rest[0] == ')':
 			if depth--; depth < 0 {
 				in = none
 			}

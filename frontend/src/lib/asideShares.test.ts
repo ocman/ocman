@@ -1,3 +1,4 @@
+import { conversationURLs } from './conversationPreviewLinks';
 import { describe, expect, it } from 'vitest';
 import type { Aside, AsideExchange } from './asides';
 import { asideNames, asideReferences, foldSharedAsides, shareProblem, splitAsideStart, visibleUserText } from './asideShares';
@@ -12,10 +13,16 @@ it.each<[string, number[]]>([
   ['@btw-0 @btw-01 @btw-', []], ['é@btw-1 @btw-1é', []], ['@btw-12345678901234567890', []], ['@btw-@btw-5', []], ['@BTW-1', []],
   ['https://x.dev/@btw-1', []], ['https://x.dev/?u=@btw-1&v', []], ['x.dev/#@btw-1 a+@btw-1', []], ['[@btw-1](https://x.dev)', [1]],
   ['https://x.dev/a,@btw-1', []], ['(HTTPS://x.dev/(@btw-1)', []], ['www.x.dev/a;@btw-1', []], ['[a](/b,@btw-1)', []], ['https://x.dev/a, @btw-1', [1]],
-  ['[docs](https://x.dev)@btw-1', [1]], ['[docs](https://x.dev/a_(b)),@btw-1', [1]], ['(https://x.dev)@btw-1', []],
+  ['[docs](https://x.dev)@btw-1', [1]], ['[docs](https://x.dev/a_(b)),@btw-1', [1]], ['(https://x.dev)@btw-1', [1]], ["(https://x.dev),@btw-1", [1]], ["(https://x.dev/a_(b))@btw-1", [1]], ["'https://x.dev'@btw-1", [1]], ["`https://x.dev`@btw-1", [1]],
   ['<https://x.dev/a]@btw-1>', []], ['<https://x.dev/a)@btw-1>', []], ['[a](<https://x.dev/b)@btw-1>)', []], ['[a](/b]@btw-1)', []], ['[a](/b\\)@btw-1)', []], ['https://x.dev/a]@btw-1', []], ['[a](<https://x.dev/b>)@btw-1', [1]], ['https://x.dev<@btw-1', [1]],
-  ['<https://x.dev>@btw-1', [1]], ['[https://x.dev](/a)@btw-1', [1]], ['[https://x.dev](/a,@btw-1)', []], ['[a](/b)[c](/d,@btw-1)', []], ['https://x.dev/a_(b),@btw-1', []],
-])('finds the references in %j', (text, want) => { expect(asideReferences(text)).toEqual(want); });
+  ['<https://x.dev>@btw-1', [1]], ['[https://x.dev](/a)@btw-1', []], ['[https://x.dev](/a,@btw-1)', []], ['[a](/b)[c](/d,@btw-1)', []], ['https://x.dev/a_(b),@btw-1', []],
+])('finds the references in %j', (text, want) => {
+  expect(asideReferences(text)).toEqual(want);
+  // What is shared must show as a chip, never as part of a link the transcript draws.
+  let end = 0;
+  const plain = [...conversationURLs(text)].map(({ href, index }) => { const part = text.slice(end, index); end = index + href.length; return part; });
+  expect([...plain, text.slice(end)].flatMap(asideReferences)).toEqual(expect.arrayContaining(want));
+});
 
 describe('foldSharedAsides', () => {
   const line = (...parts: string[]) => `${JSON.stringify(parts)}\n`;

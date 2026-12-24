@@ -152,8 +152,8 @@ func TestToolFreeHelperFreesItsSlotWhenAChildKeepsStdoutOpen(t *testing.T) {
 	}
 	// Stopped is enough: a container's PID 1 may reap it later, or never.
 	stat, err := exec.Command("ps", "-o", "stat=", "-p", strconv.Itoa(pid)).Output()
-	var absent *exec.ExitError
-	if state := strings.TrimSpace(string(stat)); err != nil && !errors.As(err, &absent) || state != "" && !strings.HasPrefix(state, "Z") {
+	absent := errors.Is(syscall.Kill(pid, 0), syscall.ESRCH) // ps fails for one, too
+	if state := strings.TrimSpace(string(stat)); !absent && (err != nil || !strings.HasPrefix(state, "Z")) {
 		t.Fatalf("child %d outlived its helper: %q, %v", pid, state, err)
 	}
 	slots, err := filepath.Glob(filepath.Join(p.slots, "aside-*"))

@@ -9,8 +9,9 @@ const SUFFIX = 'End of Ocman side questions.';
 // Same rule as References in reference.go: never part of a word, link, address or longer name.
 const TOKEN = /(?<![\w\-\u0080-\uffff/=?&#%.+~:])@btw-([1-9]\d{0,8})(?![\w\-\u0080-\uffff]|\.[\w\-\u0080-\uffff])/g;
 
-/** Whether a web link is still open at index, with the boundaries the transcript renders: a bare
- *  link runs to a space or `<`, one in angle brackets to `>`, a Markdown target to its closing parenthesis. */
+/** Whether a web link is still open at index, with the boundaries the transcript renders (conversationURLs):
+ *  a bare link runs to a space, quote, angle bracket or unmatched closing parenthesis, one in angle
+ *  brackets to `>`, a Markdown target to its closing parenthesis. */
 function inLink(text: string, index: number) {
   let start = index;
   while (start > 0 && !' \t\r\n'.includes(text[start - 1])) start--;
@@ -19,14 +20,13 @@ function inLink(text: string, index: number) {
   let depth = 0;
   for (let i = 0; i < word.length; i++) {
     const starts = (prefix: string) => word.startsWith(prefix, i);
-    if (link === 'bare' && (starts('<') || starts(']('))) link = null; // the label of a link, or the start of the next one
+    if (link === 'bare' && '<>"\'`'.includes(word[i])) link = null; // `<` can start the next one
     if (!link) {
       if (starts('](<')) { link = 'angle'; i += 2; }
       else if (starts('](')) { link = 'target'; depth = 0; i++; }
       else if (/^<[a-z][a-z0-9+.-]*:/.test(word.slice(i))) link = 'angle';
-      else if (starts('://') || starts('www.')) link = 'bare';
-    } else if (link === 'bare') continue;
-    else if (starts('\\')) i++; // an escaped character closes nothing
+      else if (starts('://') || starts('www.')) { link = 'bare'; depth = 0; }
+    } else if (link !== 'bare' && starts('\\')) i++; // an escaped character closes nothing
     else if (link === 'angle') { if (starts('>')) link = null; }
     else if (starts('(')) depth++;
     else if (starts(')') && --depth < 0) link = null;
