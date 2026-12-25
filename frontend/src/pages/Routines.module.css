@@ -31,3 +31,13 @@
   .routineTable .actions button { min-width: 44px; min-height: 44px; }
   .phoneRunLabel { display: inline; }
 }
+
+.routineTable .projectHeader { background: var(--bg); }
+.routineTable .projectHeader:hover { background: var(--bg); cursor: default; }
+.routineTable .projectHeader th { color: var(--text); overflow-wrap: anywhere; }
+.routineTable tbody + tbody .projectHeader th { border-top: 1px solid var(--border); }
+
+@media (max-width: 640px) {
+  .routineTable .projectHeader { display: block; }
+  .routineTable .projectHeader th { display: block; padding: 0; border: 0; }
+}

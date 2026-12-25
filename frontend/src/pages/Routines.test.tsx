@@ -18,7 +18,7 @@ import { APIError } from '../lib/api.requests';
 
 vi.mock('../lib/headerContext', () => ({ usePageTitle: vi.fn() }));
 vi.mock('../lib/useCapabilities', () => ({ useMachinePlatforms: vi.fn(() => []) }));
-vi.mock('../lib/api', () => ({ api: { projects: vi.fn(), sessions: vi.fn(), agents: vi.fn(), sessionModels: vi.fn(), prepareSession: vi.fn(), getWebhookRelay: vi.fn().mockResolvedValue({ relayUrl: 'https://relay', hasEnrollmentToken: true }), routines: { list: vi.fn(), get: vi.fn(), create: vi.fn(), update: vi.fn(), remove: vi.fn(), run: vi.fn(), history: vi.fn(), stats: vi.fn() }, webhookInboxes: { list: vi.fn(), deliveries: vi.fn(), subscribe: vi.fn(), unsubscribe: vi.fn(), redeliver: vi.fn() } } }));
+vi.mock('../lib/api', () => ({ api: { projects: vi.fn(), resolveProjectIdentities: vi.fn(), sessions: vi.fn(), agents: vi.fn(), sessionModels: vi.fn(), prepareSession: vi.fn(), getWebhookRelay: vi.fn().mockResolvedValue({ relayUrl: 'https://relay', hasEnrollmentToken: true }), routines: { list: vi.fn(), get: vi.fn(), create: vi.fn(), update: vi.fn(), remove: vi.fn(), run: vi.fn(), history: vi.fn(), stats: vi.fn() }, webhookInboxes: { list: vi.fn(), deliveries: vi.fn(), subscribe: vi.fn(), unsubscribe: vi.fn(), redeliver: vi.fn() } } }));
 
 const routine: Routine = {
   id: 'routine-1', name: 'Morning check', prompt: 'Inspect the build', directory: '/repo', remoteId: 'local',
@@ -62,7 +62,35 @@ describe('Routines', () => {
     expect(api.routines.list).toHaveBeenCalledTimes(2);
   });
 
-  it('shows routines without waiting for an independent inbox request', async () => {
+  it('groups routines by project identity across worktrees and merged checkouts', async () => {
+    vi.mocked(api.projects).mockResolvedValue([{ directory: '/src/repo', projectKey: 'repo' }] as never);
+    vi.mocked(api.resolveProjectIdentities).mockImplementation(async (checkouts) => checkouts.map(({ directory, remoteId }) =>
+      directory === '/alias'
+        ? { key: 'repo', directory: '/src/repo' }
+        : { key: 'remote-repo', directory, remoteId, remoteName: 'Build machine' },
+    ));
+    vi.mocked(api.routines.list).mockResolvedValue([
+      { ...routine, directory: '/src/repo' },
+      { ...routine, id: 'worktree', name: 'Worktree check', directory: '/src/.worktrees/repo/feature' },
+      { ...routine, id: 'alias', name: 'Alias check', directory: '/alias' },
+      { ...routine, id: 'remote', name: 'Remote check', directory: '/src/repo', remoteId: 'build' },
+      { ...routine, id: 'unbound', name: 'Manual check', directory: '' },
+    ]);
+    renderWithQuery(<MemoryRouter><Routines /></MemoryRouter>);
+
+    await waitFor(() => {
+      const local = within(screen.getByRole('rowgroup', { name: 'src/repo' }));
+      expect(local.getByText('Morning check')).toBeVisible();
+      expect(local.getByText('Worktree check')).toBeVisible();
+      expect(local.getByText('Alias check')).toBeVisible();
+      expect(local.queryByText('Remote check')).toBeNull();
+      expect(within(screen.getByRole('rowgroup', { name: 'src/repo · Build machine' })).getByText('Remote check')).toBeVisible();
+      expect(within(screen.getByRole('rowgroup', { name: 'No project' })).getByText('Manual check')).toBeVisible();
+    });
+  });
+
+  it('shows routines while project and inbox requests are still pending', async () => {
+    vi.mocked(api.projects).mockReturnValue(new Promise(() => {}));
     vi.mocked(api.webhookInboxes.list).mockReturnValue(new Promise(() => {}));
     renderWithQuery(<MemoryRouter><Routines /></MemoryRouter>);
     expect(await screen.findByRole('row', { name: 'View Morning check history' })).toBeVisible();
