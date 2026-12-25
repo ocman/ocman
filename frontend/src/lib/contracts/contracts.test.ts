@@ -117,6 +117,7 @@ const ts: Record<keyof typeof goDtos.dtos, Record<string, boolean>> = {
   OceInflight: flags<Oce.OceInflight>()({ messages: false, parts: false }),
   LiveOverlay: flags<Oce.LiveOverlay>()({
     status: false, prompts: false, judge: false, background: false, queue: true, inflight: false, liveConnection: false,
+    suggestedPrompt: true,
   }),
   OceStreamCapabilities: flags<Oce.OceStreamCapabilities>()({ streamResume: false, deltaFields: false }),
   StreamHello: flags<Oce.StreamHello>()({ type: false, protocol: false, resumed: false, overlay: true, revision: false }),
@@ -145,6 +146,7 @@ const ts: Record<keyof typeof goDtos.dtos, Record<string, boolean>> = {
   ChangesDirty: flags<Oce.ChangesDirty>()({ type: false, reason: false }),
   SessionError: flags<Oce.SessionError>()({ type: false, messageId: true, error: false }),
   AgentNotice: flags<Oce.AgentNotice>()({ type: false, severity: false, title: false, description: true }),
+  PromptSuggested: flags<Oce.PromptSuggested>()({ type: false, text: false }),
 };
 
 // Every OCE event interface must be in the drift check above.
@@ -154,7 +156,7 @@ const oceEventTypes = keysOf<Record<Oce.OceEventType, true>>()({
   'turn.ended': true, 'session.updated': true, 'history.rewritten': true, 'history.committed': true,
   'prompt.asked': true, 'prompt.judge': true, 'prompt.resolved': true, 'queue.changed': true,
   'background.changed': true, 'child.upserted': true, 'child.status': true, 'changes.dirty': true, 'session.error': true,
-  'session.notice': true,
+  'session.notice': true, 'prompt.suggested': true,
 });
 
 const statuses = keysOf<Record<SessionStatus, true>>()({

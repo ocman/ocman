@@ -35,6 +35,12 @@ func (a *acpExecution) update(ctx context.Context, p acp.SessionNotification) er
 	if usage := p.Update.UsageUpdate; usage != nil {
 		return acpexec.PublishUsage(id, usage, a.b.sup.Publish)
 	}
+	if suggestions := p.Update.PromptSuggestionsUpdate; suggestions != nil {
+		if !a.b.opts.MCP.PromptSuggestions() {
+			return nil
+		}
+		return acpexec.PublishPromptSuggestion(id, suggestions, a.b.sup.Publish)
+	}
 	if commands := p.Update.AvailableCommandsUpdate; commands != nil {
 		a.observeCommands(id, commands.AvailableCommands)
 		return nil

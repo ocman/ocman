@@ -148,6 +148,7 @@ export function reduceSessionView(state: SessionView, action: SessionAction): Se
         // REST has no task ledger and must not erase a newer live observation.
         backgroundTaskCount: state.sessionId === action.view.sessionId ? state.backgroundTaskCount : 0,
         backgroundTasks: state.sessionId === action.view.sessionId ? state.backgroundTasks : [],
+        suggestedPrompt: state.sessionId === action.view.sessionId ? state.suggestedPrompt : undefined,
         _deltaOwnedFields: action.view._deltaOwnedFields,
         _refetchRequested: false,
         // Monotonic, so fences taken before the replacement stay comparable.

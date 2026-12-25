@@ -149,6 +149,12 @@ removal. The headless consumer stores updates per physical source, session and
 plan ID before advancing its replay cursor. Session Info reads the latest
 plans from that store, separately from tool-call todos and chat history.
 
+`ocman.session.prompt_suggestion` carries `PromptSuggestion` (`sessionID`,
+`text`), a guess at the user's next message. The supervisor keeps the latest one
+for browser snapshots until the session's next turn starts; empty text withdraws
+it. It never enters conversation history. Backends ask their agent for
+suggestions only when `promptsuggest.Enabled` says the machine's setting is on.
+
 `ocman.session.compaction` carries an ACP context-compaction patch or summary
 chunk. The owner watcher stores it before acknowledging the provider sequence.
 Session detail returns a bounded set of recent entries separately from paginated messages.

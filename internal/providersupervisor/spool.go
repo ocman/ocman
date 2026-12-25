@@ -90,7 +90,9 @@ type sessionSpool struct {
 	active  bool
 	limited bool
 	pending map[string]record
-	pruning bool // a rewrite of this spool is in flight
+	// suggestion is the current suggested prompt; the next turn drops it.
+	suggestion *providerprotocol.Event
+	pruning    bool // a rewrite of this spool is in flight
 
 	queue     []*entry   // sequenced, not yet exposed or discarded, in order
 	writing   bool       // a publisher is writing queued entries
@@ -469,6 +471,11 @@ func (s *Supervisor) settle(e *entry) error {
 		case "busy", "retry", "waiting", "limited":
 			p.active = true
 		}
+		if e.meta.status == "busy" {
+			p.suggestion = nil
+		}
+	case providerprotocol.EventPromptSuggestion:
+		p.suggestion = &rec.Event
 	case "session.idle":
 		if !p.limited {
 			p.active = false

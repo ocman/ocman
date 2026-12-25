@@ -239,6 +239,8 @@ func compaction(ev convevents.Event) (supersedes []string, key string) {
 		return []string{"queue"}, "queue"
 	case convevents.HistoryCommitted:
 		return []string{"history"}, "history"
+	case convevents.PromptSuggested:
+		return []string{"suggested"}, "suggested"
 	case convevents.PromptAsked:
 		return nil, "prompt:" + e.Prompt.ID
 	case convevents.PromptJudge:

@@ -144,6 +144,8 @@ export interface HistoryRewritten {
 export interface HistoryCommitted { type: 'history.committed'; revision: number }
 export interface ChangesDirty { type: 'changes.dirty'; reason: 'edit' | 'diff' | 'commit' }
 export interface AgentNotice { type: 'session.notice'; severity: string; title: string; description?: string }
+/** Empty text withdraws the suggestion; so does the next turn. */
+export interface PromptSuggested { type: 'prompt.suggested'; text: string }
 export interface SessionError { type: 'session.error'; messageId?: string; error: OceErrorInfo }
 
 export interface OceInflight { messages: Message[]; parts: OcePart[] }
@@ -157,6 +159,7 @@ export interface LiveOverlay {
   /** Messages and parts of the in-flight turn only, not history. */
   inflight: OceInflight;
   liveConnection: boolean;
+  suggestedPrompt?: string;
 }
 export interface StreamHello {
   type: 'stream.hello';
@@ -188,7 +191,7 @@ export type OceEvent =
   | SessionStatusEvent | TurnStarted | TurnEnded | SessionUpdated
   | HistoryRewritten | HistoryCommitted
   | PromptAsked | PromptJudge | PromptResolved
-  | QueueChanged | BackgroundChanged | ChildUpserted | ChildStatus | ChangesDirty | SessionError | AgentNotice;
+  | QueueChanged | BackgroundChanged | ChildUpserted | ChildStatus | ChangesDirty | SessionError | AgentNotice | PromptSuggested;
 
 export type OceEventType = OceEvent['type'];
 

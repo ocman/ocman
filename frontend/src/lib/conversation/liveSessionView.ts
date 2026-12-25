@@ -55,7 +55,7 @@ function recover(view: SessionView, action: RecoverAction): SessionView {
     incoming = { ...incoming, _live: live,
       pendingPermission: live.pendingPermission, pendingQuestion: live.pendingQuestion,
       judgeStartsAt: live.judgeStartsAt, checkingPermissionId: live.checkingPermissionId, judgeReasoning: live.judgeReasoning,
-      backgroundTaskCount: live.backgroundTaskCount, backgroundTasks: live.backgroundTasks,
+      backgroundTaskCount: live.backgroundTaskCount, backgroundTasks: live.backgroundTasks, suggestedPrompt: live.suggestedPrompt,
       _deltaOwnedFields: live._deltaOwnedFields,
       session: !action.covered && incoming.session && live.session && live._statusRevision !== undefined ? { ...incoming.session, status: live.session.status,
         notice: live.session.notice, resetsAt: live.session.resetsAt, liveConnection: live.session.liveConnection } : incoming.session };

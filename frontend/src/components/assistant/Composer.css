@@ -82,6 +82,8 @@
   max-height: 200px;
 }
 .oc-composer-input::placeholder { color: var(--overlay0); }
+.oc-composer:has(.oc-composer-suggestion) .oc-composer-input { padding-right: 64px; }
+.oc-button.oc-composer-suggestion { position: absolute; top: 8px; right: 8px; }
 .oc-composer:not(:has(.oc-composer-input:focus)) { background-color: color-mix(in srgb, var(--bg-card) 60%, var(--bg)); }
 /* A side question never looks like a message to the main agent. */
 .oc-composer.oc-composer-aside {

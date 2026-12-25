@@ -50,6 +50,12 @@ export const SETTINGS = {
     example: 'Offer a 15-minute snooze and tomorrow at 8:00 AM. Custom date and time is always available.',
     keywords: 'remind later clock tomorrow monday presets',
   },
+  'prompt-suggestions': {
+    group: 'sessions', title: 'Suggested prompts',
+    description: 'Show the next prompt the agent predicts in the empty message box, when its platform supports it. Off by default, because generating suggestions can add platform usage. Applies to sessions on this machine from their next message.',
+    example: 'After a change, see “run the tests” in the message box. Press Tab to use it, then edit or send it.',
+    keywords: 'autocomplete ghost text predict next message suggestion tab composer',
+  },
   'compact-tool-calls': {
     group: 'sessions', title: 'Compact tool calls',
     description: 'Show only shell commands until you expand their output. Off by default. Saved for this browser.',

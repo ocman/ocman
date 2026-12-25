@@ -22,6 +22,7 @@ import { ComposerMachineSelector } from './ComposerMachineSelector';
 import { HostBadge } from '../HostBadge';
 import { usePlatformCapabilities } from '../../lib/useCapabilities';
 import { isPromptBusy } from '../../lib/promptBusy';
+import { Button } from '../Control';
 import { InlineAlert } from '../InlineAlert';
 import { asideName, parseAsideDraft, useAsidesContext, type AsideDraft } from '../../lib/asides';
 import { asideNames, asideReferences, shareProblem } from '../../lib/asideShares';
@@ -36,7 +37,7 @@ const ComposerDialogs = lazyComponent(() => import('./ComposerDialogs').then(m =
 export function Composer({
   onSend, onRetryChange, queueUnavailable, onAside, onCommand, onShell, shellExec, queuedShellCommand,
   onCancelQueuedShell, queuedMessages, onRemoveQueuedMessage, onMoveQueuedMessage,
-  onAbort, isRunning, disabled, models, modelEntries, modelPicker,
+  onAbort, isRunning, suggestedPrompt, disabled, models, modelEntries, modelPicker,
   selectedModel, onModelChange, onToggleFavorite, onRefreshModels, activeAgent,
   selectedAgent, onAgentChange, agents, agentsLoaded, commands, contextTokens, contextLimit, reportedCost,
   activeDurationMs, timeCreated, durationMs, sessionId, platform, draftKey: draftKeyProp, tokensPerSecond, initialAttachments, onAttachmentsChange, onAttachmentProcessing,
@@ -47,6 +48,7 @@ export function Composer({
 }: ComposerProps) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const asideNoticeId = useId();
+  const suggestionId = useId();
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [sending, setSending] = useState(false);
@@ -301,6 +303,11 @@ export function Composer({
     }
   };
 
+  const suggestion = !disabled && !sending && !switchingMachine && !isRunning && !hasText && attachments.pending === 0
+    && images.length === 0 && files.length === 0 && !queuedMessages?.length && !queuedShellCommand ? suggestedPrompt : undefined;
+  // Fills the box without sending, so the prompt can still be edited.
+  const acceptSuggestion = () => { if (suggestion) appendText(suggestion); };
+
   const handleInputKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (disabled || sendingRef.current) return;
     const el = e.currentTarget;
@@ -316,6 +323,9 @@ export function Composer({
       if (cmd) { e.preventDefault(); selectSlashCommand(cmd); }
       // An unavailable /btw has no menu entry; submit says why.
       if (cmd || !parseAsideDraft(el.value)) return;
+    }
+    if (suggestion && !el.value && e.key === 'Tab' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      e.preventDefault(); acceptSuggestion(); return;
     }
     if (e.key === 'Tab' && !e.ctrlKey && !e.metaKey && !e.altKey && agentOptions.length > 0 && onAgentChange) {
       e.preventDefault();
@@ -428,11 +438,13 @@ export function Composer({
             </div>)}
           </div>}
           <textarea ref={inputRef} className="oc-composer-input" aria-label="Message" rows={1} disabled={uiDisabled}
-            placeholder={disabled ? (disabledHint || 'No live connection to the agent') : undefined}
+            placeholder={disabled ? (disabledHint || 'No live connection to the agent') : suggestion}
             autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false} {...slash.inputAria}
-            aria-describedby={aside || sharing ? asideNoticeId : undefined}
+            aria-describedby={aside || sharing ? asideNoticeId : suggestion ? suggestionId : undefined}
             onBlur={slash.close} onKeyDown={handleInputKeyDown} onInput={handleInput} onPaste={attachments.handlePaste}
             data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" />
+          {suggestion && <Button id={suggestionId} variant="ghost" size="small" className="oc-composer-suggestion"
+            aria-label={`Use suggested prompt: ${suggestion}`} title="Use suggested prompt (Tab)" onClick={acceptSuggestion}>Tab</Button>}
           {sharing && !asideError && <div id={asideNoticeId} role="status" className={`oc-composer-share${problem ? ' oc-composer-share-problem' : ''}`}>
             <i className={`bi bi-${problem ? 'exclamation-triangle' : 'eye'}`} aria-hidden="true" /> {problem?.message ?? `Shares ${asideNames(references)} with the main agent`}
           </div>}

@@ -56,6 +56,11 @@ must be supplied on the owning machine through the child environment.
   File and terminal callbacks reject requests rather than executing host actions.
   The agent remains responsible for its own tools. `Authenticate` accepts only
   advertised agent-handled auth methods.
+- The unstable `session.promptSuggestions` capability is advertised only while
+  the machine's Suggested prompts setting is on, read when the adapter starts.
+  `PublishPromptSuggestion` forwards the first suggestion made only of text;
+  anything else withdraws the current one. Vendor-specific `_meta` suggestions
+  are ignored.
 - `Close` is idempotent, closes the transport and waits up to two seconds before
   killing and reaping an uncooperative adapter process. It is not a replacement
   for platform-specific descendant cleanup and supervisor lifecycle management.

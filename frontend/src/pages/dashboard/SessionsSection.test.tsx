@@ -36,6 +36,7 @@ vi.mock('../../lib/api', () => ({
     getArchiveResurface: vi.fn().mockResolvedValue({ mode: 'halt' }),
     getDefaultPlatform: vi.fn().mockResolvedValue({ platform: 'opencode' }),
     setArchiveResurface: vi.fn(),
+    getPromptSuggestions: vi.fn().mockResolvedValue({ enabled: false }),
   },
 }));
 import { api } from '../../lib/api';

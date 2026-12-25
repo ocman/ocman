@@ -30,6 +30,8 @@ export interface SessionView {
   /** Live background work reported by the backend, never inferred from messages. */
   backgroundTaskCount?: number;
   backgroundTasks?: import('./sessionBackgroundTasks').BackgroundTask[];
+  /** The prompt the agent predicts next, from the live stream only. */
+  suggestedPrompt?: string;
   /** False for cached metadata until REST or a status-bearing live event confirms it. */
   _statusFresh?: boolean;
   /** Bumped by every live status observation. A refetch started at an older

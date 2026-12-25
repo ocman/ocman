@@ -973,6 +973,7 @@ export function SessionDetail({ id }: SessionDetailProps) {
                         onMoveQueuedMessage: moveQueuedMessage,
                         onAbort: handleAbort,
                         isRunning,
+                        suggestedPrompt: view.suggestedPrompt,
                         footerStatus: (
                           <SessionBackgroundTasksNotice key={`${session.platform}:${session.id}`} count={view.backgroundTaskCount ?? 0} tasks={view.backgroundTasks}
                             sessionId={session.id} platform={session.platform} canStop={!!caps.backgroundTaskStop && portAvailable} canClassify={!!caps.backgroundTaskLifecycle && portAvailable} />

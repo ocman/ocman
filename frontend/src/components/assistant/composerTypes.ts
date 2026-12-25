@@ -33,6 +33,8 @@ export interface ComposerProps {
   onMoveQueuedMessage?: (id: string, direction: -1 | 1) => void;
   onAbort?: () => void;
   isRunning: boolean;
+  /** The agent's predicted next prompt, offered while the message box is empty. */
+  suggestedPrompt?: string;
   disabled?: boolean;
   disabledHint?: string;
   /** Short reason shown in the toolbar while disabled. */

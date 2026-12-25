@@ -1,11 +1,14 @@
 // @vitest-environment jsdom
-import { afterEach, expect, it } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ConversationSection } from './SettingsSections';
 import { useUiStore } from '../../lib/uiStore';
+import { api } from '../../lib/api';
 import { searchSettings } from '../../lib/settingsCatalog';
 
+beforeEach(() => { vi.spyOn(api, 'getPromptSuggestions').mockResolvedValue({ enabled: false }); });
+afterEach(() => vi.restoreAllMocks());
 afterEach(() => useUiStore.setState({ compactToolCalls: false, collapseAgentActivity: false, showLinkPreviewCards: false }));
 
 it('defaults off and persists the compact tool-call preference across hydration', async () => {
@@ -34,3 +37,17 @@ it('saves the opt-in agent activity display preference', async () => {
   );
 });
 
+
+it('loads and saves suggested prompts for this machine, and offers a retry', async () => {
+  vi.mocked(api.getPromptSuggestions).mockRejectedValueOnce(new Error('offline'));
+  const set = vi.spyOn(api, 'setPromptSuggestions').mockResolvedValue({ enabled: true });
+  render(<ConversationSection />);
+  const toggle = screen.getByRole('checkbox', { name: 'Suggested prompts' });
+  expect(toggle).toBeDisabled();
+  await userEvent.click(await screen.findByRole('button', { name: /retry/i }));
+  await waitFor(() => expect(toggle).toBeEnabled());
+  expect(toggle).not.toBeChecked();
+  await userEvent.click(toggle);
+  expect(set).toHaveBeenCalledWith(true);
+  await waitFor(() => expect(toggle).toBeChecked());
+});

@@ -77,6 +77,11 @@ func TestACPAgentProcess(t *testing.T) {
 				rpcError(-32603, "initialize failed")
 				continue
 			}
+			offered := request.ClientCapabilities.Session != nil && request.ClientCapabilities.Session.PromptSuggestions != nil
+			if offered != (mode == "suggestions") {
+				rpcError(-32602, "unexpected prompt suggestions capability")
+				continue
+			}
 			version := 1
 			if mode == "wrong-version" {
 				version = 2

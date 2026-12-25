@@ -69,6 +69,7 @@ var registrations = map[string]registration{
 	TypeChangesDirty:      {Live, decodeAs[ChangesDirty]},
 	TypeSessionError:      {Durable, decodeAs[SessionError]},
 	TypeSessionNotice:     {Live, decodeAs[SessionNotice]},
+	TypePromptSuggested:   {Live, decodeAs[PromptSuggested]},
 }
 
 // Types lists every registered event type, sorted.

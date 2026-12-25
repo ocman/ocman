@@ -158,6 +158,8 @@ const rows: Array<[string, () => Promise<unknown>, string, string, unknown?]> = 
   ['cancelWebhookRelayConnect', () => api.cancelWebhookRelayConnect(), 'DELETE', '/api/settings/webhook-relay/connect'],
   ['getModelFallthroughSettings', () => api.getModelFallthroughSettings(), 'GET', '/api/settings/model-fallthrough'],
   ['setModelFallthroughSettings', () => api.setModelFallthroughSettings({ enabled: true } as never), 'POST', '/api/settings/model-fallthrough', { enabled: true }],
+  ['getPromptSuggestions', () => api.getPromptSuggestions(), 'GET', '/api/settings/prompt-suggestions'],
+  ['setPromptSuggestions', () => api.setPromptSuggestions(true), 'POST', '/api/settings/prompt-suggestions', { enabled: true }],
   ['getArchiveResurface', () => api.getArchiveResurface(), 'GET', '/api/settings/archive-resurface'],
   ['setArchiveResurface', () => api.setArchiveResurface('never'), 'POST', '/api/settings/archive-resurface', { mode: 'never' }],
 ];

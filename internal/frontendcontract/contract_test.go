@@ -124,6 +124,7 @@ var events = map[string]convevents.Event{
 	"ChangesDirty":       convevents.ChangesDirty{},
 	"SessionError":       convevents.SessionError{},
 	"AgentNotice":        convevents.SessionNotice{},
+	"PromptSuggested":    convevents.PromptSuggested{},
 }
 
 func jsonFields(t reflect.Type) []field {

@@ -141,6 +141,10 @@ func (m *Mapper) dispatch(r *Result, typ string, p obj) bool {
 		if p.str("sessionID") == m.opts.SessionID && p.str("title") != "" {
 			m.sessionNotice(r, p)
 		}
+	case "ocman.session.prompt_suggestion":
+		if p.str("sessionID") == m.opts.SessionID {
+			m.emit(r, convevents.PromptSuggested{Text: p.str("text")})
+		}
 	case "permission.asked":
 		m.permissionAsked(r, p)
 	case "permission.replied":

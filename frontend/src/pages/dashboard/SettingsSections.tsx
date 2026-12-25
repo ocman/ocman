@@ -5,6 +5,7 @@
  * a thin nav + layout shell.
  */
 import { useState, useEffect } from 'react';
+import { InlineAlert } from '../../components/InlineAlert';
 import { SettingRow, SettingToggle, SettingNumber, SettingSelect } from '../../components/SettingRow';
 import { useSettingSave } from '../../lib/useSaveStatus';
 import { useUiStore } from '../../lib/uiStore';
@@ -119,6 +120,28 @@ export function NotificationsSection() {
 // Sessions
 // ---------------------------------------------------------------------------
 
+function PromptSuggestionsSetting() {
+  const [enabled, setEnabled] = useState<boolean | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const save = useSettingSave();
+  useEffect(() => {
+    const ctrl = new AbortController();
+    api.getPromptSuggestions(ctrl.signal)
+      .then((setting) => { setEnabled(setting.enabled); setFailed(false); })
+      .catch(() => { if (!ctrl.signal.aborted) setFailed(true); });
+    return () => ctrl.abort();
+  }, [attempt]);
+  return (
+    <SettingRow setting="prompt-suggestions">
+      {failed && <InlineAlert onRetry={() => setAttempt((n) => n + 1)}>Could not load this setting.</InlineAlert>}
+      <SettingToggle ariaLabel="Suggested prompts" checked={enabled === true}
+        disabled={enabled === null || save.state === 'saving'} save={save}
+        onSave={async (next) => setEnabled((await api.setPromptSuggestions(next)).enabled)} />
+    </SettingRow>
+  );
+}
+
 export function ConversationSection() {
   const compactToolCalls = useUiStore((s) => s.compactToolCalls);
   const setCompactToolCalls = useUiStore((s) => s.setCompactToolCalls);
@@ -154,6 +177,7 @@ export function ConversationSection() {
       <SettingToggle ariaLabel="Show full link preview cards" checked={showLinkPreviewCards}
         save={previewCardsSave} onSave={setShowLinkPreviewCards} />
     </SettingRow>
+    <PromptSuggestionsSetting />
     </>
   );
 }

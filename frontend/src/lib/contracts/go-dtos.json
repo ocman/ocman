@@ -338,6 +338,10 @@
       {
         "name": "status",
         "omitempty": false
+      },
+      {
+        "name": "suggestedPrompt",
+        "omitempty": true
       }
     ],
     "MCPServer": [
@@ -1227,6 +1231,16 @@
       },
       {
         "name": "promptId",
+        "omitempty": false
+      },
+      {
+        "name": "type",
+        "omitempty": false
+      }
+    ],
+    "PromptSuggested": [
+      {
+        "name": "text",
         "omitempty": false
       },
       {

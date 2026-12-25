@@ -18,6 +18,7 @@ type overlay struct {
 	background  convevents.BackgroundChanged
 	queue       *convevents.QueueChanged
 	liveConnect bool
+	suggested   string
 }
 
 func newOverlay() overlay {
@@ -60,7 +61,7 @@ func (o *overlay) resolve(id string) bool {
 func (o *overlay) live(st convevents.SessionStatusEvent, content convevents.Inflight) convevents.LiveOverlay {
 	ov := convevents.LiveOverlay{Status: st, Prompts: append([]convevents.Prompt{}, o.prompts...),
 		Judge: []convevents.PromptJudge{}, Background: o.background, Queue: o.queue,
-		Inflight: content, LiveConnection: o.liveConnect}
+		Inflight: content, LiveConnection: o.liveConnect, SuggestedPrompt: o.suggested}
 	for _, p := range o.prompts {
 		if j, ok := o.judge[p.ID]; ok {
 			ov.Judge = append(ov.Judge, j)

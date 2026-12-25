@@ -63,6 +63,7 @@ func samples() []Event {
 		ChildStatus{ChildID: "child", Status: db.StatusWaiting, Notice: Null[db.SessionNotice]()},
 		ChangesDirty{Reason: DirtyEdit},
 		SessionNotice{Severity: "warning", Title: "Notice"},
+		PromptSuggested{Text: "run the tests"},
 		SessionError{MessageID: "msg1", Error: ErrorInfo{Name: "APIError", Message: "boom", StatusCode: 500}},
 	}
 }

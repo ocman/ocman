@@ -11,6 +11,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/ocman/ocman/internal/promptsuggest"
 )
 
 // proc is one live claude child, driven over stream-json pipes (AD-6).
@@ -19,6 +21,7 @@ type proc struct {
 	model      string
 	effort     string
 	mcp        string // the --mcp-config it was launched with
+	suggest    bool   // initialized to suggest the next prompt
 	cmd        *exec.Cmd
 	stdin      io.WriteCloser
 	busy       bool   // a turn is open: never evicted or timed out
@@ -155,8 +158,9 @@ func (l *live) acquire(ctx context.Context, id, model, effort, input string, w *
 		}
 		if p := l.procs[id]; p != nil {
 			// Model changes use set_model. Effort is launch-only, and a rebound
-			// MCP listener also restarts only an idle child.
-			if p.busy || len(p.tasks) > 0 || (effort == p.effort && p.mcp == l.opts.mcpConfig()) {
+			// MCP listener or a changed suggestions setting also restarts only
+			// an idle child.
+			if p.busy || len(p.tasks) > 0 || (effort == p.effort && p.mcp == l.opts.mcpConfig() && p.suggest == promptsuggest.Enabled(l.opts.MCPTokenPath)) {
 				if p.busy {
 					p.pending[input] = true
 				}
@@ -219,7 +223,7 @@ func (l *live) spawnLocked(id, model, effort string) (*proc, error) {
 	cmd.Dir = o.Directory
 	cmd.Env = l.opts.sessionEnv(o.Directory)
 	cmd.Env = append(cmd.Env, "OCMAN_MANAGED=1")
-	p := &proc{id: id, model: model, effort: effort, mcp: mcp, cmd: cmd, busy: true, pending: map[string]bool{}, conv: &Converter{SessionID: id},
+	p := &proc{id: id, model: model, effort: effort, mcp: mcp, suggest: promptsuggest.Enabled(l.opts.MCPTokenPath), cmd: cmd, busy: true, pending: map[string]bool{}, conv: &Converter{SessionID: id},
 		children: map[string]*Converter{}, tasks: map[string]bool{}, controls: map[string]chan controlResult{}, dir: o.Directory, stderr: &tail{}, done: make(chan struct{})}
 	p.nativeMode = nativeMode(o.NativeMode)
 	cmd.Stderr = p.stderr
@@ -393,6 +397,8 @@ func (l *live) handle(p *proc, raw []byte) error {
 		if json.Unmarshal(raw, &e) == nil {
 			l.account.observe(e.Info)
 		}
+	case "prompt_suggestion":
+		l.suggestPrompt(p, raw)
 	case "result":
 		l.closeOpen(p)
 		if !l.initializationFailure(p, raw) {

@@ -151,6 +151,7 @@ func (s *session) startTurnLocked(replayed bool) {
 	}
 	if !s.st.turn {
 		s.st.turn = true
+		s.ov.suggested = "" // clients drop theirs on turn.started
 		s.publishLocked(convevents.TurnStarted{StartedAt: s.now()}, replayed)
 	}
 }
@@ -247,6 +248,11 @@ func (s *session) handleEventLocked(ev convevents.Event, replayed, handoff bool,
 		ev = e
 	case convevents.QueueChanged:
 		s.ov.queue = &e
+	case convevents.PromptSuggested:
+		if s.ov.suggested == e.Text {
+			return
+		}
+		s.ov.suggested = e.Text
 	}
 	s.publishLocked(ev, replayed)
 }

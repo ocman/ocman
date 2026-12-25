@@ -144,6 +144,9 @@ func (s *Supervisor) snapshot(w http.ResponseWriter, r *http.Request) {
 		event.Properties = append(json.RawMessage(nil), event.Properties...)
 		owned = append(owned, event)
 	}
+	if suggestion := s.session(id).suggestion; suggestion != nil {
+		owned = append(owned, *suggestion)
+	}
 	// Every record of id up to the cursor is applied, and none after it: its
 	// session commits in order, and everything below the watermark settled.
 	// The lease streams only id, so other sessions' unsettled records do not

@@ -53,6 +53,17 @@ describe('reduceConversation', () => {
     expect(headless._statusRevision).toBe(1);
   });
 
+  it('offers a suggested prompt until it is withdrawn or a turn starts', () => {
+    const suggest = (text: string) => ({ type: 'prompt.suggested', text } as const);
+    const view = fold(seed(), suggest('run the tests'), status('done'));
+    expect(view.suggestedPrompt).toBe('run the tests');
+    // Recovery replaces REST history, which never carries a suggestion.
+    expect(reduceLiveSessionView(view, { type: 'recover', view: seed(), sinceFence: [] }).suggestedPrompt).toBe('run the tests');
+    expect(reduceLiveSessionView(view, { type: 'load', view: seed() }).suggestedPrompt).toBe('run the tests');
+    expect(fold(view, suggest('')).suggestedPrompt).toBe('');
+    expect(fold(view, { type: 'turn.started', startedAt: 1 }).suggestedPrompt).toBe('');
+  });
+
   it('keeps idle background controls while removing completed output', () => {
     const tasks = [{ id: 'vite', description: 'pnpm dev' }];
     let view = fold(seed(), { type: 'background.changed', count: 1, tasks }, status('done', { provisional: true }),

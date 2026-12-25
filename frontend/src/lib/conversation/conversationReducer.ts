@@ -62,10 +62,15 @@ function patchChild(view: SessionView, e: ChildStatus): SessionView {
   return { ...view, sessionTree: view.sessionTree.map((s) => (s.id === e.childId ? { ...s, status: e.status } : s)) };
 }
 
+function suggestPrompt(view: SessionView, text = ''): SessionView {
+  return (view.suggestedPrompt ?? '') === text ? view : { ...view, suggestedPrompt: text };
+}
+
 function applyOverlay(view: SessionView, overlay: LiveOverlay): SessionView {
   let s = applyStatus(view, overlay.status);
   s = applyPromptOverlay(s, overlay.prompts ?? [], overlay.judge ?? []);
   s = reduceBackgroundTaskCount(s, overlay.background?.count ?? 0, overlay.background?.tasks);
+  s = suggestPrompt(s, overlay.suggestedPrompt);
   let messages = s.messages;
   for (const message of overlay.inflight?.messages ?? []) messages = upsertMessage(messages, message);
   s = { ...s, messages };
@@ -81,7 +86,7 @@ function applyOverlay(view: SessionView, overlay: LiveOverlay): SessionView {
 type Handlers = { [T in OceEvent['type']]?: (s: SessionView, e: Extract<OceEvent, { type: T }>) => SessionView };
 const requestRefetch = (s: SessionView): SessionView => ({ ...s, _refetchRequested: true });
 
-// turn.started, queue.changed, changes.dirty, session.error and stream.error
+// queue.changed, changes.dirty, session.error and stream.error
 // carry no view state; the stream client routes the side-channel ones.
 const HANDLERS: Handlers = {
   'stream.hello': (s, e) => (e.resumed || !e.overlay ? s : applyOverlay(s, e.overlay)),
@@ -91,7 +96,9 @@ const HANDLERS: Handlers = {
   'part.removed': (s, e) => removePart(s, e.partId),
   'part.delta': applyAnchoredDelta,
   'session.status': applyStatus,
+  'turn.started': (s) => suggestPrompt(s),
   'turn.ended': requestRefetch,
+  'prompt.suggested': (s, e) => suggestPrompt(s, e.text),
   'prompt.asked': (s, e) => askPrompt(s, e.prompt),
   'prompt.judge': judgePrompt,
   'prompt.resolved': resolvePrompt,
@@ -130,7 +137,7 @@ function trackLive(view: SessionView, e: OceEvent): SessionView {
   // Do not create bookkeeping for events that changed no live state.
   if (live === base || (!base && !cold && live.messages.length === 0 && live.parts.length === 0
     && live._statusRevision === undefined && !live.pendingPermission && !live.pendingQuestion
-    && !live.backgroundTaskCount && !live.checkingPermissionId && !live.judgeStartsAt)) return view;
+    && !live.backgroundTaskCount && !live.checkingPermissionId && !live.judgeStartsAt && !live.suggestedPrompt)) return view;
   return { ...view, _live: live };
 }
 

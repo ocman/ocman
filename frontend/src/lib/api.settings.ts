@@ -37,6 +37,10 @@ export function settingsApi(get: typeof fetchJSON, post: typeof postJSON) {
       get<ModelFallthroughSettings>('/api/settings/model-fallthrough', signal),
     setModelFallthroughSettings: (settings: ModelFallthroughSettings) =>
       post<ModelFallthroughSettings>('/api/settings/model-fallthrough', settings),
+    getPromptSuggestions: (signal?: AbortSignal) =>
+      get<{ enabled: boolean }>('/api/settings/prompt-suggestions', signal),
+    setPromptSuggestions: (enabled: boolean) =>
+      post<{ enabled: boolean }>('/api/settings/prompt-suggestions', { enabled }),
     getArchiveResurface: (signal?: AbortSignal) =>
       get<{ mode: string }>('/api/settings/archive-resurface', signal),
     setArchiveResurface: (mode: string) =>

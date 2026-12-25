@@ -127,7 +127,7 @@ func (l *live) initializationFailure(p *proc, raw []byte) bool {
 
 func (l *live) initializeProc(p *proc) error {
 	p.initializeOnce.Do(func() {
-		_, p.initializeErr = l.control(context.Background(), p, initRequestID, l.initializeRequest())
+		_, p.initializeErr = l.control(context.Background(), p, initRequestID, l.initializeRequest(p.suggest))
 	})
 	return p.initializeErr
 }

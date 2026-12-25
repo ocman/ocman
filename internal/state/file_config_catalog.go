@@ -13,6 +13,7 @@ var fileSettingKeys = map[string]bool{
 	"platform.default":              true,
 	"session.default_agent":         true,
 	"session.archive_resurface":     true,
+	"session.prompt_suggestions":    true,
 	"judge_model":                   true,
 	AutoApproveDefaultSettingKey:    true,
 	"judge_endpoint":                true,

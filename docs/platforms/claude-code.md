@@ -114,6 +114,14 @@ fail visibly, and process shutdown allows stdin EOF, then SIGTERM, then SIGKILL.
   error instead of waiting. A command
   whose only output is its result text (for example `/cost`) shows that text as
   the reply.
+- **Suggested prompts.** Turn on **Settings → Conversation → Suggested prompts**
+  to have Claude guess your next message. The guess appears as placeholder text
+  in the empty composer once a turn has ended; press **Tab** or its **Tab** button
+  to put it in the box, where you can edit it before sending. It disappears when
+  the next turn starts and is never saved in the conversation. Claude does not
+  suggest something after every turn. The setting is off by default because
+  generating suggestions can add to your usage. It applies to one machine, and
+  an open session picks up a change with its next message.
 - **Slash-command discovery.** The menu combines the directory's CLI command
   catalog with commands reported by an already-running session. Opening `/`
   refreshes the list. Ocman's built-ins override matching platform names in

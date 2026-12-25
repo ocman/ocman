@@ -100,6 +100,9 @@ func (c *Client) initialize(ctx context.Context, version string) error {
 	if c.conn.callbacks.handlers.Elicitation != nil {
 		capabilities.Elicitation = &acp.ElicitationCapabilities{Form: &acp.ElicitationFormCapabilities{}}
 	}
+	if c.mcp.PromptSuggestions() {
+		capabilities.Session = &acp.ClientSessionCapabilities{PromptSuggestions: &acp.PromptSuggestionsCapabilities{}}
+	}
 	info, err := c.conn.Initialize(ctx, acp.InitializeRequest{
 		ProtocolVersion: acp.ProtocolVersionNumber,
 		ClientInfo:      &acp.Implementation{Name: "ocman", Version: version},

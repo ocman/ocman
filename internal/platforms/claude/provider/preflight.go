@@ -9,8 +9,12 @@ import (
 
 const preflightCallback = "ocman-preflight"
 
-func (l *live) initializeRequest() map[string]any {
+func (l *live) initializeRequest(suggest bool) map[string]any {
 	req := sdkInitializeRequest()
+	if suggest {
+		// Not a launch flag: a CLI without the option ignores the field.
+		req["promptSuggestions"] = true
+	}
 	hooks := scheduleHooks()
 	if l.nativeAuto {
 		hooks["PreToolUse"] = []any{map[string]any{

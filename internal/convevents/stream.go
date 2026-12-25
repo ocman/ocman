@@ -10,13 +10,15 @@ type Inflight struct {
 
 // LiveOverlay restates every live state on a cold or unresumed connect.
 type LiveOverlay struct {
-	Status         SessionStatusEvent `json:"status"`
-	Prompts        []Prompt           `json:"prompts"`
-	Judge          []PromptJudge      `json:"judge"`
-	Background     BackgroundChanged  `json:"background"`
-	Queue          *QueueChanged      `json:"queue,omitempty"`
-	Inflight       Inflight           `json:"inflight"`
-	LiveConnection bool               `json:"liveConnection"`
+	Status     SessionStatusEvent `json:"status"`
+	Prompts    []Prompt           `json:"prompts"`
+	Judge      []PromptJudge      `json:"judge"`
+	Background BackgroundChanged  `json:"background"`
+	Queue      *QueueChanged      `json:"queue,omitempty"`
+	Inflight   Inflight           `json:"inflight"`
+	// SuggestedPrompt is the text of the current prompt.suggested, if any.
+	SuggestedPrompt string `json:"suggestedPrompt,omitempty"`
+	LiveConnection  bool   `json:"liveConnection"`
 }
 
 type StreamHello struct {
