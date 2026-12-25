@@ -36,38 +36,47 @@ const path = "/api/settings/prompt-suggestions"
 
 func TestFailedSaveKeepsSavedAndPublishedInStep(t *testing.T) {
 	broken := errors.New("broken")
-	for _, tt := range []struct {
-		name                       string
-		getErr, setErr, publishErr error
-	}{{name: "read", getErr: broken}, {name: "save", setErr: broken}, {name: "publish", publishErr: broken}} {
-		t.Run(tt.name, func(t *testing.T) {
-			store := &fakeStore{value: "true", getErr: tt.getErr, setErr: tt.setErr}
-			published := true
-			m := NewModule(Deps{Store: store, Publish: func(enabled bool) error {
-				if tt.publishErr == nil {
-					published = enabled
+	for _, from := range []string{"true", "false"} {
+		for _, tt := range []struct {
+			name                       string
+			getErr, setErr, publishErr error
+		}{{name: "read", getErr: broken}, {name: "save", setErr: broken}, {name: "publish", publishErr: broken}} {
+			t.Run(from+" "+tt.name, func(t *testing.T) {
+				store := &fakeStore{value: from, getErr: tt.getErr, setErr: tt.setErr}
+				published := from == "true"
+				m := NewModule(Deps{Store: store, Publish: func(enabled bool) error {
+					if enabled && store.value != "true" {
+						t.Error("supervisors could read an opt-in that is not saved")
+					}
+					if tt.publishErr == nil {
+						published = enabled
+					}
+					return tt.publishErr
+				}})
+				body := `{"enabled":true}`
+				if from == "true" {
+					body = `{"enabled":false}`
 				}
-				return tt.publishErr
-			}})
-			if rec := moduletest.Do(moduletest.Mount(m), http.MethodPost, path, `{"enabled":false}`, ""); rec.Code != http.StatusInternalServerError {
-				t.Fatalf("status = %d", rec.Code)
-			}
-			if store.value != "true" || !published {
-				t.Fatalf("saved %s, published %v after a failed opt-out", store.value, published)
-			}
-		})
+				if rec := moduletest.Do(moduletest.Mount(m), http.MethodPost, path, body, ""); rec.Code != http.StatusInternalServerError {
+					t.Fatalf("status = %d", rec.Code)
+				}
+				if store.value != from || published != (from == "true") {
+					t.Fatalf("saved %s, published %v after a failed change from %s", store.value, published, from)
+				}
+			})
+		}
 	}
 }
 
 func TestFailedRestoreStillReportsTheSaveError(t *testing.T) {
 	calls := 0
-	m := NewModule(Deps{Store: &fakeStore{setErr: errors.New("broken")}, Publish: func(bool) error {
+	m := NewModule(Deps{Store: &fakeStore{value: "true", setErr: errors.New("broken")}, Publish: func(bool) error {
 		if calls++; calls > 1 {
 			return errors.New("still broken")
 		}
 		return nil
 	}})
-	if rec := moduletest.Do(moduletest.Mount(m), http.MethodPost, path, `{"enabled":true}`, ""); rec.Code != http.StatusInternalServerError || calls != 2 {
+	if rec := moduletest.Do(moduletest.Mount(m), http.MethodPost, path, `{"enabled":false}`, ""); rec.Code != http.StatusInternalServerError || calls != 2 {
 		t.Fatalf("status = %d after %d publications", rec.Code, calls)
 	}
 }

@@ -74,8 +74,9 @@ func (m *Module) saved(ctx context.Context) (bool, error) {
 	return value == "true", err
 }
 
-// set publishes before saving, so a value supervisors never got is not saved,
-// and takes the publication back when saving fails.
+// set never lets supervisors read an opt-in that is not saved: on is saved
+// first, off is published first. When the second step fails the first is
+// taken back.
 func (m *Module) set(ctx context.Context, enabled bool) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -83,12 +84,20 @@ func (m *Module) set(ctx context.Context, enabled bool) error {
 	if err != nil {
 		return err
 	}
-	if err := m.d.Publish(enabled); err != nil {
+	save := func(ctx context.Context, v bool) error {
+		return m.d.Store.SetSetting(ctx, promptsuggest.SettingKey, strconv.FormatBool(v))
+	}
+	publish := func(_ context.Context, v bool) error { return m.d.Publish(v) }
+	first, second := save, publish
+	if !enabled {
+		first, second = publish, save
+	}
+	if err := first(ctx, enabled); err != nil {
 		return err
 	}
-	if err := m.d.Store.SetSetting(ctx, promptsuggest.SettingKey, strconv.FormatBool(enabled)); err != nil {
-		if undo := m.d.Publish(previous); undo != nil {
-			log.WithError(undo).Error("restoring the published suggested prompts setting")
+	if err := second(ctx, enabled); err != nil {
+		if undo := first(context.WithoutCancel(ctx), previous); undo != nil {
+			log.WithError(undo).Error("restoring the suggested prompts setting after a failed save")
 		}
 		return err
 	}

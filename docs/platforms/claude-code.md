@@ -123,7 +123,8 @@ fail visibly, and process shutdown allows stdin EOF, then SIGTERM, then SIGKILL.
   generating suggestions can add to your usage. It applies to one machine, and
   an open Claude session picks up a change with its next message. A process kept
   alive by a background task may keep generating suggestions until that task ends,
-  but ocman stops showing them as soon as you turn the setting off.
+  but ocman accepts no new ones once you turn the setting off. A suggestion that
+  is already showing stays until the next turn starts.
 - **Slash-command discovery.** The menu combines the directory's CLI command
   catalog with commands reported by an already-running session. Opening `/`
   refreshes the list. Ocman's built-ins override matching platform names in

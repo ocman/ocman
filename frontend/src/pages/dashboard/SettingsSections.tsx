@@ -135,7 +135,7 @@ function PromptSuggestionsSetting() {
     const ctrl = new AbortController();
     api.getPromptSuggestions(ctrl.signal)
       .then((setting) => { if (!ctrl.signal.aborted) { setEnabled(setting.enabled); setFailed(false); } })
-      .catch(() => { if (!ctrl.signal.aborted) { setEnabled(null); setFailed(true); } });
+      .catch(() => { if (!ctrl.signal.aborted) setFailed(true); });
     return () => ctrl.abort();
   }, [attempt, revision, saving]);
   return (

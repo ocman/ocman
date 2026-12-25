@@ -75,3 +75,15 @@ it('follows a change made by another client, ignoring a read from before a local
   await waitFor(() => expect(toggle).toBeEnabled());
   expect(toggle).not.toBeChecked();
 });
+
+it('keeps the saved value when the refresh after a save fails', async () => {
+  render(<ConversationSection />);
+  const toggle = screen.getByRole('checkbox', { name: 'Suggested prompts' });
+  await waitFor(() => expect(toggle).toBeEnabled());
+  vi.spyOn(api, 'setPromptSuggestions').mockResolvedValue({ enabled: true });
+  vi.mocked(api.getPromptSuggestions).mockRejectedValue(new Error('offline'));
+  await userEvent.click(toggle);
+  expect(await screen.findByRole('button', { name: /retry/i })).toBeVisible();
+  expect(toggle).toBeChecked();
+  expect(toggle).toBeEnabled();
+});
