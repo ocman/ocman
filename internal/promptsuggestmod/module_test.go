@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/ocman/ocman/internal/module/moduletest"
 )
@@ -126,5 +127,32 @@ func TestSettingNeedsAStore(t *testing.T) {
 	rec := moduletest.Do(moduletest.Mount(NewModule(Deps{})), http.MethodGet, path, "", "")
 	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), "not available") {
 		t.Fatalf("status = %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+// A read during a save that rolls back must not report the value taken back.
+func TestReadWaitsForARollback(t *testing.T) {
+	entered, release := make(chan struct{}), make(chan struct{})
+	mux := moduletest.Mount(NewModule(Deps{Store: &fakeStore{}, Publish: func(bool) error {
+		close(entered)
+		<-release
+		return errors.New("broken")
+	}}))
+	var wg sync.WaitGroup
+	wg.Go(func() { moduletest.Do(mux, http.MethodPost, path, `{"enabled":true}`, "") })
+	<-entered
+	read := make(chan string, 1)
+	wg.Go(func() { read <- moduletest.Do(mux, http.MethodGet, path, "", "").Body.String() })
+	var body string
+	select {
+	case body = <-read: // answered mid-save
+		close(release)
+	case <-time.After(100 * time.Millisecond):
+		close(release)
+		body = <-read
+	}
+	wg.Wait()
+	if !strings.Contains(body, `"enabled":false`) {
+		t.Fatalf("read during a rolled back save = %s", body)
 	}
 }

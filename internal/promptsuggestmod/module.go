@@ -27,7 +27,8 @@ type Deps struct {
 
 type Module struct {
 	d Deps
-	// mu keeps the saved and published values in step across saves.
+	// mu keeps the saved and published values in step, and hides a save that
+	// can still be taken back.
 	mu sync.Mutex
 }
 
@@ -43,6 +44,9 @@ func (m *Module) Routes(r module.Router) {
 	httpx.SettingRoute[view]{
 		Name: "suggested prompts", Available: func() bool { return m.d.Store != nil },
 		Get: func(ctx context.Context) (any, error) {
+			// Wait for a running save: it can still be taken back.
+			m.mu.Lock()
+			defer m.mu.Unlock()
 			enabled, err := m.saved(ctx)
 			return view{Enabled: enabled}, err
 		},
