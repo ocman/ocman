@@ -84,9 +84,64 @@ describe('Routines', () => {
       expect(local.getByText('Worktree check')).toBeVisible();
       expect(local.getByText('Alias check')).toBeVisible();
       expect(local.queryByText('Remote check')).toBeNull();
-      expect(within(screen.getByRole('rowgroup', { name: 'src/repo · Build machine' })).getByText('Remote check')).toBeVisible();
+      const remote = within(screen.getByRole('rowgroup', { name: 'src/repo · Build machine' }));
+      expect(remote.getByText('Remote check')).toBeVisible();
+      expect(remote.getByText('build')).toBeVisible();
       expect(within(screen.getByRole('rowgroup', { name: 'No project' })).getByText('Manual check')).toBeVisible();
     });
+  });
+
+  it('shows the saved execution machine when a local routine is grouped under a remote project', async () => {
+    const remoteProject = { key: 'remote-main', directory: '/remote-main', remoteId: 'build', remoteName: 'Build machine' };
+    vi.mocked(api.projects).mockResolvedValue([{ ...remoteProject, projectKey: remoteProject.key }] as never);
+    vi.mocked(api.resolveProjectIdentities).mockResolvedValue([remoteProject]);
+    vi.mocked(api.routines.list).mockResolvedValue([{ ...routine, directory: '/local-checkout' }]);
+    renderWithQuery(<MemoryRouter><Routines /></MemoryRouter>);
+
+    const group = await screen.findByRole('rowgroup', { name: '/remote-main · Build machine' });
+    const row = within(group).getByRole('row', { name: 'View Morning check history' });
+    expect(within(row).getByText('Local')).toBeVisible();
+    await userEvent.click(within(row).getByRole('button', { name: 'Run' }));
+    expect(api.routines.run).toHaveBeenCalledWith(routine.id);
+  });
+
+  it.each(['catalog', 'resolution'] as const)('keeps routines visible and retries a failed project %s', async (failure) => {
+    const alias = { ...routine, id: 'retry-alias', name: 'Alias to regroup', directory: `/retry-alias-${failure}` };
+    const catalog = [{ directory: '/repo', projectKey: 'retry-project' }] as never;
+    const project = { directory: '/repo', key: 'retry-project' };
+    vi.mocked(api.routines.list).mockResolvedValue([routine, alias]);
+    vi.mocked(api.projects).mockResolvedValue(catalog);
+    vi.mocked(api.resolveProjectIdentities).mockResolvedValue([project]);
+    const failedLookup = failure === 'catalog' ? api.projects : api.resolveProjectIdentities;
+    vi.mocked(failedLookup).mockRejectedValueOnce(new APIError('Lookup unavailable', 404));
+    renderWithQuery(<MemoryRouter><Routines /></MemoryRouter>);
+
+    const warning = await screen.findByText('Project grouping is incomplete.');
+    expect(warning).toBeVisible();
+    expect(screen.getByRole('row', { name: 'View Alias to regroup history' })).toBeVisible();
+    await userEvent.click(screen.getByRole('button', { name: 'Retry project grouping' }));
+    await waitFor(() => {
+      expect(screen.queryByText('Project grouping is incomplete.')).toBeNull();
+      expect(within(screen.getByRole('rowgroup', { name: '/repo' })).getByText('Alias to regroup')).toBeVisible();
+    });
+    expect(api.routines.list).toHaveBeenCalledOnce();
+    expect(failedLookup).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps focus on a routine action when its checkout moves into the resolved project', async () => {
+    const alias = { ...routine, directory: '/focus-alias' };
+    vi.mocked(api.routines.list).mockResolvedValue([alias]);
+    let resolve!: (projects: Array<{ key: string; directory: string }>) => void;
+    vi.mocked(api.resolveProjectIdentities).mockImplementation(() => new Promise((done) => { resolve = done; }));
+    renderWithQuery(<MemoryRouter><Routines /></MemoryRouter>);
+
+    const row = await screen.findByRole('row', { name: 'View Morning check history' });
+    await waitFor(() => expect(resolve).toBeDefined());
+    within(row).getByRole('button', { name: 'Run' }).focus();
+    await act(async () => resolve([{ key: 'focus-project', directory: '/repo' }]));
+
+    const group = await screen.findByRole('rowgroup', { name: '/repo' });
+    expect(within(group).getByRole('button', { name: 'Run' })).toHaveFocus();
   });
 
   it('shows routines while project and inbox requests are still pending', async () => {
@@ -204,6 +259,7 @@ describe('Routines', () => {
     vi.clearAllMocks();
     vi.mocked(api.routines.stats).mockResolvedValue({ totalRuns: 60, states: { success: 60 }, averageDurationMs: 1000, totalCost: 1, totalEstCost: 2, costSessions: 1, missingSessions: 0 });
     vi.mocked(api.projects).mockResolvedValue([{ directory: '/repo', archived: false } as never]);
+    vi.mocked(api.resolveProjectIdentities).mockResolvedValue([]);
     vi.mocked(api.sessions).mockResolvedValue([{ id: 'catalog', title: 'Catalog source', directory: '/repo', remoteId: 'local', archived: false } as never]);
     vi.mocked(api.agents).mockResolvedValue([{ name: 'build' }, { name: 'plan' }]);
     vi.mocked(api.sessionModels).mockResolvedValue({ hasProviders: true, models: [{ provider: 'openai', model: 'gpt-5.4' }, { provider: 'anthropic', model: 'claude-sonnet-4' }] });

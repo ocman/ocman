@@ -5,9 +5,15 @@ import { checkoutKey, projectIdentityIndex } from './projectIdentity';
 import { projectRootForDirectory } from './worktrees';
 import { queryClient } from './queryClient';
 
+type ProjectCheckout = Pick<Project, 'directory' | 'remoteId' | 'remoteName' | 'platform' | 'projectKey'>;
+
 type Checkout = { directory: string; remoteId?: string };
 
-export function useProjectIdentityIndex(projects: Array<Pick<Project, 'directory' | 'remoteId' | 'remoteName' | 'platform' | 'projectKey'>>, checkouts: Checkout[], enabled = true) {
+export function useProjectIdentityIndex(projects: ProjectCheckout[], checkouts: Checkout[], enabled = true) {
+  return useProjectIdentityLookup(projects, checkouts, enabled).identity;
+}
+
+export function useProjectIdentityLookup(projects: ProjectCheckout[], checkouts: Checkout[], enabled = true) {
   const missing = useMemo(() => {
     const known = new Set(projects.map((project) => checkoutKey(project.directory, project.remoteId)));
     return [...new Map(checkouts.filter((checkout) => checkout.directory).map((checkout) => {
@@ -22,5 +28,6 @@ export function useProjectIdentityIndex(projects: Array<Pick<Project, 'directory
     enabled: enabled && missing.length > 0,
     staleTime: 30_000,
   }, queryClient);
-  return useMemo(() => projectIdentityIndex(projects, (resolved.data ?? []).map((project, index) => ({ checkout: missing[index], project }))), [projects, resolved.data, missing]);
+  const identity = useMemo(() => projectIdentityIndex(projects, (resolved.data ?? []).map((project, index) => ({ checkout: missing[index], project }))), [projects, resolved.data, missing]);
+  return { identity, isError: resolved.isError, isFetching: resolved.isFetching, refetch: resolved.refetch };
 }
