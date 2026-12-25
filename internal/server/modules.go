@@ -63,7 +63,7 @@ func (s *Server) modules() []module.Module {
 	if m := s.asidesModule(); m != nil {
 		mods = append(mods, m)
 	}
-	mods = append(mods, s.usageCollectionModule(), &otelsettings.Module{Store: s.stateDB})
+	mods = append(mods, s.usageCollectionModule(), &otelsettings.Module{Store: s.stateDB}, s.promptSuggestionsModule())
 	mods = append(mods, s.sidebarModules()...)
 	mods = append(mods, s.sessionUpdatesModule())
 	if s.historyIngest != nil {

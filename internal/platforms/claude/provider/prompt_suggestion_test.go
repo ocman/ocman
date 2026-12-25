@@ -3,7 +3,6 @@ package claudeprovider
 import (
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -19,12 +18,16 @@ func (h *liveHarness) snapshotBody(id string) string {
 
 // The CLI sends the suggestion after the result and idle state (2.1.358).
 func TestPromptSuggestionFollowsTurnAndEndsWithTheNext(t *testing.T) {
+	path := promptsuggest.Path(t.TempDir())
+	if err := promptsuggest.Write(path, true); err != nil {
+		t.Fatal(err)
+	}
 	h := startLive(t, writeFixture(t, `{"direction":"stdin","message":{"type":"user"}}
 {"direction":"stdout","message":{"type":"result","subtype":"success","result":"done"}}
 {"direction":"stdout","message":{"type":"prompt_suggestion","suggestion":" "}}
 {"direction":"stdout","message":{"type":"prompt_suggestion","suggestion":" write the tests "}}
 {"direction":"stdin","message":{"type":"user"}}
-`), nil)
+`), func(o *Options) { o.PromptSuggestionsPath = path })
 	id := h.create(t)
 	h.send(t, id, "hi")
 	waitFor(t, "suggestion", func() bool { return strings.Contains(h.snapshotBody(id), `"text":"write the tests"`) })
@@ -56,10 +59,10 @@ func TestPromptSuggestionsAreRequestedOnlyWhenEnabled(t *testing.T) {
 }
 
 func TestChangedSuggestionSettingRestartsIdleChild(t *testing.T) {
-	data := t.TempDir()
+	path := promptsuggest.Path(t.TempDir())
 	h := startLive(t, writeFixture(t, `{"direction":"stdin","message":{"type":"user"}}
 {"direction":"stdout","message":{"type":"result","subtype":"success","result":"done"}}
-`), func(o *Options) { o.MCPTokenPath = filepath.Join(data, "mcp-token") })
+`), func(o *Options) { o.PromptSuggestionsPath = path })
 	id := h.create(t)
 	child := func() (seq uint64, suggest bool) {
 		h.live.mu.Lock()
@@ -74,9 +77,40 @@ func TestChangedSuggestionSettingRestartsIdleChild(t *testing.T) {
 	if seq, suggest := child(); seq != 1 || suggest {
 		t.Fatalf("first child = %d, suggest %v", seq, suggest)
 	}
-	if err := promptsuggest.Write(data, true); err != nil {
+	if err := promptsuggest.Write(path, true); err != nil {
 		t.Fatal(err)
 	}
 	h.send(t, id, "again")
 	waitFor(t, "a child that suggests", func() bool { seq, suggest := child(); return seq == 2 && suggest })
+}
+
+// A background task pins the child, so it outlives an opt-out.
+func TestPromptSuggestionIsDroppedAfterOptOut(t *testing.T) {
+	path := promptsuggest.Path(t.TempDir())
+	h := startLive(t, writeFixture(t, `{"direction":"stdin","message":{"type":"user"}}
+{"direction":"stdout","message":{"type":"result","subtype":"success","result":"done"}}
+`), func(o *Options) { o.PromptSuggestionsPath = path })
+	set := func(enabled bool) {
+		t.Helper()
+		if err := promptsuggest.Write(path, enabled); err != nil {
+			t.Fatal(err)
+		}
+	}
+	set(true)
+	id := h.create(t)
+	h.send(t, id, "hi")
+	waitFor(t, "first turn", func() bool { _, _, n := h.events.get(id); return n == 1 })
+	h.live.mu.Lock()
+	p := h.live.procs[id]
+	h.live.mu.Unlock()
+	set(false)
+	h.live.suggestPrompt(p, []byte(`{"suggestion":"after opt-out"}`))
+	if body := h.snapshotBody(id); strings.Contains(body, "after opt-out") {
+		t.Fatalf("suggestion published after opt-out: %s", body)
+	}
+	set(true)
+	h.live.suggestPrompt(p, []byte(`{"suggestion":"opted in"}`))
+	if body := h.snapshotBody(id); !strings.Contains(body, "opted in") {
+		t.Fatalf("suggestion missing while opted in: %s", body)
+	}
 }

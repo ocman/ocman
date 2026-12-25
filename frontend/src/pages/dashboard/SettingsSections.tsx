@@ -5,6 +5,7 @@
  * a thin nav + layout shell.
  */
 import { useState, useEffect } from 'react';
+import { useSettingsRevision } from '../../lib/projectSettingsCache';
 import { InlineAlert } from '../../components/InlineAlert';
 import { SettingRow, SettingToggle, SettingNumber, SettingSelect } from '../../components/SettingRow';
 import { useSettingSave } from '../../lib/useSaveStatus';
@@ -125,18 +126,23 @@ function PromptSuggestionsSetting() {
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const save = useSettingSave();
+  const saving = save.state === 'saving';
+  const revision = useSettingsRevision();
+  // Another client can change this while Settings is open. A read started
+  // before a save is dropped, and the save's end starts a new one.
   useEffect(() => {
+    if (saving) return;
     const ctrl = new AbortController();
     api.getPromptSuggestions(ctrl.signal)
-      .then((setting) => { setEnabled(setting.enabled); setFailed(false); })
-      .catch(() => { if (!ctrl.signal.aborted) setFailed(true); });
+      .then((setting) => { if (!ctrl.signal.aborted) { setEnabled(setting.enabled); setFailed(false); } })
+      .catch(() => { if (!ctrl.signal.aborted) { setEnabled(null); setFailed(true); } });
     return () => ctrl.abort();
-  }, [attempt]);
+  }, [attempt, revision, saving]);
   return (
     <SettingRow setting="prompt-suggestions">
       {failed && <InlineAlert onRetry={() => setAttempt((n) => n + 1)}>Could not load this setting.</InlineAlert>}
       <SettingToggle ariaLabel="Suggested prompts" checked={enabled === true}
-        disabled={enabled === null || save.state === 'saving'} save={save}
+        disabled={enabled === null || saving} save={save}
         onSave={async (next) => setEnabled((await api.setPromptSuggestions(next)).enabled)} />
     </SettingRow>
   );

@@ -1,7 +1,6 @@
 package codexprovider
 
 import (
-	"path/filepath"
 	"testing"
 
 	acp "github.com/coder/acp-go-sdk"
@@ -13,8 +12,8 @@ import (
 func TestPromptSuggestionsAreForwardedOnlyWhenEnabled(t *testing.T) {
 	h, _ := acpHarness(t)
 	createACP(t, h)
-	dir := t.TempDir()
-	h.b.opts.MCP.MCPTokenFile = filepath.Join(dir, "mcp-token")
+	path := promptsuggest.Path(t.TempDir())
+	h.b.opts.MCP.PromptSuggestionsFile = path
 	suggest := func(text string) {
 		t.Helper()
 		if err := h.b.acp.update(t.Context(), acp.SessionNotification{SessionId: "thr", Update: acp.SessionUpdate{
@@ -24,7 +23,7 @@ func TestPromptSuggestionsAreForwardedOnlyWhenEnabled(t *testing.T) {
 		}
 	}
 	suggest("while off")
-	if err := promptsuggest.Write(dir, true); err != nil {
+	if err := promptsuggest.Write(path, true); err != nil {
 		t.Fatal(err)
 	}
 	suggest("run the tests")

@@ -6,18 +6,20 @@ import (
 
 	log "github.com/sirupsen/logrus"
 
+	"github.com/ocman/ocman/internal/promptsuggest"
 	"github.com/ocman/ocman/internal/providerprotocol"
 )
 
 // suggestPrompt publishes the CLI's predicted next prompt. It arrives after
-// the turn's idle edge, so a turn accepted meanwhile makes it stale.
+// the turn's idle edge, so a turn accepted meanwhile makes it stale. A child
+// kept alive by a task can still suggest after the owner opted out.
 func (l *live) suggestPrompt(p *proc, raw []byte) {
 	var m struct {
 		Suggestion string `json:"suggestion"`
 	}
 	_ = json.Unmarshal(raw, &m)
 	text := strings.TrimSpace(m.Suggestion)
-	if text == "" || len(text) > providerprotocol.MaxPromptSuggestionBytes {
+	if text == "" || len(text) > providerprotocol.MaxPromptSuggestionBytes || !promptsuggest.Enabled(l.opts.PromptSuggestionsPath) {
 		return
 	}
 	_, err := l.sup.PublishIf(func() bool {

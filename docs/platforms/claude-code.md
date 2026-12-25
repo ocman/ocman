@@ -121,7 +121,9 @@ fail visibly, and process shutdown allows stdin EOF, then SIGTERM, then SIGKILL.
   the next turn starts and is never saved in the conversation. Claude does not
   suggest something after every turn. The setting is off by default because
   generating suggestions can add to your usage. It applies to one machine, and
-  an open session picks up a change with its next message.
+  an open Claude session picks up a change with its next message. A process kept
+  alive by a background task may keep generating suggestions until that task ends,
+  but ocman stops showing them as soon as you turn the setting off.
 - **Slash-command discovery.** The menu combines the directory's CLI command
   catalog with commands reported by an already-running session. Opening `/`
   refreshes the list. Ocman's built-ins override matching platform names in

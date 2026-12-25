@@ -135,7 +135,8 @@ func (b *backend) update(s *session, p acp.SessionNotification) error {
 		return acpexec.PublishUsage(string(p.SessionId), usage, b.sup.Publish)
 	}
 	if suggestions := p.Update.PromptSuggestionsUpdate; suggestions != nil && match && b.opts.MCP.PromptSuggestions() {
-		return acpexec.PublishPromptSuggestion(string(p.SessionId), suggestions, b.sup.Publish)
+		acpexec.PublishPromptSuggestion(string(p.SessionId), suggestions, b.sup.Publish)
+		return nil
 	}
 	if t == nil || !match {
 		return nil

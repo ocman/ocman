@@ -37,6 +37,7 @@ import (
 	"github.com/ocman/ocman/internal/pluginsmod"
 	"github.com/ocman/ocman/internal/projectforge"
 	"github.com/ocman/ocman/internal/projectsmod"
+	"github.com/ocman/ocman/internal/promptsuggestmod"
 	"github.com/ocman/ocman/internal/prworkflow"
 	"github.com/ocman/ocman/internal/queuemod"
 	"github.com/ocman/ocman/internal/remote"
@@ -201,14 +202,15 @@ type Server struct {
 	// newLocalHost. Defaults to the native tmux runtime; tests override it
 	// (before the host router is built) with a fake so session-mode
 	// handlers don't spawn (and leak) real tmux sessions in temp dirs.
-	runtime            ocruntime.Runtime
-	openCodeAuth       ocapi.Auth
-	logPath            string // resolved log file; "" when stderr only
-	version            string // build version (main.version), reported by /api/stats
-	startupIssues      []StartupIssue
-	factoryMod         lazy[*factorymod.Module]
-	analyticsMod       lazy[*analytics.Module]
-	usageCollectionMod lazy[*usagecollection.Module]
+	runtime              ocruntime.Runtime
+	openCodeAuth         ocapi.Auth
+	logPath              string // resolved log file; "" when stderr only
+	version              string // build version (main.version), reported by /api/stats
+	startupIssues        []StartupIssue
+	factoryMod           lazy[*factorymod.Module]
+	analyticsMod         lazy[*analytics.Module]
+	usageCollectionMod   lazy[*usagecollection.Module]
+	promptSuggestionsMod lazy[*promptsuggestmod.Module]
 
 	projectForgeMod     lazy[*projectforge.Module]
 	projectsMod         lazy[*projectsmod.Module]

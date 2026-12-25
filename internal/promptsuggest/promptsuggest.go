@@ -17,18 +17,20 @@ const SettingKey = "session.prompt_suggestions"
 
 const fileName = "prompt-suggestions"
 
-// Write publishes the setting to the supervisors sharing dataDir.
-func Write(dataDir string, enabled bool) error {
-	return mcpauth.WritePrivateFile(filepath.Join(dataDir, fileName), []byte(strconv.FormatBool(enabled)))
+// Path is where the owner's data directory holds the published setting.
+func Path(dataDir string) string { return filepath.Join(dataDir, fileName) }
+
+// Write publishes the setting to the supervisors that were given path.
+func Write(path string, enabled bool) error {
+	return mcpauth.WritePrivateFile(path, []byte(strconv.FormatBool(enabled)))
 }
 
-// Enabled reads the published setting for the data directory that holds
-// tokenFile, the path every supervisor already receives. Anything unreadable
+// Enabled reads the published setting. An empty path or anything unreadable
 // means off.
-func Enabled(tokenFile string) bool {
-	if tokenFile == "" {
+func Enabled(path string) bool {
+	if path == "" {
 		return false
 	}
-	data, err := os.ReadFile(filepath.Join(filepath.Dir(tokenFile), fileName))
+	data, err := os.ReadFile(path)
 	return err == nil && string(data) == "true"
 }

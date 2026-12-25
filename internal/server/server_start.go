@@ -96,7 +96,6 @@ func (s *Server) StartOnListener(ctx context.Context, ln net.Listener) error {
 	// The MCP endpoint also gets its own loopback-only listener so local
 	// MCP clients work without a cookie, without exposing the tools
 	// through a reverse proxy on the main port.
-	s.syncPromptSuggestions(s.lifetime())
 	stopMCP := s.startMCPListener()
 	// Repair the OpenCode entry only now that the listener has settled its
 	// address and auth mode, before tool-bound sessions check effective config.

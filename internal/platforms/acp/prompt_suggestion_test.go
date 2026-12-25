@@ -3,7 +3,8 @@ package acpexec
 import (
 	"context"
 	"encoding/json"
-	"path/filepath"
+	"errors"
+	"flag"
 	"strings"
 	"testing"
 
@@ -14,15 +15,15 @@ import (
 )
 
 func TestPromptSuggestionsCapabilityFollowsSetting(t *testing.T) {
-	dir := t.TempDir()
-	if err := promptsuggest.Write(dir, true); err != nil {
+	path := promptsuggest.Path(t.TempDir())
+	if err := promptsuggest.Write(path, true); err != nil {
 		t.Fatal(err)
 	}
 	// The fake agent rejects the handshake unless the capability matches its mode.
 	for _, mode := range []string{"suggestions", "normal"} {
 		opts := testOptions(t, mode)
 		if mode == "suggestions" {
-			opts.MCP.MCPTokenFile = filepath.Join(dir, "mcp-token")
+			opts.MCP.PromptSuggestionsFile = path
 		}
 		c, err := Start(testContext(t), opts, Handlers{Update: func(context.Context, acp.SessionNotification) error { return nil }})
 		if err != nil {
@@ -44,12 +45,13 @@ func TestPublishPromptSuggestion(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			var got []providerprotocol.PromptSuggestion
 			w := &wire{callbacks: callbacks{handlers: Handlers{Update: func(_ context.Context, p acp.SessionNotification) error {
-				return PublishPromptSuggestion(string(p.SessionId), p.Update.PromptSuggestionsUpdate, func(e providerprotocol.Event, _ func()) error {
+				PublishPromptSuggestion(string(p.SessionId), p.Update.PromptSuggestionsUpdate, func(e providerprotocol.Event, _ func()) error {
 					var s providerprotocol.PromptSuggestion
 					err := json.Unmarshal(e.Properties, &s)
 					got = append(got, s)
 					return err
 				})
+				return nil
 			}}}}
 			raw := `{"sessionId":"thread","update":{"sessionUpdate":"prompt_suggestions_update","suggestions":[` + tt.list + `]}}`
 			if _, err := w.handle(t.Context(), acp.ClientMethodSessionUpdate, json.RawMessage(raw)); err != nil {
@@ -60,7 +62,25 @@ func TestPublishPromptSuggestion(t *testing.T) {
 			}
 		})
 	}
-	if err := PublishPromptSuggestion("", &acp.SessionPromptSuggestionsUpdate{}, nil); err != nil {
+	PublishPromptSuggestion("", &acp.SessionPromptSuggestionsUpdate{}, nil)
+	// A hint that cannot be saved must not fail the session's prompt.
+	PublishPromptSuggestion("thread", &acp.SessionPromptSuggestionsUpdate{}, func(providerprotocol.Event, func()) error { return errors.New("disk full") })
+}
+
+func TestSuggestionSettingReachesSupervisorsWithoutMCP(t *testing.T) {
+	dir := t.TempDir()
+	if err := promptsuggest.Write(promptsuggest.Path(dir), true); err != nil {
 		t.Fatal(err)
+	}
+	for _, addr := range []string{"", "127.0.0.1:42"} {
+		var m MCPConfig
+		fs := flag.NewFlagSet("", flag.ContinueOnError)
+		m.BindFlags(fs, "codex")
+		if err := fs.Parse(OwnerArgs(addr, dir)); err != nil {
+			t.Fatal(err)
+		}
+		if !m.PromptSuggestions() || m.MCPAddr != addr || (m.MCPTokenFile == "") != (addr == "") {
+			t.Fatalf("addr %q: %+v", addr, m)
+		}
 	}
 }

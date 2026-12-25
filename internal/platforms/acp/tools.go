@@ -8,6 +8,7 @@ import (
 	acp "github.com/coder/acp-go-sdk"
 	"github.com/ocman/ocman/internal/mcpauth"
 	"github.com/ocman/ocman/internal/platforms"
+	"github.com/ocman/ocman/internal/promptsuggest"
 )
 
 // MCPConfig is passed only to managed execution clients. History readers
@@ -16,19 +17,26 @@ type MCPConfig struct {
 	Platform     string
 	MCPAddr      string
 	MCPTokenFile string
+	// PromptSuggestionsFile is the owner's published suggested-prompts setting.
+	// It does not depend on the MCP listener. Empty means off.
+	PromptSuggestionsFile string
 }
 
-func MCPArgs(addr, dataDir string) []string {
+// OwnerArgs are the supervisor flags BindFlags reads. The MCP flags are left
+// out while the owner has no MCP listener.
+func OwnerArgs(addr, dataDir string) []string {
+	args := []string{"--prompt-suggestions-file", promptsuggest.Path(dataDir)}
 	if addr == "" {
-		return nil
+		return args
 	}
-	return []string{"--mcp-addr", addr, "--mcp-token-file", mcpauth.TokenPath(dataDir)}
+	return append(args, "--mcp-addr", addr, "--mcp-token-file", mcpauth.TokenPath(dataDir))
 }
 
 func (m *MCPConfig) BindFlags(fs *flag.FlagSet, platform string) {
 	m.Platform = platform
 	fs.StringVar(&m.MCPAddr, "mcp-addr", "", "bound Ocman MCP listener address")
 	fs.StringVar(&m.MCPTokenFile, "mcp-token-file", "", "file holding the MCP listener's bearer token")
+	fs.StringVar(&m.PromptSuggestionsFile, "prompt-suggestions-file", "", "file holding the owner's suggested prompts setting")
 }
 
 func (m MCPConfig) Servers(id string) []acp.McpServer {

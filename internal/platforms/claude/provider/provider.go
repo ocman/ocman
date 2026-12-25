@@ -14,6 +14,7 @@ import (
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/mcpauth"
 	"github.com/ocman/ocman/internal/platforms"
+	"github.com/ocman/ocman/internal/promptsuggest"
 	"github.com/ocman/ocman/internal/providerprotocol"
 	"github.com/ocman/ocman/internal/providersupervisor"
 )
@@ -43,6 +44,9 @@ type Options struct {
 	// MCPTokenPath holds the MCP listener's bearer token (mcpauth); each
 	// child gets it through a private --mcp-config file. Empty sends none.
 	MCPTokenPath string
+	// PromptSuggestionsPath is the owner's published suggested-prompts setting
+	// (promptsuggest). Empty means off.
+	PromptSuggestionsPath string
 	// ConfigEnv is the CLAUDE_CONFIG_DIR claude children get, carried
 	// explicitly from the dashboard (an empty value unsets it); nil inherits
 	// this process's environment.
@@ -71,7 +75,7 @@ const (
 func DefaultOptions(dataDir string) Options {
 	config := ConfigDir(os.Getenv("CLAUDE_CONFIG_DIR"))
 	return Options{IndexPath: filepath.Join(dataDir, "claude-index.db"), ConfigDir: config, CLI: "claude", Sweep: indexRecoveryInterval,
-		StatePath: filepath.Join(dataDir, "claude-sessions.json"), UsagePath: filepath.Join(dataDir, "claude-usage.json"), LaunchPath: filepath.Join(dataDir, "claude-launch.json"), MCPTokenPath: mcpauth.TokenPath(dataDir), MaxProcs: DefaultMaxProcs, IdleTimeout: DefaultIdleTimeout,
+		StatePath: filepath.Join(dataDir, "claude-sessions.json"), UsagePath: filepath.Join(dataDir, "claude-usage.json"), LaunchPath: filepath.Join(dataDir, "claude-launch.json"), MCPTokenPath: mcpauth.TokenPath(dataDir), PromptSuggestionsPath: promptsuggest.Path(dataDir), MaxProcs: DefaultMaxProcs, IdleTimeout: DefaultIdleTimeout,
 		SlotDir: filepath.Join(dataDir, "claude-slots")}
 }
 

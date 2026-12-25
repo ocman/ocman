@@ -4,19 +4,22 @@ import (
 	"strings"
 
 	acp "github.com/coder/acp-go-sdk"
+	log "github.com/sirupsen/logrus"
+
 	"github.com/ocman/ocman/internal/promptsuggest"
 	"github.com/ocman/ocman/internal/providerprotocol"
 )
 
 // PromptSuggestions reports whether the owner asked for suggested prompts.
-func (m MCPConfig) PromptSuggestions() bool { return promptsuggest.Enabled(m.MCPTokenFile) }
+func (m MCPConfig) PromptSuggestions() bool { return promptsuggest.Enabled(m.PromptSuggestionsFile) }
 
 // PublishPromptSuggestion publishes the agent's most likely suggestion that is
 // plain text, the only content the composer can prefill. No such suggestion
-// withdraws the current one, as an empty ACP list does.
-func PublishPromptSuggestion(id string, update *acp.SessionPromptSuggestionsUpdate, publish func(providerprotocol.Event, func()) error) error {
+// withdraws the current one, as an empty ACP list does. A failed publish is only
+// logged: returning it would fail the session's prompt over a hint.
+func PublishPromptSuggestion(id string, update *acp.SessionPromptSuggestionsUpdate, publish func(providerprotocol.Event, func()) error) {
 	if id == "" {
-		return nil
+		return
 	}
 	text := ""
 	for _, s := range update.Suggestions {
@@ -24,7 +27,9 @@ func PublishPromptSuggestion(id string, update *acp.SessionPromptSuggestionsUpda
 			break
 		}
 	}
-	return publish(providerprotocol.PromptSuggestion{SessionID: id, Text: text}.Event(), nil)
+	if err := publish(providerprotocol.PromptSuggestion{SessionID: id, Text: text}.Event(), nil); err != nil {
+		log.WithError(err).WithField("sessionID", id).Warn("acp: publishing a suggested prompt")
+	}
 }
 
 func suggestionText(blocks []acp.ContentBlock) string {

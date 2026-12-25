@@ -3,7 +3,6 @@ package backend
 import (
 	"encoding/json"
 	"net/http"
-	"path/filepath"
 	"testing"
 
 	acp "github.com/coder/acp-go-sdk"
@@ -14,8 +13,8 @@ import (
 
 func TestPromptSuggestionsAreForwardedOnlyForOwnSessionWhenEnabled(t *testing.T) {
 	b, s := testInteractionTurn(t)
-	dir := t.TempDir()
-	b.opts.MCP.MCPTokenFile = filepath.Join(dir, "mcp-token")
+	path := promptsuggest.Path(t.TempDir())
+	b.opts.MCP.PromptSuggestionsFile = path
 	suggest := func(session, text string) string {
 		t.Helper()
 		if err := b.update(s, acp.SessionNotification{SessionId: acp.SessionId(session), Update: acp.SessionUpdate{
@@ -40,7 +39,7 @@ func TestPromptSuggestionsAreForwardedOnlyForOwnSessionWhenEnabled(t *testing.T)
 	if got := suggest(fakeID, "while off"); got != "" {
 		t.Fatalf("forwarded while off: %q", got)
 	}
-	if err := promptsuggest.Write(dir, true); err != nil {
+	if err := promptsuggest.Write(path, true); err != nil {
 		t.Fatal(err)
 	}
 	if got := suggest(foreignID, "foreign"); got != "" {

@@ -264,6 +264,29 @@ flowchart LR
   mountpoint, history updates for Antigravity fail as unavailable instead of
   marking its conversations deleted.
 
+## Suggested prompts
+
+```mermaid
+flowchart LR
+    Settings[Settings page] -->|save opt-in| Module[promptsuggestmod]
+    Module -->|1. publish| File[prompt-suggestions file<br/>in the owner data directory]
+    Module -->|2. save| DB[(state.db)]
+    File -->|read on launch and<br/>before publishing| Supervisor[Provider supervisor]
+    Supervisor <-->|ask for and receive<br/>suggestions| Agent[Claude, Codex or<br/>Antigravity agent]
+    Supervisor -->|latest suggestion,<br/>live only| Hub[Conversation stream]
+    Hub -->|prompt.suggested or<br/>stream.hello overlay| Composer[Empty composer]
+```
+
+- Supervisors outlive the dashboard and never open `state.db`, so the owner
+  publishes the opt-in to a file whose path is a launch argument for Codex and
+  Antigravity. It does not depend on the MCP listener.
+- Saves are serialized. The file is written first and restored when saving to
+  `state.db` fails; startup publishes the saved value again.
+- Supervisors check the opt-in again before publishing, so an agent that was
+  asked for suggestions earlier shows none after an opt-out.
+- A suggestion never enters canonical history. The supervisor and the stream
+  drop it when the next turn starts.
+
 ## Owner API and browser
 
 `/api/platform-connections?remoteId=<owner>` resolves an explicit owner. Localhost

@@ -30,7 +30,7 @@ import (
 // with another CLI or an older backend is drained and replaced.
 // mcp-token/v1: supervisors from before the MCP bearer token drain and are
 // replaced, so no session keeps connecting without it.
-const supervisorIdentity = "codex-supervisor/acp-v1-subagents/mcp-token-v1/command-catalog-v1/project-layers-v1/native-work-v1"
+const supervisorIdentity = "codex-supervisor/acp-v1-subagents/mcp-token-v1/command-catalog-v1/project-layers-v1/native-work-v1/prompt-suggestions-v1"
 
 // Config is what New needs from the application.
 type Config struct {
@@ -108,7 +108,7 @@ func newPlatform(ctx context.Context, cfg Config, l launcher) (*Platform, error)
 			args = append(args, "--connection-account")
 		}
 		addr, _ := p.mcpAddr.Load().(string)
-		return append(args, acpexec.MCPArgs(addr, cfg.DataDir)...)
+		return append(args, acpexec.OwnerArgs(addr, cfg.DataDir)...)
 	}
 	runtime.Identity = func() string {
 		addr, _ := p.mcpAddr.Load().(string)

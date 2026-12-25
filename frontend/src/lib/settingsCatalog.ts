@@ -52,7 +52,7 @@ export const SETTINGS = {
   },
   'prompt-suggestions': {
     group: 'sessions', title: 'Suggested prompts',
-    description: 'Show the next prompt the agent predicts in the empty message box, when its platform supports it. Off by default, because generating suggestions can add platform usage. Applies to sessions on this machine from their next message.',
+    description: 'Show the next prompt the agent predicts in the empty message box, when its platform supports it. Off by default, because generating suggestions can add platform usage. Applies to this machine. Agents that are already running may need to restart before they suggest anything.',
     example: 'After a change, see “run the tests” in the message box. Press Tab to use it, then edit or send it.',
     keywords: 'autocomplete ghost text predict next message suggestion tab composer',
   },

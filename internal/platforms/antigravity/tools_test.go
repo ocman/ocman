@@ -3,11 +3,13 @@ package antigravity
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/ocman/ocman/internal/mcpauth"
+	"github.com/ocman/ocman/internal/promptsuggest"
 	"github.com/ocman/ocman/internal/state"
 )
 
@@ -99,9 +101,13 @@ func TestManagedTools(t *testing.T) {
 	}
 	rt := p.runtime.manager.Runtime
 	before := rt.Identity()
+	// The setting reaches the supervisor without an MCP listener.
+	if args := rt.Args(); !slices.Contains(args, "--prompt-suggestions-file") || slices.Contains(args, "--mcp-addr") {
+		t.Fatalf("launch without MCP: %q", args)
+	}
 	sink.SetMCPAddr("127.0.0.1:42")
 	args := strings.Join(rt.Args(), " ")
-	if before == rt.Identity() || !strings.Contains(args, "--mcp-addr 127.0.0.1:42 --mcp-token-file "+mcpauth.TokenPath(filepath.Dir(p.runtime.stateDir))) {
+	if before == rt.Identity() || !strings.Contains(args, "--prompt-suggestions-file "+promptsuggest.Path(filepath.Dir(p.runtime.stateDir))+" --mcp-addr 127.0.0.1:42 --mcp-token-file "+mcpauth.TokenPath(filepath.Dir(p.runtime.stateDir))) {
 		t.Fatalf("unexpected launch: %s", args)
 	}
 }

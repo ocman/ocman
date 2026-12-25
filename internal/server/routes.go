@@ -67,7 +67,6 @@ func (s *Server) routes() (*http.ServeMux, error) {
 	// backend. The judge settings belong to the auto-approve module.
 	s.defaultAgentSetting().Mount(setting, "/api/settings/default-agent")
 	s.betaFeaturesSetting().Mount(setting, "/api/settings/beta-features")
-	s.promptSuggestionsSetting().Mount(setting, "/api/settings/prompt-suggestions")
 	// Toggle for worktree sessions inheriting the parent's always-allow
 	// permissions at split time (issue #101; on by default).
 	s.archiveResurfaceSetting().Mount(setting, "/api/settings/archive-resurface")

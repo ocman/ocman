@@ -160,7 +160,7 @@ func (l *live) acquire(ctx context.Context, id, model, effort, input string, w *
 			// Model changes use set_model. Effort is launch-only, and a rebound
 			// MCP listener or a changed suggestions setting also restarts only
 			// an idle child.
-			if p.busy || len(p.tasks) > 0 || (effort == p.effort && p.mcp == l.opts.mcpConfig() && p.suggest == promptsuggest.Enabled(l.opts.MCPTokenPath)) {
+			if p.busy || len(p.tasks) > 0 || (effort == p.effort && p.mcp == l.opts.mcpConfig() && p.suggest == promptsuggest.Enabled(l.opts.PromptSuggestionsPath)) {
 				if p.busy {
 					p.pending[input] = true
 				}
@@ -223,7 +223,7 @@ func (l *live) spawnLocked(id, model, effort string) (*proc, error) {
 	cmd.Dir = o.Directory
 	cmd.Env = l.opts.sessionEnv(o.Directory)
 	cmd.Env = append(cmd.Env, "OCMAN_MANAGED=1")
-	p := &proc{id: id, model: model, effort: effort, mcp: mcp, suggest: promptsuggest.Enabled(l.opts.MCPTokenPath), cmd: cmd, busy: true, pending: map[string]bool{}, conv: &Converter{SessionID: id},
+	p := &proc{id: id, model: model, effort: effort, mcp: mcp, suggest: promptsuggest.Enabled(l.opts.PromptSuggestionsPath), cmd: cmd, busy: true, pending: map[string]bool{}, conv: &Converter{SessionID: id},
 		children: map[string]*Converter{}, tasks: map[string]bool{}, controls: map[string]chan controlResult{}, dir: o.Directory, stderr: &tail{}, done: make(chan struct{})}
 	p.nativeMode = nativeMode(o.NativeMode)
 	cmd.Stderr = p.stderr

@@ -47,7 +47,7 @@ func claudeProjectOptions(a providerArgs) claudeprovider.Options {
 		opts.ConnectionAccount = true
 		opts.DefaultLogin = a.DefaultLogin
 		owner := claudeprovider.DefaultOptions(a.OwnerDataDir)
-		opts.SlotDir, opts.MCPTokenPath = owner.SlotDir, owner.MCPTokenPath
+		opts.SlotDir, opts.MCPTokenPath, opts.PromptSuggestionsPath = owner.SlotDir, owner.MCPTokenPath, owner.PromptSuggestionsPath
 	}
 	opts.NoSync = true
 	opts.ProjectRoot = a.Repo

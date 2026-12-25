@@ -27,7 +27,7 @@ import (
 // supervisorIdentity is part of the launch identity: a supervisor launched
 // with another CLI or an older backend is drained and replaced. Bump it when
 // the backend protocol or launch arguments change incompatibly.
-const supervisorIdentity = "3"
+const supervisorIdentity = "4"
 
 type Config struct {
 	WaitForMCP             bool // server publishes the final listener outcome via SetMCPAddr
@@ -155,7 +155,7 @@ func NewManaged(ctx context.Context, cfg Config) (*Platform, error) {
 	backend := ocruntime.NewBackendRuntime(ID, binary, filepath.Join(cfg.DataDir, "p"))
 	backend.Args = func() []string {
 		return append([]string{"--agy", cli, "--agy-root", source.SourceKey,
-			"--agy-state", stateDir}, acpexec.MCPArgs(r.listener(), cfg.DataDir)...)
+			"--agy-state", stateDir}, acpexec.OwnerArgs(r.listener(), cfg.DataDir)...)
 	}
 	backend.Identity = func() string {
 		return strings.Join([]string{cli, source.SourceKey, supervisorIdentity, r.listener()}, "\x00")

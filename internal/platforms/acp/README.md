@@ -57,7 +57,10 @@ must be supplied on the owning machine through the child environment.
   The agent remains responsible for its own tools. `Authenticate` accepts only
   advertised agent-handled auth methods.
 - The unstable `session.promptSuggestions` capability is advertised only while
-  the machine's Suggested prompts setting is on, read when the adapter starts.
+  the machine's Suggested prompts setting is on, read when the adapter starts, so
+  a running adapter keeps what it advertised. Incoming updates are checked
+  against the current setting. A suggestion that cannot be saved is logged and
+  dropped; it never fails the session's prompt.
   `PublishPromptSuggestion` forwards the first suggestion made only of text;
   anything else withdraws the current one. Vendor-specific `_meta` suggestions
   are ignored.

@@ -87,6 +87,10 @@ func TestForwarding(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	p := r.platform(ctx)
+	// The setting reaches the supervisor without an MCP listener.
+	if args := p.mgr.Runtime.Args(); !slices.Contains(args, "--prompt-suggestions-file") || slices.Contains(args, "--mcp-addr") {
+		t.Fatalf("launch args without MCP = %q", args)
+	}
 	p.SetMCPAddr("127.0.0.1:9")
 	if args := p.mgr.Runtime.Args(); !slices.Contains(args, "--mcp-addr") || !slices.Contains(args, "127.0.0.1:9") || !slices.Contains(args, "--mcp-token-file") {
 		t.Fatalf("launch args = %q", args)

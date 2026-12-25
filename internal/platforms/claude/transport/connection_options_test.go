@@ -14,7 +14,7 @@ func TestNamedClaudeProjectOptionsKeepOwnerBudgetsAndScopedWrites(t *testing.T) 
 		t.Fatal("named account configuration not carried to project supervisor")
 	}
 	legacy := claudeprovider.DefaultOptions(owner)
-	if opts.SlotDir != legacy.SlotDir || opts.MCPTokenPath != legacy.MCPTokenPath {
+	if opts.SlotDir != legacy.SlotDir || opts.MCPTokenPath != legacy.MCPTokenPath || opts.PromptSuggestionsPath != legacy.PromptSuggestionsPath {
 		t.Fatal("owner budget or MCP token split by account")
 	}
 	for _, path := range []string{opts.StatePath, opts.UsagePath, opts.IndexPath, opts.LaunchPath} {

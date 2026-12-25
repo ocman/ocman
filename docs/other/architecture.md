@@ -1104,9 +1104,9 @@ flowchart TD
   settles idle edges through `LifecycleReader`, derives `waiting` and turn
   edges, and resets slow consumers. It is the only per-session browser stream.
   A suggested next prompt (`prompt.suggested`) is overlay state only: it ends with
-  the next turn and never reaches canonical history. Provider supervisors read the
-  machine's opt-in from a `prompt-suggestions` file beside `state.db`, because they
-  outlive the dashboard and never open its database.
+  the next turn and never reaches canonical history. `internal/promptsuggestmod`
+  owns the opt-in and hands it to supervisors through a file; see
+  [Suggested prompts](../architecture-platform-connections/#suggested-prompts).
   [Conversation load resilience](../backend-load-resilience/) describes bounded
   lifecycle and display readers, transactional projection checks, reconnect
   backoff and pool/work diagnostics.

@@ -52,7 +52,7 @@ func newConnectionAt(ctx context.Context, c platformconnections.Connection, owne
 		return nil, fmt.Errorf("saved Claude default login no longer matches home")
 	}
 	opts.DefaultLogin = c.DefaultLogin
-	opts.SlotDir, opts.MCPTokenPath = owner.SlotDir, owner.MCPTokenPath
+	opts.SlotDir, opts.MCPTokenPath, opts.PromptSuggestionsPath = owner.SlotDir, owner.MCPTokenPath, owner.PromptSuggestionsPath
 	p := buildClaudePlatform(ctx, store, dataDir, ownerDir, exe, skills, mcpAddr, opts)
 	if p == nil {
 		return nil, fmt.Errorf("named Claude integration unavailable")

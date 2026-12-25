@@ -1,21 +1,19 @@
 package promptsuggest
 
 import (
-	"path/filepath"
 	"testing"
 )
 
-func TestSettingReachesSupervisorsBesideTheirTokenFile(t *testing.T) {
-	dir := t.TempDir()
-	token := filepath.Join(dir, "mcp-token")
-	if Enabled("") || Enabled(token) {
+func TestPublishedSetting(t *testing.T) {
+	path := Path(t.TempDir())
+	if Enabled("") || Enabled(path) {
 		t.Fatal("an unpublished setting must read as off")
 	}
 	for _, want := range []bool{true, false} {
-		if err := Write(dir, want); err != nil {
+		if err := Write(path, want); err != nil {
 			t.Fatal(err)
 		}
-		if got := Enabled(token); got != want {
+		if got := Enabled(path); got != want {
 			t.Fatalf("Enabled = %v, want %v", got, want)
 		}
 	}

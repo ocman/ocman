@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ConversationSection } from './SettingsSections';
 import { useUiStore } from '../../lib/uiStore';
 import { api } from '../../lib/api';
+import { clearSettingsCache } from '../../lib/projectSettingsCache';
 import { searchSettings } from '../../lib/settingsCatalog';
 
 beforeEach(() => { vi.spyOn(api, 'getPromptSuggestions').mockResolvedValue({ enabled: false }); });
@@ -40,7 +41,10 @@ it('saves the opt-in agent activity display preference', async () => {
 
 it('loads and saves suggested prompts for this machine, and offers a retry', async () => {
   vi.mocked(api.getPromptSuggestions).mockRejectedValueOnce(new Error('offline'));
-  const set = vi.spyOn(api, 'setPromptSuggestions').mockResolvedValue({ enabled: true });
+  const set = vi.spyOn(api, 'setPromptSuggestions').mockImplementation(async (enabled) => {
+    vi.mocked(api.getPromptSuggestions).mockResolvedValue({ enabled });
+    return { enabled };
+  });
   render(<ConversationSection />);
   const toggle = screen.getByRole('checkbox', { name: 'Suggested prompts' });
   expect(toggle).toBeDisabled();
@@ -50,4 +54,24 @@ it('loads and saves suggested prompts for this machine, and offers a retry', asy
   await userEvent.click(toggle);
   expect(set).toHaveBeenCalledWith(true);
   await waitFor(() => expect(toggle).toBeChecked());
+});
+
+it('follows a change made by another client, ignoring a read from before a local save', async () => {
+  render(<ConversationSection />);
+  const toggle = screen.getByRole('checkbox', { name: 'Suggested prompts' });
+  await waitFor(() => expect(toggle).toBeEnabled());
+  vi.mocked(api.getPromptSuggestions).mockResolvedValue({ enabled: true });
+  act(() => clearSettingsCache());
+  await waitFor(() => expect(toggle).toBeChecked());
+
+  let answerOldRead!: (setting: { enabled: boolean }) => void;
+  vi.mocked(api.getPromptSuggestions).mockReturnValueOnce(new Promise((resolve) => { answerOldRead = resolve; }));
+  act(() => clearSettingsCache());
+  const set = vi.spyOn(api, 'setPromptSuggestions').mockResolvedValue({ enabled: false });
+  vi.mocked(api.getPromptSuggestions).mockResolvedValue({ enabled: false });
+  await userEvent.click(toggle);
+  expect(set).toHaveBeenCalledWith(false);
+  await act(async () => answerOldRead({ enabled: true }));
+  await waitFor(() => expect(toggle).toBeEnabled());
+  expect(toggle).not.toBeChecked();
 });
