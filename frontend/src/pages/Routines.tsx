@@ -35,7 +35,7 @@ export function Routines() {
   const showProjects = tab === 'routines' && routines.some((routine) => routine.directory);
   const projects = useProjects({ enabled: showProjects });
   const projectCatalog = projects.data ?? EMPTY_PROJECTS;
-  const projectLookup = useProjectIdentityLookup(projectCatalog, routines, showProjects && projects.data !== undefined);
+  const projectLookup = useProjectIdentityLookup(projectCatalog, routines, showProjects && !projects.isPending);
   const groupingIncomplete = showProjects && (projects.isError || projectLookup.isError);
   const retryGrouping = () => {
     if (projects.isError) void projects.refetch();

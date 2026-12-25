@@ -111,7 +111,7 @@ describe('Routines', () => {
     const project = { directory: '/repo', key: 'retry-project' };
     vi.mocked(api.routines.list).mockResolvedValue([routine, alias]);
     vi.mocked(api.projects).mockResolvedValue(catalog);
-    vi.mocked(api.resolveProjectIdentities).mockResolvedValue([project]);
+    vi.mocked(api.resolveProjectIdentities).mockImplementation(async (checkouts) => checkouts.map(() => project));
     const failedLookup = failure === 'catalog' ? api.projects : api.resolveProjectIdentities;
     vi.mocked(failedLookup).mockRejectedValueOnce(new APIError('Lookup unavailable', 404));
     renderWithQuery(<MemoryRouter><Routines /></MemoryRouter>);
@@ -119,6 +119,10 @@ describe('Routines', () => {
     const warning = await screen.findByText('Project grouping is incomplete.');
     expect(warning).toBeVisible();
     expect(screen.getByRole('row', { name: 'View Alias to regroup history' })).toBeVisible();
+    if (failure === 'catalog') {
+      await waitFor(() => expect(within(screen.getByRole('rowgroup', { name: '/repo' })).getByText('Alias to regroup')).toBeVisible());
+      expect(warning).toBeVisible();
+    }
     await userEvent.click(screen.getByRole('button', { name: 'Retry project grouping' }));
     await waitFor(() => {
       expect(screen.queryByText('Project grouping is incomplete.')).toBeNull();
