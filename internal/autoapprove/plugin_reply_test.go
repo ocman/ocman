@@ -3,6 +3,7 @@ package autoapprove
 import (
 	"fmt"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -54,11 +55,17 @@ func (w *stalledWriter) Write(p []byte) (int, error) {
 // holds up the sender.
 func TestSinkQueueIsBoundedAndOrdered(t *testing.T) {
 	w := &stalledWriter{blocked: make(chan struct{}, 1), resume: make(chan struct{})}
+	resume := sync.OnceFunc(func() { close(w.resume) })
+	t.Cleanup(resume)
 	sink := &Sink{w: w}
 	if !sink.enqueue("n", []byte("first"), nil) {
 		t.Fatal("empty queue refused an event")
 	}
-	<-w.blocked // the first event is being written, the queue is empty
+	select {
+	case <-w.blocked: // the first event is being written, the queue is empty
+	case <-time.After(5 * time.Second):
+		t.Fatal("the queue never started")
+	}
 	settled := make(chan struct{})
 	for i := range maxQueuedEvents {
 		var done func()
@@ -72,7 +79,7 @@ func TestSinkQueueIsBoundedAndOrdered(t *testing.T) {
 	if sink.enqueue("n", []byte("overflow"), nil) {
 		t.Error("the backlog of a stalled viewer is unbounded")
 	}
-	close(w.resume)
+	resume()
 	select {
 	case <-settled:
 	case <-time.After(5 * time.Second):
