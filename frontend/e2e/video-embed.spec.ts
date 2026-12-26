@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { test, expect, MOCK_SESSION } from './fixtures';
+import { test, expect, MOCK_SESSION, MOCK_SESSION_2 } from './fixtures';
 
 const clip = readFileSync(new URL('./media/clip.webm', import.meta.url));
 const staleURL = '/api/file/L3RtcC9jbGlwLndlYm0.sig';
@@ -48,3 +48,39 @@ test('embedded videos play inline from a refreshed URL with range requests', asy
   await page.screenshot({ path: screenshot, animations: 'disabled' });
   await testInfo.attach('video-embed', { path: screenshot, contentType: 'image/png' });
 });
+
+for (const action of ['archiving', 'switching'] as const) {
+  test(`${action} a session unloads its playing video`, async ({ mockedPage: page }) => {
+    const session = { ...MOCK_SESSION, status: 'idle' };
+    const message = { id: 'answer', sessionId: session.id, timeCreated: 2000, data: { role: 'assistant', finish: 'stop' } };
+    const parts = [{ id: 'video', messageId: message.id, sessionId: session.id, data: {
+      type: 'text', text: `![Mascot clip](${freshURL} "video/webm")`,
+    } }];
+    await page.route(new RegExp(`/api/session/${session.id}(\\?|$)`), route => route.fulfill({
+      json: { session, messages: [message], parts, totalMessages: 1 },
+    }));
+    await page.route('/api/sessions*', route => route.fulfill({ json: [session, MOCK_SESSION_2] }));
+    await page.route('/api/session/archive', route => route.fulfill({ json: { ok: true } }));
+    await page.route('**/api/files/refresh', route => route.fulfill({ json: { url: freshURL } }));
+    await page.route(`**${freshURL}*`, route => route.fulfill({ contentType: 'video/webm', body: clip }));
+
+    await page.goto(`/session/${session.id}?platform=opencode`);
+    const video = await page.getByTestId('inline-video').elementHandle() as import('@playwright/test').ElementHandle<HTMLVideoElement>;
+    await video.evaluate(async el => { el.loop = true; el.muted = true; await el.play(); });
+    expect(await video.evaluate(el => el.paused)).toBe(false);
+
+    if (action === 'archiving') {
+      const row = page.locator('.session-sidebar-item', { hasText: session.title });
+      await row.hover();
+      await row.getByRole('button', { name: 'Archive session' }).click();
+    } else {
+      await page.locator('.session-sidebar-item', { hasText: MOCK_SESSION_2.title }).click();
+    }
+    await expect(page).toHaveURL(new RegExp(`/session/${MOCK_SESSION_2.id}`));
+
+    // A paused player that is still loaded can be resumed by the system.
+    await expect.poll(() => video.evaluate(el => ({
+      paused: el.paused, attached: el.isConnected, loaded: el.networkState !== el.NETWORK_EMPTY,
+    }))).toEqual({ paused: true, attached: false, loaded: false });
+  });
+}
