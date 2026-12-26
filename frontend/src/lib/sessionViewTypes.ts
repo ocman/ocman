@@ -105,7 +105,7 @@ export interface AutoApprovedNoticePayload {
   /** Judge's one-line conclusion. Optional — empty for legacy
    *  pre-v11 rows or when the model omitted the field. */
   reasoning?: string;
-  approvedBy?: 'user' | 'ai';
+  approvedBy?: 'user' | 'ai' | 'plugin';
   reply?: 'once' | 'always';
   metadata?: Record<string, unknown>;
   askedAt?: number;

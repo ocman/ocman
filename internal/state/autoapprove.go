@@ -52,6 +52,8 @@ type ApprovalActor string
 const (
 	ApprovalActorAI   ApprovalActor = "ai"
 	ApprovalActorUser ApprovalActor = "user"
+	// ApprovalActorPlugin is a plugin answering a prompt of its own run.
+	ApprovalActorPlugin ApprovalActor = "plugin"
 )
 
 type ApprovalReply string
@@ -95,7 +97,7 @@ func (d *DB) RecordApprovedPermission(ctx context.Context, platform, sessionID s
 	if p.Reply == "" {
 		p.Reply = ApprovalReplyOnce
 	}
-	if p.ApprovedBy != ApprovalActorUser && p.ApprovedBy != ApprovalActorAI {
+	if p.ApprovedBy != ApprovalActorUser && p.ApprovedBy != ApprovalActorAI && p.ApprovedBy != ApprovalActorPlugin {
 		return fmt.Errorf("recording approved permission: invalid approved_by %q", p.ApprovedBy)
 	}
 	if p.Reply != ApprovalReplyOnce && p.Reply != ApprovalReplyAlways {
@@ -125,9 +127,9 @@ func (d *DB) RecordApprovedPermission(ctx context.Context, platform, sessionID s
 			asked_at         = excluded.asked_at,
 			approved_at      = excluded.approved_at,
 			context_bound    = MAX(auto_approved_permission.context_bound, excluded.context_bound)
-		-- The AI's recorded approval stands: a later observation of the same
+		-- An AI or plugin approval stands: a later observation of the same
 		-- reply (replayed after a restart) carries no provenance of its own.
-		WHERE auto_approved_permission.approved_by != 'ai' OR excluded.approved_by = 'ai'
+		WHERE auto_approved_permission.approved_by = 'user' OR excluded.approved_by != 'user'
 	`, platform, sessionID, p.PermissionID, p.PermissionText, patternsJSON, p.JudgeSessionID, p.Reasoning,
 		p.ApprovedBy, p.Reply, metadataJSON, p.AskedAt, p.ApprovedAt, p.ContextBound)
 	if err != nil {

@@ -114,7 +114,7 @@ export interface PromptResolved {
   promptId: string;
   kind: 'permission' | 'question';
   outcome: 'once' | 'always' | 'reject' | 'answered' | 'dismissed' | 'cancelled';
-  by: 'user' | 'ai' | 'rule' | 'external';
+  by: 'user' | 'ai' | 'plugin' | 'rule' | 'external';
 }
 
 export type OceChild = Pick<Session, 'id' | 'parentId' | 'title' | 'timeCreated' | 'timeUpdated'> & {

@@ -3,6 +3,8 @@ package pluginsmod
 import (
 	"context"
 	"errors"
+	"fmt"
+	"net/http"
 	"reflect"
 	"testing"
 
@@ -17,6 +19,7 @@ type controlTestSessions struct {
 	platform string
 	aborted  []platforms.AbortRequest
 	replies  []platforms.RespondPermissionRequest
+	replyErr error
 }
 
 func (s *controlTestSessions) Abort(_ context.Context, platform string, req platforms.AbortRequest) error {
@@ -26,7 +29,7 @@ func (s *controlTestSessions) Abort(_ context.Context, platform string, req plat
 
 func (s *controlTestSessions) RespondPermission(_ context.Context, platform string, req platforms.RespondPermissionRequest) error {
 	s.platform, s.replies = platform, append(s.replies, req)
-	return nil
+	return s.replyErr
 }
 
 // livePlatform answers prompts from the running instance, like OpenCode.
@@ -150,7 +153,7 @@ func TestSessionControlFollowsTheActiveExecution(t *testing.T) {
 	if sessions.platform != "other" || len(sessions.aborted) != 1 || sessions.aborted[0].SessionID != "ses-b" {
 		t.Fatalf("abort went to %s %+v", sessions.platform, sessions.aborted)
 	}
-	if want := (platforms.RespondPermissionRequest{SessionID: "ses-b", PermissionID: "per", Reply: "reject"}); len(sessions.replies) != 1 || sessions.replies[0] != want {
+	if want := (platforms.RespondPermissionRequest{SessionID: "ses-b", PermissionID: "per", Reply: "reject", ByPlugin: true}); len(sessions.replies) != 1 || sessions.replies[0] != want {
 		t.Fatalf("replies %+v", sessions.replies)
 	}
 	err := c.Respond(t.Context(), "plugin-a", "build-1", "elsewhere", "once")
@@ -166,5 +169,121 @@ func TestSessionControlJobsHaveTheirOwnLane(t *testing.T) {
 	}
 	if key("abort") == key("run") || key("run") != key("send") || key("abort") != key("respond") {
 		t.Fatalf("lanes: run=%q send=%q abort=%q respond=%q", key("run"), key("send"), key("abort"), key("respond"))
+	}
+}
+
+// A prompt can be answered between the pending check and the reply.
+func TestSessionControlRespondReportsAPromptThatIsGone(t *testing.T) {
+	for name, tc := range map[string]struct {
+		err  error
+		want plugins.ErrorCategory
+	}{
+		"missing":          {fmt.Errorf("reply: %w", platforms.ErrNotFound), plugins.ErrorNotFound},
+		"upstream missing": {&platforms.UpstreamError{Status: http.StatusNotFound}, plugins.ErrorNotFound},
+		"upstream refused": {&platforms.UpstreamError{Status: http.StatusConflict}, plugins.ErrorInternal},
+		"transport":        {errors.New("connection reset"), plugins.ErrorInternal},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c, sessions := controlFixture(t, livePlatform{Fake: new(platformtest.Fake), live: []platforms.LivePrompt{permissionPrompt("per")}})
+			sessions.replyErr = tc.err
+			err := c.Respond(t.Context(), "plugin-a", "build-1", "per", "once")
+			if err == nil || plugins.RequestError(err).Category != tc.want {
+				t.Fatalf("got %v, want %s", err, tc.want)
+			}
+		})
+	}
+}
+
+// A subagent's prompt is answered in the session that asked, which is where its
+// approval is tracked.
+func TestSessionControlRespondAddressesTheAskingSession(t *testing.T) {
+	prompt := permissionPrompt("per")
+	prompt["sessionID"] = "child"
+	c, sessions := controlFixture(t, livePlatform{Fake: new(platformtest.Fake), live: []platforms.LivePrompt{prompt}})
+	if err := c.Respond(t.Context(), "plugin-a", "build-1", "per", "once"); err != nil {
+		t.Fatal(err)
+	}
+	if len(sessions.replies) != 1 || sessions.replies[0].SessionID != "child" {
+		t.Fatalf("replies %+v", sessions.replies)
+	}
+}
+
+// activityPlatform lists sessions the way production does: without subagents.
+type activityPlatform struct {
+	livePlatform
+	at  int64
+	err error
+}
+
+func (p activityPlatform) SessionActivity(context.Context, string) (int64, error) { return p.at, p.err }
+
+func TestSessionControlStatusCountsHiddenSubagentActivity(t *testing.T) {
+	row := db.Session{ID: "ses-a", Status: db.StatusBusy, TimeUpdated: 10}
+	fake := &platformtest.Fake{
+		SessionList: []db.Session{row},
+		SessionFn:   func(string) (*platforms.SessionDetail, error) { return &platforms.SessionDetail{Session: &row}, nil },
+	}
+	c, _ := controlFixture(t, activityPlatform{livePlatform: livePlatform{Fake: fake}, at: 40})
+	if got, err := c.Status(t.Context(), "plugin-a", "build-1"); err != nil || got.UpdatedAt != 40 {
+		t.Fatalf("status %+v, %v; want the subagent's update", got, err)
+	}
+	c, _ = controlFixture(t, activityPlatform{livePlatform: livePlatform{Fake: fake}, err: errors.New("offline")})
+	if _, err := c.Status(t.Context(), "plugin-a", "build-1"); !errors.Is(err, plugins.ErrUnavailable) {
+		t.Fatalf("unreadable activity: %v", err)
+	}
+}
+
+// stoppedPlatform cannot refresh prompts, like OpenCode without an instance.
+type stoppedPlatform struct {
+	*platformtest.Fake
+	status db.SessionStatus
+	err    error
+}
+
+func (p stoppedPlatform) RefreshPermissions(context.Context, string) ([]platforms.LivePrompt, error) {
+	return nil, p.err
+}
+
+func (p stoppedPlatform) SessionLifecycle(context.Context, string) (*platforms.SessionLifecycle, error) {
+	return &platforms.SessionLifecycle{Status: p.status}, nil
+}
+
+func TestSessionControlStatusOfAStoppedRuntime(t *testing.T) {
+	stopped := fmt.Errorf("no instance: %w", platforms.ErrNotRunning)
+	for _, tc := range []struct {
+		name   string
+		status db.SessionStatus
+		err    error
+		want   string // empty means unavailable
+	}{
+		{"interrupted", db.StatusInterrupted, stopped, "interrupted"},
+		{"finished", db.StatusWaiting, stopped, "idle"},
+		{"failed", db.StatusError, stopped, "error"},
+		{"still observed running", db.StatusBusy, stopped, ""},
+		{"still observed limited", db.StatusLimited, stopped, ""},
+		{"instance not answering", db.StatusInterrupted, platforms.ErrPlatformUnreachable, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			row := db.Session{ID: "ses-a", TimeUpdated: 10}
+			fake := &platformtest.Fake{
+				SessionList: []db.Session{row},
+				SessionFn:   func(string) (*platforms.SessionDetail, error) { return &platforms.SessionDetail{Session: &row}, nil },
+				// The cache keeps prompts of the process that is gone.
+				ListQuestionsFn: func(string) ([]platforms.LivePrompt, error) { return []platforms.LivePrompt{{"id": "q"}}, nil },
+			}
+			c, sessions := controlFixture(t, stoppedPlatform{Fake: fake, status: tc.status, err: tc.err})
+			got, err := c.Status(t.Context(), "plugin-a", "build-1")
+			if tc.want == "" {
+				if !errors.Is(err, plugins.ErrUnavailable) {
+					t.Fatalf("ambiguous status reported: %+v, %v", got, err)
+				}
+			} else if err != nil || got.State != tc.want || got.NeedsUser || got.Permissions != nil {
+				t.Fatalf("status %+v, %v; want %s without prompts", got, err, tc.want)
+			}
+			// A reply never relies on the inference.
+			if err := c.Respond(t.Context(), "plugin-a", "build-1", "per", "once"); !errors.Is(err, plugins.ErrUnavailable) || len(sessions.replies) != 0 {
+				t.Fatalf("respond without a live instance: %v", err)
+			}
+		})
 	}
 }

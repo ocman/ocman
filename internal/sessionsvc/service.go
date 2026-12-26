@@ -37,6 +37,10 @@ type Hooks struct {
 	// this to cancelAutoApprove: the user has decided, so the AI
 	// judge's verdict must not race their answer.
 	PermissionReplied func(sessionID, permissionID string)
+	// PluginPermissionReply fires just before a plugin's reply is forwarded.
+	// The returned function takes the outcome. Between the two, an observed
+	// reply event can be the plugin's own and must not be credited to the user.
+	PluginPermissionReply func(platforms.RespondPermissionRequest) func(context.Context, error)
 	// PermissionReplySucceeded fires only after the adapter accepted the
 	// complete reply. Its bounded detached context preserves audit capture
 	// when the initiating request is canceled immediately after success.
@@ -380,12 +384,18 @@ func (s *Service) RespondPermission(ctx context.Context, platformID string, req 
 	if s.hooks.PermissionReplied != nil {
 		s.hooks.PermissionReplied(req.SessionID, req.PermissionID)
 	}
-	if err := p.RespondPermission(ctx, req); err != nil {
+	settle := func(context.Context, error) {}
+	if req.ByPlugin && s.hooks.PluginPermissionReply != nil {
+		settle = s.hooks.PluginPermissionReply(req)
+	}
+	err = p.RespondPermission(ctx, req)
+	hookCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	settle(hookCtx, err)
+	if err != nil {
 		return err
 	}
 	if s.hooks.PermissionReplySucceeded != nil {
-		hookCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-		defer cancel()
 		s.hooks.PermissionReplySucceeded(hookCtx, p.ID(), req)
 	}
 	return nil

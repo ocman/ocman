@@ -280,8 +280,13 @@ func New(database *db.DB, stateDB *state.DB, addr string, registry *platforms.Re
 		PermissionReplied: func(sessionID, permissionID string) {
 			s.aaSvc().Cancel(sessionID, permissionID)
 		},
+		PluginPermissionReply: func(req platforms.RespondPermissionRequest) func(context.Context, error) {
+			return s.aaSvc().BeginPluginReply(req.SessionID, req.PermissionID, req.Reply)
+		},
 		PermissionReplySucceeded: func(ctx context.Context, platform platforms.ID, req platforms.RespondPermissionRequest) {
-			s.aaSvc().HandleDirectPermissionReply(ctx, req.SessionID, req.PermissionID, req.Reply)
+			if !req.ByPlugin {
+				s.aaSvc().HandleDirectPermissionReply(ctx, req.SessionID, req.PermissionID, req.Reply)
+			}
 			s.resolvePermissionInbox(ctx, string(platform), req.SessionID, req.PermissionID)
 		},
 		PermissionRulesChanged: func(ctx context.Context, adapter platforms.Platform, sessionID string) {

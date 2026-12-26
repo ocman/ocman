@@ -49,8 +49,10 @@ profiles and `session.v1` tables belong to `pluginsmod.Schema` in `store.go`.
   SDK-only. Contract: `docs/features/plugin-agent-tools.md`.
 - `session.v1` control (`session_control.go`, ADR 0013) accepts only the plugin's
   own run operation IDs, never session IDs. Keep `session.worktree`,
-  `session.rules`, `session.control` and `session.permissions` independent, and
-  keep standing approvals out of `respond`.
+  `session.rules`, `session.control` and `session.permissions` independent,
+  except that `session.permissions` requires `session.control`. Keep standing
+  approvals out of `respond`, and record its answers as the plugin's
+  (`RespondPermissionRequest.ByPlugin`), never the user's.
 - Drain events through `consumePluginEvents`. An unread event flood fails the
   process rather than silently losing events.
 

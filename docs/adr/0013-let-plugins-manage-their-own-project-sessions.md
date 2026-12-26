@@ -8,9 +8,9 @@ Session 1.10 adds three generic things, with no knowledge of Factory:
 - **Per-run permission rules.** A project run may pin its own ordered rules instead of a named profile. Private workspace runs keep their fixed policy and refuse both options.
 - **Run control.** `status`, `abort` and `respond` address a run by the operation ID of its `run` call. The host resolves that ID through the plugin's own durable receipt, so no session ID is ever accepted as authority.
 
-Each has its own grant: `session.worktree`, `session.rules`, `session.control` and `session.permissions`. Approving one does not imply another. Approving `session.rules` is a real decision: the plugin can then allow tools that would otherwise ask.
+Each has its own grant: `session.worktree`, `session.rules`, `session.control` and `session.permissions`. Approving one does not imply another. The one dependency is that `session.permissions` also requires `session.control`, because prompts are read and answered through run control. Approving `session.rules` is a real decision: the plugin can then allow tools that would otherwise ask.
 
-Prompts used to stay entirely inside ocman. With `session.permissions` a plugin can read the pending permission prompts of its own runs and answer them with `once` or `reject`. Standing approvals stay with the user, and questions are reported only as "needs the user". Without that grant, `status` says that a prompt is waiting but not what it asks.
+Prompts used to stay entirely inside ocman. With `session.permissions` a plugin can read the pending permission prompts of its own runs and answer them with `once` or `reject`. Ocman records those answers as the plugin's, not the user's. Standing approvals stay with the user, and questions are reported only as "needs the user". Without that grant, `status` says that a prompt is waiting but not what it asks.
 
 ## Considered and left out
 

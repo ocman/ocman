@@ -45,3 +45,15 @@ func (a *Adapter) CachedSession(id string) (db.Session, bool) {
 	}
 	return *row, true
 }
+
+// SessionActivity implements platforms.SessionActivityReader from stored rows,
+// including subagents that the session list hides.
+func (a *Adapter) SessionActivity(ctx context.Context, id string) (int64, error) {
+	key, err := a.storedKey(ctx, id)
+	if err != nil {
+		return 0, err
+	}
+	return a.history.SessionActivity(ctx, key)
+}
+
+var _ platforms.SessionActivityReader = (*Adapter)(nil)

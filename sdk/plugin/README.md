@@ -157,7 +157,8 @@ runs with `NewSessionStatus`, `NewSessionAbort` and `NewSessionRespond`. Request
 only the grants you use: `SessionWorktreeGrant`, `SessionRulesGrant`,
 `SessionControlGrant` and `SessionPermissionsGrant`. Name a run by the operation
 ID you gave `NewSessionRun`. Send the calls through `RunWithRequests`; a status
-result decodes into `SessionStatus`. See the
+result decodes into `SessionStatus`. A call over the 1 MiB frame limit gets a
+local `invalid_argument` result without closing the stream. See the
 [wire contract](../protocol/README.md#managed-project-runs-minor-10).
 
 ## Navigation badges

@@ -575,7 +575,8 @@ you approve them:
 - `session.control` shows the plugin the state of its own sessions and lets it
   stop them.
 - `session.permissions` lets the plugin read and answer permission prompts in its
-  own sessions, once at a time. It cannot grant a standing approval.
+  own sessions, once at a time. It cannot grant a standing approval. It also
+  requires `session.control`.
 
 None of them reaches sessions the plugin did not start.
 

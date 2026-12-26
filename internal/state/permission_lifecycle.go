@@ -36,7 +36,14 @@ const (
 	PermissionResolutionUserAlways   PermissionResolution = "user-always"
 	PermissionResolutionUserRejected PermissionResolution = "user-rejected"
 	PermissionResolutionCancelled    PermissionResolution = "cancelled"
+	// Plugin resolutions are neither user decisions nor automatic approvals.
+	PermissionResolutionPluginOnce     PermissionResolution = "plugin-once"
+	PermissionResolutionPluginRejected PermissionResolution = "plugin-rejected"
 )
+
+func (r PermissionResolution) ByPlugin() bool {
+	return r == PermissionResolutionPluginOnce || r == PermissionResolutionPluginRejected
+}
 
 type PermissionLifecycle struct {
 	Platform          string                     `json:"platform"`

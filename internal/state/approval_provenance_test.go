@@ -22,8 +22,13 @@ func TestAIApprovalIsNotOverwrittenByUser(t *testing.T) {
 	record("p1", ApprovalActorUser)
 	record("p2", ApprovalActorUser)
 	record("p2", ApprovalActorAI)
+	record("p3", ApprovalActorPlugin)
+	record("p3", ApprovalActorUser)
+	if p, ok, err := d.ApprovedPermission(t.Context(), "claudecode", "s", "p3"); err != nil || !ok || p.ApprovedBy != ApprovalActorPlugin {
+		t.Fatalf("plugin approval replaced by a user observation: %+v %v %v", p, ok, err)
+	}
 	rows, err := d.ListApprovedPermissions(t.Context(), "claudecode", "s")
-	if err != nil || len(rows) != 2 || rows[0].ApprovedBy != ApprovalActorAI || rows[1].ApprovedBy != ApprovalActorAI {
+	if err != nil || len(rows) != 3 || rows[0].ApprovedBy != ApprovalActorAI || rows[1].ApprovedBy != ApprovalActorAI {
 		t.Fatalf("rows = %+v %v", rows, err)
 	}
 }

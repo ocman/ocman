@@ -34,7 +34,7 @@ func (s *Service) setLifecycleMethod(asked askedPermission, sessionID, permissio
 	preempted := false
 	if status != nil {
 		status.evaluationMethod = method
-		preempted = method == state.PermissionEvaluationJudge && status.manualResolvedAt > 0 &&
+		preempted = method == state.PermissionEvaluationJudge && status.manualResolvedAt > 0 && !status.manualResolution.ByPlugin() &&
 			(status.judgeCompletedAt == 0 || status.manualResolvedAt <= status.judgeCompletedAt)
 	}
 	s.autoApproveMu.Unlock()
@@ -68,6 +68,12 @@ func (s *Service) completeJudgeLifecycle(asked askedPermission, sessionID, permi
 }
 
 func (s *Service) recordUserLifecycle(sessionID, permissionID, reply string, resolvedAt int64) {
+	s.recordReplyLifecycle(sessionID, permissionID, reply, resolvedAt, state.ApprovalActorUser)
+}
+
+// recordReplyLifecycle records a decision that did not come from the judge.
+// Only the user's own decisions count as preempting it.
+func (s *Service) recordReplyLifecycle(sessionID, permissionID, reply string, resolvedAt int64, actor state.ApprovalActor) {
 	asked, ok := s.getAsked(sessionID, permissionID)
 	if !ok {
 		return
@@ -85,6 +91,12 @@ func (s *Service) recordUserLifecycle(sessionID, permissionID, reply string, res
 	default:
 		return
 	}
+	byPlugin := actor == state.ApprovalActorPlugin
+	if byPlugin && reply == "once" {
+		resolution = state.PermissionResolutionPluginOnce
+	} else if byPlugin && reply == "reject" {
+		resolution = state.PermissionResolutionPluginRejected
+	}
 	key := autoApproveKey(sessionID, permissionID)
 	s.autoApproveMu.Lock()
 	status := s.autoApprove[key]
@@ -92,7 +104,7 @@ func (s *Service) recordUserLifecycle(sessionID, permissionID, reply string, res
 	if status != nil {
 		status.manualResolvedAt = resolvedAt
 		status.manualResolution = resolution
-		preempted = status.evaluationMethod == state.PermissionEvaluationJudge &&
+		preempted = !byPlugin && status.evaluationMethod == state.PermissionEvaluationJudge &&
 			(status.judgeCompletedAt == 0 || resolvedAt <= status.judgeCompletedAt)
 	}
 	s.autoApproveMu.Unlock()

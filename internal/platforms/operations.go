@@ -122,6 +122,9 @@ type RespondPermissionRequest struct {
 	SessionID    string
 	PermissionID string
 	Reply        string // "once", "always", "reject"
+	// ByPlugin attributes the reply to a plugin instead of the user. Only the
+	// host's plugin broker sets it; it is never read from or sent to a peer.
+	ByPlugin bool `json:"-"`
 }
 
 // RespondQuestionRequest submits answers to a pending question prompt.

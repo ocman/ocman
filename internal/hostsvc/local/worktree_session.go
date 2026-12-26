@@ -78,6 +78,14 @@ func (h *Host) CreateWorktreeSession(ctx context.Context, req hostsvc.WorktreeSe
 		}
 	}
 
+	// A failed attempt removes its checkout, so no other attempt may start
+	// using that checkout until this one has settled.
+	unlock, err := h.lockCheckout(ctx, git.WorktreePathFor(repoRoot, req.Branch))
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+
 	// The instance probe and the checkout are independent; overlap them.
 	type ensureResult struct {
 		res *hostsvc.EnsureRuntimeResult
@@ -102,8 +110,13 @@ func (h *Host) CreateWorktreeSession(ctx context.Context, req hostsvc.WorktreeSe
 		return nil, err
 	}
 	rollback := func() {
-		if req.MustCreateBranch && !res.Reused && !res.BranchExisted {
-			_ = git.RemoveWorktree(context.WithoutCancel(ctx), repoRoot, res.Path, true)
+		// Remove only what this attempt created: never a reused checkout, and
+		// the branch only if it did not exist before.
+		if res.Reused {
+			return
+		}
+		_ = git.RemoveWorktree(context.WithoutCancel(ctx), repoRoot, res.Path, true)
+		if req.NewBranch && !res.BranchExisted {
 			_ = git.DeleteBranch(context.WithoutCancel(ctx), repoRoot, req.Branch)
 		}
 	}
@@ -162,6 +175,26 @@ func (h *Host) CreateWorktreeSession(ctx context.Context, req hostsvc.WorktreeSe
 		Reused: res.Reused, BranchExisted: res.BranchExisted,
 		InheritedModelApplied: inherited,
 	}, nil
+}
+
+// lockCheckout serializes session creation per checkout path. Waiting ends with
+// the caller's context.
+func (h *Host) lockCheckout(ctx context.Context, path string) (func(), error) {
+	done := make(chan struct{})
+	for {
+		current, busy := h.checkouts.LoadOrStore(path, done)
+		if !busy {
+			return func() {
+				h.checkouts.Delete(path)
+				close(done)
+			}, nil
+		}
+		select {
+		case <-current.(chan struct{}):
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
 }
 
 func (h *Host) inheritWorktreeModel(ctx context.Context, platform, candidate string, req *platforms.CreateSessionRequest) bool {

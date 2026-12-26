@@ -201,6 +201,18 @@ func TestPromptEdgeCases(t *testing.T) {
 	}
 }
 
+func TestApprovalNoticeNamesThePlugin(t *testing.T) {
+	evs := mapAll(newTestMapper(Options{}),
+		`{"type":"ocman.permission.approved","properties":{"permissionId":"p","permission":"bash","approvedBy":"plugin","reasoning":"claimed","reply":"once"}}`)
+	notice := string(evs[1].(convevents.PartUpserted).Part.Data)
+	if !strings.Contains(notice, `"approvedBy":"plugin"`) || !strings.Contains(notice, `"reasoning":""`) {
+		t.Fatalf("notice %s", notice)
+	}
+	if r := evs[2].(convevents.PromptResolved); r.Outcome != convevents.ResolvedOnce || r.By != convevents.ByPlugin {
+		t.Fatalf("resolution %+v", r)
+	}
+}
+
 func TestQuestionCustomIsTriState(t *testing.T) {
 	m := newTestMapper(Options{})
 	evs := mapAll(m,

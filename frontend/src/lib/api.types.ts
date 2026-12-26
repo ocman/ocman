@@ -408,7 +408,7 @@ export interface PartData {
    *  model omitted the field. */
   reasoning?: string;
   /** Who approved the permission represented by a synthetic notice. */
-  approvedBy?: 'user' | 'ai';
+  approvedBy?: 'user' | 'ai' | 'plugin';
   /** Reply scope and audit data for synthetic approval notices. */
   reply?: 'once' | 'always';
   metadata?: Record<string, unknown>;

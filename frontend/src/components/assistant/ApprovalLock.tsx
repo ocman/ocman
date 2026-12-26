@@ -6,10 +6,11 @@ import { Button } from '../Control';
 import { Tooltip } from '../Tooltip';
 import { Popover } from '../Popover';
 
+const APPROVERS = [['user', 'user'], ['plugin', 'plugin'], ['ai', 'AI']] as const;
+
 function approvalLabel(approvals: ToolApproval[]): string {
-  const byUser = approvals.some((approval) => approval.approvedBy === 'user');
-  const byAI = approvals.some((approval) => approval.approvedBy === 'ai');
-  return byUser && byAI ? 'Approved by user and AI' : byUser ? 'Approved by user' : 'Approved by AI';
+  const names = APPROVERS.filter(([by]) => approvals.some((approval) => approval.approvedBy === by)).map(([, name]) => name);
+  return `Approved by ${names.join(' and ')}`;
 }
 
 function ApprovalDetail({ approvals }: { approvals: ToolApproval[] }) {
@@ -17,7 +18,7 @@ function ApprovalDetail({ approvals }: { approvals: ToolApproval[] }) {
     <div className="oc-ai-approval-detail" data-testid="ai-approval-detail">
       {approvals.map((approval, i) => (
         <div className="oc-ai-approval-entry" key={i}>
-          <div className="oc-ai-approval-by">{approval.approvedBy === 'user' ? 'Approved by user' : 'Approved by AI'}</div>
+          <div className="oc-ai-approval-by">{approvalLabel([approval])}</div>
           {approval.permission && (
             <div className="oc-ai-approval-permission">{approval.permission}</div>
           )}

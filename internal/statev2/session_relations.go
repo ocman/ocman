@@ -47,3 +47,18 @@ func (d *DB) Descendants(ctx context.Context, key Key) ([]string, error) {
 	}
 	return out, rows.Err()
 }
+
+// SessionActivity is the newest update of a session or its direct native
+// children. Zero means the session is not stored.
+func (d *DB) SessionActivity(ctx context.Context, key Key) (int64, error) {
+	if key.InstanceID == "" || key.SessionID == "" {
+		return 0, fmt.Errorf("statev2: session key is required")
+	}
+	var at int64
+	err := d.reader().QueryRowContext(ctx, `SELECT COALESCE(max(updated_at),0) FROM (
+		SELECT updated_at FROM session WHERE instance_id=? AND id=?
+		UNION ALL SELECT updated_at FROM session WHERE instance_id=? AND parent_id=? AND source_deleted=0
+			AND COALESCE(json_extract(extensions,'$.SourceChild'),1)!=0)`,
+		key.InstanceID, key.SessionID, key.InstanceID, key.SessionID).Scan(&at)
+	return at, err
+}

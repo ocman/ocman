@@ -13,7 +13,8 @@ import (
 // v138 indexes the platform-scoped agent-wait read on the two
 // permission-growth tables.
 // v139 indexes archived Inbox items in archive-time order.
-const latestSchemaVersion = 143
+// v144 admits plugin permission resolutions.
+const latestSchemaVersion = 144
 
 // migrations maps each schema version to its DDL. Index 0 is unused.
 var migrations = []func(*sql.Tx) error{
@@ -160,6 +161,7 @@ var migrations = []func(*sql.Tx) error{
 	141: migrateTurnFailures,
 	142: migrateSnoozedSessionIndex,
 	143: migrateQueueExpandAsides,
+	144: migratePluginPermissionResolutions,
 }
 
 // migratePermissionWaitIndexes bounds the two permission-growth tables'

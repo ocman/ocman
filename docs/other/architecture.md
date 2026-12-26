@@ -2642,6 +2642,7 @@ sequenceDiagram
     participant T as NDJSON supervisor
     participant B as SessionBroker
     participant S as Session service and queue
+    participant H as Local host
     participant D as Owner state.db
     participant O as Completion pump
     participant R as Owner project registry
@@ -2658,7 +2659,13 @@ sequenceDiagram
     B->>D: Reserve plugin and operation ID, or return stored result
     B->>D: Resolve named profile rules, or pin all-tools-denied for noTools
     B->>D: Reserve provisional directory attribution, if requested
-    B->>S: CreateConfigured with pinned rules
+    alt Session 1.10 run on a branch, after session.worktree grant
+        B->>H: CreateWorktreeSession with branch and pinned rules
+        H->>S: Create session in the new or reused checkout
+        H->>H: Remove what a failed creation added
+    else Run in the project checkout or a private workspace
+        B->>S: CreateConfigured with pinned rules
+    end
     B->>D: Commit attribution after creation, release own claim on confirmed failure
     B->>D: Link session to plugin
     B->>S: Enqueue prompt with exact agent/model
@@ -2673,6 +2680,12 @@ sequenceDiagram
     O->>P: Call session/completed with usage, stable sess-out row ID
     P-->>O: Empty object acknowledgement
     O->>D: Mark done, or retain and schedule retry
+    opt Session 1.10 status, abort or respond, on a separate worker lane
+        P->>B: Run operation ID, never a session ID
+        B->>D: Check grants and resolve the plugin's own run receipt
+        B->>S: Read activity and prompts, stop the run, or answer one prompt
+        B-->>P: Run state or safe error
+    end
 ```
 
 - `internal/pluginsmod/session.go` handles admission and the immediate
@@ -2691,10 +2704,13 @@ sequenceDiagram
   admission. Blank agent/model values preserve host defaults.
 - Session 1.10 project runs can use a branch worktree and pin their own rules.
   `session_worktree.go` goes through the local host's `CreateWorktreeSession`, so
-  checkout paths, reuse and rollback stay with the host. `session_control.go`
+  checkout paths, reuse and rollback stay with the host. The host creates one
+  session per checkout path at a time, and a failed creation removes only the
+  checkout and branch it added. `session_control.go`
   serves `status`, `abort` and `respond`; it resolves a run through the plugin's
   own receipt, then acts on the conversation's active execution. These calls have
-  their own worker lane. See [ADR 0013](https://github.com/ocman/ocman/blob/main/docs/adr/0013-let-plugins-manage-their-own-project-sessions.md).
+  their own worker lane. A plugin's answer to a prompt is recorded as the
+  plugin's, never as a user decision or an automatic approval. See [ADR 0013](https://github.com/ocman/ocman/blob/main/docs/adr/0013-let-plugins-manage-their-own-project-sessions.md).
 - Session 1.6 `associatedProjectId` resolves through that same owner-local catalog
   under `session.associate`, independently of the private execution directory.
   `pluginsmod/session_projects.go` owns the append-only schema migration and

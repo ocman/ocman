@@ -74,6 +74,7 @@ const (
 
 	ByUser     = "user"
 	ByAI       = "ai"
+	ByPlugin   = "plugin"
 	ByRule     = "rule"
 	ByExternal = "external"
 )

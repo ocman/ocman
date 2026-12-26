@@ -2,6 +2,7 @@ package opencode
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -455,5 +456,22 @@ func TestListQuestionsDiscoversMissedChildDirectoryPrompt(t *testing.T) {
 	}
 	if len(prompts) != 1 || prompts[0]["id"] != "missed-child-question" {
 		t.Fatalf("questions=%#v, want missed child prompt", prompts)
+	}
+}
+
+// Only a session that no process serves is definitely without prompts.
+func TestRefreshPermissionsTellsStoppedFromUnreachable(t *testing.T) {
+	const dir, sid = "/repo/inbox", "ses-inbox"
+	port := fakePort(t, func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "offline", http.StatusServiceUnavailable)
+	})
+	withTestPort(t, dir, port)
+	database := newTestDBWithSessions(t, []testSession{{id: sid, directory: dir}, {id: "gone", directory: "/elsewhere"}})
+	a := New(database, nil, nil, ocapi.Auth{})
+	if _, err := a.RefreshPermissions(t.Context(), "gone"); !errors.Is(err, platforms.ErrNotRunning) || !errors.Is(err, platforms.ErrPlatformUnreachable) {
+		t.Fatalf("stopped: %v, want ErrNotRunning", err)
+	}
+	if _, err := a.RefreshPermissions(t.Context(), sid); err == nil || errors.Is(err, platforms.ErrNotRunning) {
+		t.Fatalf("instance not answering: %v, want an ambiguous failure", err)
 	}
 }

@@ -38,7 +38,12 @@ func (a *Adapter) resolvePortCtx(ctx context.Context, sessionID string) (port st
 		return "", s, err
 	}
 	if port == "" {
-		return "", s, fmt.Errorf("no running OpenCode instance for session %s: %w", sessionID, platforms.ErrPlatformUnreachable)
+		// A probe also finds nothing when an instance does not answer.
+		cause := platforms.ErrNotRunning
+		if a.rt.directoryHasLivePort(a.rt.discoverOpenCodePorts(), s.Directory) {
+			cause = platforms.ErrPlatformUnreachable
+		}
+		return "", s, fmt.Errorf("no running OpenCode instance for session %s: %w", sessionID, cause)
 	}
 	a.rt.rememberSessionPort(sessionID, port)
 	return port, s, nil

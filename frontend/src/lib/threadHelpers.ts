@@ -444,7 +444,7 @@ export interface ToolApproval {
   patterns: string[];
   /** Judge's one-line conclusion. Empty for legacy approvals. */
   reasoning: string;
-  approvedBy: 'user' | 'ai';
+  approvedBy: 'user' | 'ai' | 'plugin';
   reply?: 'once' | 'always';
   metadata?: Record<string, unknown>;
   askedAt?: number;

@@ -12,6 +12,6 @@ export function toolApprovals(artifact: unknown): ToolApproval[] {
       && Array.isArray(value.patterns)
       && value.patterns.every((pattern) => typeof pattern === 'string')
       && typeof value.reasoning === 'string'
-      && (value.approvedBy === 'user' || value.approvedBy === 'ai');
+      && (value.approvedBy === 'user' || value.approvedBy === 'ai' || value.approvedBy === 'plugin');
   });
 }

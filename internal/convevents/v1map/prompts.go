@@ -154,8 +154,8 @@ func (m *Mapper) approved(r *Result, p obj) {
 	data := noticeData{Type: "auto-approved", Permission: permission, Patterns: p.strings("patterns"),
 		Reasoning: p.str("reasoning"), ApprovedBy: convevents.ByAI, Reply: p.str("reply"),
 		Metadata: json.RawMessage("null"), AskedAt: p.int("askedAt"), ApprovedAt: p.int("approvedAt")}
-	if p.str("approvedBy") == convevents.ByUser {
-		data.ApprovedBy, data.Reasoning = convevents.ByUser, ""
+	if by := p.str("approvedBy"); by == convevents.ByUser || by == convevents.ByPlugin {
+		data.ApprovedBy, data.Reasoning = by, ""
 	}
 	if p.obj("metadata") != nil {
 		data.Metadata = p["metadata"]

@@ -155,7 +155,7 @@ func (m *Module) handleAutoApproveSet(w http.ResponseWriter, r *http.Request, se
 
 // handleApprovedPermissions serves GET /api/session/{id}/approved-permissions:
 // the approvals the conversation re-injects as notices after a refresh. A
-// user's one-time approval is audit-only and stays out.
+// one-time approval by the user or a plugin is audit-only and stays out.
 func (m *Module) handleApprovedPermissions(w http.ResponseWriter, r *http.Request, sessionID string, adapter platforms.Platform) {
 	approved, err := m.Store.ListApprovedPermissions(r.Context(), string(adapter.ID()), sessionID)
 	if err != nil {
@@ -171,7 +171,7 @@ func (m *Module) handleApprovedPermissions(w http.ResponseWriter, r *http.Reques
 	}
 	out := make([]entry, 0, len(approved))
 	for _, p := range approved {
-		if p.UserApproved() && p.Reply != state.ApprovalReplyAlways {
+		if p.ApprovedBy != state.ApprovalActorAI && p.Reply != state.ApprovalReplyAlways {
 			continue
 		}
 		patterns := p.Patterns

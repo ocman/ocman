@@ -355,7 +355,7 @@ function approvalFromPart(pd: PartData): ToolApproval {
     permission: pd.permission || '',
     patterns: pd.patterns || [],
     reasoning: pd.reasoning || '',
-    approvedBy: pd.approvedBy === 'user' ? 'user' : 'ai',
+    approvedBy: pd.approvedBy === 'user' || pd.approvedBy === 'plugin' ? pd.approvedBy : 'ai',
     reply: pd.reply,
     metadata: pd.metadata,
     askedAt: pd.askedAt,

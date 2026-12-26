@@ -1,6 +1,10 @@
 package plugin
 
-import "time"
+import (
+	"errors"
+	"io"
+	"time"
+)
 
 // Request asks the host to perform one unary operation. Replies must have space
 // for its terminal result. IDs are assigned independently of host call IDs.
@@ -27,7 +31,11 @@ func (s *requestsState) send(r Request, stream *Stream, encoder *Encoder) error 
 	r.Call.ID = s.next
 	var unsupported bool
 	r.Call, unsupported = sessionRequestVersion(r.Call, stream)
-	if unsupported {
+	e := Envelope{Type: TypeCall, Call: &r.Call}
+	// The frame limit applies to the encoded call, which validated parameters
+	// can still exceed. Refuse it before the stream admits it: failing later
+	// would end the connection and every other call on it.
+	if unsupported || errors.Is(NewEncoder(io.Discard).Encode(e), ErrMessageTooLarge) {
 		select {
 		case r.Replies <- Result{ID: r.Call.ID, Error: &WireError{Category: ErrorInvalidArgument}}:
 			return nil
@@ -35,7 +43,6 @@ func (s *requestsState) send(r Request, stream *Stream, encoder *Encoder) error 
 			return ErrStreamOrder
 		}
 	}
-	e := Envelope{Type: TypeCall, Call: &r.Call}
 	// Include the consumed request in shutdown settlement if admission fails.
 	s.pending[r.Call.ID] = r
 	if err := stream.Accept(FromPlugin, e); err != nil {

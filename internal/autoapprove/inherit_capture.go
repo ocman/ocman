@@ -150,7 +150,7 @@ func (s *Service) HandlePermissionReplied(ctx context.Context, sessionID, permis
 		return
 	}
 	s.autoApproveMu.Unlock()
-	if s.replayRecordedAIApproval(ctx, sessionID, permissionID) {
+	if s.replayRecordedApproval(ctx, sessionID, permissionID) {
 		return
 	}
 	s.recordUserLifecycle(sessionID, permissionID, reply, repliedAt)
@@ -171,7 +171,7 @@ func (s *Service) HandleDirectPermissionReply(ctx context.Context, sessionID, pe
 	}
 	persistCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), approvalPersistenceTimeout)
 	defer cancel()
-	s.captureUserReply(persistCtx, sessionID, permissionID, reply)
+	s.captureReply(persistCtx, sessionID, permissionID, reply, state.ApprovalActorUser)
 }
 
 func (s *Service) scheduleUserReplyCapture(ctx context.Context, sessionID, permissionID, reply string) {
@@ -181,7 +181,7 @@ func (s *Service) scheduleUserReplyCapture(ctx context.Context, sessionID, permi
 	go func() {
 		persistCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), approvalPersistenceTimeout)
 		defer cancel()
-		s.captureUserReply(persistCtx, sessionID, permissionID, reply)
+		s.captureReply(persistCtx, sessionID, permissionID, reply, state.ApprovalActorUser)
 	}()
 }
 
@@ -204,7 +204,8 @@ func (s *Service) claimUserReplyCapture(sessionID, permissionID string) bool {
 	return true
 }
 
-func (s *Service) captureUserReply(ctx context.Context, sessionID, permissionID, reply string) {
+// captureReply persists and announces an approval by the user or a plugin.
+func (s *Service) captureReply(ctx context.Context, sessionID, permissionID, reply string, actor state.ApprovalActor) {
 	defer s.finishUserReplyCapture(sessionID, permissionID)
 	if reply != "once" && reply != "always" {
 		s.forgetAsked(sessionID, permissionID)
@@ -217,7 +218,7 @@ func (s *Service) captureUserReply(ctx context.Context, sessionID, permissionID,
 		log.WithFields(log.Fields{
 			"sessionID":    sessionID,
 			"permissionID": permissionID,
-		}).Debug("autoapprove: user approval with no cached asked data; skipping capture")
+		}).Debug("autoapprove: approval with no cached asked data; skipping capture")
 		return
 	}
 	approvedAt := time.Now().UnixMilli()
@@ -235,7 +236,7 @@ func (s *Service) captureUserReply(ctx context.Context, sessionID, permissionID,
 					Patterns:       ap.patterns,
 					JudgeSessionID: "",
 					Reasoning:      "",
-					ApprovedBy:     state.ApprovalActorUser,
+					ApprovedBy:     actor,
 					Reply:          state.ApprovalReply(reply),
 					Metadata:       ap.metadata,
 					AskedAt:        ap.askedAt,
@@ -251,7 +252,7 @@ func (s *Service) captureUserReply(ctx context.Context, sessionID, permissionID,
 			log.WithError(persistErr).WithFields(log.Fields{
 				"sessionID":    sessionID,
 				"permissionID": permissionID,
-			}).Warn("autoapprove: failed to persist user approval")
+			}).Warn("autoapprove: failed to persist approval")
 		}
 	}
 	if persisted {
@@ -267,7 +268,7 @@ func (s *Service) captureUserReply(ctx context.Context, sessionID, permissionID,
 		"sessionID":    sessionID,
 		"permission":   ap.permission,
 		"patterns":     patterns,
-		"approvedBy":   "user",
+		"approvedBy":   string(actor),
 		"reply":        reply,
 		"metadata":     ap.metadata,
 		"askedAt":      ap.askedAt,
@@ -366,11 +367,11 @@ type approvalReader interface {
 	ApprovedPermission(ctx context.Context, platform, sessionID, permissionID string) (state.ApprovedPermission, bool, error)
 }
 
-// replayRecordedAIApproval handles the reply to a permission the AI already
-// approved and recorded, observed again by a pipeline that has no memory of
-// it (a restart replays the agent's events): lifecycle, notice and
-// resolution report the AI's recorded approval, never a user reply.
-func (s *Service) replayRecordedAIApproval(ctx context.Context, sessionID, permissionID string) bool {
+// replayRecordedApproval handles the reply to a permission the AI or a plugin
+// already approved and recorded, observed again by a pipeline that has no
+// memory of it (a restart replays the agent's events): lifecycle, notice and
+// resolution report the recorded approval, never a user reply.
+func (s *Service) replayRecordedApproval(ctx context.Context, sessionID, permissionID string) bool {
 	reader, ok := s.deps.Store.(approvalReader)
 	asked, cached := s.getAsked(sessionID, permissionID)
 	if !ok || !cached {
@@ -381,13 +382,17 @@ func (s *Service) replayRecordedAIApproval(ctx context.Context, sessionID, permi
 		log.WithError(err).WithFields(log.Fields{"sessionID": sessionID, "permissionID": permissionID}).
 			Warn("autoapprove: reading the recorded approval; attributing the reply to the user")
 	}
-	if !found || row.ApprovedBy != state.ApprovalActorAI {
+	if !found || row.UserApproved() {
 		return false
 	}
 	s.forgetAsked(sessionID, permissionID)
+	resolution, event := state.PermissionResolutionAutoApproved, "ocman.permission.auto-approved"
+	if row.ApprovedBy == state.ApprovalActorPlugin {
+		resolution, event = state.PermissionResolutionPluginOnce, "ocman.permission.approved"
+	}
 	s.persistLifecycle(asked, sessionID, permissionID, state.PermissionLifecycle{
 		ResolvedAt: row.ApprovedAt,
-		Resolution: state.PermissionResolutionAutoApproved,
+		Resolution: resolution,
 	})
 	patterns := row.Patterns
 	if patterns == nil {
@@ -406,8 +411,10 @@ func (s *Service) replayRecordedAIApproval(ctx context.Context, sessionID, permi
 		"approvedAt":   row.ApprovedAt,
 	})
 	if err == nil {
-		s.emitSessionSseEvent(sessionID, "ocman.permission.auto-approved", payload)
+		s.emitSessionSseEvent(sessionID, event, payload)
 	}
-	s.broadcastPermissionResolved(platforms.ID(asked.platformID), sessionID, permissionID, "auto-approved")
+	if row.ApprovedBy == state.ApprovalActorAI {
+		s.broadcastPermissionResolved(platforms.ID(asked.platformID), sessionID, permissionID, "auto-approved")
+	}
 	return true
 }

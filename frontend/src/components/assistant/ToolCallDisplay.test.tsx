@@ -127,6 +127,19 @@ describe('ToolCallDisplay permission approval lock', () => {
     expect(await screen.findByRole('tooltip')).toHaveTextContent('Approved by user');
   });
 
+  it('names a plugin as the approver', async () => {
+    renderTool({
+      argsText: 'completed\npnpm test',
+      artifact: { ocmanApprovals: [
+        { permission: 'bash', patterns: ['pnpm test'], reasoning: '', approvedBy: 'plugin' },
+        { permission: 'external_directory', patterns: ['/tmp'], reasoning: '', approvedBy: 'user' },
+      ] },
+    });
+
+    act(() => screen.getByRole('button', { name: 'Approved by user and plugin' }).focus());
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Approved by plugin');
+  });
+
   it('shows the detail inline when printing', () => {
     printing.isPrinting = true;
     try {

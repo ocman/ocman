@@ -98,6 +98,9 @@ type Host struct {
 	// sf coalesces identical operations; runtimeLocks serialize root mutations.
 	sf           singleflight.Group
 	runtimeLocks sync.Map // repo root -> *sync.Mutex; inventory never takes these
+	// checkouts holds a channel per checkout path being created, closed when
+	// that attempt has finished or rolled back.
+	checkouts sync.Map
 	// background tracks detached worktree naming and shared runtime
 	// launches; Finalize cancels and joins them.
 	background sync.WaitGroup

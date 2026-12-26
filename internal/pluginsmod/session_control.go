@@ -1,6 +1,7 @@
 package pluginsmod
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -62,17 +63,17 @@ func (c sessionControl) Status(ctx context.Context, pluginID, run string) (plugi
 		}
 	}
 	status := plugins.SessionStatus{SessionID: id, Directory: row.Directory, State: sessionControlState(state), UpdatedAt: row.TimeUpdated}
-	// A parent waiting on a subagent does not change itself.
-	sessions, err := adapter.Sessions(ctx, "", 0)
+	activity, err := platforms.ReadSessionActivity(ctx, adapter, b.Session)
 	if err != nil {
 		return plugins.SessionStatus{}, plugins.ErrUnavailable
 	}
-	for _, session := range sessions {
-		if session.ID == b.Session || session.ParentID == b.Session {
-			status.UpdatedAt = max(status.UpdatedAt, session.TimeUpdated)
-		}
-	}
+	status.UpdatedAt = max(status.UpdatedAt, activity)
 	permissions, err := pendingPermissions(ctx, adapter, b.Session)
+	// A settled turn whose process is gone waits for nobody. Any other read
+	// failure could hide a prompt.
+	if errors.Is(err, platforms.ErrNotRunning) && state != db.StatusBusy && state != db.StatusLimited {
+		return status, nil
+	}
 	if err != nil {
 		return plugins.SessionStatus{}, plugins.ErrUnavailable
 	}
@@ -108,12 +109,20 @@ func (c sessionControl) Respond(ctx context.Context, pluginID, run, permissionID
 	if err != nil {
 		return plugins.ErrUnavailable
 	}
-	if !slices.ContainsFunc(prompts, func(p platforms.LivePrompt) bool { return p.StringField("id") == permissionID }) {
+	i := slices.IndexFunc(prompts, func(p platforms.LivePrompt) bool { return p.StringField("id") == permissionID })
+	if i < 0 {
 		return &plugins.WireError{Category: plugins.ErrorNotFound}
 	}
-	return c.m.deps.Sessions.RespondPermission(ctx, b.Platform, platforms.RespondPermissionRequest{
-		SessionID: b.Session, PermissionID: permissionID, Reply: reply,
+	// A subagent's prompt belongs to the subagent's session.
+	asker := cmp.Or(prompts[i].StringField("sessionID"), b.Session)
+	err = c.m.deps.Sessions.RespondPermission(ctx, b.Platform, platforms.RespondPermissionRequest{
+		SessionID: asker, PermissionID: permissionID, Reply: reply, ByPlugin: true,
 	})
+	if platforms.IsMissing(err) {
+		// Answered or aborted since the check above.
+		return &plugins.WireError{Category: plugins.ErrorNotFound}
+	}
+	return err
 }
 
 // pendingPermissions asks the running instance where it can: the cache of

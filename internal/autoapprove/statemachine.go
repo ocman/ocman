@@ -48,8 +48,8 @@ type autoApproveStatus struct {
 	// *why* the judge made its call.
 	reasoning string
 
-	// aiResponseInFlight distinguishes a safe verdict from an AI reply
-	// currently being sent. An observed reply during this window is held
+	// aiResponseInFlight distinguishes a safe verdict from an automatic
+	// reply (the AI's or a plugin's) currently being sent. An observed reply during this window is held
 	// until the adapter call says whether it was ours.
 	aiResponseInFlight   bool
 	aiResponseSucceeded  bool
@@ -174,7 +174,8 @@ func (s *Service) releaseAutoApprove(sessionID, permissionID string) {
 	// before completion, panic, etc.) drop the record so a fresh
 	// permission with the same key can claim again. Recorded
 	// verdicts are kept so REST resurrection can replay them.
-	if st.verdict == "" {
+	// So is a reply in flight or delivered: its own event can still arrive.
+	if st.verdict == "" && !st.aiResponseInFlight && !st.aiResponseSucceeded {
 		delete(s.autoApprove, key)
 	} else {
 		s.pruneAutoApproveLocked(key)

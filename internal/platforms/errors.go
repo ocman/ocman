@@ -3,6 +3,7 @@ package platforms
 import (
 	"errors"
 	"fmt"
+	"net/http"
 )
 
 // ErrUnsupported is returned by Platform methods whose capability is not
@@ -57,6 +58,11 @@ func (e *BusyError) Unwrap() error        { return e.Cause }
 // translate this into HTTP 503 Service Unavailable so the frontend
 // can offer to launch the missing process (see launchOpencodeInTmux).
 var ErrPlatformUnreachable = errors.New("platforms: no running instance for this location")
+
+// ErrNotRunning is the definite form of ErrPlatformUnreachable: discovery
+// succeeded and no process serves the session, so nothing in it can be running
+// or waiting. A process that exists but fails to answer is only unreachable.
+var ErrNotRunning = fmt.Errorf("%w (nothing is running)", ErrPlatformUnreachable)
 
 // ErrPlatformUnauthenticated is returned when a live platform process
 // refused ocman's credentials. Adapters translate their own authentication
@@ -120,4 +126,11 @@ func (e *UpstreamError) Error() string {
 // sentinel so handlers can branch via errors.Is.
 func (e *UpstreamError) Is(target error) bool {
 	return target == ErrUpstreamRejected
+}
+
+// IsMissing reports whether the platform definitely does not have the requested
+// resource, such as a prompt that was already answered.
+func IsMissing(err error) bool {
+	var upstream *UpstreamError
+	return errors.Is(err, ErrNotFound) || errors.As(err, &upstream) && upstream.Status == http.StatusNotFound
 }
