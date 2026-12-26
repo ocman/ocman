@@ -10,10 +10,12 @@ import (
 	"time"
 
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/encoding/gzip"
 	"google.golang.org/grpc/metadata"
+	"google.golang.org/grpc/status"
 
 	pb "github.com/ocman/ocman/internal/remote/proto"
 )
@@ -190,11 +192,11 @@ func (c *RemoteConn) Platforms() []string {
 var healthPingInterval = 5 * time.Second
 
 // WaitForDrop blocks until the remote is no longer reachable at the same
-// identity — either the transport leaves Ready or a periodic Hello probe
-// fails or reports a different instance ID (a restart) — or ctx is
-// cancelled. A lazily-idle grpc channel can look "not Ready" without being
-// down, so the active probe is the authoritative signal; the transport
-// watch just makes an outright disconnect react faster.
+// identity — a periodic Hello probe fails or reports a different instance
+// ID (a restart) — or ctx is cancelled. A lazily-idle grpc channel can look
+// "not Ready" without being down, so the active probe is the authoritative
+// signal. A probe the owner answered too slowly, or whose metadata read it
+// failed, ends the connection only when the next one goes wrong too.
 //
 // After this returns the caller must re-run Connect to re-learn the
 // (possibly changed) instance ID rather than trusting the channel.
@@ -211,6 +213,7 @@ func (c *RemoteConn) WaitForDrop(ctx context.Context) {
 
 	ticker := time.NewTicker(healthPingInterval)
 	defer ticker.Stop()
+	missed := false
 	for {
 		select {
 		case <-ctx.Done():
@@ -220,6 +223,10 @@ func (c *RemoteConn) WaitForDrop(ctx context.Context) {
 			hello, err := client.Hello(pctx, &pb.HelloReq{ProtocolVersion: ProtocolVersion})
 			if err != nil {
 				cancel()
+				if !missed && ctx.Err() == nil && status.Code(err) == codes.DeadlineExceeded {
+					missed = true
+					continue
+				}
 				c.markMetadataOffline(conn)
 				return
 			}
@@ -236,9 +243,14 @@ func (c *RemoteConn) WaitForDrop(ctx context.Context) {
 			err = c.refreshConnectionMetadata(pctx, conn, client, wantID, wantPlatforms)
 			cancel()
 			if err != nil {
+				if !missed && ctx.Err() == nil && ownerReplied(err) {
+					missed = true
+					continue
+				}
 				c.markMetadataOffline(conn)
 				return
 			}
+			missed = false
 		}
 	}
 }

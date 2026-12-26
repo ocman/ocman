@@ -44,8 +44,8 @@ func (p *remotePlatform) RunningSessionCount(ctx context.Context, q platforms.Si
 	}
 	response, err := client.Call(ctx, &pb.CallReq{Method: "RunningSessionCount", Platform: p.base, Payload: raw})
 	if err != nil {
-		if ctx.Err() == nil && status.Code(err) != codes.Unimplemented {
-			p.conn.markOffline()
+		if !isCallerContextError(ctx, err) {
+			p.conn.noteReadError(err)
 		}
 		return 0, err
 	}

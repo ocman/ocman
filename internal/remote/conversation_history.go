@@ -27,7 +27,7 @@ func conversationReadError(conn *RemoteConn, err error) error {
 		conn.markSeen()
 		return errors.Join(platforms.ErrHistoryUnavailable, err)
 	}
-	conn.markOffline()
+	conn.noteReadError(err)
 	return err
 }
 

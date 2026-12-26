@@ -162,7 +162,7 @@ func (p *remotePlatform) Sessions(ctx context.Context, dir string, since int64) 
 	resp, err := client.Sessions(ctx, &pb.SessionsReq{Platform: p.base, Dir: dir, Since: since})
 	if err != nil {
 		if !isCallerContextError(ctx, err) {
-			p.conn.markOffline()
+			p.conn.noteReadError(err)
 		}
 		return p.checkedStaleSessions(dir, since)
 	}

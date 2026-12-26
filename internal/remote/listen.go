@@ -83,7 +83,7 @@ func NewListener(cfg ListenConfig, srv *Server) (*Listener, error) {
 	lu, ls := lifetimeInterceptors(lifetime)
 	ru, rs := readinessInterceptors(cfg.Ready)
 	opts := []grpc.ServerOption{
-		grpc.ChainUnaryInterceptor(lu, unary, ru),
+		grpc.ChainUnaryInterceptor(ownerReplyInterceptor, lu, unary, ru),
 		grpc.ChainStreamInterceptor(ls, stream, rs),
 		grpc.WaitForHandlers(true),
 		grpc.MaxRecvMsgSize(maxServerRecvBytes),

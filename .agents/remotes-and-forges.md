@@ -18,6 +18,9 @@ instances over long-lived authenticated gRPC and re-emits events as SSE.
   with 503 if disconnected. Only inferred `ForDir` may degrade to the hub.
   It picks a remote only when exactly one lists the directory and the path does
   not exist on the hub. Use the known owner instead whenever there is one.
+- An error the owner returned is not a lost connection. After a failed read call
+  `RemoteConn.noteReadError`, which takes the machine offline only for transport
+  loss; dropping the connection is the ping loop's decision.
 - Duplicate live instance IDs must publish no adapters. `publishAdapters` marks
   the connection `duplicate-identity` rather than rebinding existing ownership.
   Cloned state.db files are a common source of duplicates.

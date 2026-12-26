@@ -21,7 +21,7 @@ func (p *remotePlatform) SidebarSessions(ctx context.Context, q platforms.Sideba
 	response, err := client.Sessions(ctx, &pb.SessionsReq{Platform: p.base, Dir: q.Directory, Since: q.Since, SidebarQuery: raw})
 	if err != nil {
 		if !isCallerContextError(ctx, err) {
-			p.conn.markOffline()
+			p.conn.noteReadError(err)
 		}
 		return nil, err
 	}
