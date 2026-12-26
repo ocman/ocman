@@ -11,7 +11,7 @@ can use the same project without sharing execution state.
 
 ```mermaid
 flowchart LR
-    Browser[Settings, routines, Factory, plugins and composer] --> Owner[Explicit owner resolution]
+    Browser[Settings, routines, plugins and composer] --> Owner[Explicit owner resolution]
     Browser -->|check first-run setup before opening the dashboard| Owner
     Owner -->|verify default and save completion| Store
     Browser -->|poll pending activation IDs| Owner
@@ -20,6 +20,8 @@ flowchart LR
     Owner -->|account-scoped catalogs and session operations| Sessions[Shared session service]
     Browser -->|Favorites: read stars per ready account| Favorites[Favorites API]
     Browser -->|Favorites: read each ready account's catalog| Owner
+    Factory[External Factory plugin] -->|managed session requests| Broker[Plugin session broker]
+    Broker --> Sessions
     Sessions --> Router[Connection router and admission leases]
     Router --> Canonical[Source-scoped canonical adapter]
     Canonical --> Native[Account-configured native adapter]
@@ -48,7 +50,7 @@ flowchart LR
   namespaces. Grouped sidebar SQL projects each connection key from its frozen
   source scope while joining flags on the native kind, without per-row catalogue
   lookups. Conflicting source scopes fail closed.
-  Routine and Factory associations may explicitly pin a connection and retain
+  Routine and historical Factory associations may explicitly pin a connection and retain
   that routing identity, with compatibility for migrated native-key associations.
   Source provenance selects an exact account, never the first account of a kind.
 - Creation receipts atomically pin the retry key, generated canonical ID and
@@ -63,7 +65,7 @@ Model controls share `ModelSelect` or the composer's `ModelPicker`. Named-accoun
 catalogs are read separately through owner-routed preparation; a catalog for one
 account never supplies another account's credentials or availability. Saved
 references retain connection IDs, and identical provider/model IDs on different
-accounts remain separate choices. Factory catalogs retain their project union.
+accounts remain separate choices.
 Model favorites retain the native-platform namespace used by catalogs. The
 favorites API resolves registered connection keys to that namespace for reads,
 adds and removals, preserving existing favorites. Legacy native names remain
@@ -81,14 +83,14 @@ in Settings apply to the next judgment, including recovery from an unavailable
 reviewer without restarting the service.
 
 Before session consumers start, the server repairs obsolete native-kind model
-preferences in unbound routines, project defaults and fallback lists, reviewer
-settings, and open Factory epics. It chooses the first available enabled named
+preferences in unbound routines, project defaults and fallback lists, and
+reviewer settings. It chooses the first available enabled named
 connection of the same native kind on the same owner whose catalog contains the
 model. No match leaves the preference unchanged. This is persisted preference
 repair, not runtime fallback. Explicit named references, bound sessions, claimed
 attempt policies, and historical runs are not retargeted. Compare-and-swap writes
 preserve concurrent edits and unknown configuration fields, including file-backed
-settings.
+settings. The external Factory plugin owns its model preferences.
 
 ## Persistence and lifecycle
 

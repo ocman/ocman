@@ -42,3 +42,22 @@ func TestCompletedRoutineSessionNeedsNoArchive(t *testing.T) {
 		t.Fatal("completed routine session prevented culling", err)
 	}
 }
+
+func TestRetainedFactoryClaimDoesNotChangeIdleGrace(t *testing.T) {
+	m, _, runtime := setup(t)
+	_, err := m.deps.Store.SQL().ExecContext(t.Context(), `INSERT INTO factory_attempt
+		(id, epic_id, work_item_id, sequence, phase, frozen_policy_json, created_at, updated_at)
+		VALUES ('attempt', 'epic', 'work', 1, 'prepared', '{"repository":"/repo"}', 1, 1)`)
+	must(t, err)
+
+	now := time.Now()
+	sweep(t, m, now)
+	sweep(t, m, now.Add(time.Minute-time.Millisecond))
+	if runtime.stops != 0 {
+		t.Fatal("culled before the idle grace period elapsed")
+	}
+	sweep(t, m, now.Add(time.Minute))
+	if runtime.stops != 1 {
+		t.Fatalf("runtime stops = %d, want 1", runtime.stops)
+	}
+}

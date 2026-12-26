@@ -132,32 +132,22 @@ and failure reason without logging permission contents.
 Permission toast and system-notification links open the permission-filtered
 Inbox. Question notifications still open the session.
 
-Page-driven system notifications for session completion, input requests, and
-Factory actions only appear when ocman is hidden or its window is unfocused.
+Page-driven system notifications for session completion and input requests
+only appear when ocman is hidden or its window is unfocused.
 While you are using ocman, in-app alerts remain available. Background Web Push
 alerts are silent and non-sticky while an ocman window is visible and focused,
 because browsers require each push to display a notification.
 
 ## Other messages
 
-Factory actions needing your attention create a Factory Inbox message with a
-link to the epic. This includes plan review, recovery, permission and project
-scope decisions, planning, materialization, workflow approvals, and blocked work.
-New actions also show an in-app toast and, when enabled and permitted, a system
-notification. Refreshes and restarts do not duplicate messages. Resolved actions
-are archived automatically; a new plan revision or failed attempt gets a new
-message. Existing actions do not notify again when you open the app.
-Pausing an epic preserves its pending messages. Remote Factory action messages
-direct you to the owning machine; their links never open the hub's local graph.
+The Factory filter shows historical messages from the built-in Factory.
+Current Factory decisions and notices are owned by the [Factory plugin](factory.md).
+Routine runs create a Routine message when they succeed, fail, or are
+interrupted.
 
-Factory delivery notifications use the Factory category. Routine runs create a
-Routine message when they succeed, fail, or are interrupted.
-
-Agents can use the `inbox` MCP tool to send messages with an optional `category`
-of `general`, `factory`, or `routine`. The default, `general`, appears as Primary
-in the dashboard. The `permission`
-category is reserved for actual permission requests and cannot be supplied by
-an agent. Include `session_id` and the owner-local `platform` together when
-sending from a session so the header can link back to it. Factory deliveries and
-routine completions record their session automatically. Use the tool's `help`
-action for its current schema.
+Agents can use the `inbox` MCP tool with the optional `category` values
+`general` and `routine`. Both appear in Primary, and `general` is the default.
+The Permissions category is reserved for live permission requests. Include
+`session_id` and the owner-local `platform` together when sending from a session
+so the header can link back to it. Routine completions record their session
+automatically. Use the tool's `help` action for its current schema.

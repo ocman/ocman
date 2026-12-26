@@ -98,3 +98,25 @@ it('clears the badge when all sources are disabled even if snapshots are unavail
   renderHook(() => useAppBadge());
   await waitFor(() => expect(clearAppBadge).toHaveBeenCalledOnce());
 });
+
+it('sets the badge for an unread historical Factory message and clears it when read', async () => {
+  const setAppBadge = vi.fn().mockResolvedValue(undefined);
+  const clearAppBadge = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal('navigator', { setAppBadge, clearAppBadge });
+  mockEntries([]);
+  vi.mocked(useBadgeSettings).mockReturnValue({
+    data: { sessions: false, primary: false, factory: true, routines: false },
+  } as ReturnType<typeof useBadgeSettings>);
+  const item = { id: 'legacy', title: 'Archived Factory work', category: 'factory' as const, body: '', remoteId: 'local', createdAt: 1 };
+  vi.mocked(useInbox).mockReturnValue({ data: { items: [item], unreadTotal: 1 } } as ReturnType<typeof useInbox>);
+  const hook = renderHook(() => useAppBadge());
+  await waitFor(() => expect(setAppBadge).toHaveBeenCalledOnce());
+  expect(clearAppBadge).not.toHaveBeenCalled();
+
+  vi.mocked(useInbox).mockReturnValue({
+    data: { items: [{ ...item, readAt: 2 }], unreadTotal: 0 },
+  } as ReturnType<typeof useInbox>);
+  hook.rerender();
+  await waitFor(() => expect(clearAppBadge).toHaveBeenCalledOnce());
+  expect(setAppBadge).toHaveBeenCalledOnce();
+});

@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+
+	"github.com/ocman/ocman/internal/mcpskills"
 )
 
 // ErrUserOwned reports a path the user controls that a skill cannot replace.
@@ -39,6 +41,11 @@ func InstallAt(dataHome, configDir string, skills map[string][]byte) error {
 		return err
 	}
 	defer data.Close()
+	if _, active := skills[mcpskills.RetiredFactorySkill]; !active {
+		if err := unlinkRetiredFactorySkill(config, data, dataHome); err != nil {
+			return err
+		}
+	}
 	var conflicts error
 	for name, content := range skills {
 		if name == "." || name == ".." || filepath.Base(name) != name {
@@ -70,6 +77,26 @@ func InstallAt(dataHome, configDir string, skills map[string][]byte) error {
 		}
 	}
 	return conflicts
+}
+
+// Keep the verified data copy so every config sharing this data home can
+// independently retire its own link during provisioning.
+func unlinkRetiredFactorySkill(config, data *os.Root, dataHome string) error {
+	link := filepath.Join("skills", mcpskills.RetiredFactorySkill)
+	skillsDir := filepath.Join("ocman", "opencode", "skills")
+	destination, err := config.Readlink(link)
+	if err != nil || destination != filepath.Join(dataHome, skillsDir, mcpskills.RetiredFactorySkill) {
+		return nil
+	}
+	skill, err := mcpskills.OpenRetiredFactorySkill(data, skillsDir)
+	if skill == nil {
+		return err
+	}
+	defer skill.Close()
+	if err := config.Remove(link); !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
 }
 
 func openDirectory(path string) (*os.Root, error) {

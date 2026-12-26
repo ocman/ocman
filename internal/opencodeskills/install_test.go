@@ -61,3 +61,45 @@ func TestInstallAtRejectsRedirectedSkillsAndPreservesConflicts(t *testing.T) {
 		})
 	}
 }
+
+func TestInstallRetiresOnlyUneditedFactoryLinks(t *testing.T) {
+	old, err := os.ReadFile("../mcpskills/testdata/retired-factory-skill.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"managed", "edited", "foreign", "directory"} {
+		t.Run(name, func(t *testing.T) {
+			data, config := t.TempDir(), t.TempDir()
+			if err := InstallAt(data, config, map[string][]byte{"ocman-factory": old}); err != nil {
+				t.Fatal(err)
+			}
+			link := filepath.Join(config, "skills", "ocman-factory")
+			target := filepath.Join(data, "ocman", "opencode", "skills", "ocman-factory")
+			switch name {
+			case "edited":
+				if err := os.WriteFile(filepath.Join(target, "SKILL.md"), append([]byte{'x'}, old[1:]...), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			case "foreign", "directory":
+				if err := os.Remove(link); err != nil {
+					t.Fatal(err)
+				}
+				if name == "foreign" {
+					err = os.Symlink(t.TempDir(), link)
+				} else {
+					err = os.Mkdir(link, 0o755)
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := InstallAt(data, config, map[string][]byte{"ocman-inbox": []byte("Inbox")}); err != nil {
+				t.Fatal(err)
+			}
+			_, err := os.Lstat(link)
+			if name == "managed" && !os.IsNotExist(err) || name != "managed" && err != nil {
+				t.Fatalf("retired skill path for %s: %v", name, err)
+			}
+		})
+	}
+}

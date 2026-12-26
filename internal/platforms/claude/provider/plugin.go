@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/ocman/ocman/internal/mcpauth"
+	"github.com/ocman/ocman/internal/mcpskills"
 )
 
 // The ocman plugin lives in a local marketplace of the same name (AD-11);
@@ -60,7 +61,29 @@ func WritePlugin(dir string, skills map[string][]byte, hook string) (string, err
 			return "", err
 		}
 	}
+	if _, active := skills[mcpskills.RetiredFactorySkill]; !active {
+		if err := removeRetiredFactorySkill(dir); err != nil {
+			return "", err
+		}
+	}
 	return plugin, nil
+}
+
+func removeRetiredFactorySkill(marketplace string) error {
+	root, err := os.OpenRoot(marketplace)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	skill, err := mcpskills.OpenRetiredFactorySkill(root, filepath.Join("ocman", "skills"))
+	if skill == nil {
+		return err
+	}
+	defer skill.Close()
+	if err := skill.Remove("SKILL.md"); !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
 }
 
 func hooksJSON(hook string) []byte {

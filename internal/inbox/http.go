@@ -186,10 +186,13 @@ func (m *Module) handleInboxList(w http.ResponseWriter, r *http.Request) {
 }
 
 func (m *Module) itemView(source string, item state.InboxItem, pinned map[state.InboxKey]int64) ItemView {
-	if source != "local" && item.Category == state.InboxFactory && strings.HasPrefix(item.ID, "factory-action-") {
-		// Factory is owner-local; a remote's relative link would open the hub's graph.
-		body, _, _ := strings.Cut(item.Body, "\n\n[Open Factory actions](/factory/epics/")
-		item.Body = body + "\n\nOpen Factory on the owning machine to resolve this action."
+	if item.Category == state.InboxFactory && strings.HasPrefix(item.ID, "factory-action-") {
+		if body, _, found := strings.Cut(item.Body, "\n\n[Open Factory actions](/factory/epics/"); found {
+			item.Body = body + "\n\nHistorical Factory action. The external plugin cannot resolve this action."
+			if source != "local" {
+				item.Body = body + "\n\nIf the owning machine still runs the built-in Factory, open Factory there to resolve this action. Otherwise, this message is historical."
+			}
+		}
 	}
 	if item.Category == "" {
 		item.Category = state.InboxGeneral

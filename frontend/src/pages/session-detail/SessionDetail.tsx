@@ -734,7 +734,8 @@ export function SessionDetail({ id }: SessionDetailProps) {
   const unansweredPrompt = view.historyReady && !hasPendingPrompt && session?.status === 'done' && session.liveConnection
     && !session.pendingPermission && !session.pendingQuestion && lastEntry?.data.role === 'user'
     && lastEntry.timeCreated === session.lastUserPromptAt && lastEntry.timeCreated > (session.lastTurnCompletedAt ?? 0);
-  const showPendingPrompt = !!(visiblePermission && caps.respondPermission || visibleQuestion && portAvailable && caps.respondQuestion);
+  const canRenderQuestion = portAvailable && caps.respondQuestion;
+  const showPendingPrompt = !!(visiblePermission && caps.respondPermission || visibleQuestion && canRenderQuestion);
   const isRunning = isSessionRunning(lastMsg, session?.status, awaitingAssistantResponse);
 
   // Keep the ref handleShell reads in sync, and flush any queued
@@ -1019,7 +1020,7 @@ export function SessionDetail({ id }: SessionDetailProps) {
                     />
                     </>
                   )}
-                  footer={showPendingPrompt || showSseDebug || unansweredPrompt ? (
+                  footer={showPendingPrompt || (pendingQuestion && canRenderQuestion) || showSseDebug || unansweredPrompt ? (
                     <>
                       {unansweredPrompt && <div role="status" className="oc-thread-error-note">The turn ended without a reply. The agent did not report an error.</div>}
                       {showSseDebug && (
@@ -1049,7 +1050,7 @@ export function SessionDetail({ id }: SessionDetailProps) {
                             judgeReasoning,
                             onEnableAutoApprove: autoApprove.ready ? () => autoApprove.setEnabled(true) : undefined,
                           } : null}
-                          question={pendingQuestion && portAvailable && caps.respondQuestion ? {
+                          question={pendingQuestion && canRenderQuestion ? {
                             question: pendingQuestion,
                             onReply: handleQuestionReply,
                             onReject: handleQuestionReject,
