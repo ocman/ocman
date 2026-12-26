@@ -2,6 +2,8 @@ package analytics
 
 import (
 	"testing"
+
+	"github.com/ocman/ocman/internal/db"
 )
 
 func TestTelemetryStatsReadStatev2AfterNativeDatabaseCloses(t *testing.T) {
@@ -38,32 +40,32 @@ func TestStoredLLMMetricsRetriesInitialImportAndKeepsCursorOnFailure(t *testing.
 	if reader == nil {
 		t.Fatal(reason)
 	}
-	want, err := reader.GetMaxMessageTime(t.Context())
+	want, err := reader.GetLLMMessageCursor(t.Context())
 	release()
-	if err != nil || want == 0 {
-		t.Fatalf("max time: %d %v", want, err)
+	if err != nil || want.RowID == 0 || want.Since == 0 {
+		t.Fatalf("cursor: %+v %v", want, err)
 	}
 	_ = f.legacy.Close()
 	instances := h.Instances
 	h.Instances = func() ([]string, bool) { return nil, false }
-	hwm, seeded := int64(0), false
-	f.runStoredLLMMetricsTick(t.Context(), nil, &hwm, &seeded)
-	if seeded || hwm != 0 {
+	cursor, seeded := db.LLMMessageCursor{}, false
+	f.runStoredLLMMetricsTick(t.Context(), nil, &cursor, &seeded)
+	if seeded || cursor.RowID != 0 {
 		t.Fatal("unavailable initial import advanced cursor")
 	}
 	h.Instances = instances
-	f.runStoredLLMMetricsTick(t.Context(), nil, &hwm, &seeded)
-	if !seeded || hwm != want {
-		t.Fatalf("recovered import did not seed cursor: %v %d want %d", seeded, hwm, want)
+	f.runStoredLLMMetricsTick(t.Context(), nil, &cursor, &seeded)
+	if !seeded || cursor.RowID != want.RowID {
+		t.Fatalf("recovered import did not seed cursor: %v %+v want %+v", seeded, cursor, want)
 	}
-	hwm = 0
-	f.runStoredLLMMetricsTick(t.Context(), nil, &hwm, &seeded)
-	if hwm != want {
-		t.Fatalf("statev2 scan failed: %d want %d", hwm, want)
+	cursor = db.LLMMessageCursor{}
+	f.runStoredLLMMetricsTick(t.Context(), nil, &cursor, &seeded)
+	if cursor.RowID != want.RowID {
+		t.Fatalf("statev2 scan failed: %+v want %+v", cursor, want)
 	}
 	h.Instances = func() ([]string, bool) { return nil, false }
-	f.runStoredLLMMetricsTick(t.Context(), nil, &hwm, &seeded)
-	if hwm != want {
+	f.runStoredLLMMetricsTick(t.Context(), nil, &cursor, &seeded)
+	if cursor.RowID != want.RowID {
 		t.Fatal("unavailable import consumed telemetry cursor")
 	}
 	f.deps.HistoryAnalytics = nil

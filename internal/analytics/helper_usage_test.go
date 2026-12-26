@@ -198,10 +198,10 @@ func TestTelemetryCountsHelpersStoredOutOfOrder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	hwm, seeded := int64(0), false
+	cursor, seeded := db.LLMMessageCursor{}, false
 	tick := func() (requests, input int64) {
 		t.Helper()
-		f.runStoredLLMMetricsTick(t.Context(), metrics, &hwm, &seeded)
+		f.runStoredLLMMetricsTick(t.Context(), metrics, &cursor, &seeded)
 		var out metricdata.ResourceMetrics
 		if err := reader.Collect(t.Context(), &out); err != nil {
 			t.Fatal(err)

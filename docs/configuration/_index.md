@@ -575,7 +575,7 @@ The provisioned dashboard selects an available `ocman*` service on load. Select
 `ocman-dev` for development runs or `ocman` for the default service name.
 When telemetry export is enabled, LLM token, cost, and request metrics are collected
 every 30 seconds even when no ocman page is visible. The scanner stays off when
-telemetry export is disabled. Collection counts new assistant messages after ocman starts;
+telemetry export is disabled. Collection counts each assistant message once, when it completes after ocman starts;
 existing message history is not imported into these counters.
 
 Permission judge evaluations emit these metrics after the safe-command cache gates:

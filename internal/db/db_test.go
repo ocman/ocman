@@ -8,6 +8,7 @@ import (
 	"maps"
 	"runtime"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -739,15 +740,16 @@ func TestGetNewAssistantMessages(t *testing.T) {
 	})
 
 	// Query all messages since before the first one.
-	rows, hwm, err := storedFixture(t, db).GetNewAssistantMessages(t.Context(), now-5000)
+	stored := storedFixture(t, db)
+	rows, cursor, err := stored.GetNewAssistantMessages(t.Context(), LLMMessageCursor{Since: now - 5000})
 	if err != nil {
 		t.Fatalf("GetNewAssistantMessages: %v", err)
 	}
 	if len(rows) != 2 {
 		t.Fatalf("expected 2 rows, got %d", len(rows))
 	}
-	if hwm != now-1000 {
-		t.Errorf("high-water mark = %d, want %d", hwm, now-1000)
+	if cursor.RowID == 0 || len(cursor.Pending) != 0 {
+		t.Errorf("cursor = %+v, want a stored row and nothing pending", cursor)
 	}
 
 	// First row should be a1 (oldest first).
@@ -774,16 +776,42 @@ func TestGetNewAssistantMessages(t *testing.T) {
 		t.Errorf("row[0].DurationMs = %d, want 1000", r.DurationMs)
 	}
 
-	// Second query with the returned high-water mark should return nothing.
-	rows2, hwm2, err := storedFixture(t, db).GetNewAssistantMessages(t.Context(), hwm)
+	// Second query with the returned cursor should return nothing.
+	rows2, cursor2, err := stored.GetNewAssistantMessages(t.Context(), cursor)
 	if err != nil {
 		t.Fatalf("GetNewAssistantMessages (second call): %v", err)
 	}
 	if len(rows2) != 0 {
 		t.Errorf("expected 0 rows on second call, got %d", len(rows2))
 	}
-	if hwm2 != hwm {
-		t.Errorf("high-water mark changed: %d -> %d", hwm, hwm2)
+	if cursor2.RowID != cursor.RowID {
+		t.Errorf("cursor changed: %+v -> %+v", cursor, cursor2)
+	}
+}
+
+// The scanner polls, so it may only read messages past its cursor.
+func TestNewAssistantMessagesSeekByRowID(t *testing.T) {
+	native := openTestDB(t)
+	defer native.Close()
+	insertSession(t, native, "s1", "Session", "/project", 1, 1)
+	rows, err := storedFixture(t, native).reads().QueryContext(t.Context(), `EXPLAIN QUERY PLAN `+newAssistantMessagesQuery, 1, "[1]")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	seeks := 0
+	for rows.Next() {
+		var id, parent, unused int
+		var step string
+		if err := rows.Scan(&id, &parent, &unused, &step); err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(step, "main.message USING INTEGER PRIMARY KEY") {
+			seeks++
+		}
+	}
+	if err := rows.Err(); err != nil || seeks != 2 {
+		t.Fatalf("rowid seeks = %d, want 2 (%v)", seeks, err)
 	}
 }
 

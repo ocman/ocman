@@ -111,8 +111,8 @@ func (m *llmMetrics) record(ctx context.Context, row db.LLMMessageRow, pt *prici
 const llmMetricsScanInterval = 30 * time.Second
 
 // runLLMMetricsLoop periodically scans for new assistant messages and
-// emits OTel metrics for each. The high-water mark starts at the
-// current max message time so only messages arriving after ocman
+// emits OTel metrics for each one that completed. The cursor starts after
+// the messages already stored, so only those finishing after ocman
 // starts are counted (avoids a counter spike on restart).
 func (m *Module) runLLMMetricsLoop(ctx context.Context) {
 	if !telemetry.Enabled() || m.deps.HistoryAnalytics == nil {
@@ -125,24 +125,22 @@ func (m *Module) runLLMMetricsLoop(ctx context.Context) {
 		return
 	}
 
-	// Initialise high-water mark to the current max so we don't
-	// replay the entire history on startup.
-	var hwm int64
+	var cursor db.LLMMessageCursor
 	seeded := false
 	module.Every(ctx, "llm-metrics", llmMetricsScanInterval, func(ctx context.Context) {
-		m.runStoredLLMMetricsTick(ctx, metrics, &hwm, &seeded)
+		m.runStoredLLMMetricsTick(ctx, metrics, &cursor, &seeded)
 	})
 }
 
-func (m *Module) runStoredLLMMetricsTick(ctx context.Context, metrics *llmMetrics, hwm *int64, seeded *bool) {
+func (m *Module) runStoredLLMMetricsTick(ctx context.Context, metrics *llmMetrics, cursor *db.LLMMessageCursor, seeded *bool) {
 	if *seeded {
-		m.runLLMMetricsTick(ctx, metrics, hwm)
+		m.runLLMMetricsTick(ctx, metrics, cursor)
 		return
 	}
-	var next int64
+	var next db.LLMMessageCursor
 	var helpers int64
 	err := m.withStoredAnalytics(ctx, func(reader *db.DB) (err error) {
-		if next, err = reader.GetMaxMessageTime(ctx); err == nil {
+		if next, err = reader.GetLLMMessageCursor(ctx); err == nil {
 			helpers, err = reader.GetHelperUsageCursor(ctx)
 		}
 		return err
@@ -159,16 +157,16 @@ func (m *Module) runStoredLLMMetricsTick(ctx context.Context, metrics *llmMetric
 		}
 		return
 	}
-	*hwm, m.helperCursor = next, helpers
+	*cursor, m.helperCursor = next, helpers
 	*seeded = true
 }
 
-func (m *Module) runLLMMetricsTick(ctx context.Context, metrics *llmMetrics, hwm *int64) {
+func (m *Module) runLLMMetricsTick(ctx context.Context, metrics *llmMetrics, cursor *db.LLMMessageCursor) {
 	// Telemetry must keep collecting when no ocman metrics page is visible;
 	// external dashboards do not hold browser activity leases.
 	getMessages, helperCursor := m.getNewAssistantMessages, m.helperCursor
 	if getMessages == nil {
-		getMessages = func(ctx context.Context, since int64) (rows []db.LLMMessageRow, next int64, err error) {
+		getMessages = func(ctx context.Context, since db.LLMMessageCursor) (rows []db.LLMMessageRow, next db.LLMMessageCursor, err error) {
 			err = m.withStoredAnalytics(ctx, func(reader *db.DB) error {
 				var helpers []db.LLMMessageRow
 				if rows, next, err = reader.GetNewAssistantMessages(ctx, since); err != nil {
@@ -181,7 +179,7 @@ func (m *Module) runLLMMetricsTick(ctx context.Context, metrics *llmMetrics, hwm
 			return rows, next, err
 		}
 	}
-	rows, newHWM, err := getMessages(ctx, *hwm)
+	rows, next, err := getMessages(ctx, *cursor)
 	if err != nil {
 		module.ReportError(ctx, err)
 		log.WithError(err).Warn("LLM metrics: scan failed")
@@ -193,5 +191,5 @@ func (m *Module) runLLMMetricsTick(ctx context.Context, metrics *llmMetrics, hwm
 			metrics.record(ctx, row, pt)
 		}
 	}
-	*hwm, m.helperCursor = newHWM, helperCursor
+	*cursor, m.helperCursor = next, helperCursor
 }

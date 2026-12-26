@@ -56,7 +56,7 @@ type Module struct {
 
 	// Test seams; nil means the database.
 	helperCursor            int64 // side question usage already counted; used only by the LLM metrics loop
-	getNewAssistantMessages func(context.Context, int64) ([]db.LLMMessageRow, int64, error)
+	getNewAssistantMessages func(context.Context, db.LLMMessageCursor) ([]db.LLMMessageRow, db.LLMMessageCursor, error)
 	getStats                func(context.Context) (*db.Stats, error)
 	statsRefreshEvery       time.Duration
 	subscriptionSampleEvery time.Duration

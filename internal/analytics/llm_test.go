@@ -131,18 +131,18 @@ func TestLLMMetricsTick(t *testing.T) {
 		t.Fatal(err)
 	}
 	calls := 0
-	m.getNewAssistantMessages = func(_ context.Context, since int64) ([]db.LLMMessageRow, int64, error) {
+	m.getNewAssistantMessages = func(_ context.Context, since db.LLMMessageCursor) ([]db.LLMMessageRow, db.LLMMessageCursor, error) {
 		calls++
-		if since == 2 {
+		if since.RowID == 2 {
 			return nil, since, nil
 		}
-		return []db.LLMMessageRow{{Model: "test", SessionID: "session", OutputTokens: 50}}, 2, nil
+		return []db.LLMMessageRow{{Model: "test", SessionID: "session", OutputTokens: 50}}, db.LLMMessageCursor{RowID: 2}, nil
 	}
-	hwm := int64(1)
-	m.runLLMMetricsTick(context.Background(), metrics, &hwm)
-	m.runLLMMetricsTick(context.Background(), metrics, &hwm)
-	if calls != 2 || hwm != 2 {
-		t.Fatalf("calls=%d hwm=%d, want 2 and 2", calls, hwm)
+	cursor := db.LLMMessageCursor{RowID: 1}
+	m.runLLMMetricsTick(context.Background(), metrics, &cursor)
+	m.runLLMMetricsTick(context.Background(), metrics, &cursor)
+	if calls != 2 || cursor.RowID != 2 {
+		t.Fatalf("calls=%d cursor=%d, want 2 and 2", calls, cursor.RowID)
 	}
 	var rm metricdata.ResourceMetrics
 	if err := reader.Collect(context.Background(), &rm); err != nil {
@@ -157,13 +157,13 @@ func TestLLMMetricsTick(t *testing.T) {
 	assertInt64Sum(t, collected, "ocman.llm.requests", 1)
 	assertInt64Sum(t, collected, "ocman.llm.tokens.output", 50)
 
-	// A failed scan keeps the high-water mark.
-	m.getNewAssistantMessages = func(context.Context, int64) ([]db.LLMMessageRow, int64, error) {
-		return nil, 99, errors.New("scan failed")
+	// A failed scan keeps the cursor.
+	m.getNewAssistantMessages = func(context.Context, db.LLMMessageCursor) ([]db.LLMMessageRow, db.LLMMessageCursor, error) {
+		return nil, db.LLMMessageCursor{RowID: 99}, errors.New("scan failed")
 	}
-	m.runLLMMetricsTick(context.Background(), metrics, &hwm)
-	if hwm != 2 {
-		t.Fatalf("hwm after a failed scan = %d, want 2", hwm)
+	m.runLLMMetricsTick(context.Background(), metrics, &cursor)
+	if cursor.RowID != 2 {
+		t.Fatalf("cursor after a failed scan = %d, want 2", cursor.RowID)
 	}
 }
 
