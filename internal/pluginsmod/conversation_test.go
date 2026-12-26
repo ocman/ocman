@@ -49,6 +49,7 @@ func localPlatforms(ids ...string) (func(context.Context, hostsvc.Host, string, 
 }
 
 type stubSessions struct {
+	Sessions
 	created []platforms.CreateSessionRequest
 }
 

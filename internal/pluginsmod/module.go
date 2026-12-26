@@ -31,6 +31,9 @@ type Sessions interface {
 	// CreateConfigured creates a session.v1 session with its permission
 	// profile's rules applied before the first prompt.
 	CreateConfigured(ctx context.Context, platformID string, req platforms.CreateSessionRequest, rules []platforms.PermissionRule) (*platforms.CreateSessionResponse, error)
+	// Abort and RespondPermission serve session.v1 control of a plugin's runs.
+	Abort(ctx context.Context, platformID string, req platforms.AbortRequest) error
+	RespondPermission(ctx context.Context, platformID string, req platforms.RespondPermissionRequest) error
 }
 
 // Remotes forwards a plugin operation to a connected owner.

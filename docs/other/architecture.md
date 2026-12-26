@@ -2689,6 +2689,12 @@ sequenceDiagram
   not infer ownership from directories or fall back to another machine.
   `noTools` overrides profile rules with an all-tools-denied rule before prompt
   admission. Blank agent/model values preserve host defaults.
+- Session 1.10 project runs can use a branch worktree and pin their own rules.
+  `session_worktree.go` goes through the local host's `CreateWorktreeSession`, so
+  checkout paths, reuse and rollback stay with the host. `session_control.go`
+  serves `status`, `abort` and `respond`; it resolves a run through the plugin's
+  own receipt, then acts on the conversation's active execution. These calls have
+  their own worker lane. See [ADR 0013](https://github.com/ocman/ocman/blob/main/docs/adr/0013-let-plugins-manage-their-own-project-sessions.md).
 - Session 1.6 `associatedProjectId` resolves through that same owner-local catalog
   under `session.associate`, independently of the private execution directory.
   `pluginsmod/session_projects.go` owns the append-only schema migration and

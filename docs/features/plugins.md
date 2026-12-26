@@ -563,6 +563,22 @@ address on your behalf — the value only shapes the links it writes.
 
 With [session 1.9](https://github.com/ocman/ocman/blob/main/sdk/protocol/README.md#plugin-owned-child-runs-minor-9), a plugin can attach a delegated private workspace run beneath its own coordinator. The host checks the parent run receipt and requires the same platform connection and workspace directory. A child uses its own explicitly restricted tools and never inherits the parent's permissions.
 
+### Branches, permissions and run control
+
+With [session 1.10](https://github.com/ocman/ocman/blob/main/sdk/protocol/README.md#managed-project-runs-minor-10),
+a plugin can manage coding sessions in your projects. Review these grants before
+you approve them:
+
+- `session.worktree` runs sessions on a branch in an ocman worktree.
+- `session.rules` lets the plugin choose what its sessions may do without asking,
+  including running commands and editing files.
+- `session.control` shows the plugin the state of its own sessions and lets it
+  stop them.
+- `session.permissions` lets the plugin read and answer permission prompts in its
+  own sessions, once at a time. It cannot grant a standing approval.
+
+None of them reaches sessions the plugin did not start.
+
 ### Streaming integration for `ocman-plugin-im`
 
 Advertise `StreamingSessionCapability` (session 1.8) and use the Go SDK's
@@ -580,8 +596,8 @@ provisional until a completion arrives. A callback can race the `run` result,
 so never route an unknown session by guessing its thread. On completion,
 replace the provisional text or post the final answer if there was no preview.
 Keep deduplication by the durable completion operation ID. Throttling, display
-updates and cleanup on disconnect belong in the connector. This capability
-does not provide active-turn cancellation.
+updates and cleanup on disconnect belong in the connector. To cancel an active
+turn, use `abort` from session 1.10.
 
 ### Completed turns and run admission
 

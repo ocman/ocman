@@ -47,6 +47,10 @@ profiles and `session.v1` tables belong to `pluginsmod.Schema` in `store.go`.
   consent host-held and decided only through the localhost `tools/confirm`
   route. The host must not learn plugin operations; the operation envelope is
   SDK-only. Contract: `docs/features/plugin-agent-tools.md`.
+- `session.v1` control (`session_control.go`, ADR 0013) accepts only the plugin's
+  own run operation IDs, never session IDs. Keep `session.worktree`,
+  `session.rules`, `session.control` and `session.permissions` independent, and
+  keep standing approvals out of `respond`.
 - Drain events through `consumePluginEvents`. An unread event flood fails the
   process rather than silently losing events.
 

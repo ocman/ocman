@@ -23,6 +23,15 @@ type sessionJob struct {
 	request  plugins.Request
 }
 
+// key orders a plugin's jobs. Control calls have their own lane, so an abort
+// does not wait for a run that is still launching.
+func (j sessionJob) key() string {
+	if plugins.IsSessionControl(j.request.Call) {
+		return j.pluginID + "\x00control"
+	}
+	return j.pluginID
+}
+
 // SessionBroker is the grant-scoped seam between a session.v1 plugin and
 // ocman's session orchestration.
 func (m *Module) SessionBroker() *plugins.SessionBroker {
@@ -61,7 +70,8 @@ func (m *Module) buildSessions() {
 	m.sessionBroker.ResolveWorkspace = m.pluginModelWorkspace
 	m.sessionBroker.Continue = m.sendSession
 	m.sessionBroker.StopTools = m.stopSessionTools
-	m.sessionJobs = worker.NewKeyed(m.runSessionJob, func(j sessionJob) string { return j.pluginID })
+	m.sessionBroker.Controls = sessionControl{m}
+	m.sessionJobs = worker.NewKeyed(m.runSessionJob, sessionJob.key)
 	m.sessionDeliveries = worker.NewKeyed(func(c PluginSessionCompletion) {
 		module.RunWithRecover("plugin-session-delivery", func() { m.DeliverSessionCompletion(c) })
 	}, PluginSessionCompletion.Group)
@@ -69,6 +79,12 @@ func (m *Module) buildSessions() {
 
 func (m *Module) runSessionJob(job sessionJob) {
 	r := job.request
+	if plugins.IsSessionControl(r.Call) {
+		result, err := m.SessionBroker().Control(r.Context, job.pluginID, r.Call)
+		value, _ := json.Marshal(result)
+		r.Respond(value, err)
+		return
+	}
 	result, err := m.SessionBroker().Run(r.Context, job.pluginID, r.Call)
 	value, _ := json.Marshal(result)
 	r.Respond(value, err)
@@ -135,7 +151,7 @@ func (m *Module) startSessionRun(ctx context.Context, pluginID string, config pl
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
-	var platformID, parentID string
+	var platformID, platformBase, parentID string
 	var ensured *hostsvc.EnsureRuntimeResult
 	ensure := func() error {
 		host := m.deps.Local()
@@ -143,7 +159,7 @@ func (m *Module) startSessionRun(ctx context.Context, pluginID string, config pl
 		if err != nil {
 			return err
 		}
-		platformID = id
+		platformID, platformBase = id, base
 		parentID, err = m.pluginRunParent(ctx, pluginID, platformID, dir, params.ParentRun)
 		if err != nil {
 			return err
@@ -203,6 +219,9 @@ func (m *Module) startSessionRun(ctx context.Context, pluginID string, config pl
 	if params.Tools != nil {
 		rules = toolSessionRules()
 	}
+	if len(params.PermissionRules) > 0 {
+		rules = pluginSessionRules(params.PermissionRules)
+	}
 	if params.ReadOnly {
 		rules, err = sourceSessionRules(ctx, dir)
 		if err != nil {
@@ -229,13 +248,22 @@ func (m *Module) startSessionRun(ctx context.Context, pluginID string, config pl
 			}
 		}
 	}()
-	created, err := m.deps.Sessions.CreateConfigured(ctx, platformID, platforms.CreateSessionRequest{
-		Directory: dir, Title: "plugin:" + pluginID + ":" + operationID, Port: ensured.Port(),
-		Creation: &platforms.CreationIdentity{
-			RequestKey: "plugin:" + pluginID + ":" + operationID,
-			Origin:     string(sessioncatalog.Plugin), OriginID: pluginID, Archived: params.Archived, ParentID: parentID,
-		},
-	}, rules)
+	title := "plugin:" + pluginID + ":" + operationID
+	identity := &platforms.CreationIdentity{
+		RequestKey: title, Origin: string(sessioncatalog.Plugin), OriginID: pluginID, Archived: params.Archived, ParentID: parentID,
+	}
+	var createdID string
+	if params.Worktree != nil {
+		createdID, err = m.createWorktreeSession(ctx, platformBase, config.Project, title, params.Worktree, identity, rules)
+	} else {
+		var created *platforms.CreateSessionResponse
+		created, err = m.deps.Sessions.CreateConfigured(ctx, platformID, platforms.CreateSessionRequest{
+			Directory: dir, Title: title, Port: ensured.Port(), Creation: identity,
+		}, rules)
+		if err == nil {
+			createdID = created.ID
+		}
+	}
 	if err != nil {
 		creationMayExist = uncertainSessionCreation(err)
 		return "", err
@@ -244,13 +272,13 @@ func (m *Module) startSessionRun(ctx context.Context, pluginID string, config pl
 	if err := association.commit(ctx); err != nil {
 		return "", err
 	}
-	if err := m.plugins.LinkPluginSession(ctx, platformID, created.ID, pluginID); err != nil {
-		log.WithError(err).WithFields(log.Fields{"plugin_id": pluginID, "session_id": created.ID}).
+	if err := m.plugins.LinkPluginSession(ctx, platformID, createdID, pluginID); err != nil {
+		log.WithError(err).WithFields(log.Fields{"plugin_id": pluginID, "session_id": createdID}).
 			Error("linking plugin session; its completed turns will not be delivered")
 		return "", err
 	}
 	if params.Tools != nil {
-		prompt, err := m.openSessionTools(pluginID, platformID, created.ID, params.Tools)
+		prompt, err := m.openSessionTools(pluginID, platformID, createdID, params.Tools)
 		if err != nil {
 			return "", err
 		}
@@ -261,14 +289,14 @@ func (m *Module) startSessionRun(ctx context.Context, pluginID string, config pl
 			}
 		}()
 	}
-	stopPreview := m.watchSessionPreview(ctx, pluginID, platformID, created.ID, nil, params.Stream)
+	stopPreview := m.watchSessionPreview(ctx, pluginID, platformID, createdID, nil, params.Stream)
 	if err := m.deps.Enqueue(ctx, platformID, false, platforms.SendMessageRequest{
-		SessionID: created.ID, Message: params.Prompt, Agent: params.Agent, Model: params.Model,
+		SessionID: createdID, Message: params.Prompt, Agent: params.Agent, Model: params.Model,
 	}); err != nil {
 		stopPreview()
 		return "", err
 	}
-	return created.ID, nil
+	return createdID, nil
 }
 
 // sessionRunPlatform resolves the run's platform from its model reference,
