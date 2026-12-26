@@ -38,6 +38,7 @@ type SessionBroker struct {
 	ResolveWorkspace func(context.Context, string, string) (string, error)
 	Continue         func(context.Context, string, SessionSendParams, string) (string, error)
 	StopTools        func(context.Context, string, string) error
+	Controls         SessionControl
 	authorize        SessionAuthorization
 	start            SessionStart
 	call             ActionCall
@@ -86,7 +87,7 @@ func (b *SessionBroker) Run(ctx context.Context, pluginID string, call Call) (Se
 	if call.Method == SessionStopMethod {
 		return b.stopTools(ctx, pluginID, call)
 	}
-	if call.Capability != SessionCapability.Name || call.Version.Major != 1 || call.Version.Minor > ChildSessionCapability.Version.Minor || call.Method != SessionRunMethod {
+	if call.Capability != SessionCapability.Name || call.Version.Major != 1 || call.Version.Minor > latestSessionMinor || call.Method != SessionRunMethod {
 		return SessionRunResult{}, &WireError{Category: ErrorNotFound}
 	}
 	if !validText(call.OperationID) {
@@ -94,6 +95,9 @@ func (b *SessionBroker) Run(ctx context.Context, pluginID string, call Call) (Se
 	}
 	params, err := DecodeSessionRunParams(call.Params)
 	if params.ParentRun != "" && call.Version.Minor < ChildSessionCapability.Version.Minor {
+		return SessionRunResult{}, &WireError{Category: ErrorInvalidArgument}
+	}
+	if params.managed() && call.Version.Minor < ManagedSessionCapability.Version.Minor {
 		return SessionRunResult{}, &WireError{Category: ErrorInvalidArgument}
 	}
 	if params.Stream && call.Version.Minor < StreamingSessionCapability.Version.Minor {
@@ -112,6 +116,9 @@ func (b *SessionBroker) Run(ctx context.Context, pluginID string, call Call) (Se
 		}
 		if params.ParentRun != "" && sessionVersion(d).Minor < ChildSessionCapability.Version.Minor {
 			return &WireError{Category: ErrorPermissionDenied}
+		}
+		if err := managedRunAllowed(d, grants, params); err != nil {
+			return err
 		}
 		if slices.Contains(d.RequestedGrants, SessionPluginGrant) && !slices.Contains(d.RequestedGrants, SessionProjectGrant) && params.WorkspaceID == "" {
 			return &WireError{Category: ErrorPermissionDenied}

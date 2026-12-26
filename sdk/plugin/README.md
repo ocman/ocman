@@ -149,6 +149,17 @@ must durably deduplicate operation IDs across retries and process restarts.
 See
 [the Slack plugin](../../examples/ocman-plugin-slack/main.go) for both directions.
 
+## Managed project sessions
+
+Declare `ManagedSessionCapability` (session 1.10) to run on a branch with
+`SessionRunParams.Worktree`, pin `PermissionRules` for one run, and supervise
+runs with `NewSessionStatus`, `NewSessionAbort` and `NewSessionRespond`. Request
+only the grants you use: `SessionWorktreeGrant`, `SessionRulesGrant`,
+`SessionControlGrant` and `SessionPermissionsGrant`. Name a run by the operation
+ID you gave `NewSessionRun`. Send the calls through `RunWithRequests`; a status
+result decodes into `SessionStatus`. See the
+[wire contract](../protocol/README.md#managed-project-runs-minor-10).
+
 ## Navigation badges
 
 Add `plugin.NavBadgeCapability` to `Description.Capabilities` and

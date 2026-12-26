@@ -85,6 +85,10 @@ type SessionRunParams struct {
 	// Archived creates the session already archived, for background runs
 	// that should stay out of the sidebar.
 	Archived bool `json:"archived,omitempty"`
+	// Worktree runs a project session on a branch checkout (1.10).
+	Worktree *SessionWorktree `json:"worktree,omitempty"`
+	// PermissionRules are pinned verbatim before the prompt (1.10).
+	PermissionRules []SessionPermissionRule `json:"permissionRules,omitempty"`
 }
 
 // SessionRunResult is returned as soon as the session exists and the prompt is
@@ -106,6 +110,9 @@ type SessionCompleted struct {
 // allows newlines and tabs, unlike validText, because prompts are multi-line;
 // other control characters are rejected, as in conversation.v1.
 func (p SessionRunParams) Validate() error {
+	if p.validateManaged() != nil {
+		return ErrInvalidMessage
+	}
 	if p.ParentRun != "" && (!validText(p.ParentRun) || len(p.ParentRun) > 128 || p.WorkspaceID == "") {
 		return ErrInvalidMessage
 	}
@@ -184,6 +191,9 @@ func (d Description) validateSession() error {
 		return ErrInvalidMessage
 	}
 	if !slices.Contains(d.RequestedGrants, SessionRunGrant) {
+		return ErrInvalidMessage
+	}
+	if d.validateManagedGrants() != nil {
 		return ErrInvalidMessage
 	}
 	if slices.Contains(d.RequestedGrants, SessionToolsGrant) && (!slices.Contains(d.RequestedGrants, SessionPluginGrant) || !slices.ContainsFunc(d.Capabilities, func(c Capability) bool { return c.Name == "session" && c.Version.Major == 1 && c.Version.Minor >= 7 })) {

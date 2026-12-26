@@ -88,6 +88,9 @@ func NewSessionRun(operationID string, params SessionRunParams) (Call, error) {
 	if params.ParentRun != "" {
 		call.Version = ChildSessionCapability.Version
 	}
+	if params.Worktree != nil || len(params.PermissionRules) > 0 {
+		call.Version = ManagedSessionCapability.Version
+	}
 	if err := (Envelope{Type: TypeCall, Call: &call}).Validate(); err != nil {
 		return Call{}, err
 	}

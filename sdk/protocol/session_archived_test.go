@@ -18,8 +18,8 @@ func TestSessionBrokerArchivedRequiresMinor3(t *testing.T) {
 		{AssociatedSessionCapability.Version, true},
 		{ToolSessionCapability.Version, true},
 		{StreamingSessionCapability.Version, true},
-		{ChildSessionCapability.Version, true},
-		{Version{Major: 1, Minor: ChildSessionCapability.Version.Minor + 1}, false},
+		{ManagedSessionCapability.Version, true},
+		{Version{Major: 1, Minor: ManagedSessionCapability.Version.Minor + 1}, false},
 	} {
 		h := &sessionHarness{description: sessionDescription(), grants: []string{SessionRunGrant}, project: "/repo"}
 		call := sessionRunEvent(t, SessionRunParams{Prompt: "verify", Archived: true})

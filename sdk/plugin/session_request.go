@@ -1,6 +1,10 @@
 package plugin
 
-import "encoding/json"
+import (
+	"encoding/json"
+
+	"github.com/ocman/ocman/sdk/protocol"
+)
 
 func sessionStopVersion(call Call, stream *Stream) (Call, bool) {
 	n, ready := stream.Negotiation()
@@ -22,6 +26,9 @@ func sessionRequestVersion(call Call, stream *Stream) (Call, bool) {
 	if call.Capability == SessionCapability.Name && call.Method == "stop" {
 		return sessionStopVersion(call, stream)
 	}
+	if protocol.IsSessionControl(call) {
+		return sessionControlVersion(call, stream)
+	}
 	if call.Capability == SessionCapability.Name && call.Method == SessionSendMethod {
 		var params SessionSendParams
 		n, ready := stream.Negotiation()
@@ -42,7 +49,7 @@ func sessionRequestVersion(call Call, stream *Stream) (Call, bool) {
 		}
 		return call, true
 	}
-	if call.Capability != SessionCapability.Name || call.Method != SessionRunMethod || call.Version.Major != 1 || call.Version.Minor > ChildSessionCapability.Version.Minor {
+	if call.Capability != SessionCapability.Name || call.Method != SessionRunMethod || call.Version.Major != 1 || call.Version.Minor > ManagedSessionCapability.Version.Minor {
 		return call, false
 	}
 	n, ready := stream.Negotiation()
@@ -76,6 +83,9 @@ func sessionRequestVersion(call Call, stream *Stream) (Call, bool) {
 			return call, true
 		}
 		if capability.Version.Minor < ChildSessionCapability.Version.Minor && params.ParentRun != "" {
+			return call, true
+		}
+		if capability.Version.Minor < ManagedSessionCapability.Version.Minor && (params.Worktree != nil || len(params.PermissionRules) > 0) {
 			return call, true
 		}
 		if params.Stream && capability.Version.Minor < StreamingSessionCapability.Version.Minor {

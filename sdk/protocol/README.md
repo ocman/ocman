@@ -607,6 +607,64 @@ Permission prompts remain in ocman and are never exposed to the provider.
 
 ## session.v1
 
+### Managed project runs, minor 10
+
+Declare `ManagedSessionCapability` to run on a branch, pin permission rules for
+one run, and control the runs your plugin started. Each part has its own grant,
+requested and approved separately on top of the existing session grants:
+
+| Grant | Allows |
+| --- | --- |
+| `session.worktree` | `worktree` on a project run |
+| `session.rules` | `permissionRules` on a project run |
+| `session.control` | `status` and `abort` |
+| `session.permissions` | prompt details in `status`, and `respond`; requires `session.control` |
+
+```json
+{"projectId":"project-123","prompt":"Build the upload form",
+ "worktree":{"branch":"feature/upload","baseRef":"origin/main","mustCreate":true},
+ "permissionRules":[{"permission":"edit","pattern":"*","action":"allow"},
+  {"permission":"external_directory","pattern":"*","action":"ask"}]}
+```
+
+`worktree` runs the session in ocman's checkout for that branch. The host picks
+the path and reuses the branch's existing worktree. `baseRef` is where a new
+branch starts and defaults to the project's base; an existing branch keeps its
+history. A branch that already exists with `mustCreate`, or is checked out
+elsewhere, fails with `conflict`. The checkout stays after the session ends.
+`subpath` cannot be combined with `worktree`.
+
+`permissionRules` holds up to 200 ordered rules with action `allow`, `ask` or
+`deny`. The host pins them verbatim before the prompt. A later matching rule
+overrides an earlier one, so put exceptions last. Rules cannot be combined with
+`permissionProfile` or `noTools`. They are tool policy, not a sandbox. Neither
+option is available to private workspace runs.
+
+`status`, `abort` and `respond` name a run by the operation ID of its `run` call,
+never by session ID. Another plugin's run, an unknown run and a failed run all
+return `not_found`; a run still being created returns `unavailable`. These calls
+do not wait behind the plugin's queued runs.
+
+- `status` takes `{"run":"build-1"}` and returns:
+
+  ```json
+  {"sessionId":"ses_01","directory":"/src/.worktrees/app/feature-upload",
+   "state":"busy","updatedAtUnixMs":1791500000000,"needsUser":true,
+   "permissions":[{"id":"per_1","permission":"bash","patterns":["git push"]}]}
+  ```
+
+  `state` is `busy`, `limited`, `idle`, `error` or `interrupted`.
+  `updatedAtUnixMs` includes direct subagents. `needsUser` covers permission
+  prompts and questions. `permissions` is omitted without `session.permissions`.
+- `abort` takes the same parameter, stops the current turn and returns `{}`.
+- `respond` takes `{"run":"build-1","permissionId":"per_1","reply":"once"}` and
+  returns `{}`. `reply` is `once` or `reject`; standing approvals stay with the
+  user. A prompt no longer pending in that session returns `not_found`.
+
+Calls are not deduplicated by operation ID. Completed turns still arrive through
+`completed`, so `status` is for supervision, not for detecting completion. The Go
+SDK refuses all of these on hosts that negotiated an older minor.
+
 ### Plugin-owned child runs, minor 9
 
 Declare `ChildSessionCapability` and set `parentRun` on a private workspace
@@ -821,8 +879,8 @@ stops delivery without spending the retry budget. Per-plugin row and byte caps
 pause *inbound* run admission before any work, so backlog pressure refuses new
 runs visibly instead of dropping owed completions. The `(platformId, sessionId)` → plugin mapping
 (`plugin_session`) is claimed by an atomic insert-if-absent before the first
-delivery. Permission prompts remain in ocman and are never exposed to the
-plugin.
+delivery. Permission prompts remain in ocman and are not exposed to the plugin
+unless it holds the minor 10 `session.permissions` grant.
 
 ### session 1.1 project-scoped extension
 
