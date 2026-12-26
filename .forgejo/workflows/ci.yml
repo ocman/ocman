@@ -175,10 +175,12 @@ jobs:
           args: --config ../.golangci.yml
       - name: Require RAM-backed test TMPDIR
         run: ./scripts/ci-require-ram-tmpdir.sh /tmp/ram
-      - name: Test root package
+      # Every root-module package outside internal/, which the coverage step
+      # below runs.
+      - name: Test packages outside internal
         env:
           TMPDIR: /tmp/ram
-        run: go test .
+        run: go test . ./cmd/... ./deploy/... ./examples/...
       - name: Test SDK module
         env:
           TMPDIR: /tmp/ram

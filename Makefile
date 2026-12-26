@@ -384,9 +384,11 @@ lint-release-scripts:
 	python3 scripts/test_tag_selection.py
 	python3 scripts/test_check_published_release.py
 
-# Self-test for the script CI uses to read pinned tool versions.
+# Self-tests for the scripts CI uses to read pinned tool versions and to list
+# the Go packages coverage runs.
 lint-ci-scripts:
 	./scripts/ci-tool-versions_test.sh
+	./scripts/go-test-packages_test.sh
 	bash -n install.sh
 	python3 scripts/test_install.py
 

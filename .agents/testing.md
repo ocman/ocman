@@ -89,7 +89,9 @@ from the mirror; see `docs/other/releases.md`. Preserve Forgejo-aware setup and
 - Frontend checks ESLint, `pnpm exec tsrs -b`, guard scripts,
   Vitest coverage and the coverage baseline.
 - Backend checks golangci-lint, production linking with `go build -o /dev/null
-  .`, root tests, internal package coverage and the coverage baseline.
+  .`, the packages outside `internal/`, internal package coverage and the
+  coverage baseline. Coverage collection fails when `go list` leaves out an
+  internal package that has tests.
 - Playwright runs Chromium against the built Vite bundle.
 
 The weekly `.forgejo/workflows/fuzz.yml` workflow runs `scripts/fuzz_test.sh`

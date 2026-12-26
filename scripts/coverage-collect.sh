@@ -31,12 +31,6 @@ cd "$ROOT"
 
 SUITE="${1:-all}"
 
-# Floor on the number of testable ./internal/... packages. A silently
-# shorter list under-reports the total and fails the ratchet for the
-# wrong reason; bump this when packages are added, never lower it to
-# make a run pass.
-MIN_GO_TEST_PACKAGES="${MIN_GO_TEST_PACKAGES:-27}"
-
 # The protocol package lives in the nested SDK module (replaced to ./sdk), so
 # it is named by import path; a ./sdk/... directory pattern would not resolve.
 SDK_COVER_PKG="github.com/ocman/ocman/sdk/protocol"
@@ -55,22 +49,12 @@ EOF
 
 collect_go() {
 	echo "==> Go coverage (./internal/... and ${SDK_COVER_PKG})"
-	# Go 1.26 invokes an unavailable covdata tool for packages without test files.
-	#
-	# The list is assigned before use on purpose: `set -e` does not fire on
-	# a command substitution used as an argument, so a partially failing
-	# `go list` silently dropped packages, `go test` still exited 0, and the
-	# total came out points lower than reality. A separate `local` keeps the
-	# assignment's own exit status, which `local pkgs="$(...)"` would mask.
+	# Fails when go list drops a package that has tests. A separate `local`
+	# keeps the assignment's own exit status, which `local pkgs="$(...)"`
+	# would mask.
 	local pkgs
-	pkgs="$(go list -f '{{if or .TestGoFiles .XTestGoFiles}}{{.ImportPath}}{{end}}' ./internal/... "$SDK_COVER_PKG")"
-	local count
-	count="$(printf '%s\n' "$pkgs" | grep -c .)"
-	echo "    packages under test: ${count}"
-	if [ "$count" -lt "$MIN_GO_TEST_PACKAGES" ]; then
-		echo "coverage-collect: only ${count} testable Go packages found, expected at least ${MIN_GO_TEST_PACKAGES}; refusing to report an under-measured total" >&2
-		exit 1
-	fi
+	pkgs="$(./scripts/go-test-packages.sh "$SDK_COVER_PKG")"
+	echo "    packages under test: $(printf '%s\n' "$pkgs" | grep -c .)"
 	# internal/server runs ~250s locally but 420-515s instrumented on a loaded
 	# runner, so go test's 10m default timeout fails whole runs.
 	# shellcheck disable=SC2086 # word splitting is the point
