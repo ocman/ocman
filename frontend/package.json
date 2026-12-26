@@ -8,7 +8,8 @@
     "dev": "vite",
     "build": "pnpm generate:a2ui && tsrs -b && vite build",
     "generate:a2ui": "node scripts/generate-a2ui.mjs",
-    "lint": "node scripts/generate-a2ui.mjs --check && eslint . && pnpm lint:css",
+    "lint": "node scripts/generate-a2ui.mjs --check && eslint . && pnpm lint:compiler && pnpm lint:css",
+    "lint:compiler": "node scripts/check-react-compiler.mjs",
     "lint:css": "stylelint \"src/**/*.css\"",
     "preview": "vite preview",
     "test": "vitest run",
@@ -57,7 +58,7 @@
     "zustand": "^5.1.1"
   },
   "devDependencies": {
-    "@babel/core": "8.1.9",
+    "@babel/core": "7.29.6",
     "@eslint/js": "^10.0.1",
     "@playwright/test": "^1.66.1",
     "@rolldown/plugin-babel": "^0.3.2",

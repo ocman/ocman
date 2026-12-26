@@ -66,10 +66,17 @@ make lint
 `make lint` runs golangci-lint (which includes govet) for the root and `sdk/`
 modules (including the rule keeping host helpers behind `hostsvc.Host`), `go mod
 tidy -diff` in `sdk/`, TypeScript, ESLint (including repository rules against
-platform-identity checks and raw settings rows), Stylelint, the generated A2UI
-catalog check, the CSS token guard and self-tests for the fuzz and SDK release
-scripts. Install golangci-lint.
+platform-identity checks and raw settings rows), the React Compiler check,
+Stylelint, the generated A2UI catalog check, the CSS token guard and self-tests
+for the fuzz and SDK release scripts. Install golangci-lint.
 See `.golangci.yml` and `spec/ci-coverage-ratchet/` for the configuration.
+
+The React Compiler silently skips functions it cannot handle, so
+`pnpm lint:compiler` compares skips per file with
+`frontend/react-compiler-baseline.json`. Fix the construct it names rather than
+raising the baseline; run `pnpm lint:compiler --update` after removing a skip.
+Keep `@babel/core` on 7 until the compiler supports Babel 8, where it skips
+every function that destructures a default value.
 
 ## CI
 
