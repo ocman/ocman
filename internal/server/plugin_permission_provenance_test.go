@@ -18,12 +18,12 @@ import (
 func TestPluginPermissionReplyIsNotAttributedToTheUser(t *testing.T) {
 	user, plugin := state.ApprovalActorUser, state.ApprovalActorPlugin
 	for _, tc := range []struct {
-		name           string
-		byPlugin       bool
-		reply          string
-		during, after  string // reply event observed while and after sending
-		err            error
-		wantBy         state.ApprovalActor // empty means no recorded approval
+		name          string
+		byPlugin      bool
+		reply         string
+		during, after string // reply event observed while and after sending
+		err           error
+		wantBy        state.ApprovalActor // empty means no recorded approval
 		// Statistics must not count a plugin's answer as a user decision.
 		wantUserDecisions, wantUnresolved int
 	}{
@@ -94,6 +94,8 @@ func TestPluginPermissionReplyIsNotAttributedToTheUser(t *testing.T) {
 			if err != nil || ok != (tc.wantBy != "") || row.ApprovedBy != tc.wantBy {
 				t.Fatalf("recorded %+v (%v), %v; want by %q", row, ok, err, tc.wantBy)
 			}
+			// Statistics are written in the background, unlike the audit row.
+			waitFor(t, func() bool { return stats().UnresolvedEligibleRequests == tc.wantUnresolved })
 			got := stats()
 			if got.UserDecisionCount != tc.wantUserDecisions || got.UnresolvedEligibleRequests != tc.wantUnresolved || got.AutoApprovedCount != 0 {
 				t.Fatalf("stats %+v; want %d user decisions, %d unresolved", got, tc.wantUserDecisions, tc.wantUnresolved)

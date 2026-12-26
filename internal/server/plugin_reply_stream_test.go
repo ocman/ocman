@@ -15,6 +15,7 @@ import (
 	"github.com/ocman/ocman/internal/convevents/v1map"
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/platforms"
+	"github.com/ocman/ocman/internal/state"
 )
 
 // pluginReplyServer answers the plugin's reply with respond.
@@ -142,7 +143,11 @@ func startReplyStream(t *testing.T, srv *Server, adapter *fakePlatform, out io.W
 	t.Helper()
 	observed := make(chan struct{})
 	adapter.ProxyEventsFn = func(ctx context.Context, _ string, w io.Writer, _ func()) error {
-		<-sending
+		select {
+		case <-sending:
+		case <-ctx.Done(): // the test failed before it replied
+			return ctx.Err()
+		}
 		_, err := io.WriteString(w, "data: "+event+"\n\n")
 		close(observed)
 		<-ctx.Done()
@@ -246,8 +251,13 @@ func TestPluginReplyBeforeTheAskIsObservedIsAudited(t *testing.T) {
 	if err != nil || !ok || row.ApprovedBy != "plugin" || row.PermissionText != "bash" || len(row.Patterns) != 1 {
 		t.Fatalf("recorded %+v (%v), %v", row, ok, err)
 	}
-	stats, err := srv.stateDB.PermissionApprovalStats(t.Context(), 0, "")
-	if err != nil || stats.EligibleRequests != 1 || stats.UserDecisionCount != 0 || stats.UnresolvedEligibleRequests != 0 {
+	// Statistics are written in the background, unlike the audit row.
+	var stats state.PermissionApprovalStats
+	waitFor(t, func() bool {
+		stats, err = srv.stateDB.PermissionApprovalStats(t.Context(), 0, "")
+		return err != nil || stats.EligibleRequests == 1 && stats.UnresolvedEligibleRequests == 0
+	})
+	if err != nil || stats.UserDecisionCount != 0 {
 		t.Fatalf("stats %+v, %v", stats, err)
 	}
 }

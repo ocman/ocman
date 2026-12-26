@@ -279,7 +279,11 @@ func (s *Service) captureReply(ctx context.Context, sessionID, permissionID, rep
 	}
 	if actor == state.ApprovalActorPlugin {
 		// The plugin is waiting for its call, which no viewer may hold up.
-		go s.emitSessionSseEvent(sessionID, "ocman.permission.approved", payload)
+		for _, sink := range s.lookupSinks(sessionID) {
+			if !sink.enqueue("ocman.permission.approved", payload, nil) {
+				log.WithField("sessionID", sessionID).Debug("autoapprove: viewer too far behind; it reads the approval from history")
+			}
+		}
 		return
 	}
 	s.emitSessionSseEvent(sessionID, "ocman.permission.approved", payload)

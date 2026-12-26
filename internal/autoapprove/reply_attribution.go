@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"io"
 	"maps"
-	"sync"
 
 	"github.com/ocman/ocman/internal/convevents"
 	"github.com/ocman/ocman/internal/convevents/v1map"
@@ -22,7 +21,7 @@ import (
 func (s *Service) AttributeReplies(raw, synthetic io.Writer, flush func()) (w io.Writer, done func()) {
 	late := &Sink{w: synthetic, flush: flush}
 	return &httpx.SSEFrameWriter{Dst: &replyAttributor{
-		service: s, out: raw, late: late, slots: make(chan struct{}, maxHeldReplies),
+		service: s, out: raw, late: late, slots: make(chan struct{}, maxQueuedEvents),
 	}}, late.close
 }
 
@@ -32,14 +31,10 @@ type replyAttributor struct {
 	late    *Sink
 
 	// slots bounds the held and queued events of this stream. A full stream
-	// waits in Write, as it does for a subscriber that stopped reading.
-	slots   chan struct{}
-	mu      sync.Mutex
-	queue   [][]byte
-	sending bool
+	// waits in Write, as it does for a subscriber that stopped reading, so the
+	// queue of late never overflows.
+	slots chan struct{}
 }
-
-const maxHeldReplies = 64
 
 func (a *replyAttributor) Write(block []byte) (int, error) {
 	if !bytes.Contains(block, []byte(permissionRepliedEvent)) {
@@ -53,7 +48,7 @@ func (a *replyAttributor) Write(block []byte) (int, error) {
 	}
 	a.slots <- struct{}{}
 	by, held := a.service.pluginReplyActor(event.SessionID, event.RequestID, event.Reply, func(by string) {
-		a.deliver(event.attributed(by))
+		a.late.enqueue(permissionRepliedEvent, event.attributed(by), func() { <-a.slots })
 	})
 	if held {
 		return len(block), nil
@@ -71,34 +66,6 @@ func (a *replyAttributor) Write(block []byte) (int, error) {
 		return 0, err
 	}
 	return len(block), nil
-}
-
-// deliver sends a held event in order. It never waits for the subscriber: the
-// caller still has to record the reply.
-func (a *replyAttributor) deliver(data []byte) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.queue = append(a.queue, data)
-	if !a.sending {
-		a.sending = true
-		go a.send()
-	}
-}
-
-func (a *replyAttributor) send() {
-	for {
-		a.mu.Lock()
-		if len(a.queue) == 0 {
-			a.sending = false
-			a.mu.Unlock()
-			return
-		}
-		data := a.queue[0]
-		a.queue = a.queue[1:]
-		a.mu.Unlock()
-		a.late.write(permissionRepliedEvent, data)
-		<-a.slots
-	}
 }
 
 const permissionRepliedEvent = "permission.replied"

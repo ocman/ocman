@@ -385,7 +385,19 @@ type Sink struct {
 	asyncRunning bool
 	pendingEvent string
 	pendingData  []byte
+	queueMu      sync.Mutex
+	queue        []queuedEvent
+	queueRunning bool
 }
+
+type queuedEvent struct {
+	eventType string
+	data      []byte
+	done      func()
+}
+
+// maxQueuedEvents bounds what one viewer that stopped reading can hold back.
+const maxQueuedEvents = 64
 
 // write emits a single named SSE event. It is a no-op if the sink has
 // been closed (the originating connection went away). Safe to call
@@ -429,6 +441,41 @@ func (s *Sink) writeAsync(eventType string, data []byte) {
 			s.write(eventType, data)
 		}
 	}()
+}
+
+// enqueue sends an event after the ones queued before it, without waiting for
+// the viewer, and calls done, if set, once it is written. It reports false and
+// drops the event when the viewer is too far behind.
+func (s *Sink) enqueue(eventType string, data []byte, done func()) bool {
+	s.queueMu.Lock()
+	defer s.queueMu.Unlock()
+	if len(s.queue) >= maxQueuedEvents {
+		return false
+	}
+	s.queue = append(s.queue, queuedEvent{eventType, data, done})
+	if !s.queueRunning {
+		s.queueRunning = true
+		go s.sendQueued()
+	}
+	return true
+}
+
+func (s *Sink) sendQueued() {
+	for {
+		s.queueMu.Lock()
+		if len(s.queue) == 0 {
+			s.queue, s.queueRunning = nil, false
+			s.queueMu.Unlock()
+			return
+		}
+		event := s.queue[0]
+		s.queue = s.queue[1:]
+		s.queueMu.Unlock()
+		s.write(event.eventType, event.data)
+		if event.done != nil {
+			event.done()
+		}
+	}
 }
 
 // close marks the sink as closed so future write() calls become no-ops.

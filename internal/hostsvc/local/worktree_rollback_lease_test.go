@@ -3,6 +3,7 @@ package local
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
@@ -13,6 +14,7 @@ import (
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/state"
 	"github.com/ocman/ocman/internal/state/statetest"
+	"github.com/ocman/ocman/internal/worktreecleanup"
 )
 
 // leaseHooks wires a host to the owner's real checkout lease.
@@ -116,5 +118,50 @@ func TestWorktreeRollbackAfterCancellation(t *testing.T) {
 	}
 	if isDir(git.WorktreePathFor(repo, "feature")) || hasBranch(repo, "feature") {
 		t.Fatal("cancelled launch left its checkout behind")
+	}
+}
+
+// Launching from a checkout that automatic cleanup removed brings it back first:
+// nothing about the project can be read from a missing directory.
+func TestWorktreeLaunchRestoresACleanedProjectDirectory(t *testing.T) {
+	repo, err := filepath.EvalSymlinks(initRepo(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cleaned, err := git.CreateWorktree(t.Context(), git.CreateWorktreeRequest{RepoRoot: repo, Branch: "cleaned", NewBranch: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	worktrees, err := git.ListWorktrees(t.Context(), repo)
+	if err != nil || len(worktrees) != 2 {
+		t.Fatalf("worktrees = %+v, %v", worktrees, err)
+	}
+	if err := git.RemoveWorktree(t.Context(), repo, cleaned.Path, false); err != nil {
+		t.Fatal(err)
+	}
+	store, err := state.Open(statetest.Path(t), worktreecleanup.Schema)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	if _, err := store.SQL().ExecContext(t.Context(), `INSERT INTO worktree_cleanup_checkout (owner, path, project, branch, head)
+		VALUES (?, ?, ?, 'cleaned', ?)`, state.LocalRemoteID, cleaned.Path, repo, worktrees[1].Head); err != nil {
+		t.Fatal(err)
+	}
+	var router *hostsvc.Router
+	m := worktreecleanup.New(worktreecleanup.Deps{Store: store, Router: func() *hostsvc.Router { return router },
+		Entries: func() []platforms.RegistryEntry { return nil }})
+	h := New(Deps{Runtime: &fakeRuntime{endpoint: "http://127.0.0.1:4242"},
+		WorktreeLease: store.WorktreeActivity, WorktreeActivity: m.BeginDirectory, AdmitWorktreeRollback: m.AdmitRollback,
+		CreatePlatformSession: func(context.Context, string, platforms.CreateSessionRequest, []platforms.PermissionRule) (*platforms.CreateSessionResponse, error) {
+			return &platforms.CreateSessionResponse{ID: "ses"}, nil
+		}})
+	router = hostsvc.NewRouter(h)
+	res, err := h.CreateWorktreeSession(t.Context(), hostsvc.WorktreeSessionRequest{ProjectDir: cleaned.Path, Branch: "feature", NewBranch: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !isDir(cleaned.Path) || !isDir(res.WorktreePath) {
+		t.Fatal("launch succeeded without its checkouts")
 	}
 }

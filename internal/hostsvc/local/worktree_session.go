@@ -32,6 +32,14 @@ const provisionalPrefix = "session-"
 // never sits on the first message's critical path; nameWorktree renames the
 // branch and title afterwards while the worktree path stays put.
 func (h *Host) CreateWorktreeSession(ctx context.Context, req hostsvc.WorktreeSessionRequest) (*hostsvc.WorktreeSessionResult, error) {
+	outer := ctx
+	// Admission restores a project directory that automatic cleanup removed, so
+	// it comes before anything reads the project.
+	ctx, release, err := h.beginWorktreeActivity(outer, req.ProjectDir)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
 	if req.Platform == "" {
 		if h.deps.DefaultPlatform != nil {
 			var err error
@@ -75,15 +83,15 @@ func (h *Host) CreateWorktreeSession(ctx context.Context, req hostsvc.WorktreeSe
 
 	// A failed attempt removes its checkout, so no other attempt may start
 	// using that checkout until this one has settled. The rollback needs the
-	// exclusive side of the activity lease, so take that lease only after this
-	// wait: a waiting launch would otherwise block the one it waits for.
-	unlock, err := h.lockCheckout(ctx, git.WorktreePathFor(repoRoot, req.Branch))
+	// exclusive side of the activity lease, so give the lease up for this wait: a
+	// waiting launch would otherwise block the one it waits for.
+	release()
+	unlock, err := h.lockCheckout(outer, git.WorktreePathFor(repoRoot, req.Branch))
 	if err != nil {
 		return nil, err
 	}
 	defer unlock()
-	outer := ctx
-	ctx, release, err := h.beginWorktreeActivity(ctx, req.ProjectDir)
+	ctx, release, err = h.beginWorktreeActivity(outer, req.ProjectDir)
 	if err != nil {
 		return nil, err
 	}

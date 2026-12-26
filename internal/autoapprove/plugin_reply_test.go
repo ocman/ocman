@@ -1,7 +1,10 @@
 package autoapprove
 
 import (
+	"fmt"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/state"
@@ -30,5 +33,56 @@ func TestObservedPluginReplyStartsNoUserCapture(t *testing.T) {
 	row, ok, err := store.ApprovedPermission(t.Context(), "fake", "ses", "per")
 	if err != nil || !ok || row.ApprovedBy != state.ApprovalActorPlugin {
 		t.Fatalf("recorded %+v (%v), %v", row, ok, err)
+	}
+}
+
+type stalledWriter struct {
+	blocked, resume chan struct{}
+	out             strings.Builder
+}
+
+func (w *stalledWriter) Write(p []byte) (int, error) {
+	select {
+	case w.blocked <- struct{}{}:
+	default:
+	}
+	<-w.resume
+	return w.out.Write(p)
+}
+
+// A viewer that stopped reading gets a bounded backlog, in order, and never
+// holds up the sender.
+func TestSinkQueueIsBoundedAndOrdered(t *testing.T) {
+	w := &stalledWriter{blocked: make(chan struct{}, 1), resume: make(chan struct{})}
+	sink := &Sink{w: w}
+	if !sink.enqueue("n", []byte("first"), nil) {
+		t.Fatal("empty queue refused an event")
+	}
+	<-w.blocked // the first event is being written, the queue is empty
+	settled := make(chan struct{})
+	for i := range maxQueuedEvents {
+		var done func()
+		if i == maxQueuedEvents-1 {
+			done = func() { close(settled) }
+		}
+		if !sink.enqueue("n", fmt.Appendf(nil, "%d", i), done) {
+			t.Fatalf("event %d refused", i)
+		}
+	}
+	if sink.enqueue("n", []byte("overflow"), nil) {
+		t.Error("the backlog of a stalled viewer is unbounded")
+	}
+	close(w.resume)
+	select {
+	case <-settled:
+	case <-time.After(5 * time.Second):
+		t.Fatal("queue did not drain")
+	}
+	want := "event: n\ndata: first\n\n"
+	for i := range maxQueuedEvents {
+		want += fmt.Sprintf("event: n\ndata: %d\n\n", i)
+	}
+	if got := w.out.String(); got != want {
+		t.Errorf("delivered %q", got)
 	}
 }
