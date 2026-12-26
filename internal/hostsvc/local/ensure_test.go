@@ -48,6 +48,9 @@ func (f *fakeRuntime) Launch(_ context.Context, spec ocruntime.LaunchSpec) (*ocr
 		time.Sleep(f.launchDelay)
 	}
 	atomic.AddInt32(&f.launches, 1)
+	if spec.Starting != nil {
+		spec.Starting()
+	}
 	f.mu.Lock()
 	f.lastSpec = spec
 	f.mu.Unlock()

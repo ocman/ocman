@@ -108,27 +108,8 @@ func (r *runtime) externalInventory(ctx context.Context, i *antigravityhistory.I
 	if err != nil {
 		return nil, err
 	}
-	keys := []string{standaloneSeenKey(r.standalone), standaloneSeenKey(identity.SourceKey)}
-	fresh, err := uninitialized(identity.SourceKey)
-	if err != nil {
-		return nil, fmt.Errorf("%w: inspecting Antigravity data directory: %w", platforms.ErrHistoryUnavailable, err)
-	}
-	if fresh {
-		for _, key := range keys {
-			seen, err := r.hasBookkeeping(ctx, key)
-			if err != nil {
-				return nil, fmt.Errorf("%w: reading Antigravity history state: %w", platforms.ErrHistoryUnavailable, err)
-			}
-			if seen {
-				return nil, fmt.Errorf("%w: Antigravity data directory %s is missing its history", platforms.ErrHistoryUnavailable, identity.SourceKey)
-			}
-		}
-		return nil, nil
-	}
-	for _, key := range keys {
-		if err := r.setBookkeeping(ctx, key, "1"); err != nil {
-			return nil, fmt.Errorf("%w: recording Antigravity data directory: %w", platforms.ErrHistoryUnavailable, err)
-		}
+	if fresh, err := r.externalStoreFresh(ctx, identity); fresh || err != nil {
+		return nil, err
 	}
 	if acpReader != nil {
 		entries, err := acpReader.HistoryInventory(ctx)
@@ -142,6 +123,34 @@ func (r *runtime) externalInventory(ctx context.Context, i *antigravityhistory.I
 		return nil, fmt.Errorf("%w: Antigravity ACP reader is unavailable for previously ACP-imported history", platforms.ErrHistoryUnavailable)
 	}
 	return i.HistoryInventory(ctx)
+}
+
+// externalStoreFresh distinguishes a standalone store that was never used from
+// one that is unavailable, and records that it was used.
+func (r *runtime) externalStoreFresh(ctx context.Context, identity platforms.HistoryIdentity) (bool, error) {
+	keys := []string{standaloneSeenKey(r.standalone), standaloneSeenKey(identity.SourceKey)}
+	fresh, err := uninitialized(identity.SourceKey)
+	if err != nil {
+		return false, fmt.Errorf("%w: inspecting Antigravity data directory: %w", platforms.ErrHistoryUnavailable, err)
+	}
+	if fresh {
+		for _, key := range keys {
+			seen, err := r.hasBookkeeping(ctx, key)
+			if err != nil {
+				return false, fmt.Errorf("%w: reading Antigravity history state: %w", platforms.ErrHistoryUnavailable, err)
+			}
+			if seen {
+				return false, fmt.Errorf("%w: Antigravity data directory %s is missing its history", platforms.ErrHistoryUnavailable, identity.SourceKey)
+			}
+		}
+		return true, nil
+	}
+	for _, key := range keys {
+		if err := r.setBookkeeping(ctx, key, "1"); err != nil {
+			return false, fmt.Errorf("%w: recording Antigravity data directory: %w", platforms.ErrHistoryUnavailable, err)
+		}
+	}
+	return false, nil
 }
 
 func standaloneSeenKey(path string) string {

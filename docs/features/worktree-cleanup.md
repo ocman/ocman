@@ -72,6 +72,7 @@ Cleanup retains a checkout when any check fails or cannot be completed:
    defer cleanup. Inline observations of scheduled checks do not count as pending
    executions, so tracking maintenance cannot block cleanup itself.
 - A managed terminal or tmux session still uses the checkout.
+- An Antigravity conversation has the checkout as an additional workspace.
 - Tracked edits, untracked files or ignored local files exist. Ignored
   `node_modules` directories are the only disposable-file exception.
 - Git reports a locked worktree, detached HEAD, submodules or an unfinished Git

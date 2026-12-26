@@ -85,6 +85,9 @@ func (r *NativeRuntime) Launch(ctx context.Context, spec LaunchSpec) (*Instance,
 			return nil, err
 		}
 	}
+	if spec.Starting != nil {
+		spec.Starting()
+	}
 	session, err := r.launch(ctx, spec.RepoRoot, command, env)
 	if err != nil {
 		return nil, fmt.Errorf("ocruntime: launch native tmux opencode: %w", err)

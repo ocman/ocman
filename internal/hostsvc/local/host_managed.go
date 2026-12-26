@@ -184,9 +184,9 @@ func (h *Host) launchAndTrack(ctx context.Context, repoRoot string) (*hostsvc.En
 		return nil, err
 	}
 	log.WithFields(log.Fields{"repoRoot": repoRoot, "port": port}).Info("host: launching project opencode")
-	h.publishMachineStopped(false)
 	inst, err := h.runtime.Launch(ctx, ocruntime.LaunchSpec{
 		RepoRoot: repoRoot, Host: "127.0.0.1", Port: port,
+		Starting: func() { h.publishMachineStopped(false) },
 	})
 	if err != nil {
 		log.WithError(err).WithField("repoRoot", repoRoot).Error("host: failed to launch project opencode")

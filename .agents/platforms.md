@@ -149,6 +149,9 @@ the CLI. One owner-local tmux supervisor runs `antigravity/backend`, which drive
 Only sessions ocman creates in its private store can be resumed; standalone
 conversations stay read-only. It uses the machine user's current `agy` sign-in
 and cannot pin or isolate an account.
+Checkout removal reads `WorktreeRuntimeSessions`, which lists every workspace
+root of a conversation; display metadata names only the first. An unavailable
+store or a supervisor being replaced is an error there, never an empty list.
 See `docs/platforms/antigravity.md`.
 
 ## OpenCode v2

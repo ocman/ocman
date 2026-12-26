@@ -58,6 +58,36 @@ func ManagedSession(stateDir, nativeRoot, id string) (bool, error) {
 	return err == nil, err
 }
 
+// ManagedSessions lists the sessions Ocman allocated in this native root, with
+// or without a saved conversation or a running supervisor.
+func ManagedSessions(stateDir, nativeRoot string) ([]db.Session, error) {
+	dir, err := bindingDirectory(stateDir, nativeRoot)
+	if err != nil {
+		return nil, err
+	}
+	files, err := os.ReadDir(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var rows []db.Session
+	for _, file := range files {
+		id, ok := strings.CutSuffix(file.Name(), ".json")
+		if !ok || !validID(id) {
+			continue
+		}
+		info, err := readBinding(dir, id)
+		if err != nil {
+			return nil, err
+		}
+		rows = append(rows, db.Session{ID: id, Platform: platformID, Directory: info.Directory, Status: db.StatusDone,
+			TimeCreated: info.Created, TimeUpdated: info.Created})
+	}
+	return rows, nil
+}
+
 func readBinding(dir, id string) (binding, error) {
 	file := filepath.Join(dir, id+".json")
 	info, err := os.Lstat(file)

@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"os/exec"
 
@@ -76,10 +77,15 @@ func (s *Server) resolveOwner(w http.ResponseWriter, dir, remoteID string) (host
 	return host, true
 }
 
-// hostTmuxSessions adapts listTmuxSessions to the hostsvc shape.
+// hostTmuxSessions adapts listTmuxSessions to the hostsvc shape. Without a
+// running default server there are no sessions; other failures stay errors.
 func (s *Server) hostTmuxSessions(ctx context.Context) ([]hostsvc.TmuxSession, error) {
 	sessions, err := tmux.ListSessions(ctx)
 	if err != nil {
+		var exited *exec.ExitError // tmux itself answered
+		if errors.As(err, &exited) && tmux.IsServerNotRunningError(err) {
+			return []hostsvc.TmuxSession{}, nil
+		}
 		return nil, err
 	}
 	out := make([]hostsvc.TmuxSession, 0, len(sessions))

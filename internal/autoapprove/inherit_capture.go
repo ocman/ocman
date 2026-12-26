@@ -274,9 +274,15 @@ func (s *Service) captureReply(ctx context.Context, sessionID, permissionID, rep
 		"askedAt":      ap.askedAt,
 		"approvedAt":   approvedAt,
 	})
-	if err == nil {
-		s.emitSessionSseEvent(sessionID, "ocman.permission.approved", payload)
+	if err != nil {
+		return
 	}
+	if actor == state.ApprovalActorPlugin {
+		// The plugin is waiting for its call, which no viewer may hold up.
+		go s.emitSessionSseEvent(sessionID, "ocman.permission.approved", payload)
+		return
+	}
+	s.emitSessionSseEvent(sessionID, "ocman.permission.approved", payload)
 }
 
 func (s *Service) beginAIResponse(sessionID, permissionID string, expectedReply ...string) {

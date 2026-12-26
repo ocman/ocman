@@ -58,11 +58,15 @@ func TestNativeLaunch_ThreadsPortAndPassword(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 
-	inst, err := rt.Launch(ctx, LaunchSpec{RepoRoot: "/home/u/src/repo", Port: 41235})
+	starting := -1
+	inst, err := rt.Launch(ctx, LaunchSpec{RepoRoot: "/home/u/src/repo", Port: 41235, Starting: func() { starting = f.calls }})
 	if err != nil {
 		t.Fatalf("Launch: %v", err)
 	}
 
+	if starting != 0 {
+		t.Errorf("Starting ran after %d launches, want before the first", starting)
+	}
 	if f.calls != 1 {
 		t.Fatalf("launch calls = %d, want 1", f.calls)
 	}
@@ -119,6 +123,7 @@ func TestNativeLaunch_Validation(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			tt.spec.Starting = func() { t.Error("reported a start that cannot happen") }
 			if _, err := rt.Launch(context.Background(), tt.spec); err == nil {
 				t.Fatal("expected error, got nil")
 			}

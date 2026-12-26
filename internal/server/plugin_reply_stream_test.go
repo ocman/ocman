@@ -42,23 +42,32 @@ func pluginReply(ctx context.Context, srv *Server, reply string) error {
 	})
 }
 
+// streamRecorder is a subscriber. It reads nothing until gate closes, if set.
 type streamRecorder struct {
-	mu sync.Mutex
-	b  strings.Builder
+	gate <-chan struct{}
+	mu   sync.Mutex
+	b    strings.Builder
 }
 
 func (s *streamRecorder) Write(p []byte) (int, error) {
+	if s.gate != nil {
+		<-s.gate
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.b.Write(p)
 }
 
-// firstResolution maps the stream as conversation clients see it.
-func (s *streamRecorder) firstResolution() *convevents.PromptResolved {
+func (s *streamRecorder) text() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.b.String()
+}
+
+// firstResolution maps the stream as conversation clients see it.
+func (s *streamRecorder) firstResolution() *convevents.PromptResolved {
 	mapper := v1map.New(v1map.Options{SessionID: "ses", Now: func() int64 { return 1 }})
-	for _, block := range strings.Split(s.b.String(), "\n\n") {
+	for _, block := range strings.Split(s.text(), "\n\n") {
 		for _, ev := range mapper.Map(v1map.ParseFrame([]byte(block))).Events {
 			if resolved, ok := ev.(convevents.PromptResolved); ok {
 				return &resolved
@@ -127,6 +136,105 @@ func TestStreamCreditsTheConfirmedActorFirst(t *testing.T) {
 	}
 }
 
+// startReplyStream streams the agent's reply event to out once the plugin's
+// reply is being sent, and closes the returned channel after handing it over.
+func startReplyStream(t *testing.T, srv *Server, adapter *fakePlatform, out io.Writer, event string, sending <-chan struct{}) <-chan struct{} {
+	t.Helper()
+	observed := make(chan struct{})
+	adapter.ProxyEventsFn = func(ctx context.Context, _ string, w io.Writer, _ func()) error {
+		<-sending
+		_, err := io.WriteString(w, "data: "+event+"\n\n")
+		close(observed)
+		<-ctx.Done()
+		return err
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = srv.proxyConversationSource(ctx, "ses", adapter, out, out, func() {})
+	}()
+	t.Cleanup(func() { cancel(); <-done })
+	return observed
+}
+
+// A cancellation is nobody's answer, so it is not held for the plugin's reply.
+func TestStreamForwardsACancellationDuringAPluginReply(t *testing.T) {
+	const event = `{"type":"permission.replied","properties":{"sessionID":"ses","requestID":"per","reply":"reject","reason":"cancelled"}}`
+	var out streamRecorder
+	var before *convevents.PromptResolved
+	sending := make(chan struct{})
+	var observed <-chan struct{}
+	srv, adapter := pluginReplyServer(t, func() error {
+		close(sending)
+		<-observed
+		before = out.firstResolution()
+		return platforms.ErrNotFound
+	})
+	observed = startReplyStream(t, srv, adapter, &out, event, sending)
+	if err := pluginReply(t.Context(), srv, "reject"); !errors.Is(err, platforms.ErrNotFound) {
+		t.Fatalf("respond: %v", err)
+	}
+	if before == nil || before.Outcome != convevents.ResolvedCancelled || before.By != convevents.ByUser {
+		t.Errorf("resolution before the reply settled %+v, want a cancellation", before)
+	}
+	waitFor(t, func() bool { return out.firstResolution() != nil })
+	if !strings.Contains(out.text(), event) {
+		t.Errorf("cancellation was rewritten: %s", out.text())
+	}
+}
+
+// Attribution only adds to the agent's event.
+func TestStreamKeepsTheReplyEventsOtherFields(t *testing.T) {
+	var out streamRecorder
+	sending := make(chan struct{})
+	var observed <-chan struct{}
+	srv, adapter := pluginReplyServer(t, func() error { close(sending); <-observed; return nil })
+	observed = startReplyStream(t, srv, adapter, &out,
+		`{"id":"evt_1","type":"permission.replied","properties":{"sessionID":"ses","requestID":"per","reply":"once","callID":"call_1"}}`, sending)
+	if err := pluginReply(t.Context(), srv, "once"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, func() bool { return strings.Contains(out.text(), "permission.replied") })
+	for _, want := range []string{`"id":"evt_1"`, `"callID":"call_1"`, `"by":"plugin"`} {
+		if !strings.Contains(out.text(), want) {
+			t.Errorf("missing %s in %s", want, out.text())
+		}
+	}
+}
+
+// A viewer that stopped reading must not cost the plugin its audit record.
+func TestStalledSubscriberDoesNotDelayThePluginReply(t *testing.T) {
+	gate := make(chan struct{})
+	out := streamRecorder{gate: gate}
+	sending := make(chan struct{})
+	var observed <-chan struct{}
+	srv, adapter := pluginReplyServer(t, func() error { close(sending); <-observed; return nil })
+	observed = startReplyStream(t, srv, adapter, &out,
+		`{"type":"permission.replied","properties":{"sessionID":"ses","requestID":"per","reply":"once"}}`, sending)
+	resume := sync.OnceFunc(func() { close(gate) })
+	t.Cleanup(resume)
+	replied := make(chan error, 1)
+	go func() { replied <- pluginReply(t.Context(), srv, "once") }()
+	select {
+	case err := <-replied:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Error("the plugin's reply waits for the subscriber")
+	}
+	row, ok, err := srv.stateDB.ApprovedPermission(t.Context(), "opencode", "ses", "per")
+	if err != nil || !ok || row.ApprovedBy != "plugin" {
+		t.Errorf("recorded %+v (%v), %v", row, ok, err)
+	}
+	resume()
+	waitFor(t, func() bool { return out.firstResolution() != nil })
+	if got := out.firstResolution(); got.By != convevents.ByPlugin || got.Outcome != "once" {
+		t.Errorf("first resolution %+v, want once by plugin", got)
+	}
+}
+
 // A live prompt list can show a prompt before the watcher has seen it asked.
 func TestPluginReplyBeforeTheAskIsObservedIsAudited(t *testing.T) {
 	srv, adapter := pluginReplyServer(t, func() error { return nil })
@@ -134,8 +242,6 @@ func TestPluginReplyBeforeTheAskIsObservedIsAudited(t *testing.T) {
 		t.Fatal(err)
 	}
 	srv.aaSvc().Ensure("opencode", adapter, "ses", "per", "bash", []string{"git push"}, nil)
-	srv.aaSvc().HandlePermissionReplied(t.Context(), "ses", "per", "once")
-	time.Sleep(50 * time.Millisecond) // let a wrong late capture overwrite it
 	row, ok, err := srv.stateDB.ApprovedPermission(t.Context(), "opencode", "ses", "per")
 	if err != nil || !ok || row.ApprovedBy != "plugin" || row.PermissionText != "bash" || len(row.Patterns) != 1 {
 		t.Fatalf("recorded %+v (%v), %v", row, ok, err)

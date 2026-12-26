@@ -28,6 +28,9 @@ type LaunchSpec struct {
 	RepoRoot string // working directory the instance is rooted at
 	Host     string // host to bind/reach (e.g. "127.0.0.1")
 	Port     int    // ocman-allocated port
+	// Starting, if set, is called once preparation is done, right before a
+	// process can start. A Launch that failed without calling it started none.
+	Starting func()
 }
 
 // Instance is a launched OpenCode instance.

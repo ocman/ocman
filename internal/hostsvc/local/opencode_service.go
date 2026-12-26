@@ -45,6 +45,9 @@ func (h *Host) useService(ctx context.Context, root string) (res *hostsvc.Ensure
 		return nil, false, nil
 	}
 	svc, err := h.deps.OpenCodeService()
+	if !errors.Is(err, ocv2.ErrNoService) {
+		h.publishMachineStopped(false) // a service may serve the same database
+	}
 	if err != nil {
 		if !errors.Is(err, ocv2.ErrNoService) {
 			log.WithError(err).Warn("host: reading OpenCode service registration")
@@ -110,7 +113,6 @@ func (h *Host) noteServiceAlongside(ctx context.Context, root string, inst *ocru
 
 // launchOrUseService prefers the background service over a launch.
 func (h *Host) launchOrUseService(ctx context.Context, root string) (*hostsvc.EnsureRuntimeResult, error) {
-	h.publishMachineStopped(false)
 	if res, handled, err := h.useService(ctx, root); handled {
 		return res, err
 	}

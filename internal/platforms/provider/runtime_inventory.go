@@ -68,6 +68,36 @@ func PersistedRuntimeSessions(ctx context.Context, platform string, store Manage
 	return rows, ctx.Err()
 }
 
+// SupervisorSessions reads the attached supervisor and every recorded one. It
+// fails while a supervisor is being replaced, because its sessions can move.
+func SupervisorSessions(ctx context.Context, platform string, slot *SupervisorSlot, store ManagedProviderStore, runtime InstanceLivenessProbe) ([]db.Session, error) {
+	settled := func() (*Adapter, error) {
+		adapter, _, draining, closed := slot.State()
+		if closed || draining {
+			return nil, fmt.Errorf("%s supervisor is closed or draining", platform)
+		}
+		return adapter, nil
+	}
+	adapter, err := settled()
+	if err != nil {
+		return nil, err
+	}
+	var rows []db.Session
+	if adapter != nil {
+		if rows, err = adapter.RuntimeSessions(ctx); err != nil {
+			return nil, err
+		}
+	}
+	persisted, err := PersistedRuntimeSessions(ctx, platform, store, runtime)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := settled(); err != nil {
+		return nil, err
+	}
+	return append(rows, persisted...), nil
+}
+
 // SupervisorReloadIdle verifies that a temporary supervisor reader has no
 // active turns and no pending permissions or questions.
 func SupervisorReloadIdle(ctx context.Context, a *Adapter, expectedPlatform platforms.ID) (bool, error) {

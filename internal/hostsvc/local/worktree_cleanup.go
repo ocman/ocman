@@ -69,6 +69,9 @@ func (h *Host) checkWorktreeTerminals(ctx context.Context, worktree string) erro
 // admitted work before it leaves its checkout in place.
 const rollbackTimeout = 10 * time.Second
 
+// checkoutHeadTimeout bounds reading what a new checkout started from.
+const checkoutHeadTimeout = 5 * time.Second
+
 // rollbackWorktree removes the checkout a failed launch created, and the branch
 // if deleteBranch is set. A checkout is visible to terminals and other sessions
 // before its launch settles, so one that is in use, has local changes or has

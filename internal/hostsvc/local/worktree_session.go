@@ -32,12 +32,6 @@ const provisionalPrefix = "session-"
 // never sits on the first message's critical path; nameWorktree renames the
 // branch and title afterwards while the worktree path stays put.
 func (h *Host) CreateWorktreeSession(ctx context.Context, req hostsvc.WorktreeSessionRequest) (*hostsvc.WorktreeSessionResult, error) {
-	outer := ctx
-	ctx, release, activityErr := h.beginWorktreeActivity(ctx, req.ProjectDir)
-	if activityErr != nil {
-		return nil, activityErr
-	}
-	defer release()
 	if req.Platform == "" {
 		if h.deps.DefaultPlatform != nil {
 			var err error
@@ -80,12 +74,20 @@ func (h *Host) CreateWorktreeSession(ctx context.Context, req hostsvc.WorktreeSe
 	}
 
 	// A failed attempt removes its checkout, so no other attempt may start
-	// using that checkout until this one has settled.
+	// using that checkout until this one has settled. The rollback needs the
+	// exclusive side of the activity lease, so take that lease only after this
+	// wait: a waiting launch would otherwise block the one it waits for.
 	unlock, err := h.lockCheckout(ctx, git.WorktreePathFor(repoRoot, req.Branch))
 	if err != nil {
 		return nil, err
 	}
 	defer unlock()
+	outer := ctx
+	ctx, release, err := h.beginWorktreeActivity(ctx, req.ProjectDir)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
 
 	// The instance probe and the checkout are independent; overlap them.
 	type ensureResult struct {
@@ -106,13 +108,17 @@ func (h *Host) CreateWorktreeSession(ctx context.Context, req hostsvc.WorktreeSe
 		BaseRef: req.BaseRef, MustCreateBranch: req.MustCreateBranch,
 	})
 	hostsvc.FinishStep(ctx, hostsvc.StepWorktree, err)
+	head := ""
+	if err == nil && !res.Reused {
+		// Read it before anyone else can move it, also for a caller that has just
+		// given up. An unknown head keeps the checkout.
+		headCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), checkoutHeadTimeout)
+		head, _ = git.CheckoutHead(headCtx, res.Path)
+		cancel()
+	}
 	ensured := <-ensuredCh
 	if err != nil {
 		return nil, err
-	}
-	head := ""
-	if !res.Reused {
-		head, _ = git.CheckoutHead(ctx, res.Path) // unknown keeps the checkout
 	}
 	rollback := func() {
 		// Remove only what this attempt created: never a reused checkout, and

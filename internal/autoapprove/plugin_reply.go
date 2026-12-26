@@ -15,7 +15,7 @@ import (
 // heldReply is a reply event waiting for the outcome of the plugin's own reply.
 type heldReply struct {
 	reply   string
-	deliver func(by string)
+	deliver func(by string) // must not block
 }
 
 // BeginPluginReply marks a plugin's reply as being sent, so that the agent's

@@ -118,50 +118,92 @@ func (i *Index) readMetadata(ctx context.Context, root *os.Root, id string) (*db
 		return nil, "", indexError(err)
 	}
 	defer cleanup()
-	session := &db.Session{ID: id, Platform: platformID}
-	var preview, workspaces, modified, lastInput string
-	err = conn.QueryRowContext(ctx, `SELECT title, preview, workspace_uris, parent_conversation_id,
-		CAST(last_modified_time AS TEXT), CAST(last_user_input_time AS TEXT)
-		FROM conversation_summaries WHERE conversation_id = ?`, id).
-		Scan(&session.Title, &preview, &workspaces, &session.ParentID, &modified, &lastInput)
+	session, _, modified, err := scanMetadata(conn.QueryRowContext(ctx, selectMetadata+` WHERE conversation_id = ?`, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, "", platforms.ErrNotFound
 	}
 	if err != nil {
 		return nil, "", indexError(err)
 	}
-	if session.Title == "" {
-		session.Title = preview
-	}
-	session.Directory, err = workspaceDirectory(workspaces)
-	if err != nil {
-		return nil, "", indexError(err)
-	}
-	session.TimeUpdated, err = nativeTime(modified)
-	if err != nil {
-		return nil, "", indexError(err)
-	}
-	session.LastUserPromptAt, err = nativeTime(lastInput)
-	if err != nil {
-		return nil, "", indexError(err)
-	}
 	return session, modified, nil
 }
 
-func workspaceDirectory(raw string) (string, error) {
-	if strings.TrimSpace(raw) == "" {
-		return "", nil
+// WorkspaceSessions lists every saved conversation once per workspace root, its
+// own directory first. Unlike the display metadata it has to name additional
+// roots too, because those directories are in use as well. It doesn't need the
+// transcripts.
+func (i *Index) WorkspaceSessions(ctx context.Context) ([]db.Session, error) {
+	root, err := i.openRoot()
+	if err != nil {
+		return nil, indexError(err)
 	}
-	var workspaces []string
-	if err := json.Unmarshal([]byte(raw), &workspaces); err != nil {
-		return "", fmt.Errorf("invalid workspace URI list")
+	defer root.Close()
+	conn, cleanup, err := i.openSummary(ctx, root)
+	if err != nil {
+		return nil, indexError(err)
 	}
-	if len(workspaces) == 0 {
-		return "", nil
+	defer cleanup()
+	rows, err := conn.QueryContext(ctx, selectMetadata+` ORDER BY conversation_id`)
+	if err != nil {
+		return nil, indexError(err)
+	}
+	defer rows.Close()
+	var out []db.Session
+	for rows.Next() {
+		session, workspaces, _, err := scanMetadata(rows)
+		if err != nil {
+			return nil, indexError(err)
+		}
+		out = append(out, *session)
+		for _, uri := range workspaces[min(1, len(workspaces)):] {
+			if session.Directory, err = localDirectory(uri); err != nil {
+				return nil, indexError(err)
+			}
+			out = append(out, *session)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, indexError(err)
+	}
+	return out, nil
+}
+
+const selectMetadata = `SELECT conversation_id, title, preview, workspace_uris, parent_conversation_id,
+	CAST(last_modified_time AS TEXT), CAST(last_user_input_time AS TEXT)
+	FROM conversation_summaries`
+
+func scanMetadata(row interface{ Scan(...any) error }) (session *db.Session, workspaces []string, modified string, err error) {
+	session = &db.Session{Platform: platformID}
+	var preview, rawWorkspaces, lastInput string
+	if err := row.Scan(&session.ID, &session.Title, &preview, &rawWorkspaces, &session.ParentID, &modified, &lastInput); err != nil {
+		return nil, nil, "", err
+	}
+	if session.Title == "" {
+		session.Title = preview
+	}
+	if strings.TrimSpace(rawWorkspaces) != "" {
+		if err := json.Unmarshal([]byte(rawWorkspaces), &workspaces); err != nil {
+			return nil, nil, "", errors.New("invalid workspace URI list")
+		}
 	}
 	// The first root is the session's workspace; later roots are additional
 	// directories and must not be used to bind it to a different project.
-	u, err := url.Parse(workspaces[0])
+	if len(workspaces) > 0 {
+		if session.Directory, err = localDirectory(workspaces[0]); err != nil {
+			return nil, nil, "", err
+		}
+	}
+	if session.TimeUpdated, err = nativeTime(modified); err != nil {
+		return nil, nil, "", err
+	}
+	if session.LastUserPromptAt, err = nativeTime(lastInput); err != nil {
+		return nil, nil, "", err
+	}
+	return session, workspaces, modified, nil
+}
+
+func localDirectory(uri string) (string, error) {
+	u, err := url.Parse(uri)
 	if err != nil || u.Scheme != "file" || u.User != nil || (u.Host != "" && u.Host != "localhost") ||
 		u.RawQuery != "" || u.Fragment != "" || !filepath.IsAbs(u.Path) || strings.ContainsRune(u.Path, 0) {
 		return "", errors.New("workspace is not a local file URI")
