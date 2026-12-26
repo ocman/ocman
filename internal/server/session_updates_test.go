@@ -112,6 +112,38 @@ func TestNamedConnectionChangesPreserveCreator(t *testing.T) {
 	}
 }
 
+// Marking a session seen on open republishes its row. The single-row read
+// names the native platform, while watches count under the connection.
+func TestNamedConnectionChangesKeepPRWatchCount(t *testing.T) {
+	srv, reg := newSessionsTestServer(t)
+	eventConnection(t, reg, "cnx_work", "local", "work")
+	id := eventCatalogueRow(t, srv, "local", "work")
+	seedPRWatch(t, srv, "cnx_work", id, true)
+	updates := srv.sessionUpdatesModule()
+	if err := updates.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { defer close(done); updates.Run(ctx) }()
+	t.Cleanup(func() { cancel(); <-done })
+	sub, unsub := srv.broadcastHub.subscribe()
+	defer unsub()
+	srv.broadcastSidebarChanged("cnx_work", id)
+	select {
+	case event := <-sub.ch:
+		var payload struct{ Session *db.Session }
+		if err := json.Unmarshal(event.data, &payload); err != nil {
+			t.Fatal(err)
+		}
+		if payload.Session == nil || payload.Session.Platform != "cnx_work" || payload.Session.BackgroundTaskCount != 1 {
+			t.Fatalf("watched session lost its background task: %s", event.data)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("no compact event")
+	}
+}
+
 func TestParkedSnapshotCannotOverwriteNewerStatusRevision(t *testing.T) {
 	h := newBroadcastHub()
 	sub, stop := h.subscribe()

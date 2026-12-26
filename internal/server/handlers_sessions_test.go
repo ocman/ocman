@@ -474,6 +474,17 @@ func newPeekTestServer(t *testing.T, platform string, status db.SessionStatus) (
 	return srv, reg
 }
 
+// The sidebar fetches an open session outside its page through this route.
+func TestHandleSession_CountsPRWatchAsBackgroundTask(t *testing.T) {
+	srv, _ := newPeekTestServer(t, "fake", db.StatusDone)
+	seedPRWatch(t, srv, "fake", "s1", true)
+	rr := httptest.NewRecorder()
+	serveSessionRoute(srv.handleSession, rr, httptest.NewRequest(http.MethodGet, "/api/session/s1?peek=1", nil))
+	if rr.Code != http.StatusOK || !strings.Contains(rr.Body.String(), `"backgroundTaskCount":1`) {
+		t.Fatalf("watched session (%d) body = %s", rr.Code, rr.Body.String())
+	}
+}
+
 func TestHandleSession_TagsFactoryAttempt(t *testing.T) {
 	srv, reg := newSessionsTestServer(t)
 	sess := &db.Session{ID: "s1", Platform: "opencode", Directory: "/src/foo"}

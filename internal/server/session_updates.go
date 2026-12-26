@@ -26,15 +26,16 @@ func (s *Server) sessionUpdatesModule() *sessionupdates.Module {
 					return nil, err
 				}
 				rows := []db.Session{*row}
+				// The single-row read names the native platform. PR watches and creator
+				// provenance are keyed by the connection and public conversation ID.
+				rows[0].Platform = key.Platform
 				if err := s.overlayPRWatchTasks(ctx, rows); err != nil {
 					return nil, err
 				}
-				// Creator provenance is keyed by the original connection and public
-				// conversation ID, not the active execution's connection or binding.
-				rows[0].Platform = key.Platform
 				if err := s.applyConversationRowFlags(ctx, &rows[0]); err != nil {
 					return nil, err
 				}
+				// Creators belong to the original connection, not the active execution's.
 				rawID, rawPlatform := rows[0].ID, rows[0].Platform
 				if a, err := s.handoffModule().ActiveCommitted(ctx, rawID); err != nil {
 					return nil, err

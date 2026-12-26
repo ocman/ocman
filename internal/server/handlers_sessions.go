@@ -184,6 +184,7 @@ func (s *Server) handleSession(w http.ResponseWriter, r *http.Request) {
 		detail.Session.SeenTimeUpdated = row.SeenTimeUpdated
 		detail.Session.RoutineID = row.RoutineID
 		detail.Session.FactoryAttemptID = row.FactoryAttemptID
+		detail.Session.BackgroundTaskCount = row.BackgroundTaskCount
 	}
 
 	if key, ok := s.registry.KeyFor(adapter); ok {
