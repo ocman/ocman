@@ -9,12 +9,10 @@ import (
 	"testing"
 
 	"github.com/ocman/ocman/internal/db"
-	"github.com/ocman/ocman/internal/factory"
 	internalmcp "github.com/ocman/ocman/internal/mcp"
 	"github.com/ocman/ocman/internal/mcpauth"
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/state"
-	"github.com/ocman/ocman/internal/state/statetest"
 	"github.com/ocman/ocman/internal/statev2"
 )
 
@@ -198,51 +196,6 @@ func TestMCPServerURL(t *testing.T) {
 	}
 }
 
-func TestMainMuxMCPAllowsGraphEdits(t *testing.T) {
-	svc := &fakeFactoryService{}
-	srv := New(nil, statetest.Open(t, ModuleSchemas()...), "", nil, nil)
-	enableFactoryBeta(t, srv)
-	useFactory(srv, svc)
-	mux := mustRoutes(t, srv)
-	body := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"factory","arguments":{"action":"mutate_graph","mutation_json":"{\"epicId\":\"epic\",\"action\":\"edit\",\"issueId\":\"i\",\"title\":\"t\"}"}}}`
-	req := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(body))
-	req.RemoteAddr = "127.0.0.1:1"
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Accept", "application/json, text/event-stream")
-	rec := httptest.NewRecorder()
-	mux.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d: %s", rec.Code, rec.Body.String())
-	}
-	if strings.Contains(rec.Body.String(), "factory action is not permitted") {
-		t.Fatalf("main-mux /mcp rejected graph edit: %s", rec.Body.String())
-	}
-	if svc.mutation.Action != "edit" || svc.mutation.IssueID != "i" || svc.mutation.Actor != "mcp" {
-		t.Fatalf("MutateGraph = %+v", svc.mutation)
-	}
-}
-
-func TestMainMuxMCPAllowsEpicCreation(t *testing.T) {
-	svc := &fakeFactoryService{epics: []factory.WorkEpic{{ID: "epic"}}}
-	srv := New(nil, statetest.Open(t, ModuleSchemas()...), "", nil, nil)
-	enableFactoryBeta(t, srv)
-	useFactory(srv, svc)
-	mux := mustRoutes(t, srv)
-	body := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"factory","arguments":{"action":"create","goal":"Ship","initial_project":"/repo","acknowledge_local_execution":true}}}`
-	req := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(body))
-	req.RemoteAddr = "127.0.0.1:1"
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Accept", "application/json, text/event-stream")
-	rec := httptest.NewRecorder()
-	mux.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), "factory action is not permitted") {
-		t.Fatalf("create epic: status = %d, body = %s", rec.Code, rec.Body.String())
-	}
-	if svc.createReq.Goal != "Ship" || svc.createReq.InitialProject != "/repo" || !svc.createReq.AcknowledgeLocalExecution {
-		t.Fatalf("CreateWorkEpic request = %#v", svc.createReq)
-	}
-}
-
 type mcpAddrPlatform struct {
 	*fakePlatform
 	addr string
@@ -276,5 +229,28 @@ func TestMCPListenerTellsPlatformsBoundAddress(t *testing.T) {
 	}
 	if (&Server{}).registryPlatforms() != nil {
 		t.Fatal("nil registry")
+	}
+}
+
+func TestRetiredFactoryToolsAreAbsent(t *testing.T) {
+	srv := testServer(t)
+	if err := srv.stateDB.SetSetting(t.Context(), "beta.factory", "true"); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(
+		`{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}`))
+	req.RemoteAddr = "127.0.0.1:1"
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json, text/event-stream")
+	rec := httptest.NewRecorder()
+	mustRoutes(t, srv).ServeHTTP(rec, req)
+	body := rec.Body.String()
+	if rec.Code != http.StatusOK || !strings.Contains(body, `"name":"inbox"`) {
+		t.Fatalf("tool discovery failed: %d %s", rec.Code, body)
+	}
+	for _, name := range []string{"factory", "factory_control"} {
+		if strings.Contains(body, `"name":"`+name+`"`) {
+			t.Errorf("retired tool %q was advertised", name)
+		}
 	}
 }

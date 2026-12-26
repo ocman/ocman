@@ -6,7 +6,6 @@ import { QueryClient, QueryClientProvider, type InfiniteData } from '@tanstack/r
 import { api, type InboxItem, type InboxResponse } from './api';
 import { mergeArchivedHead, setArchivedInboxPin, useArchivedInbox, useArchivedInboxRefresh, useInboxItem } from './inboxQueries';
 import { inboxEventRefresh } from './queries';
-import { useBetaFeatures } from './betaFeatures';
 
 vi.mock('./api', () => ({ api: { inbox: vi.fn(), archivedInbox: vi.fn(), inboxItem: vi.fn() } }));
 
@@ -23,7 +22,6 @@ describe('archived inbox queries', () => {
   };
 
   beforeEach(() => {
-    useBetaFeatures.setState({ factory: true });
     client = new QueryClient({ defaultOptions: { queries: { retry: false, notifyOnChangeProps: 'all' } } });
     vi.mocked(api.archivedInbox).mockImplementation(async (before) => pages[before ?? 'first']);
     vi.mocked(api.inbox).mockResolvedValue({ items: [], unreadTotal: 0 });

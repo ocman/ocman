@@ -23,7 +23,6 @@ func TestBaseResolutionErrors(t *testing.T) {
 		{"current symbolic ref", `[ "$3" = symbolic-ref ] && [ "$5" = HEAD ]`, nil},
 		{"current commit", `[ "$7" = 'refs/heads/main^{commit}' ]`, nil},
 		{"detached commit", `[ "$7" = 'HEAD^{commit}' ]`, [][]string{{"checkout", "--detach"}}},
-		{"Factory named fallback", `[ "$7" = 'refs/heads/main^{commit}' ]`, [][]string{{"checkout", "--detach"}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			repo := initTestRepo(t)
@@ -40,13 +39,8 @@ func TestBaseResolutionErrors(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-			if tc.name != "Factory named fallback" {
-				if ref, err := ResolveBaseRef(t.Context(), repo); err == nil || ref != "" {
-					t.Fatalf("failed probe = %q, %v", ref, err)
-				}
-			}
-			if target, _, err := PrepareFactoryWorkspace(t.Context(), repo, "factory/new", "", ""); err == nil || target != "" {
-				t.Fatalf("failed Factory probe = %q, %v", target, err)
+			if ref, err := ResolveBaseRef(t.Context(), repo); err == nil || ref != "" {
+				t.Fatalf("failed probe = %q, %v", ref, err)
 			}
 		})
 	}

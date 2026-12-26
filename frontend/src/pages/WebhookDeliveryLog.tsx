@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Button, ButtonGroup } from '../components/Control';
 import { EmptyState } from '../components/EmptyState';
-import { NoticeToast } from '../components/FactoryStartedToast';
+import { NoticeToast } from '../components/NoticeToast';
 import { RefreshButton } from '../components/RefreshButton';
 import { Spinner } from '../components/Spinner';
 import { RoutineStateBadge } from '../components/RoutineStateBadge';

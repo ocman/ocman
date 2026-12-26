@@ -31,8 +31,6 @@ vi.mock('../../lib/useCapabilities', () => ({
   usePlatformCapabilities: () => ({ shellExec: true }),
   useMachinePlatforms: () => [],
 }));
-vi.mock('../../components/FactoryPlanApproval', () => ({ FactoryPlanApproval: () => null }));
-vi.mock('../../components/FactorySessionRecovery', () => ({ FactorySessionRecovery: () => null }));
 vi.mock('../../lib/backendConversationDrafts', async (original) => ({
   ...await original<typeof import('../../lib/backendConversationDrafts')>(),
   refreshBackendDrafts: vi.fn(async () => {}),

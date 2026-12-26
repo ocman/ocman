@@ -4,11 +4,9 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SessionSidebar, type SidebarProjectGroup } from './SessionSidebar';
 import type { GitInfo, Session } from '../../lib/api';
-import { useWorkEpics } from '../../lib/queries';
 import { visibleSidebarSessions } from '../../lib/sidebarHelpers';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { rememberConversationDraft, useNewConversationDrafts } from '../../lib/newConversationDrafts';
-import { useBetaFeatures } from '../../lib/betaFeatures';
 import { useBackendConversationDrafts } from '../../lib/backendConversationDrafts';
 import { fetchJSON, postJSON } from '../../lib/api.requests';
 import { KEYBINDINGS_QUERY_KEY } from '../../lib/keybindings';
@@ -21,10 +19,8 @@ import type { SessionSidebarProps } from './SessionSidebar';
 
 vi.mock('../../lib/perfMonitor', () => ({ countRender: vi.fn() }));
 
-beforeEach(() => useBetaFeatures.setState({ factory: true }));
 
 vi.mock('../../lib/queries', () => ({
-  useWorkEpics: vi.fn(),
 }));
 const multiHost = vi.fn(() => false);
 vi.mock('../../lib/useCapabilities', async (importOriginal) => ({
@@ -345,7 +341,6 @@ describe('SessionSidebar', () => {
     useBackendConversationDrafts.setState({ drafts: {}, saveErrors: {}, conflicts: {}, recoveryTargets: {} });
     localStorage.clear();
     useNewConversationDrafts.setState({ drafts: [] });
-    vi.mocked(useWorkEpics).mockClear().mockReturnValue({ data: [] } as never);
   });
 
   it('groups draft-only projects by owner and includes them in the project filter', () => {

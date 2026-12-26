@@ -16,12 +16,6 @@ describe('feature registry', () => {
     ['/routines', 'dashboard'],
     ['/artifacts', 'dashboard'],
     ['/artifacts/abc', 'dashboard'],
-    ['/factory', 'page'],
-    ['/factory/overview', 'page'],
-    ['/factory/epics/e1', 'page'],
-    ['/factory/issues', 'page'],
-    ['/factory/issues/i1', 'page'],
-    ['/factory/configuration', 'page'],
   ])('keeps %s in the %s layout', (url, layout) => {
     const match = matchRoutes(featureRoutes(layout as 'dashboard' | 'page'), url);
     expect(match?.[0].route.path).toBeDefined();
@@ -35,12 +29,8 @@ describe('feature registry', () => {
 
   it.each([
     ['/background-tasks', 'Background tasks'],
-    ['/factory/how-to', 'Factory how to'],
-    ['/factory/queue', 'Factory queue'],
-    ['/factory/epics/e1', 'Factory'],
     ['/routines', 'Routines'],
     ['/artifacts/abc', 'Artifacts'],
-    ['/factory', undefined],
     ['/sessions', undefined],
   ])('titles %s as %s', (path, title) => {
     expect(featureTitle(path)).toBe(title);

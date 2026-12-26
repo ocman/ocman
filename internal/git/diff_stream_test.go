@@ -139,50 +139,6 @@ func TestGetDiff_StreamBudgetTruncatesHugeDiff(t *testing.T) {
 // TestFactoryDiffRedFlagsCapsPatch checks that a patch past the byte
 // budget keeps the red flags found before the cut instead of erroring or
 // buffering the whole diff.
-func TestFactoryDiffRedFlagsCapsPatch(t *testing.T) {
-	ctx := context.Background()
-	repo := initTestRepo(t)
-	gitRun(t, repo, "branch", "-M", "main")
-	write := func(dir, name, body string) {
-		t.Helper()
-		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	write(repo, "pkg/a_test.go", "package pkg\n")
-	gitRun(t, repo, "add", ".")
-	gitRun(t, repo, "commit", "-m", "init")
-
-	created, err := CreateWorktree(ctx, CreateWorktreeRequest{RepoRoot: repo, Branch: "factory/big", NewBranch: true, BaseRef: "main"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	// A real red flag first, then noise that pushes the patch past
-	// totalDiffCap (alphabetically last, so the stream is cut there).
-	write(created.Path, "pkg/a_test.go", "package pkg\n\nfunc TestA(t *testing.T) { t.Skip(\"later\") }\n")
-	write(created.Path, "Makefile", "test:\n\ttrue\n")
-	write(created.Path, "z_noise.txt", strings.Repeat("noise noise noise\n", 200_000))
-	gitRun(t, created.Path, "add", "-A")
-	gitRun(t, created.Path, "commit", "-m", "big")
-
-	flags, partial, err := FactoryDiffRedFlags(ctx, created.Path, "main")
-	if err != nil {
-		t.Fatalf("FactoryDiffRedFlags: %v", err)
-	}
-	if !partial {
-		t.Error("partial = false, want true: the patch exceeds the budget")
-	}
-	got := strings.Join(flags, "\n")
-	for _, want := range []string{"changed check configuration Makefile", "pkg/a_test.go adds", "t.Skip"} {
-		if !strings.Contains(got, want) {
-			t.Errorf("flags missing %q:\n%s", want, got)
-		}
-	}
-}
-
 // TestStreamDiff_MatchesBufferedParse pins behavior compatibility: for a
 // diff under the budget the streamed parse must equal the buffered parse.
 func TestStreamDiff_MatchesBufferedParse(t *testing.T) {

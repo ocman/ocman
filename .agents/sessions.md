@@ -24,9 +24,7 @@ Read `internal/sessionlifecycle` for prepare/start and first delivery, and
   commit use the current checkout. Prefer the remote-tracking default, then its
   local branch, current branch or detached HEAD. Never assume
   `main`. Fully qualify named refs. Git probe errors remain retryable errors,
-  not missing commits. Factory requires a named delivery target, falling back
-  from detached defaults to verified local `main`/`master` or explicit selection.
-  Legacy recovery uses the same preparation.
+  not missing commits.
 - New worktree branches discover and fetch the origin default at creation when
   no base is selected. Explicit remote-tracking bases are fetched too. Default
   discovery and fetch share a two-second budget, fetching the cached default

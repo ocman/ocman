@@ -364,25 +364,5 @@ func (m *Module) backgroundWork(ctx context.Context, root string, resolve func(s
 			}
 		}
 	}
-	attempts, err := m.deps.Store.ListFactoryAttempts(ctx, "")
-	if err != nil {
-		return false, err
-	}
-	for _, attempt := range attempts {
-		if attempt.Phase == "prepared" || attempt.Phase == "active" || attempt.Phase == "stopping" {
-			for _, directory := range append([]string{attempt.FrozenPolicy.Repository}, attempt.FrozenPolicy.Projects...) {
-				if directory == "" {
-					continue
-				}
-				owner, err := resolve(directory)
-				if err != nil {
-					return false, err
-				}
-				if owner == root {
-					return true, nil
-				}
-			}
-		}
-	}
 	return false, nil
 }

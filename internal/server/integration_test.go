@@ -683,17 +683,17 @@ func TestServerRetainedStartupWiring(t *testing.T) {
 
 	local := &projectHandleRemoteHost{remoteID: "local", upstreams: &hostsvc.ProjectUpstreams{RepoRoot: "/repo"}}
 	resolverServer := &Server{hostRouter: hostsvc.NewRouter(local)}
-	root, err := (factoryProjectResolver{resolverServer}).ResolveLocalProject(t.Context(), "/repo/subdir")
+	root, err := resolverServer.resolveLocalArtifactProject(t.Context(), "/repo/subdir")
 	if err != nil || root != "/repo" {
 		t.Fatalf("resolved root = %q, %v", root, err)
 	}
 	local.upstreamErr = errors.New("upstreams unavailable")
-	if _, err := (factoryProjectResolver{resolverServer}).ResolveLocalProject(t.Context(), "/repo"); err == nil {
+	if _, err := resolverServer.resolveLocalArtifactProject(t.Context(), "/repo"); err == nil {
 		t.Fatal("project resolution ignored the host error")
 	}
 	remote := &projectHandleRemoteHost{remoteID: "remote"}
-	if _, err := (factoryProjectResolver{&Server{hostRouter: hostsvc.NewRouter(remote)}}).ResolveLocalProject(t.Context(), "/repo"); err == nil {
-		t.Fatal("Factory accepted a remote project")
+	if _, err := (&Server{hostRouter: hostsvc.NewRouter(remote)}).resolveLocalArtifactProject(t.Context(), "/repo"); err == nil {
+		t.Fatal("Artifacts accepted a remote project")
 	}
 }
 

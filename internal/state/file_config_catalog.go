@@ -25,7 +25,6 @@ var fileSettingKeys = map[string]bool{
 	"projects.idle_timeout_minutes": true,
 	"sharing_enabled":               true,
 	"usage.collection_enabled":      true,
-	"beta.factory":                  true,
 	"pr_prompt_template":            true,
 	"issue_prompt_template":         true,
 	"review_prompt_template":        true,
@@ -39,6 +38,7 @@ var fileSettingKeys = map[string]bool{
 // retiredFileSettingKeys no longer do anything. They stay accepted so that an
 // existing config file does not stop ocman from starting after an upgrade.
 var retiredFileSettingKeys = map[string]bool{
+	"beta.factory":                 true,
 	"worktree.inherit_permissions": true,
 }
 

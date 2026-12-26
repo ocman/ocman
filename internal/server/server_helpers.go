@@ -109,7 +109,7 @@ func (s *Server) FileURL(ctx context.Context, absPath string) (string, error) {
 
 // requestFence tracks every admitted HTTP request. Shutdown may force a stuck
 // connection closed, but a handler can keep running detached work (a
-// confirmed Factory action writes its receipt under WithoutCancel); close
+// confirmed plugin action writes its receipt under WithoutCancel); close
 // stops admission and waits for those handlers before their dependencies are
 // torn down.
 type requestFence struct {
@@ -212,7 +212,7 @@ func (s *Server) hasStateDB() bool { return s.stateDB != nil }
 
 // discoverForgeClients reads this machine's forge credentials when a Server
 // is built. Tests replace it so they never read the developer's gh token or
-// tea logins. projectforge and factory reach the clients through
+// tea logins. projectforge reaches the clients through
 // resolveForge; the previews module sees only their credentials.
 var discoverForgeClients = sourcecontrol.DiscoverClients
 

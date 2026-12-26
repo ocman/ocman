@@ -150,7 +150,7 @@ function Thread({ exchanges, sharedThrough }: { exchanges: AsideExchange[]; shar
     {exchanges.slice(hidden).map((exchange) => <div key={exchange.id} className="oc-aside-exchange">
       <Question text={exchange.question} />
       {exchange.answer && <div className="oc-aside-row"><span className="oc-aside-who">btw</span>
-        <div className="oc-aside-answer oc-md"><MarkdownContent text={exchange.answer} factoryCards={false} /></div></div>}
+        <div className="oc-aside-answer oc-md"><MarkdownContent text={exchange.answer} /></div></div>}
       {exchange.status === 'failed' && <p className="oc-aside-error">{exchange.error || 'This side question was not answered.'}</p>}
       {exchange.id === sharedThrough && exchange.id !== exchanges.at(-1)?.id && <p className="oc-aside-marker">Shared up to here</p>}
     </div>)}

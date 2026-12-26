@@ -33,7 +33,7 @@ export function usePluginActions(projectDirectory: string | undefined, enabled: 
     ownerId: session?.remoteId || ownerId,
     projectId: session?.projectId,
     sessionId: sessionId ? session?.id : undefined,
-    route: ['sessions', 'projects', 'project', 'session', 'settings', 'inbox', 'routines', 'factory', 'analytics'].includes(route) ? route : undefined,
+    route: ['sessions', 'projects', 'project', 'session', 'settings', 'inbox', 'routines', 'analytics'].includes(route) ? route : undefined,
   };
   const placements: PluginActionRequest['placement'][] = ['global'];
   if (context.projectId) placements.push('project');

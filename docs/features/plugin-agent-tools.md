@@ -109,10 +109,9 @@ OpenCode entry, `notes_search` is shown to the model as `ocman_notes_search`.
 A plugin that wants the model-facing name `ocman_widgets` declares `widgets`.
 
 Names cannot start with `ocman` or `plugin_`, or equal a name that a built-in
-ocman tool uses at contract time: `artifacts`, `embed_file`, `factory`,
-`factory_control`, `inbox`, `models`, `plugin_session_tool`, `pull_requests`,
+ocman tool uses at contract time: `artifacts`, `embed_file`, `inbox`, `models`, `plugin_session_tool`, `pull_requests`,
 `render_ui`, `routines`, `sessions` and `webhooks`. Such descriptions fail
-validation at discovery.
+validation at discovery. The retired names `factory` and `factory_control` remain reserved.
 
 Built-in tools added in later ocman releases always win. A plugin tool with the
 same name, and every plugin tool whose name another enabled plugin on the same

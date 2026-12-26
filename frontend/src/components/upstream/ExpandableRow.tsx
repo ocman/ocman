@@ -121,7 +121,7 @@ export function ExpandableRow({
           {detailBeforeBody}
           <div className="oc-upstream-row-body oc-md">
             {body ? (
-              <MarkdownContent text={body} factoryCards={false} />
+              <MarkdownContent text={body} />
             ) : (
               <em>No description.</em>
             )}

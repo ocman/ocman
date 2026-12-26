@@ -23,15 +23,11 @@ func TestAnalyticsOverviewRoute(t *testing.T) {
 		t.Fatalf("GET status = %d: %s", rec.Code, rec.Body.String())
 	}
 	var got struct {
-		InventoryScope  string         `json:"inventoryScope"`
-		TotalSessions   int            `json:"totalSessions"`
-		TotalProjects   int            `json:"totalProjects"`
-		TotalRoutines   int            `json:"totalRoutines"`
-		RoutineRuns     map[string]int `json:"routineRunsByStatus"`
-		FactoryEpics    map[string]int `json:"factoryEpicsByStatus"`
-		FactoryIssues   map[string]int `json:"factoryIssuesByStatus"`
-		FactoryPhases   map[string]int `json:"factoryAttemptsByPhase"`
-		FactoryOutcomes map[string]int `json:"factoryAttemptsByTerminalOutcome"`
+		InventoryScope string         `json:"inventoryScope"`
+		TotalSessions  int            `json:"totalSessions"`
+		TotalProjects  int            `json:"totalProjects"`
+		TotalRoutines  int            `json:"totalRoutines"`
+		RoutineRuns    map[string]int `json:"routineRunsByStatus"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 		t.Fatal(err)
@@ -39,13 +35,8 @@ func TestAnalyticsOverviewRoute(t *testing.T) {
 	if got.InventoryScope != "local" || got.TotalSessions != 0 || got.TotalProjects != 0 || got.TotalRoutines != 1 {
 		t.Fatalf("overview = %+v", got)
 	}
-	for name, counts := range map[string]map[string]int{
-		"routine runs": got.RoutineRuns, "factory epics": got.FactoryEpics, "factory issues": got.FactoryIssues,
-		"factory phases": got.FactoryPhases, "factory outcomes": got.FactoryOutcomes,
-	} {
-		if counts == nil || len(counts) != 0 {
-			t.Fatalf("%s = %#v, want empty object", name, counts)
-		}
+	if got.RoutineRuns == nil || len(got.RoutineRuns) != 0 {
+		t.Fatalf("routine runs = %#v, want empty object", got.RoutineRuns)
 	}
 
 	rec = f.serve(http.MethodPost, "/api/analytics/overview", "")

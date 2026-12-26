@@ -1,7 +1,5 @@
 /* Phone ergonomics shared by every page. Desktop controls retain their density. */
 @media (width <= 640px) {
-  /* Horizontal containment also disables browser back/forward swipes. Keep it native. */
-  .app-shell .factory-page { overscroll-behavior-x: auto; }
   :is(.app-shell, [role="dialog"]) button { min-width: 44px; min-height: 44px; }
   /* WebKit's native menu controls ignore min-height; give single selects an explicit height. */
   :is(.app-shell, [role="dialog"]) select:not([multiple]) { height: 44px; }
@@ -42,5 +40,4 @@
   .app-shell .page-content .nav-tab { display: inline-flex; align-items: center; min-height: 44px; }
   [role="dialog"] { border-radius: 0; }
   .app-shell .oc-tabs-list { gap: 8px; flex-wrap: wrap; }
-  .app-shell .page-content .factory-page label > :is(select, textarea, input:not([type="checkbox"])) { min-height: 44px; font-size: 16px; }
 }

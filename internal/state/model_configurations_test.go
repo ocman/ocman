@@ -51,13 +51,9 @@ func TestModelConfigurationRepairPreservesFileSettingsAndConcurrentEdits(t *test
 	}
 }
 
-func TestModelConfigurationRepairFactoryAndJudge(t *testing.T) {
+func TestModelConfigurationRepairJudge(t *testing.T) {
 	db := openTestStateDB(t)
 	ctx := t.Context()
-	if _, err := db.SQL().ExecContext(ctx, `INSERT INTO factory_project(path,created_at) VALUES('/repo',1);
- INSERT INTO factory_epic(id,project_path,status,goal,created_at,updated_at,platform,models_json) VALUES('epic','/repo','open','Goal',1,1,'opencode','{"plan":"p/m","implementation":"p/m","extra":"keep"}')`); err != nil {
-		t.Fatal(err)
-	}
 	if err := db.SetSetting(ctx, JudgeModelSettingKey, "p/m"); err != nil {
 		t.Fatal(err)
 	}
@@ -78,16 +74,5 @@ func TestModelConfigurationRepairFactoryAndJudge(t *testing.T) {
 	}
 	if got, _, _ := db.GetSetting(ctx, JudgeModelSettingKey); got != "cnx_work:p/m" {
 		t.Fatal(got)
-	}
-	var raw, platform string
-	if err := db.SQL().QueryRowContext(ctx, `SELECT models_json,platform FROM factory_epic WHERE id='epic'`).Scan(&raw, &platform); err != nil {
-		t.Fatal(err)
-	}
-	var models map[string]string
-	if err := json.Unmarshal([]byte(raw), &models); err != nil {
-		t.Fatal(err)
-	}
-	if platform != "cnx_work" || models["extra"] != "keep" || models["plan"] != "cnx_work:p/m" || models["implementation"] != "cnx_work:p/m" {
-		t.Fatalf("factory = %s %s", platform, raw)
 	}
 }

@@ -144,7 +144,7 @@ func TestManagedSharedDBRestartDoesNotReinstallReadableSkills(t *testing.T) {
 	defer connection.Close()
 	// An absolute symlink keeps the installed skill readable by OpenCode,
 	// but Ocman's rooted installer will refuse to write through it.
-	skill := filepath.Join(data, "ocman", "opencode", "skills", "ocman-factory", "SKILL.md")
+	skill := filepath.Join(data, "ocman", "opencode", "skills", "ocman-routines", "SKILL.md")
 	readable := skill + ".original"
 	if err := os.Rename(skill, readable); err != nil {
 		t.Fatal(err)
@@ -152,7 +152,7 @@ func TestManagedSharedDBRestartDoesNotReinstallReadableSkills(t *testing.T) {
 	if err := os.Symlink(readable, skill); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.ReadFile(filepath.Join(c.Directory, "skills", "ocman-factory", "SKILL.md")); err != nil {
+	if _, err := os.ReadFile(filepath.Join(c.Directory, "skills", "ocman-routines", "SKILL.md")); err != nil {
 		t.Fatal(err)
 	}
 	if res, err := connection.RestartRuntime(t.Context(), c.Directory, true); err != nil || !res.Launched || runtime.launches != 2 {

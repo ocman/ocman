@@ -19,16 +19,10 @@ module under `internal/module`, not a collection of `*Server` methods.
 - `ToolProvider` supplies MCP tools; `Subscriber` uses the typed bus.
   `Finalizer` releases startup resources after workers join, even when startup
   fails before `Run`; cleanup must tolerate unopened resources.
-- The server launches Factory directly once the MCP listener is up, because its
-  sessions verify their MCP connection, and closes it after HTTP/MCP listeners
-  stop and before workers are joined. Dispatch runs only while `beta.factory`
-  is on; saving the setting calls `SyncEnabled`.
-- A module hiding tools per request, such as behind a beta setting, implements
-  `ToolFilter` for its own tools; the server does not filter by tool name.
-  Auto-approve comes first to seed judge delay and run the headless watcher.
+- Auto-approve comes first to seed judge delay and run the headless watcher.
   Plugins come next, binding their lifetime and discovering in `Start`, then
   pumping replies and reconciling in `Run`. Preserve the server's deferred plugin
-  process stop after listeners and Factory close, before worker joins.
+  process stop after listeners close, before worker joins.
 - A module never imports `internal/server` or another module. Inject narrow
   interfaces and functions through `Deps`. Webhooks reach routines through
   `webhook.Routines`, for example.
@@ -69,8 +63,8 @@ uses `module.Every`; other background bodies recover with
 
 Add an event type only when a module needs it. `FirstPromptAdded` starts
 owner-local naming after the first accepted input. `SessionIdle` is published
-after quota cooldown recording and follow-up flush admission. Factory's
-subscriber only signals dispatch. Plugin reply reads run under their own panic
+after quota cooldown recording and follow-up flush admission. Plugin reply reads
+run under their own panic
 recovery because the bus cannot recover a panic in a separate goroutine.
 
 ## Diagnostic logging

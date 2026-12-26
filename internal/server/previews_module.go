@@ -32,7 +32,7 @@ func (s *Server) previewDeps() previews.Deps {
 }
 
 // previewForges hands the previews module the hub's CLI/env forge
-// credentials, never the clients projectforge and factory share.
+// credentials, never the clients used by projectforge.
 func (s *Server) previewForges() previews.Forges {
 	var f previews.Forges
 	ctx, cancel := s.lifetimeCall()

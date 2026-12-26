@@ -5,7 +5,6 @@ import { dismissIrrelevantSessionNotifications } from './pushNotifications';
 import { useInbox } from './queries';
 import { useBadgeSettings } from './badgeSettings';
 import { needsSessionAttention } from './sessionAttention';
-import { useBetaFeatures } from './betaFeatures';
 
 export function hasSessionAttention(entries: NotifyEntry[]): boolean {
   return entries.some(needsSessionAttention);
@@ -22,7 +21,6 @@ export async function updateAppBadge(attention: boolean): Promise<void> {
 }
 
 export function useAppBadge() {
-  const factory = useBetaFeatures((s) => s.factory);
   const snapshot = useNotifySnapshot();
   const entries = snapshot?.entries ?? null;
   const snapshotAt = snapshot?.fetchedAt ?? 0;
@@ -31,11 +29,11 @@ export function useAppBadge() {
   useEffect(() => {
     if (!settings || (settings.sessions && entries === null) ||
       ((settings.primary || settings.factory || settings.routines) && !inbox.data)) return;
-    const categories: Record<string, boolean> = { general: settings.primary, factory: factory && settings.factory, routine: settings.routines };
+    const categories: Record<string, boolean> = { general: settings.primary, factory: settings.factory, routine: settings.routines };
     const inboxAttention = (inbox.data?.items ?? []).some((item) => !item.readAt && !item.archivedAt &&
       !item.permission && categories[item.category ?? 'general']);
     void updateAppBadge((settings.sessions && hasSessionAttention(entries ?? [])) || inboxAttention);
-  }, [entries, inbox.data, settings, factory]);
+  }, [entries, inbox.data, settings]);
   useEffect(() => {
     const controller = new AbortController();
     if (entries !== null) void dismissIrrelevantSessionNotifications(entries, snapshotAt, controller.signal).catch(() => {});

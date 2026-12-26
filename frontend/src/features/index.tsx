@@ -8,13 +8,10 @@
  * fixed slot between the core entries around them.
  */
 import type { ComponentType, ReactNode } from 'react';
-import { Navigate } from 'react-router-dom';
 import type { SettingsGroupId } from '../lib/settingsCatalog';
 import { lazyComponent } from '../components/lazyComponent';
 import type { RevealRequest } from '../lib/useRevealSetting';
 import { PluginPageNav, PluginPageTitle } from '../components/PluginPageNav';
-import { BetaFeatureGate } from '../components/BetaFeatureGate';
-import type { BetaFeature } from '../lib/betaFeatures';
 
 // Every page and settings section loads with its route or settings group, so
 // the registry itself (read by the nav and header on every page) stays small.
@@ -37,7 +34,6 @@ const NewSessionSettings = lazyComponent<SectionProps>(() => coreSettingsSection
 const RemoteSection = lazyComponent<SectionProps>(() => coreSettingsSections().then((m) => m.RemoteSection));
 const LinkPreviewSection = lazyComponent<SectionProps>(() => coreSettingsSections().then((m) => m.LinkPreviewSection));
 const ModelFallbackSettings = lazyComponent<SectionProps>(() => sessionAgentSettings().then((m) => m.ModelFallbackSettings));
-const BetaFeaturesSettings = lazyComponent<SectionProps>(() => import('../components/BetaFeaturesSettings').then((m) => m.BetaFeaturesSettings));
 const SpeechSettings = lazyComponent<SectionProps>(() => import('../components/SpeechSettings').then((m) => m.SpeechSettings));
 const PlatformSettings = lazyComponent<SectionProps>(() => import('../components/PlatformConnectionSettings').then((m) => m.PlatformConnectionSettings));
 const HookPluginSettings = lazyComponent<SectionProps>(() => import('../components/HookPluginSettings').then((m) => m.HookPluginSettings));
@@ -51,16 +47,6 @@ const WebhookRelaySettings = lazyComponent<SectionProps>(() => import('../compon
 const IdleProjectSettings = lazyComponent<SectionProps>(() => import('../components/IdleProjectSettings').then((m) => m.IdleProjectSettings));
 const ApplicationHealthSettings = lazyComponent<SectionProps>(() => import('../components/ApplicationHealthSettings').then((m) => m.ApplicationHealthSettings));
 
-// Factory pages pull in the epic graph (dagre): load them with the route.
-const factoryPages = () => import('../pages/Factory');
-const FactoryOverview = lazyComponent(() => factoryPages().then((m) => m.FactoryOverview));
-const FactoryHowTo = lazyComponent(() => factoryPages().then((m) => m.FactoryHowTo));
-const FactoryEpics = lazyComponent(() => factoryPages().then((m) => m.FactoryEpics));
-const FactoryEpicDetail = lazyComponent(() => factoryPages().then((m) => m.FactoryEpicDetail));
-const FactoryIssues = lazyComponent(() => import('../pages/FactoryIssues').then((m) => m.FactoryIssues));
-const FactoryQueue = lazyComponent(() => factoryPages().then((m) => m.FactoryQueue));
-const FactoryConfiguration = lazyComponent(() => factoryPages().then((m) => m.FactoryConfiguration));
-
 export interface FeatureRoute {
   path: string;
   element: ReactNode;
@@ -73,7 +59,6 @@ export interface FeatureRoute {
 export interface Feature {
   Navigation?: ComponentType<{ onNavigate?: () => void; replace?: boolean }>;
   id: string;
-  beta?: BetaFeature;
   routes?: FeatureRoute[];
   /** Header title for every other path under this prefix. */
   titlePrefix?: { prefix: string; title: ReactNode };
@@ -102,22 +87,6 @@ export const FEATURES: Feature[] = [
     routes: [{ path: '/background-tasks', element: <BackgroundTasks />, layout: 'dashboard', title: 'Background tasks' }],
   },
   {
-    id: 'factory',
-    beta: 'factory',
-    routes: [
-      { path: '/factory', element: <Navigate to="/factory/overview" replace />, layout: 'page' },
-      { path: '/factory/overview', element: <FactoryOverview />, layout: 'page' },
-      { path: '/factory/how-to', element: <FactoryHowTo />, layout: 'page', title: 'Factory how to' },
-      { path: '/factory/epics', element: <FactoryEpics />, layout: 'page' },
-      { path: '/factory/epics/:id', element: <FactoryEpicDetail />, layout: 'page' },
-      { path: '/factory/issues/:issueId?', element: <FactoryIssues />, layout: 'page' },
-      { path: '/factory/queue', element: <FactoryQueue />, layout: 'page', title: 'Factory queue' },
-      { path: '/factory/configuration', element: <FactoryConfiguration />, layout: 'page', title: 'Factory configuration' },
-    ],
-    titlePrefix: { prefix: '/factory/', title: 'Factory' },
-    nav: { to: '/factory/overview', label: 'Factory', icon: 'bi-buildings', activePrefix: '/factory/' },
-  },
-  {
     id: 'routines',
     routes: [{ path: '/routines', element: <Routines />, layout: 'dashboard', title: 'Routines' }],
     nav: { to: '/routines', label: 'Routines', icon: 'bi-clock-history' },
@@ -132,7 +101,6 @@ export const FEATURES: Feature[] = [
     nav: { to: '/artifacts', label: 'Artifacts', icon: 'bi-box-seam' },
   },
   { id: 'notifications', settings: { id: 'notifications', category: 'app', label: 'Notifications', mount: 'always', Section: NotificationsSection } },
-  { id: 'beta-features', settings: { id: 'beta-features', category: 'app', label: 'Beta features', mount: 'active', Section: BetaFeaturesSettings } },
   { id: 'device', settings: { id: 'device', category: 'app', label: 'This device', mount: 'always', Section: DeviceSettings, visible: 'device' } },
   { id: 'account', settings: { id: 'account', category: 'app', label: 'Account', mount: 'always', Section: AccountSettings, visible: 'account' } },
   { id: 'new-sessions', settings: { id: 'new-sessions', category: 'sessions', label: 'New sessions', mount: 'always', Section: NewSessionSettings } },
@@ -156,12 +124,9 @@ export const FEATURES: Feature[] = [
 ];
 
 export const featureRoutes = (layout: FeatureRoute['layout']) =>
-  FEATURES.flatMap((f) => (f.routes ?? []).filter((r) => r.layout === layout).map((r) => ({
-    ...r,
-    element: f.beta ? <BetaFeatureGate feature={f.beta}>{r.element}</BetaFeatureGate> : r.element,
-  })));
+  FEATURES.flatMap((f) => (f.routes ?? []).filter((r) => r.layout === layout));
 
-export const featureNav = FEATURES.flatMap((f) => (f.nav ? [{ ...f.nav, beta: f.beta }] : []));
+export const featureNav = FEATURES.flatMap((f) => (f.nav ? [f.nav] : []));
 export const featureNavigation = FEATURES.flatMap((f) => f.Navigation ? [f.Navigation] : []);
 
 export const featureSettings = FEATURES.flatMap((f) => (f.settings ? [f.settings] : []));

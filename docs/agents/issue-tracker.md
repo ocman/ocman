@@ -2,7 +2,7 @@
 
 Engineering plans are tracked in ocman Factory as Work Epics containing Issues.
 
-Use the Factory MCP tool to create and maintain Work Epics, Issues, and their explicit blocking dependencies. Use Factory graph identifiers in implementation prompts and status reports.
+Use the Factory plugin MCP tool (`factory_plugin`) to create and maintain Work Epics, Issues, and their explicit blocking dependencies. Use Factory graph identifiers in implementation prompts and status reports.
 
 Do not mirror Factory Issues into Forgejo unless a user explicitly asks for a public Forgejo issue.
 

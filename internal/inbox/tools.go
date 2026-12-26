@@ -21,9 +21,8 @@ type inboxStore interface {
 const inboxToolName = "inbox"
 
 type inboxTools struct {
-	store          inboxStore
-	factoryEnabled func(context.Context) bool
-	instanceID     func() string
+	store      inboxStore
+	instanceID func() string
 }
 
 func inboxServerTools(tools *inboxTools) []server.ServerTool {
@@ -32,7 +31,7 @@ func inboxServerTools(tools *inboxTools) []server.ServerTool {
 	}
 	return []server.ServerTool{{Tool: mcplib.NewTool(inboxToolName,
 		mcplib.WithDescription("Send and recall owner-local Inbox items. Use the url returned by send as a clickable dashboard link. Use action help for schemas and examples."),
-		mcplib.WithString("action", mcplib.Required()), mcplib.WithString("title"), mcplib.WithString("body"), mcplib.WithString("category", mcplib.Enum(state.InboxGeneral, state.InboxFactory, state.InboxRoutine)), mcplib.WithString("item_id"),
+		mcplib.WithString("action", mcplib.Required()), mcplib.WithString("title"), mcplib.WithString("body"), mcplib.WithString("category", mcplib.Enum(state.InboxGeneral, state.InboxRoutine)), mcplib.WithString("item_id"),
 		mcplib.WithString("session_id", mcplib.Description("Originating coding-agent session ID. Supply with platform when sending from a session.")), mcplib.WithString("platform")), Handler: tools.handle}}
 }
 
@@ -44,9 +43,6 @@ func (t *inboxTools) handle(ctx context.Context, req mcplib.CallToolRequest) (*m
 	switch action {
 	case "help":
 		categoryHelp := "general (default); routine is accepted but displayed in Primary; permission is reserved for live requests"
-		if t.factoryEnabled == nil || t.factoryEnabled(ctx) {
-			categoryHelp = "general (default) or factory; routine is accepted but displayed in Primary; permission is reserved for live requests"
-		}
 		return internalmcp.ToolResultJSON(map[string]any{
 			"actions": []string{"help", "send", "recall"},
 			"help":    map[string]any{"action": "Describes every available Inbox action.", "example": `{"action":"help"}`, "output_schema": "Inbox action documentation"},
@@ -64,10 +60,7 @@ func (t *inboxTools) handle(ctx context.Context, req mcplib.CallToolRequest) (*m
 			return mcplib.NewToolResultError("body is required"), nil
 		}
 		category := req.GetString("category", state.InboxGeneral)
-		if category == state.InboxFactory && t.factoryEnabled != nil && !t.factoryEnabled(ctx) {
-			return mcplib.NewToolResultError("category is unavailable"), nil
-		}
-		if category != state.InboxGeneral && category != state.InboxFactory && category != state.InboxRoutine {
+		if category != state.InboxGeneral && category != state.InboxRoutine {
 			return mcplib.NewToolResultError("category is invalid"), nil
 		}
 		// Routine run notices own the Routines category; agent-sent messages belong in Primary.

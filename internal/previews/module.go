@@ -6,7 +6,7 @@
 // credentials; nothing is routed to remotes. Fetching, caching, rate-limit
 // backoff and PR status freshness live in internal/linkpreview; grant
 // storage and consent in internal/previewauth. The hub's forge clients stay
-// server-owned (projectforge and factory share them); this module only sees
+// server-owned. This module only sees
 // their CLI/env credentials through Deps.Forges.
 package previews
 

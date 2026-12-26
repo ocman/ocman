@@ -20,7 +20,7 @@ type cacheKey struct{}
 type revalidateKey struct{}
 
 // WithCache lets sidebar and link-preview reads share one-minute snapshots.
-// Other callers (Factory delivery checks) always read live data.
+// Other callers always read live data.
 func WithCache(ctx context.Context) context.Context {
 	return context.WithValue(ctx, cacheKey{}, true)
 }

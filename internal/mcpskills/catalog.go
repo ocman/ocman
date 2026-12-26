@@ -6,9 +6,6 @@ import (
 	"slices"
 )
 
-//go:embed skills/ocman-factory/SKILL.md
-var factory []byte
-
 //go:embed skills/ocman-routines/SKILL.md
 var routines []byte
 
@@ -24,7 +21,6 @@ var artifacts []byte
 // Catalog returns the bundled skills keyed by their installation names.
 func Catalog() map[string][]byte {
 	return map[string][]byte{
-		"ocman-factory":   slices.Clone(factory),
 		"ocman-routines":  slices.Clone(routines),
 		"ocman-sessions":  slices.Clone(sessions),
 		"ocman-inbox":     slices.Clone(inbox),

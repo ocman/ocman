@@ -10,13 +10,6 @@ import type { ComponentProps, FC, ReactElement, ReactNode } from 'react';
 import { Link, useInRouterContext, useLocation } from 'react-router-dom';
 import { LinkPreviewStrip } from '../GitHubLinkPreview';
 import { MarkdownPreviewLink } from '../MarkdownPreviewLink';
-import { FactoryActionCard } from '../FactoryActionCard';
-import { FactoryMarkerCard } from '../FactoryMarkerCard';
-import { factoryActionFromHref } from '../factoryEpicStatus';
-import { remarkFactoryCards } from '../factoryCards';
-import { remarkFactoryIssueReferences } from '../factoryIssueReferences';
-import { FactoryIssueReference } from '../FactoryIssueReference';
-import { useBetaFeatures } from '../../lib/betaFeatures';
 import { lazyComponent } from '../lazyComponent';
 import { useFreshFileURL, useFreshUncachedFileURL } from '../../lib/fileUrls';
 import { PreviewOwnerContext, PreviewSessionContext } from '../../lib/previews';
@@ -183,27 +176,18 @@ function ExploreFileLink({ path, children, ...props }: ComponentProps<'a'> & { p
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function MarkdownLink(props: any) {
-  const { node: _node, href: originalHref, children, factoryCards = true, 'data-ocman-session-reference': referenceId, ...rest } = props;
+  const { node: _node, href: originalHref, children, 'data-ocman-session-reference': referenceId, ...rest } = props;
   const exploreLinks = useContext(ExploreLinksContext);
   const sessionLinks = useContext(PreviewSessionContext);
   const owner = useContext(PreviewOwnerContext);
   const href = useFreshFileURL(relativeFileURL(originalHref, owner));
   const routed = useInRouterContext();
-  const factoryEnabled = useBetaFeatures((s) => s.factory);
   const path = fileLinkPath(originalHref ?? '', exploreLinks);
   const id = href?.startsWith('/session/') ? href.slice('/session/'.length) : '';
   const canonicalSession = isOcmanSessionId(id);
   if (canonicalSession && sessionLinks && routed && referenceId === id) return <SessionReference id={id}>{children}</SessionReference>;
   if (path && routed && !canonicalSession) return <ExploreFileLink {...rest} path={path}>{children}</ExploreFileLink>;
   if (/^ocman:/i.test(originalHref ?? '')) return <>{children}</>;
-  if (!factoryEnabled && (props['data-ocman-card'] || href?.startsWith('/factory/'))) return <>{children}</>;
-  if (factoryCards && props['data-ocman-card'] && routed) {
-    return <FactoryMarkerCard epicID={props['data-ocman-epic']} issueID={props['data-ocman-issue']} action={props['data-ocman-action']}>{children}</FactoryMarkerCard>;
-  }
-  const action = factoryActionFromHref(href);
-  if (factoryCards && action && routed) return <FactoryActionCard key={`${action.epicID}/${action.issueID}`} {...action}>{children}</FactoryActionCard>;
-  const issue = href?.match(/^\/factory\/issues\/([a-z0-9-]+(?:\.\d+)+)$/);
-  if (issue && routed) return <FactoryIssueReference issueID={issue[1]}>{children}</FactoryIssueReference>;
   const internal = href?.startsWith('/') && !href.startsWith('//') && !/^\/api(?:\/|$)/.test(href);
   // In-app paths must not reload the page; anchors and externals stay plain.
   if (internal && routed) return <Link {...rest} to={href}>{children}</Link>;
@@ -223,11 +207,9 @@ function MarkdownTable({ node: _node, ...props }: ComponentProps<'table'> & { no
 // Module-scoped to keep prop references stable across renders. Fresh
 // array/object literals here would invalidate react-markdown's
 // internal unified-processor cache on every streaming chunk.
-const REMARK_PLUGINS = [remarkGfm, remarkFactoryCards, remarkFactoryIssueReferences];
+const REMARK_PLUGINS = [remarkGfm];
 const REMARK_PLUGINS_WITH_BREAKS = [...REMARK_PLUGINS, remarkBreaks];
-const PROSE_PLUGINS = [remarkGfm, remarkFactoryIssueReferences];
-const PROSE_PLUGINS_WITH_BREAKS = [...PROSE_PLUGINS, remarkBreaks];
-const SESSION_PLUGINS = [REMARK_PLUGINS, REMARK_PLUGINS_WITH_BREAKS, PROSE_PLUGINS, PROSE_PLUGINS_WITH_BREAKS].map(plugins => [...plugins, remarkSessionReferences]);
+const SESSION_PLUGINS = [REMARK_PLUGINS, REMARK_PLUGINS_WITH_BREAKS].map(plugins => [...plugins, remarkSessionReferences]);
 // rehype-highlight (and the highlight.js grammars behind it) loads on first
 // use; code blocks render unhighlighted until then. It builds a lowlight
 // instance and registers ~37 languages each time it is attached, and
@@ -319,15 +301,8 @@ function MarkdownQuote({ children, node: _node, ...props }: ComponentProps<'bloc
   );
 }
 
-function containsFactoryCard(children: ReactNode): boolean {
-  return Children.toArray(children).some((child) => {
-    if (!isValidElement<{ href?: string; children?: ReactNode; 'data-ocman-card'?: string }>(child)) return false;
-    return Boolean(child.props['data-ocman-card'] || factoryActionFromHref(child.props.href) || containsFactoryCard(child.props.children));
-  });
-}
-
 function isStlEmbedLink(child: ReactNode, owner: string): child is ReactElement<ComponentProps<'a'>> {
-  if (!isValidElement<ComponentProps<'a'>>(child) || (child.type !== MarkdownLink && child.type !== ProseMarkdownLink)) return false;
+  if (!isValidElement<ComponentProps<'a'>>(child) || (child.type !== MarkdownLink)) return false;
   const { href, title } = child.props;
   if (title !== 'model/stl' || !href) return false;
   if (/^(?:https?:)?\/\//i.test(href)) {
@@ -346,43 +321,36 @@ function MarkdownStlEmbed({ link }: { link: ReactElement<ComponentProps<'a'>> })
   return <StlPreview url={url} name={nodeText(link.props.children) || 'STL file'} fileLink={link} />;
 }
 
-// Cards and 3D previews contain block content; a paragraph cannot contain them.
+// 3D previews contain block content; a paragraph cannot contain them.
 function MarkdownParagraph({ children, node: _node, ...props }: ComponentProps<'p'> & ExtraProps) {
   const stlEmbeds = useContext(StlEmbedsContext);
   const owner = useContext(PreviewOwnerContext);
   const directEmbed = stlEmbeds && Children.toArray(children).some(child => isStlEmbedLink(child, owner));
-  if (!containsFactoryCard(children) && !directEmbed) return <p {...props}>{children}</p>;
+  if (!directEmbed) return <p {...props}>{children}</p>;
   return <div {...props}>{Children.map(children, child => stlEmbeds && isStlEmbedLink(child, owner) ? <MarkdownStlEmbed link={child} /> : child)}</div>;
 }
 
 const MARKDOWN_COMPONENTS = { p: MarkdownParagraph, pre: CodeBlockPre, a: MarkdownLink, img: MarkdownImage, table: MarkdownTable, blockquote: MarkdownQuote };
 
-function ProseMarkdownLink(props: ComponentProps<'a'> & ExtraProps) {
-  return <MarkdownLink {...props} factoryCards={false} />;
-}
-
-const PROSE_COMPONENTS = { ...MARKDOWN_COMPONENTS, a: ProseMarkdownLink };
-type MarkdownContentProps = { text: string; preserveLineBreaks?: boolean; factoryCards?: boolean; streaming?: boolean; stlPreviews?: boolean };
+type MarkdownContentProps = { text: string; preserveLineBreaks?: boolean; streaming?: boolean; stlPreviews?: boolean };
 
 // One independently parsed chunk. memo: while an answer streams only the
 // last chunk's text changes, so earlier chunks skip re-parsing.
 const MarkdownBlock = memo(function MarkdownBlock({
   text,
   preserveLineBreaks,
-  factoryCards,
   deferHighlight,
   stlPreviews,
 }: {
   text: string;
   preserveLineBreaks: boolean;
-  factoryCards: boolean;
   deferHighlight: boolean;
   stlPreviews: boolean;
 }) {
   const exploreLinks = useContext(ExploreLinksContext);
   const sessionLinks = useContext(PreviewSessionContext);
-  const plugins = sessionLinks && text.includes('ocm_') ? SESSION_PLUGINS[(factoryCards ? 0 : 2) + Number(preserveLineBreaks)]
-    : factoryCards ? (preserveLineBreaks ? REMARK_PLUGINS_WITH_BREAKS : REMARK_PLUGINS) : (preserveLineBreaks ? PROSE_PLUGINS_WITH_BREAKS : PROSE_PLUGINS);
+  const plugins = sessionLinks && text.includes('ocm_') ? SESSION_PLUGINS[Number(preserveLineBreaks)]
+    : preserveLineBreaks ? REMARK_PLUGINS_WITH_BREAKS : REMARK_PLUGINS;
   // Only language-tagged fences can be highlighted. Defer highlighting on an
   // unclosed trailing fence while streaming so highlight.js runs once when the
   // fence closes or the message finishes rather than on every token.
@@ -394,14 +362,14 @@ const MarkdownBlock = memo(function MarkdownBlock({
       urlTransform={exploreLinks ? exploreUrlTransform : undefined}
       remarkPlugins={plugins}
       rehypePlugins={rehypePlugins}
-      components={factoryCards ? MARKDOWN_COMPONENTS : PROSE_COMPONENTS}
+      components={MARKDOWN_COMPONENTS}
     >
       {text}
     </ReactMarkdown></StlEmbedsContext.Provider>
   );
 });
 
-export const MarkdownContent: FC<MarkdownContentProps> = ({ text, preserveLineBreaks = false, factoryCards = true, streaming = false, stlPreviews = false }) => {
+export const MarkdownContent: FC<MarkdownContentProps> = ({ text, preserveLineBreaks = false, streaming = false, stlPreviews = false }) => {
   if (!text.trim()) return null;
   // The '\n' between chunks is the whitespace node a single parse emits
   // between top-level blocks, so the DOM is identical.
@@ -412,7 +380,6 @@ export const MarkdownContent: FC<MarkdownContentProps> = ({ text, preserveLineBr
       <MarkdownBlock
         text={block}
         preserveLineBreaks={preserveLineBreaks}
-        factoryCards={factoryCards}
         deferHighlight={streaming && i === blocks.length - 1 && hasUnclosedCodeFence(block)}
         stlPreviews={stlPreviews}
       />

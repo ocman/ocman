@@ -240,7 +240,7 @@ export function SessionInfoSidebar({
           <header className="oc-info-section-header">Plan</header>
           {plan.kind === 'markdown'
             ? <PreviewOwnerContext.Provider value={session?.remoteId || 'local'}>
-                <div className="oc-md"><MarkdownContent text={plan.markdown ?? ''} factoryCards={false} /></div>
+                <div className="oc-md"><MarkdownContent text={plan.markdown ?? ''} /></div>
               </PreviewOwnerContext.Provider>
             : <TodoList todos={(plan.entries ?? []) as TodoItem[]} />}
         </section>;

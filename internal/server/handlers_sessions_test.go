@@ -17,7 +17,6 @@ import (
 
 	"github.com/ocman/ocman/internal/autoapprove"
 	"github.com/ocman/ocman/internal/db"
-	"github.com/ocman/ocman/internal/factory/model"
 	"github.com/ocman/ocman/internal/hostsvc"
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/sessionlifecycle"
@@ -500,19 +499,16 @@ func TestHandleSession_TagsFactoryAttempt(t *testing.T) {
 	if body := get(); strings.Contains(body, "factoryAttemptId") {
 		t.Fatalf("untagged session body = %s", body)
 	}
-	attempt, err := createPreparedFactoryAttempt(t.Context(), srv.stateDB, "epic", "work", model.FactoryAttemptPolicy{Repository: "/src/foo", Profile: "factory-implement/v1"}, time.UnixMilli(1))
-	if err != nil {
+	const attemptID = "legacy-attempt"
+	if _, err := srv.stateDB.SQL().Exec(`INSERT INTO factory_attempt (id, epic_id, work_item_id, sequence, phase, session_platform, session_id, frozen_policy_json, created_at, updated_at) VALUES (?, 'epic', 'work', 1, 'active', 'opencode', 's1', '{}', 1, 1)`, attemptID); err != nil {
 		t.Fatal(err)
 	}
-	if changed, err := srv.stateDB.ActivateFactoryAttempt(t.Context(), attempt.ID, model.PlanningSession{Platform: "opencode", ID: "s1"}, time.UnixMilli(1)); err != nil || !changed {
-		t.Fatalf("activate = %v, %v", changed, err)
-	}
-	if body := get(); !strings.Contains(body, `"factoryAttemptId":"`+attempt.ID+`"`) {
+	if body := get(); !strings.Contains(body, `"factoryAttemptId":"`+attemptID+`"`) {
 		t.Fatalf("tagged session body = %s", body)
 	}
 	rrPeek := httptest.NewRecorder()
 	serveSessionRoute(srv.handleSession, rrPeek, httptest.NewRequest(http.MethodGet, "/api/session/s1?peek=1", nil))
-	if rrPeek.Code != http.StatusOK || !strings.Contains(rrPeek.Body.String(), `"factoryAttemptId":"`+attempt.ID+`"`) {
+	if rrPeek.Code != http.StatusOK || !strings.Contains(rrPeek.Body.String(), `"factoryAttemptId":"`+attemptID+`"`) {
 		t.Fatalf("peek tagged session (%d) body = %s", rrPeek.Code, rrPeek.Body.String())
 	}
 }

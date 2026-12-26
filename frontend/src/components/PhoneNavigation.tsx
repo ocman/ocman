@@ -2,7 +2,6 @@ import { Link, NavLink, useLocation } from 'react-router-dom';
 import { featureNav, featureNavigation } from '../features';
 import { useIsPhone } from '../lib/useIsPhone';
 import { usePhoneOverlay } from '../lib/usePhoneOverlay';
-import { useBetaFeatures, type BetaFeature } from '../lib/betaFeatures';
 import { Button } from './Control';
 import { Modal } from './Modal';
 import { ModalHeader } from './ModalHeader';
@@ -15,7 +14,7 @@ const tabs = [
   { to: '/inbox', label: 'Inbox', icon: 'bi-inbox' },
 ];
 
-const moreItems: { to: string; label: string; icon: string; beta?: BetaFeature }[] = [
+const moreItems: { to: string; label: string; icon: string }[] = [
   { to: '/', label: 'Home', icon: 'bi-house' },
   ...featureNav,
   { to: '/analytics', label: 'Analytics', icon: 'bi-bar-chart' },
@@ -33,7 +32,6 @@ export function PhoneNavigation({ unreadTotal = 0, unreadSessions = 0 }: { unrea
 }
 
 function PhoneTabs({ unreadTotal, unreadSessions }: { unreadTotal: number; unreadSessions: number }) {
-  const beta = useBetaFeatures();
   const { pathname } = useLocation();
   const [overlay, setOverlay] = usePhoneOverlay<'more'>('navigation');
   const moreOpen = overlay === 'more';
@@ -62,7 +60,7 @@ function PhoneTabs({ unreadTotal, unreadSessions }: { unreadTotal: number; unrea
       <Modal label="More destinations" onClose={() => setOverlay(null)}>
         <ModalHeader title="More" onClose={() => setOverlay(null)} closeLabel="Close more destinations" />
         <nav aria-label="More destinations">
-          {moreItems.filter((item) => !item.beta || beta[item.beta]).map(({ to, label, icon }) => <NavLink key={to} to={to} replace end={to === '/'}
+          {moreItems.map(({ to, label, icon }) => <NavLink key={to} to={to} replace end={to === '/'}
             aria-label={to === '/' && unreadSessions ? `Home, ${unreadSessions} unread sessions` : label}>
              <i className={`bi ${icon}`} aria-hidden="true" /><span>{label}</span>
              {to === '/' && unreadSessions > 0 && <b className="nav-unread-badge" aria-hidden="true">{unreadSessions > 99 ? '99+' : unreadSessions}</b>}

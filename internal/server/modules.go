@@ -13,7 +13,6 @@ import (
 	"github.com/ocman/ocman/internal/composerattachments"
 	"github.com/ocman/ocman/internal/connectionsmod"
 	"github.com/ocman/ocman/internal/db"
-	"github.com/ocman/ocman/internal/factorymod"
 	"github.com/ocman/ocman/internal/hostsvc"
 	"github.com/ocman/ocman/internal/inbox"
 	"github.com/ocman/ocman/internal/keybindings"
@@ -22,7 +21,6 @@ import (
 	"github.com/ocman/ocman/internal/otelsettings"
 	"github.com/ocman/ocman/internal/platformconnections"
 	"github.com/ocman/ocman/internal/platforms"
-	"github.com/ocman/ocman/internal/platforms/opencode/api"
 	"github.com/ocman/ocman/internal/platforms/owned"
 	"github.com/ocman/ocman/internal/pluginsmod"
 	"github.com/ocman/ocman/internal/projectforge"
@@ -51,7 +49,7 @@ import (
 func (s *Server) modules() []module.Module {
 	// Auto-approve first: it seeds the judge delay, which ran before every
 	// other startup step. Plugins next: their discovery came after it.
-	mods := []module.Module{s.autoapproveModule(), s.pluginsModule(), s.factoryModule(), s.sessionTitlesModule()}
+	mods := []module.Module{s.autoapproveModule(), s.pluginsModule(), s.sessionTitlesModule()}
 	mods = append(mods, &agentui.Module{}, s.backgroundTasksModule(), &resourcemod.Module{
 		ResolveOwner: s.resolveOwner,
 		Sessions:     s.resourceSessions,
@@ -173,35 +171,6 @@ func (s *Server) bus() *module.Bus {
 	})
 }
 
-// factoryModule exists without a state DB too: Factory then answers that
-// it is unavailable rather than 404.
-func (s *Server) factoryModule() *factorymod.Module {
-	return s.factoryMod.get(func() *factorymod.Module {
-		return s.newFactoryModule(nil)
-	})
-}
-
-// newFactoryModule builds Factory over svc, or over the native service
-// when svc is nil.
-func (s *Server) newFactoryModule(svc factorymod.Service) *factorymod.Module {
-	return factorymod.NewModule(factorymod.Deps{
-		Store:    s.stateDB,
-		Service:  svc,
-		Registry: registryRef{s},
-		Router:   s.router,
-		Sessions: s.sessions,
-		Enqueue: func(ctx context.Context, platform string, forceQueue bool, req platforms.SendMessageRequest) error {
-			return s.enqueueConversation(ctx, platform, forceQueue, req)
-		},
-		ResolveForge:   s.resolveForge,
-		ResolveProject: factoryProjectResolver{s}.ResolveLocalProject,
-		OpenCodeAuth:   func() ocapi.Auth { return s.openCodeAuth },
-		MCPURL:         s.mcpServerURL,
-		CreatePlatform: s.createPlatform,
-		Enabled:        s.factoryBetaEnabled,
-	})
-}
-
 func (s *Server) sharingModule() *sharing.Module {
 	return s.sharingMod.get(func() *sharing.Module {
 		if s.stateDB == nil {
@@ -233,11 +202,10 @@ func (s *Server) inboxModule() *inbox.Module {
 
 func (s *Server) newInboxModule(remotes func() inbox.Remotes) *inbox.Module {
 	return inbox.NewModule(inbox.Deps{
-		FactoryEnabled: s.factoryBetaEnabled,
-		InstanceID:     func() string { return s.remoteAccess.InstanceID },
-		Store:          s.stateDB,
-		Remotes:        remotes,
-		Platform:       s.registry.PermissionPlatform,
+		InstanceID: func() string { return s.remoteAccess.InstanceID },
+		Store:      s.stateDB,
+		Remotes:    remotes,
+		Platform:   s.registry.PermissionPlatform,
 		EnsurePending: func(adapter platforms.Platform, sessionID string, prompts []platforms.LivePrompt) {
 			s.autoapproveModule().EnsurePending(adapter, sessionID, prompts)
 		},
@@ -270,7 +238,7 @@ func (s *Server) artifactsModule() *artifacts.Module {
 		}
 		return artifacts.NewModule(artifacts.Deps{
 			Store:          s.stateDB,
-			ResolveProject: factoryProjectResolver{s}.ResolveLocalProject,
+			ResolveProject: s.resolveLocalArtifactProject,
 			Projects:       func(ctx context.Context) ([]db.ProjectStats, error) { return s.router().Local().Projects(ctx) },
 			Descendants:    s.sessionDescendants,
 			FileAuth:       s.requireArtifactFileAuth,
@@ -342,18 +310,6 @@ func startModules(ctx context.Context, mods []module.Module, workers *sync.WaitG
 		}
 	}
 	return nil
-}
-
-// launchFactory starts Factory dispatch once the MCP listener is up, because
-// its sessions verify their ocman MCP connection; while the beta setting is
-// off, dispatch waits until it is enabled. The returned func stops it after
-// the listeners shut down; a failed launch is not closed.
-func (s *Server) launchFactory(ctx context.Context) (func(), error) {
-	f := s.factoryModule()
-	if err := f.Launch(ctx); err != nil {
-		return func() {}, fmt.Errorf("starting %s: %w", f.Name(), err)
-	}
-	return f.Close, nil
 }
 
 // pluginsModule exists without a state DB too: plugin routes then answer

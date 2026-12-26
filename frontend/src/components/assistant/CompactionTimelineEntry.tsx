@@ -27,6 +27,6 @@ export function CompactionTimelineEntry({ entry }: { entry: SessionCompaction })
       : entry.status === 'completed' ? '' : 'status unavailable';
   return <CompactionBlock status={status}>
     {entry.error && <p className="oc-task-result oc-task-result-expanded">{entry.error}</p>}
-    {summary.trim() && <CompactionSummary><MarkdownContent text={summary} factoryCards={false} /></CompactionSummary>}
+    {summary.trim() && <CompactionSummary><MarkdownContent text={summary} /></CompactionSummary>}
   </CompactionBlock>;
 }

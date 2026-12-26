@@ -6,7 +6,6 @@ import { MemoryRouter, useLocation } from 'react-router-dom';
 import { MainNav } from './App';
 import { useInbox, useSubscriptionUsage } from './lib/queries';
 import { routeTitle } from './lib/routeTitle';
-import { useBetaFeatures } from './lib/betaFeatures';
 
 vi.mock('./lib/pluginUI', async (original) => ({ ...await original<typeof import('./lib/pluginUI')>(), usePluginUIs: () => ({ uis: [], loading: false, error: false }) }));
 vi.mock('./lib/pluginPages', () => ({ usePluginPages: () => ({ pages: [] }) }));
@@ -19,7 +18,6 @@ vi.mock('./lib/queries', () => ({
 }));
 
 beforeEach(() => {
-  useBetaFeatures.setState({ factory: true });
   vi.mocked(useInbox).mockReturnValue({ data: { items: [], unreadTotal: 0 } } as never);
   vi.mocked(useSubscriptionUsage).mockReturnValue({ data: { providers: [] } } as never);
 });
@@ -36,9 +34,6 @@ describe('routeTitle', () => {
     ['/routines', 'Routines'],
     ['/artifacts', 'Artifacts'],
     ['/artifacts/art-1', 'Artifacts'],
-    ['/factory/epics', 'Factory'],
-    ['/factory/issues', 'Factory'],
-    ['/factory/epics/ship-a1b2', 'Factory'],
     ['/session/new', 'New session'],
     ['/session/ses-1', 'Session'],
     ['/session/ses-1', 'Loaded title', 'Loaded title'],
@@ -77,7 +72,6 @@ describe('MainNav', () => {
     expect(inbox).toHaveClass('nav-bottom-start');
     expect(usage).not.toHaveClass('nav-bottom-start');
     expect(screen.getByRole('link', { name: 'Routines' })).toHaveAttribute('href', '/routines');
-    expect(screen.getByRole('link', { name: 'Factory' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Sessions' }).querySelector('i')).toHaveClass('bi-collection');
 
     const toggle = screen.getByRole('button', { name: 'Collapse navigation' });
@@ -122,14 +116,6 @@ describe('MainNav', () => {
     ['/project/%2Frepo', 'Projects'],
     ['/project/%2Frepo/worktrees', 'Projects'],
     ['/project/%2Frepo/settings', 'Projects'],
-    ['/factory/overview', 'Factory'],
-    ['/factory/how-to', 'Factory'],
-    ['/factory/epics', 'Factory'],
-    ['/factory/epics/epic-1', 'Factory'],
-    ['/factory/issues', 'Factory'],
-    ['/factory/issues/issue-1', 'Factory'],
-    ['/factory/queue', 'Factory'],
-    ['/factory/configuration', 'Factory'],
     ['/routines', 'Routines'],
     ['/artifacts', 'Artifacts'],
     ['/artifacts/a-1', 'Artifacts'],

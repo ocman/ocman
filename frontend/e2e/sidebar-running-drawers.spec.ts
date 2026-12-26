@@ -1,6 +1,5 @@
 import { test, expect, MOCK_SESSION } from './fixtures';
 
-test.use({ factoryBeta: true });
 
 test('same-ID owner navigation highlights and opens the selected category only', async ({ mockedPage: page }) => {
   const local = { ...MOCK_SESSION, title: 'Local Factory work', factoryAttemptId: 'attempt', status: 'busy' };

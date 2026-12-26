@@ -77,7 +77,7 @@ export const MOCK_PROJECT = {
 // Default API stubs — applied to every test page
 // ---------------------------------------------------------------------------
 
-export async function installDefaultRoutes(page: Page, factoryBeta = false) {
+export async function installDefaultRoutes(page: Page) {
   // Keep unmocked API calls out of Vite's absent-backend proxy. Specific routes below take priority.
   await page.route('/api/**', (route: Route) =>
     route.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ error: 'not mocked' }) }),
@@ -88,12 +88,6 @@ export async function installDefaultRoutes(page: Page, factoryBeta = false) {
   // Every backend serves machine usage; an empty list keeps the sidebar footer
   // (and its unavailable alert) out of specs that do not exercise it.
   await page.route('/api/machines', (route) => route.fulfill({ json: [] }));
-
-  const zeroUsage = { tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, cost: 0, estCost: 0 };
-  await page.route(/\/api\/factory\/epics(\?|$)/, (route) => route.fulfill({ json: [] }));
-  await page.route(/\/api\/factory\/epics\/[^/]+\/usage$/, (route) => route.fulfill({ json: {
-    total: zeroUsage, phases: { plan: zeroUsage, implement: zeroUsage, verify: zeroUsage, deliver: zeroUsage }, attempts: [], incomplete: false,
-  } }));
 
   // Auth: no auth required (open access)
   await page.route('/api/auth/me', (route: Route) =>
@@ -238,7 +232,7 @@ export async function installDefaultRoutes(page: Page, factoryBeta = false) {
   );
   await page.route('/api/analytics/calendar',async route=>route.fulfill({json:{today:await page.evaluate(()=>new Date().toLocaleDateString('sv-SE'))}}));
   await page.route('/api/analytics/overview', (route: Route) =>
-    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ inventoryScope: 'local', totalSessions: 12, subagentSessions: 2, totalProjects: 3, totalRoutines: 1, routineRunsByStatus: { done: 4 }, factoryEpicsByStatus: { active: 1 }, factoryIssuesByStatus: { done: 5 }, factoryAttemptsByPhase: { terminal: 6 }, factoryAttemptsByTerminalOutcome: { successful: 5 } }) }),
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ inventoryScope: 'local', totalSessions: 12, subagentSessions: 2, totalProjects: 3, totalRoutines: 1, routineRunsByStatus: { done: 4 } }) }),
   );
   await page.route('/api/permission-stats*', (route: Route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ eligibleRequests: 2, autoApprovedCount: 1, autoApprovedRate: 0.5, judgmentRequests: 1, manualPreemptions: 0, manualPreemptionRate: 0, medianJudgmentDurationMs: 10, medianManualResponseDurationMs: 20, userDecisionCount: 1, userDecisionRate: 0.5, affectedSessions: 1, unresolvedEligibleRequests: 0, observedUserWaitMs: 5000, p50UserWaitMs: 5000, p95UserWaitMs: 5000, daily: [] }) }),
@@ -375,11 +369,6 @@ export async function installDefaultRoutes(page: Page, factoryBeta = false) {
   await page.route('/api/settings/**', (route: Route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({}) }),
   );
-  let factory = factoryBeta;
-  await page.route('/api/settings/beta-features', async (route) => {
-    if (route.request().method() === 'POST') factory = route.request().postDataJSON().factory === true;
-    await route.fulfill({ json: { factory } });
-  });
   await page.route('/api/settings/default-agent', (route: Route) =>
     route.fulfill({ json: { defaultAgent: 'build' } }),
   );
@@ -640,15 +629,13 @@ export function mockSessionWithLiveConnection(base = MOCK_SESSION) {
 // ---------------------------------------------------------------------------
 
 type OcmanFixtures = {
-  factoryBeta: boolean;
   /** Page with all default API mocks pre-installed. */
   mockedPage: Page;
 };
 
 export const test = base.extend<OcmanFixtures>({
-  factoryBeta: [false, { option: true }],
-  mockedPage: async ({ page, factoryBeta }, use) => {
-    await installDefaultRoutes(page, factoryBeta);
+  mockedPage: async ({ page }, use) => {
+    await installDefaultRoutes(page);
     // Playwright's fixture `use()` is not React's `use`, but the rule's
     // heuristic matches on the identifier. Disable the check here.
     // eslint-disable-next-line react-hooks/rules-of-hooks

@@ -125,10 +125,8 @@ func (s *Server) startServingServices(ctx context.Context, workers *sync.WaitGro
 func (s *Server) runSessionPreparation(ctx context.Context, p *sessionPreparation) {
 	lifetime := ctx
 	var workers sync.WaitGroup
-	closeFactory := func() {}
 	defer func() {
 		<-p.stopping // listeners/handlers must be fenced before module teardown
-		closeFactory()
 		s.stopPluginProcesses()
 		p.cancel()
 		workers.Wait()
@@ -150,11 +148,6 @@ func (s *Server) runSessionPreparation(ctx context.Context, p *sessionPreparatio
 		case <-p.mcpReady:
 		}
 		p.prepared.Store(true)
-		var err error
-		closeFactory, err = s.launchFactory(lifetime)
-		if err != nil {
-			return err
-		}
 		if err := ctx.Err(); err != nil {
 			return err
 		}

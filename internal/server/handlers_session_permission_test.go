@@ -1,7 +1,6 @@
 package server
 
 import (
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -10,24 +9,18 @@ import (
 	"github.com/ocman/ocman/internal/platforms"
 )
 
-func TestSessionPermissionOnlyInspectsPromptsForFactoryApprovals(t *testing.T) {
+func TestSessionPermissionRepliesDirectly(t *testing.T) {
 	for _, tt := range []struct {
-		name, reply        string
-		factorySession     bool
-		wantLists, wantEsc int
-		wantResolve        bool
-		wantReply          bool
-		wantStatus         int
-		resolveErr         error
+		reply      string
+		wantReply  bool
+		wantStatus int
 	}{
-		{"ordinary approval", "once", false, 0, 0, false, true, http.StatusNoContent, nil},
-		{"Factory denial", "reject", true, 0, 0, false, true, http.StatusNoContent, nil},
-		{"Factory approval once", "once", true, 1, 1, true, false, http.StatusOK, nil},
-		{"Factory approval always", "always", true, 1, 1, true, false, http.StatusOK, nil},
-		{"invalid Factory approval", "maybe", true, 0, 0, false, false, http.StatusBadRequest, nil},
-		{"Factory approval delivery failure", "once", true, 1, 1, true, false, http.StatusInternalServerError, errors.New("delivery failed")},
+		{"once", true, http.StatusNoContent},
+		{"always", true, http.StatusNoContent},
+		{"reject", true, http.StatusNoContent},
+		{"maybe", false, http.StatusBadRequest},
 	} {
-		t.Run(tt.name, func(t *testing.T) {
+		t.Run(tt.reply, func(t *testing.T) {
 			lists := 0
 			var replied platforms.RespondPermissionRequest
 			platform := &fakePlatform{PlatformID: "fake"}
@@ -37,8 +30,6 @@ func TestSessionPermissionOnlyInspectsPromptsForFactoryApprovals(t *testing.T) {
 			}
 			platform.RespondPermissionFn = func(req platforms.RespondPermissionRequest) error { replied = req; return nil }
 			srv := newPermissionRulesTestServer(t, platform)
-			factorySvc := &fakeFactoryService{implementationSession: tt.factorySession, authorityErr: tt.resolveErr}
-			useFactory(srv, factorySvc)
 			mux, err := srv.routes()
 			if err != nil {
 				t.Fatal(err)
@@ -50,11 +41,8 @@ func TestSessionPermissionOnlyInspectsPromptsForFactoryApprovals(t *testing.T) {
 			if rec.Code != tt.wantStatus {
 				t.Fatalf("status = %d: %s", rec.Code, rec.Body.String())
 			}
-			if lists != tt.wantLists || factorySvc.escalationCalls != tt.wantEsc {
-				t.Fatalf("lists/escalations = %d/%d, want %d/%d", lists, factorySvc.escalationCalls, tt.wantLists, tt.wantEsc)
-			}
-			if (factorySvc.authorityGateID != "") != tt.wantResolve || (tt.wantResolve && factorySvc.authorityAction != "approve") {
-				t.Fatalf("authority resolution = %q/%q, want resolve=%v", factorySvc.authorityGateID, factorySvc.authorityAction, tt.wantResolve)
+			if lists != 0 {
+				t.Fatalf("listed permissions %d times", lists)
 			}
 			if (replied.PermissionID != "") != tt.wantReply || (tt.wantReply && replied.Reply != tt.reply) {
 				t.Fatalf("reply = %#v, want direct=%v", replied, tt.wantReply)

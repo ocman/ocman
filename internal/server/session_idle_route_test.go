@@ -14,7 +14,7 @@ import (
 )
 
 // Adapters report an ended turn under their platform kind, while the queue,
-// shares and Factory know the session by its connection.
+// shares and plugins know the session by its connection.
 func TestSessionIdleReachesConnectionConsumers(t *testing.T) {
 	s, reg := newSessionsTestServer(t)
 	eventConnection(t, reg, "cnx_sibling", "local", "sibling")
@@ -152,18 +152,5 @@ func TestSendRecoveryStartsTheSessionsConnection(t *testing.T) {
 		if !s.relaunchOpencodeForSession(t.Context(), scope, id) || host.ensured != "cnx_expected" {
 			t.Fatalf("%s started %q", scope, host.ensured)
 		}
-	}
-}
-
-// The real Factory subscription, not only the event, uses the connection.
-func TestSessionIdleNotifiesFactoryWithConnection(t *testing.T) {
-	s, reg := newSessionsTestServer(t)
-	eventConnection(t, reg, "cnx_expected", "local", "exact")
-	id := eventCatalogueRow(t, s, "local", "exact")
-	f := &factoryIdleNotifier{}
-	useFactory(s, f)
-	s.onSessionIdle("claudecode", id)
-	if f.platform != "cnx_expected" || f.session != id {
-		t.Fatalf("notified %q/%q", f.platform, f.session)
 	}
 }

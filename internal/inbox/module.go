@@ -1,15 +1,12 @@
-// Package inbox is the owner-local Inbox: items an agent, Factory or a
+// Package inbox is the owner-local Inbox: items an agent or a
 // pending permission raises for the user, listed across every connected
 // machine. Items live in internal/state.
 package inbox
 
 import (
 	"context"
-	"maps"
 
 	"time"
-
-	mcplib "github.com/mark3labs/mcp-go/mcp"
 
 	mcpserver "github.com/mark3labs/mcp-go/server"
 
@@ -45,9 +42,8 @@ type Remotes interface {
 }
 
 type Deps struct {
-	FactoryEnabled func(context.Context) bool
-	InstanceID     func() string
-	Store          *state.DB
+	InstanceID func() string
+	Store      *state.DB
 	// Remotes is nil on a single-host install; the Inbox is then local only.
 	Remotes func() Remotes
 	// Platform finds the owning adapter and its exact registration key.
@@ -65,7 +61,6 @@ var (
 	_ module.Module       = (*Module)(nil)
 	_ module.Runner       = (*Module)(nil)
 	_ module.ToolProvider = (*Module)(nil)
-	_ module.ToolFilter   = (*Module)(nil)
 )
 
 func NewModule(deps Deps) *Module { return &Module{deps} }
@@ -97,24 +92,7 @@ func (m *Module) Run(ctx context.Context) {
 }
 
 func (m *Module) Tools() []mcpserver.ServerTool {
-	return inboxServerTools(&inboxTools{store: m.Store, factoryEnabled: m.FactoryEnabled, instanceID: m.InstanceID})
-}
-
-// FilterTools drops the factory category from the inbox schema while
-// Factory is disabled; send refuses it too.
-func (m *Module) FilterTools(ctx context.Context, tools []mcplib.Tool) []mcplib.Tool {
-	if m.FactoryEnabled == nil || m.FactoryEnabled(ctx) {
-		return tools
-	}
-	visible := make([]mcplib.Tool, len(tools))
-	for i, tool := range tools {
-		if tool.Name == inboxToolName {
-			tool.InputSchema.Properties = maps.Clone(tool.InputSchema.Properties)
-			tool.InputSchema.Properties["category"] = map[string]any{"type": "string", "enum": []string{state.InboxGeneral, state.InboxRoutine}}
-		}
-		visible[i] = tool
-	}
-	return visible
+	return inboxServerTools(&inboxTools{store: m.Store, instanceID: m.InstanceID})
 }
 
 func (m *Module) changed() {

@@ -33,12 +33,9 @@ import { ToolApprovalHeader } from './ToolApprovalHeader';
 import { TaskToolCard } from './TaskToolCard';
 import { WorkflowAgents } from './WorkflowAgents';
 import { parseWorkflowAgents } from '../../lib/workflowAgents';
-import { FactoryMarkerCard } from '../FactoryMarkerCard';
 import { PluginToolConfirmationCard } from '../PluginToolConfirmation';
 import { pluginToolConfirmationFromOutput } from '../../lib/pluginAgentTools';
 import { PreviewOwnerContext } from '../../lib/previews';
-import { useBetaFeatures } from '../../lib/betaFeatures';
-import { factoryCardFromToolResult } from '../factoryCards';
 import { ToolDuration } from './toolRenderers';
 import { AnsweredQuestionBlock } from './AnsweredQuestionBlock';
 import { LazyInlineDiff } from './LazyInlineDiff';
@@ -69,7 +66,6 @@ export const ToolCallDisplay: FC<ToolCallMessagePartProps> = (props) => {
 
 
 const ToolCallBody: FC<ToolCallMessagePartProps & { full?: boolean; approvals?: ToolApproval[] }> = ({ toolName, argsText: rawArgsText, artifact, result, full = false, approvals = [], ...props }) => {
-  const factoryEnabled = useBetaFeatures((s) => s.factory);
   const previewOwner = useContext(PreviewOwnerContext);
   const [expandedState, setExpanded] = useState(full);
   const compactToolCalls = useConversationViewSetting('compactToolCalls') && !full;
@@ -312,7 +308,6 @@ const ToolCallBody: FC<ToolCallMessagePartProps & { full?: boolean; approvals?: 
     expanded ? 'oc-tool-compact-expanded' : '',
   ].filter(Boolean).join(' ');
   const hasBody = !!(detail || outputDisplay);
-  const factoryCard = factoryEnabled ? factoryCardFromToolResult(toolName, outputDisplay) : null;
   const pluginConfirmation = pluginToolConfirmationFromOutput(outputDisplay);
   const compactLine = (
     <>
@@ -354,6 +349,5 @@ const ToolCallBody: FC<ToolCallMessagePartProps & { full?: boolean; approvals?: 
   );
   // Outside the compact row so a denied call's error colour doesn't tint the card.
   if (pluginConfirmation) return <>{row}<div><PluginToolConfirmationCard owner={previewOwner} pluginId={pluginConfirmation.pluginId} confirmationId={pluginConfirmation.confirmationId} /></div></>;
-  if (!factoryCard) return row;
-  return <>{row}<div><FactoryMarkerCard epicID={factoryCard.epicID} issueID={factoryCard.issueID} action={factoryCard.action} /></div></>;
+  return row;
 };

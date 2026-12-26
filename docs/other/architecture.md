@@ -263,7 +263,7 @@ flowchart LR
   OpenCode has not migrated yet is read through its physical v1 tables.
 - **state.db.** Ocman's own state: archive flags, routines and run history,
   permission approval provenance, live session commit observations, settings,
-  Factory records, Inbox items, artifact metadata, remote tokens, and canonical
+  historical Factory records, Inbox items, artifact metadata, remote tokens, and canonical
   session identity bindings. Artifact file bytes sit beside it in a
   SHA-256 content-addressed `artifacts/blobs/` directory. Inbox sends are owner-local and persist until recalled or archived
   by the user. [Permission Inbox routing](../features/inbox.md#permission-identity-routing)
@@ -682,7 +682,7 @@ flowchart LR
 - Open conversation streams close on their next keepalive after a switch and
   reconnect to the active platform. MCP sends to the conversation ID reach the
   active platform on the same machine and carry any pending context. Hub-queued
-  work, such as PR watch notices, Factory and plugin prompts, also goes to the
+  work, such as PR watch notices and plugin prompts, also goes to the
   active platform, even when it names a retired execution. PR links and watches
   are keyed by the conversation ID alone, so a switch leaves them in place;
   they are shown and counted on the platform the conversation is active on.
@@ -789,7 +789,7 @@ flowchart TD
     Server --> AutoApprove[internal/autoapprove<br/>session rules, safe-command cache + Judge seam]
     Browser -->|/permissions: session policy + request history| AutoApprove
     AutoApprove -->|per-permission backend selection| Judge[OpenCode judge, else<br/>claude -p haiku judge]
-    Server -->|"modules(): routes, Start, Launch, Run, Close, Finalize, tools, Bus"| Modules[feature modules<br/>autoapprove, queuemod, asides, factorymod, pluginsmod, routines, sessiontitles, webhook, artifacts, inbox, sharing, notifications, snooze, favorites, sessionmodels, projectsmod, autoarchive, tmuxmod, filesystem, projectforge, previews, analytics, termmod, gitmod, remotesmod, platformsettings]
+    Server -->|"modules(): routes, Start, Run, Finalize, tools, Bus"| Modules[feature modules<br/>autoapprove, queuemod, asides, pluginsmod, routines, sessiontitles, webhook, artifacts, inbox, sharing, notifications, snooze, favorites, sessionmodels, projectsmod, autoarchive, tmuxmod, filesystem, projectforge, previews, analytics, termmod, gitmod, remotesmod, platformsettings]
     Modules --> Lifecycle[internal/sessionlifecycle<br/>prepare, start + direct actions]
     Lifecycle -->|mutations + first delivery callback| Sessions[internal/sessionsvc<br/>shared agent mutations]
     Modules -->|"queuemod: bounded preparation, then admitted delivery"| Sessions
@@ -800,14 +800,6 @@ flowchart TD
     Recovery --> State
     Modules --> Routines[internal/routines<br/>saved prompts + schedules<br/>fixed or launch-time project]
     Server -->|injects project catalog + owner/account selection| Routines
-    Modules -->|"factorymod: routes, tools, launchers, control sessions"| Factory[internal/factory<br/>YAML workflows + Issue dispatch]
-    Browser -->|"Factory Epic: board + compact dependency picker"| Modules
-    Factory --> FactoryModel[internal/factory/model<br/>shared persistence records]
-    Factory -->|graph + action Inbox reconciliation| State
-    State --> FactoryModel
-    Factory --> Registry
-    Factory --> Router
-    Factory -->|Project Delivery validation + merge observation| Forge
     Routines --> Registry
     Routines --> Router
     Modules -->|"tmuxmod, termmod, gitmod, worktreecleanup: host operations"| Router
@@ -839,7 +831,7 @@ flowchart TD
     AntigravityPlatform -->|history only| Readers[History readers without MCP credentials]
     CodexPlatform -->|history only| Readers
     Registry -->|SessionEventSink: status + idle| Server
-    Modules -->|Factory + routine usage via platforms.UsageReader| OC
+    Modules -->|routine usage via platforms.UsageReader| OC
     Modules -->|"analytics: Stats/Usage reads, size samples, OTel gauges"| OC
     Registry -->|session detail, summary, lifecycle + usage reads| RP[internal/remote<br/>platform adapter + owner RPCs]
     Router --> Local[hostsvc/local + composerattachments<br/>host operations, canonical roots + attachments]
@@ -957,7 +949,7 @@ flowchart TD
   per-session toggle, approved-permission notices, judge settings, judge-delay
   seed and the headless watcher), follow-up delivery (`internal/queuemod`:
   queue routes, native inbox coordination, idle flush and sweep workers,
-  model quota cooldown, continuation notices and fallthrough settings), Factory (`internal/factorymod`),
+  model quota cooldown, continuation notices and fallthrough settings),
   plugins (`internal/pluginsmod`), the `/api/tmux` controls (`internal/tmuxmod`:
   sessions and launches through the owner's `hostsvc.Host`, client list and
   switch on this machine's tmux), the browser terminals (`internal/termmod`:
@@ -981,15 +973,12 @@ flowchart TD
   server lists them once in `modules()` and hands each narrow `Deps` (store,
   guards, lookups); modules never import the server or each other. Webhooks
   dispatch to routines through an interface. Modules are built once on first use via
-  the server's generic `lazy[T]` field. Sharing and Factory's dispatch
-  wake-up react to the typed, synchronous `module.Bus` `SessionIdle` event.
+  the server's generic `lazy[T]` field. Sharing reacts to the typed, synchronous `module.Bus` `SessionIdle` event.
   `sessionsvc` publishes `FirstPromptAdded` once after a new conversation's
   first successful input. `sessiontitles` handles it only on the owning machine:
   Claude's adapter runs a tool-free, non-persisted Haiku helper, then a guarded
   rename updates the title without adding a turn or overwriting a manual name.
-  The server launches Factory once the MCP listener is up, because its
-  sessions verify their ocman MCP connection, and closes it after the HTTP and
-  MCP listeners stop. Analytics (`internal/analytics`) owns
+  Analytics (`internal/analytics`) owns
   the Stats/Usage endpoints, UI-usage recording, provider usage and its cost ledger, and the
   database-size sampler, stats gauges and LLM-turn scanner, all joined in its
   `Run`. Accounting reads use statev2 projections through `internal/db`.
@@ -1221,13 +1210,7 @@ flowchart TD
   SSE invalidations trail by 150 ms with a 500 ms maximum wait, finish existing
   reads before refreshing, and retain one follow-up when another event arrives
   during the refresh.
-- **Factory usage.** `/api/factory/epics/{id}/usage` joins durable attempt
-  identities to `platforms.UsageReader`. Canonical adapters sum descendant
-  usage from statev2 and reuse token and pricing calculations.
-  The Factory module deduplicates owner-qualified session IDs for Epic phase totals,
-  retains retry history per Attempt, and flags unavailable reads as incomplete.
-  Epic and Queue views poll these totals every ten seconds.
-- **Owner-local session usage.** Both Factory and routine statistics read
+- **Owner-local session usage.** Routine statistics read
   `platforms.UsageReader`. Remote adapters forward to the owner's `SessionUsage`
   operation over the existing token-authenticated connection, returning the
   owner's recorded and estimated costs keyed by session ID, including
@@ -1317,8 +1300,7 @@ flowchart TD
   directly, so the protocol has a single definition. `internal/pluginsmod` mounts it: its `Start` scans once (right
   after auto-approve seeds the judge delay, before the other modules); `RescanPlugins` repeats the scan and records identities, checksums,
   and conflicts in state. Its `Run` drives the conversation reply pump and
-  reconciliation; the server stops its processes after the listeners and
-  Factory close, before workers are joined. The module supervises
+  reconciliation; the server stops its processes after the listeners close, before workers are joined. The module supervises
   one serve process per enabled local plugin from its private data directory, with
   bounded calls/output, cancellation, restart cutoff and process-group shutdown.
   Process health is durable; sensitive stderr stays bounded in local memory.
@@ -1361,50 +1343,11 @@ flowchart TD
   plugin-owned data uses its own directory. Configuration checkpoints restore
   public values and secret references together. Disable and removal retain data;
   permanent deletion is explicit. Catalog reads expose secret-presence flags only.
-- **internal/factory.** The independent Software Factory boundary. It stores
-   Epics, Mols, typed Issues, dependencies, attempts, Formula revisions,
-   Plan revisions, approvals, and materialization provenance in `state.db`.
-   YAML Formulas declare named steps with prompts, configuration, and `needs`.
-   They compile to canonical JSON; historical TOML revisions remain readable.
-   Poured steps keep their frozen definitions in `factory_workflow_step`.
-   Implementation is a group whose required children must succeed before checks
-   or later approvals can proceed. Verification and delivery expand per changed
-   project; dependent steps wait for every project instance of each prerequisite.
-   A Plan session is instructed not to
-   modify files, but its configurable permission rules may allow shell commands
-   for research; approval of an exact revision automatically materializes the
-   proposed Implementation Issues and dependencies atomically. As defined by
-   [ADR 0008](https://github.com/ocman/ocman/blob/main/docs/adr/0008-coordinate-factory-work-across-projects.md), an Epic
-   owns an admitted local project set, each executable Issue targets one project,
-   and each project has an independent shared branch, checkpoint, and Delivery
-   lineage. Ready Issues launch configured worktree sessions in their target
-   project. Each implementation handoff records the clean, pushed commit in its
-   Attempt result; the next Attempt for that project freezes the checkpoint and
-   target branch in its policy. Workflow Project Deliveries follow the declared
-   checks and approvals before publishing each project's PR. Legacy revisions
-   create deliveries progressively as their required project work completes.
-   Forge observations satisfy merge-gated cross-project dependencies; a recorded
-   merge makes later work create a successor instead of refreshing the Delivery.
-   Delivery retries preserve completed implementation Issues.
-   Each Epic has one read-only control session that receives every new
-   decision Factory needs. Its `factory_control` MCP tool only records proposals
-    for planning, plan decisions, recovery, permission and project gates, graph
-    mutation, pause, resume, delivery, and stop. The user's Confirm on the
-    rendered card runs them over REST. Stop aborts workers before atomically
-    cancelling unfinished work and closing the Epic, preserving partial files.
-    Confirmed controls reconcile the action Inbox and retire stale alternatives.
-    Existing control sessions receive new protocol instructions once on their
-    next opening or Factory update. Implementation agents can also pause behind a
-   durable project-admission gate; human REST approval adopts the local project,
-   records execution acknowledgement, and launches an additive scoped Plan,
-   while rejection resumes the same session with feedback. The browser uses REST
-   while agents use MCP.
-   Routines are not involved.
-- **Factory persistence.** Native `factory_*` tables own the graph and its
-   provenance in `state.db`; they do not reference or alter routine tables.
-- **internal/factory/model.** Dependency-neutral persistence records shared by
-  `internal/factory` and `internal/state`. Factory owns their meaning; state
-  only stores them, which avoids making Factory depend on its SQLite adapter.
+- **Factory plugin.** The external Factory plugin owns the Epic graph,
+  dispatcher, database and browser UI. It launches and controls sessions
+  through the managed-session broker and exposes its tools through the plugin
+  tool broker. The core retains legacy Factory tables and session provenance
+  for existing installations. See [Factory](../features/factory.md).
 - **platforms.Registry.** The session-scoped seam. One adapter per platform;
   remotes register as compound-ID platforms so handlers can't tell local from
   remote. `platforms/identity` holds built-in IDs without depending on adapters
@@ -1414,7 +1357,7 @@ flowchart TD
   projects and forge-repository detection/fetch). It resolves the owning host
   and delegates, the same transparency
   trick as the registry. Create requests carry a platform, defaulted from
-  `platform.default` independently of the model. Routines and Factory Epics
+  `platform.default` independently of the model. Routines
   persist that choice. `EnsureRuntime(ctx, platform, dir)` selects the
   owner's runtime; adapters can implement `hostsvc.RuntimeEnsurer` for
   non-OpenCode runtimes. Optional `hostsvc.RuntimeAvailability` reports native
@@ -1546,7 +1489,6 @@ flowchart TD
 - **internal/mcp.** The MCP server exposes read-only session inspection,
   session creation, existing-session messaging and `embed_file`, plus the tools
   modules contribute:
-  action-based `factory` and proposal-only `factory_control` (Factory),
   `inbox`, `webhooks`, `routines` and `artifacts`. File embedding uses signed tokens
   whose key is persisted in `state.db`; `internal/filesystem` mints and serves
   them. Session messaging resolves the recipient's canonical identity or
@@ -1572,12 +1514,7 @@ flowchart TD
   handles missed events and aborted requests. Permission replies use the existing
   session service with an explicit platform, including remote compound IDs.
   Routine completion writes its notification in the same transaction as the run
-  outcome, and Factory deliveries explicitly use the Factory category.
-  After dispatch, Factory reconciles outstanding human actions into durable,
-  deduplicated Inbox items and archives resolved ones. The browser's shared
-  Inbox query polls in the background for new Factory actions, displaying
-  in-app toasts and opt-in system notifications without replaying its initial
-  snapshot.
+  outcome. Historical Factory messages retain their category.
 - **internal/mcpskills.** Embeds the shared MCP user skills. Platform adapters
   consume this catalog separately from the repository's `.agents/` guidance.
 - **internal/opencodeskills.** Extracts the bundled skills into
@@ -1589,7 +1526,7 @@ flowchart TD
   restarting its OpenCode server.
 - **internal/state.** Ocman's writable SQLite store: migrations, settings,
   routines and their immutable run snapshots, legacy inert Workflow rows,
-  and the independent native Factory Issue graph. `Open` runs two batches.
+  and historical Factory rows. `Open` runs two batches.
   The core sequence (`schema_version`, append-only, v1 onwards) covers every
   table whose queries live in this package, including the tables of today's
   feature modules. Each module's own tables use a `state.ModuleSchema` and the
@@ -1968,10 +1905,9 @@ flowchart LR
 
 Session list/detail responses carry `factoryAttemptId` from a single state.db
 attempt lookup. The sidebar filters these tagged rows and their descendants
-without requesting `/api/factory/epics`. Only tagged conversations mount Factory
-recovery queries. On mobile, closed drawers disable sidebar list/git reads
+as historical Factory sessions. On mobile, closed drawers disable sidebar list/git reads
 and unmount the closed mobile details drawer. Document visibility pauses reads
-without unmounting open panes or recovery controls, preserving fullscreen diffs,
+without unmounting open panes, preserving fullscreen diffs,
 pagination, expanded previews and unsent guidance. Resuming refreshes the visible
 content, including the artifact pages already opened by the user.
 Activity's Resources view polls backend uptime through `/api/system/stats` every
@@ -2039,12 +1975,11 @@ flowchart TD
     Pages --> Stores[Client state<br/>TanStack Query + Zustand]
     Pages -->|pending prompt, before HTTP acknowledgment| Comp
     Stores --> Persistence[Browser persistence<br/>IndexedDB drafts, text + receipts]
-    Stores -->|beta opt-in: route gates, navigation + Factory analytics| Shell
     Comp -->|shared forge item status + repository/SHA checks persistence| Stores
     Comp -->|plugin Settings + palette actions: explicit ownerId| API
     Comp -->|delayed markdown hover: provider or Open Graph card, proxied image| API
     Comp -->|first execution: resolve workspace, then dispatch on same owner| API
-    Stores -->|visible pane reads; session rows carry Factory tags| API[lib/ API client]
+    Stores -->|visible pane reads and session rows| API[lib/ API client]
     Stores --> SSE[SSE subscription]
     Stores -->|recent Home badge: intersect notify with current eligible sidebar rows| Shell
     Pages --> Scopes[Ref-counted activity scopes]
@@ -2133,32 +2068,16 @@ flowchart LR
   hidden, viewed or now-running rows cannot leave an orphaned completion count.
   Finite background tasks defer completion counts; declared services do not.
 - **Feature registry.** `src/features/index.tsx` is a static list in which
-  Factory, routines and artifacts contribute their routes, with layout tier and
+  routines and artifacts contribute their routes, with layout tier and
   header titles, plus their main-nav link. Plugins, auto-approve, sharing and
   webhooks contribute Settings sections alongside the core sections. Each declares
   its category and stays mounted either always or only while its category is active.
   Settings has seven categories with visible section headings; legacy tab links map
   to their new category, and search opens the category before revealing the row.
   `App`'s routes, `MainNav`, `routeTitle` and `SettingsTab` iterate the registry at
-  fixed slots between their core entries. The registry is static, while heavy
-  Factory pages use `lazyComponent` to defer their imports. Backend plugins remain separate and reach the UI
-  only through plugin panes and palette actions. The command palette and the
+  fixed slots between their core entries. Heavy pages use `lazyComponent` to defer imports. Plugins contribute their
+  own navigation, pages, panes and palette actions. The command palette and the
   session right-panel tabs still keep their own lists.
-- **Beta features.** Settings under App & notifications includes a default-off
-  Factory toggle persisted instance-wide in state.db as `beta.factory`, served
-  by `/api/settings/beta-features`. The retired browser-local opt-in is ignored.
-  The registry's beta metadata gates every Factory route before mounting its
-  page and hides desktop and phone navigation links. The same flag hides its
-  analytics cards, session filters, Inbox category and messages, badge setting,
-  notifications and interactive conversation cards. Settings events, focus and
-  periodic reads synchronize browsers. Direct links show a generic unavailable
-  page. The MCP handler applies each module's `ToolFilter` for discovery and
-  invocation, so Factory hides and rejects its tools and the Inbox omits its
-  disabled category without a restart. Factory dispatch starts only while the
-  flag is on: saving it starts or stops the dispatch loop, and startup recovery
-  runs once, when dispatch first starts. REST mutations wake this same gated
-  worker instead of dispatching synchronously. Disabling leaves running sessions alone
-  and does not restrict REST access or delete stored data.
 - **Background task notice.** OpenCode v2's session-owned running shells and active
   native child agents, plus managed Claude Code's tracked background tasks,
   publish absolute counts through
@@ -2348,7 +2267,6 @@ flowchart LR
   than starting a worktree-list request on each press. Directory or owner changes
   and unmounts cancel the lookup and suppress stale navigation; an early press
   shares the in-flight lookup so external worktree layouts still resolve correctly.
-  Factory removes the exact namespace when recording a forge target branch.
   A detached default uses verified local `main` or `master` for delivery,
   otherwise preparation requires an explicit named target. Legacy recovery
   uses the same preparation path.
@@ -2510,22 +2428,6 @@ flowchart LR
   Closing it unmounts the query and cancels an outstanding read. Core renders
   bounded tree nodes as plain text. The optional Beads plugin owns all `bd`
   execution and parsing; no Beads operation remains on `hostsvc.Host`.
-- **Factory.** `/factory` presents actionable approval Gates, Epics, Issues,
-   Queue, and Configuration through TanStack Query. Browser mutations create
-   native Epics, pour Mols, decide exact Plan revisions, and explicitly close
-   completed containers. Each Epic links to its control session, where
-   approved changes return through the scoped `factory_control` tool. The dispatcher records
-   attempts before launching the prompt-constrained planning or configured
-   implementation session.
-   Factory MCP results can carry `[[ocman:card ...]]` markers. The tool-call
-   renderer (and the markdown renderer, for markers in assistant text) turns
-   them into creation or human-action cards using
-   the same TanStack Query state and REST mutations as the Factory pages.
-   Resolved actions disappear on refresh; rendering a marker never executes it.
-   An Epic detail fetches its own full Issues and one compact dependency target
-   list in parallel. The picker reads current issue metadata, including closed
-   work but excluding soft-deleted work, without deriving dispatch for every Epic.
-
 ## 5. Plugin action and remote projection flow
 
 ```mermaid

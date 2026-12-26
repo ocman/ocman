@@ -23,7 +23,6 @@ import (
 	"github.com/ocman/ocman/internal/conversationingest"
 	"github.com/ocman/ocman/internal/convstream"
 	"github.com/ocman/ocman/internal/db"
-	"github.com/ocman/ocman/internal/factorymod"
 	"github.com/ocman/ocman/internal/filesystem"
 	"github.com/ocman/ocman/internal/hostsvc"
 	"github.com/ocman/ocman/internal/idleprojects"
@@ -207,7 +206,6 @@ type Server struct {
 	logPath              string // resolved log file; "" when stderr only
 	version              string // build version (main.version), reported by /api/stats
 	startupIssues        []StartupIssue
-	factoryMod           lazy[*factorymod.Module]
 	analyticsMod         lazy[*analytics.Module]
 	usageCollectionMod   lazy[*usagecollection.Module]
 	promptSuggestionsMod lazy[*promptsuggestmod.Module]
@@ -223,12 +221,10 @@ type Server struct {
 	sessionModelsMod    lazy[*sessionmodels.Module]
 }
 
-type factoryProjectResolver struct{ server *Server }
-
-func (r factoryProjectResolver) ResolveLocalProject(ctx context.Context, path string) (string, error) {
-	owner := r.server.router().ForDir(path)
+func (s *Server) resolveLocalArtifactProject(ctx context.Context, path string) (string, error) {
+	owner := s.router().ForDir(path)
 	if owner.RemoteID() != "local" {
-		return "", errors.New("factory only supports local projects")
+		return "", errors.New("artifacts only support local projects")
 	}
 	project, err := owner.ProjectUpstreams(ctx, path)
 	if err != nil {

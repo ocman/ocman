@@ -81,7 +81,6 @@ async function sample(ownerCount, browser) {
         '/api/plugins/pages': [{ ownerId: owner, pluginId: 'fixture', pluginLabel: `Plugin ${owner}`, navBadge: true, page: { id: 'main', label: 'Fixture' } }],
         '/api/plugins/nav-badges': { fixture: { kind: 'count', count } },
         '/api/doctor': { checks: [] },
-        '/api/settings/beta-features': { factory: false },
         '/api/keybindings': {},
       }[path] ?? [];
       const body = JSON.stringify(payload);

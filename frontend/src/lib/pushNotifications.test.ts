@@ -78,6 +78,36 @@ describe('OS notification display', () => {
     vi.stubGlobal('Notification', undefined); await showSystemNotification('alert', {});
     expect(registration.showNotification).not.toHaveBeenCalled();
   });
+
+  it('uses the service worker for granted notifications', async () => {
+    const { registration } = setup();
+    vi.stubGlobal('Notification', { permission: 'granted' });
+    await showSystemNotification('Session finished', { tag: 'ocman:session:completed', data: { url: '/session/ocm_example' } });
+    expect(registration.showNotification).toHaveBeenCalledWith('Session finished', {
+      tag: 'ocman:session:completed',
+      data: { url: '/session/ocm_example', createdAt: expect.any(Number) },
+    });
+  });
+
+  it('focuses the app and closes a fallback notification when clicked', async () => {
+    vi.stubGlobal('navigator', {});
+    vi.stubGlobal('window', { focus: vi.fn() });
+    const created = vi.fn<(notification: PageNotification) => void>();
+    class PageNotification {
+      static permission = 'granted';
+      onclick?: () => void;
+      close = vi.fn();
+      constructor() { created(this); }
+    }
+    vi.stubGlobal('Notification', PageNotification);
+    const open = vi.fn();
+    await showSystemNotification('Permission requested', {}, open);
+    const [notification] = created.mock.calls[0];
+    notification.onclick?.();
+    expect(window.focus).toHaveBeenCalledOnce();
+    expect(open).toHaveBeenCalledOnce();
+    expect(notification.close).toHaveBeenCalledOnce();
+  });
 });
 
 it('dismisses read/resolved session alerts while retaining current and newer notifications', async () => {

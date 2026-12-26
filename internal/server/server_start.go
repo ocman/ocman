@@ -61,7 +61,7 @@ func (s *Server) StartOnListener(ctx context.Context, ln net.Listener) error {
 	s.lifetimeCtx = ctx
 	s.lifetimeMu.Unlock()
 	// Plugins start (discovery, processes) with the other modules below; their
-	// processes stop here, after the listeners and Factory close.
+	// processes stop here, after the listeners close.
 	defer s.stopPluginProcesses()
 	// The auto-approve module seeds the judge delay before the other
 	// modules start and runs the headless watcher among their workers.
@@ -102,14 +102,6 @@ func (s *Server) StartOnListener(ctx context.Context, ln net.Listener) error {
 	if s.openCodeEnabled() {
 		url, tokenFile, webURL := s.mcpServerURL(), s.mcpClientTokenFile(), "http://"+ln.Addr().String()+"/mcp"
 		ensureOpenCodeMCPLayout(url, tokenFile, webURL)
-	}
-	if s.sessionPreparation == nil {
-		closeFactory, err := s.launchFactory(ctx)
-		if err != nil {
-			stopMCP()
-			return err
-		}
-		defer closeFactory()
 	}
 	// Both listeners are closed (forcibly past their grace) before admitted
 	// handlers are joined, and those finish before module teardown.

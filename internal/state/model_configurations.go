@@ -65,24 +65,7 @@ func (d *DB) ModelConfigurations(ctx context.Context) ([]ModelConfiguration, err
 		}
 		out = append(out, c)
 	}
-	rows, err := d.db.QueryContext(ctx, `SELECT id, project_path, platform, models_json FROM factory_epic WHERE status != 'closed'`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		c := ModelConfiguration{Kind: "factory", Owner: "local"}
-		if err := rows.Scan(&c.ID, &c.Directory, &c.Platform, &c.Raw); err != nil {
-			return nil, err
-		}
-		var fields map[string]string
-		if err := json.Unmarshal([]byte(c.Raw), &fields); err != nil {
-			return nil, err
-		}
-		c.Models = []string{fields["plan"], fields["implementation"], fields["verification"]}
-		out = append(out, c)
-	}
-	return out, rows.Err()
+	return out, nil
 }
 
 func (d *DB) modelSettings(ctx context.Context) (map[string]string, error) {
@@ -145,17 +128,6 @@ func (d *DB) RepairModelConfiguration(ctx context.Context, c ModelConfiguration,
 		result, err := d.db.ExecContext(ctx, `UPDATE routine SET platform=?, model=?, updated_at=?
    WHERE id=? AND updated_at=? AND platform=? AND model=? AND session_id='' AND session_mode!='existing' AND deleted=0`,
 			platform, models[0], time.Now().UnixMilli(), c.ID, r.UpdatedAt, r.Platform, r.Model)
-		if err != nil {
-			return false, err
-		}
-		n, err := result.RowsAffected()
-		return n != 0, err
-	case "factory":
-		raw, err := replaceModelFields(c.Raw, []string{"plan", "implementation", "verification"}, models)
-		if err != nil {
-			return false, err
-		}
-		result, err := d.db.ExecContext(ctx, `UPDATE factory_epic SET models_json=?, platform=? WHERE id=? AND models_json=? AND platform=? AND status!='closed'`, raw, platform, c.ID, c.Raw, c.Platform)
 		if err != nil {
 			return false, err
 		}

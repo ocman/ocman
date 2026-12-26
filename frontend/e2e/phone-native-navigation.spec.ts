@@ -1,26 +1,8 @@
 import { test, expect, MOCK_SESSION, MOCK_SESSION_2 } from './fixtures';
-test.use({ factoryBeta: true });
 import { installPhoneReviewRoutes } from './phone-review-fixtures';
 
 test.describe('native phone shell', () => {
   test.use({ viewport: { width: 390, height: 844 } });
-
-  test('keeps wrapped Factory navigation inside its own space', async ({ mockedPage: page }) => {
-    await installPhoneReviewRoutes(page);
-    for (const path of ['/factory/overview', '/factory/configuration', '/factory/how-to', '/factory/issues']) {
-      await page.goto(path);
-      const nav = page.getByRole('navigation', { name: 'Factory', exact: true });
-      await expect(nav.getByRole('link', { name: 'Configuration', exact: true })).toBeVisible();
-      const box = (await nav.boundingBox())!;
-      for (const link of await nav.getByRole('link').all()) {
-        const target = (await link.boundingBox())!;
-        expect(target.x).toBeGreaterThanOrEqual(box.x);
-        expect(target.x + target.width).toBeLessThanOrEqual(box.x + box.width + 1);
-        expect(target.y + target.height).toBeLessThanOrEqual(box.y + box.height + 1);
-        expect(target.height).toBeGreaterThanOrEqual(44);
-      }
-    }
-  });
 
   test('keeps approval choices large and separated', async ({ mockedPage: page }) => {
     await page.route('**/api/inbox*', route => route.fulfill({ json: {

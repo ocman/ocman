@@ -1,13 +1,10 @@
 package state
 
 import (
-	"context"
 	"database/sql"
 	"strings"
 	"testing"
-	"time"
 
-	"github.com/ocman/ocman/internal/factory/model"
 	_ "modernc.org/sqlite"
 )
 
@@ -196,67 +193,6 @@ func TestMigrateV67RepairsPreviouslyStampedV66(t *testing.T) {
 	}
 }
 
-func TestFactoryLocalExecutionAckIsDurableAndIdempotent(t *testing.T) {
-	path := t.TempDir() + "/state.db"
-	db, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	first := time.UnixMilli(1000)
-	second := time.UnixMilli(2000)
-	for _, at := range []time.Time{first, second} {
-		if err := db.UpsertFactoryLocalExecutionAck(context.Background(), "local", "/repo", "factory-plan", "v1", "operator", at); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := db.Close(); err != nil {
-		t.Fatal(err)
-	}
-	db, err = Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	var otherProfile int
-	if err := db.db.QueryRow(`SELECT count(*) FROM factory_local_execution_ack WHERE profile_version = 'v2'`).Scan(&otherProfile); err != nil || otherProfile != 0 {
-		t.Fatalf("ack for new profile = %d, %v", otherProfile, err)
-	}
-	var count int
-	var actor string
-	var acknowledgedAt int64
-	if err := db.db.QueryRow(`SELECT count(*), acknowledged_by, acknowledged_at FROM factory_local_execution_ack
-		WHERE host_id = 'local' AND repo_root = '/repo' AND profile_id = 'factory-plan' AND profile_version = 'v1'`).Scan(&count, &actor, &acknowledgedAt); err != nil {
-		t.Fatal(err)
-	}
-	if count != 1 || actor != "operator" || acknowledgedAt != second.UnixMilli() {
-		t.Fatalf("ack = count %d, actor %q, at %d", count, actor, acknowledgedAt)
-	}
-}
-
-func TestFactoryCapacityPolicyIsDurable(t *testing.T) {
-	path := t.TempDir() + "/state.db"
-	db, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	policy := model.FactoryCapacityPolicy{GlobalCapacity: 12, ProjectCapacity: 3, ProjectOverrides: map[string]int{"/repo": 2}}
-	if err := db.SetFactoryCapacityPolicy(context.Background(), policy); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Close(); err != nil {
-		t.Fatal(err)
-	}
-	db, err = Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	got, err := db.GetFactoryCapacityPolicy(context.Background())
-	if err != nil || got.GlobalCapacity != 12 || got.ProjectCapacity != 3 || got.ProjectOverrides["/repo"] != 2 {
-		t.Fatalf("capacity policy = %#v, %v", got, err)
-	}
-}
-
 func TestFactoryMigrationNormalReopenIsIdempotent(t *testing.T) {
 	path := t.TempDir() + "/state.db"
 	db, err := Open(path)
@@ -326,55 +262,6 @@ func TestFactoryGraphMigrationResetsOpaqueGraphIDs(t *testing.T) {
 		if err := raw.QueryRow(`SELECT count(*) FROM ` + table).Scan(&count); err != nil || count != 0 {
 			t.Fatalf("%s after graph reset = %d, %v", table, count, err)
 		}
-	}
-}
-
-func TestFactoryRecoveryGateAuditsEveryResolution(t *testing.T) {
-	for _, action := range []string{"resume", "retry", "cancel"} {
-		t.Run(action, func(t *testing.T) {
-			db, err := Open(t.TempDir() + "/state.db")
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(func() { _ = db.Close() })
-			if _, err := db.db.Exec(`
-				INSERT INTO factory_project (path, created_at) VALUES ('/repo', 1);
-				INSERT INTO factory_epic (id, project_path, status, goal, brief, created_at, updated_at) VALUES ('epic', '/repo', 'open', 'Goal', '', 1, 1);
-				INSERT INTO factory_issue (id, epic_id, kind, title, status, created_at) VALUES ('mol', 'epic', 'mol', 'Mol', 'open', 1), ('work', 'epic', 'implementation', 'Work', 'in_progress', 1);
-				INSERT INTO factory_issue_hierarchy (parent_issue_id, child_issue_id, child_index, requirement) VALUES ('mol', 'work', 1, 'required');
-				INSERT INTO factory_issue_child_sequence (parent_issue_id, next_index) VALUES ('mol', 2);
-				INSERT INTO factory_attempt (id, epic_id, work_item_id, sequence, phase, session_platform, session_id, frozen_policy_json, created_at, updated_at, started_at) VALUES ('attempt', 'epic', 'work', 1, 'active', 'opencode', 'session', '{"repository":"/repo","profile":"factory-implement/v1"}', 1, 1, 1);
-			`); err != nil {
-				t.Fatal(err)
-			}
-			gate, err := db.CreateFactoryRecoveryGate(t.Context(), "attempt", "Choose", "Unsafe to guess", []string{"A", "B"}, time.UnixMilli(10))
-			if err != nil {
-				t.Fatal(err)
-			}
-			resolved, attempt, err := db.ResolveFactoryRecoveryGate(t.Context(), gate.IssueID, action, "A", time.UnixMilli(20))
-			wantResolution := action
-			if action == "resume" {
-				wantResolution = "resume_pending"
-			}
-			if err != nil || resolved.Resolution != wantResolution || attempt.ID != "attempt" {
-				t.Fatalf("ResolveFactoryRecoveryGate = %#v, %#v, %v", resolved, attempt, err)
-			}
-			if action == "resume" {
-				if _, err := db.CompleteFactoryRecoveryGate(t.Context(), gate.IssueID, time.UnixMilli(21)); err != nil {
-					t.Fatal(err)
-				}
-			}
-			var requested, resolvedCount int
-			if err := db.db.QueryRow(`SELECT count(*) FROM factory_audit_record WHERE action = 'recovery.requested'`).Scan(&requested); err != nil {
-				t.Fatal(err)
-			}
-			if err := db.db.QueryRow(`SELECT count(*) FROM factory_audit_record WHERE action = ?`, "recovery."+action).Scan(&resolvedCount); err != nil {
-				t.Fatal(err)
-			}
-			if requested != 1 || resolvedCount != 1 {
-				t.Fatalf("audit request/resolve = %d/%d", requested, resolvedCount)
-			}
-		})
 	}
 }
 
@@ -465,19 +352,13 @@ func TestMigrateV76BackfillsGateEdgesToInterruptedWork(t *testing.T) {
 	if _, err := db.db.Exec(`
 		INSERT INTO factory_project (path, created_at) VALUES ('/repo', 1);
 		INSERT INTO factory_epic (id, project_path, status, goal, brief, created_at, updated_at) VALUES ('epic', '/repo', 'open', 'Goal', '', 1, 1);
-		INSERT INTO factory_issue (id, epic_id, kind, title, status, created_at) VALUES ('mol', 'epic', 'mol', 'Mol', 'open', 1), ('work', 'epic', 'implementation', 'Work', 'in_progress', 1);
+		INSERT INTO factory_issue (id, epic_id, kind, title, status, created_at) VALUES ('mol', 'epic', 'mol', 'Mol', 'open', 1), ('work', 'epic', 'implementation', 'Work', 'in_progress', 1), ('gate', 'epic', 'gate', 'Recovery', 'open', 1);
 		INSERT INTO factory_issue_hierarchy (parent_issue_id, child_issue_id, child_index, requirement) VALUES ('mol', 'work', 1, 'required');
 		INSERT INTO factory_issue_child_sequence (parent_issue_id, next_index) VALUES ('mol', 2);
 		INSERT INTO factory_attempt (id, epic_id, work_item_id, sequence, phase, session_platform, session_id, frozen_policy_json, created_at, updated_at, started_at) VALUES ('attempt', 'epic', 'work', 1, 'active', 'opencode', 'session', '{"repository":"/repo","profile":"factory-implement/v1"}', 1, 1, 1);
+		INSERT INTO factory_recovery_gate (issue_id, epic_id, attempt_id, work_item_id, question, reason, created_at)
+		VALUES ('gate', 'epic', 'attempt', 'work', 'Choose', 'blocked', 10);
 	`); err != nil {
-		t.Fatal(err)
-	}
-	gate, err := db.CreateFactoryRecoveryGate(t.Context(), "attempt", "Choose", "blocked", nil, time.UnixMilli(10))
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Reproduce a gate written by an older ocman: the row exists, the edge does not.
-	if _, err := db.db.Exec(`DELETE FROM factory_issue_dependency WHERE issue_id = ?`, gate.IssueID); err != nil {
 		t.Fatal(err)
 	}
 	tx, err := db.db.Begin()
@@ -497,7 +378,7 @@ func TestMigrateV76BackfillsGateEdgesToInterruptedWork(t *testing.T) {
 	}
 	var dependsOn string
 	var count int
-	if err := db.db.QueryRow(`SELECT count(*), COALESCE(max(depends_on_issue_id), '') FROM factory_issue_dependency WHERE issue_id = ?`, gate.IssueID).Scan(&count, &dependsOn); err != nil {
+	if err := db.db.QueryRow(`SELECT count(*), COALESCE(max(depends_on_issue_id), '') FROM factory_issue_dependency WHERE issue_id = ?`, "gate").Scan(&count, &dependsOn); err != nil {
 		t.Fatal(err)
 	}
 	if count != 1 || dependsOn != "work" {

@@ -28,7 +28,7 @@ or browser/backend data flows.
 | Session identity, history, live events | `internal/sessioncatalog`, `internal/statev2`, `internal/conversationingest`, `internal/convstream`, `internal/sidebar` | [sessions.md](sessions.md) |
 | Permissions and auto-approval | `internal/permissions`, `internal/autoapprove` | [sessions.md](sessions.md) |
 | Projects, PRs and issues | `internal/projectsmod`, `internal/projectforge`, `internal/forge`, `internal/prworkflow` | [remotes-and-forges.md](remotes-and-forges.md) |
-| Factory | `internal/factorymod` (routes, tools, launchers), `internal/factory` (domain) | [CONTEXT.md](../CONTEXT.md), `docs/adr/` |
+| Factory plugin | External plugin; Ocman hosts it through `internal/pluginsmod` | [Factory](../docs/features/factory.md) |
 | Plugins | `sdk/protocol`, `sdk/plugin`, `internal/pluginsmod`, `examples/ocman-plugin-*` | [plugins.md](plugins.md) |
 | MCP, routines, webhooks | `internal/mcp`, `internal/routines`, `internal/webhook` | [integrations.md](integrations.md) |
 | Artifacts, sharing, previews | `internal/artifacts`, `internal/sharing`, `internal/share`, `internal/relay`, `internal/previews` | [integrations.md](integrations.md) |
@@ -39,7 +39,7 @@ or browser/backend data flows.
 
 - `internal/db` is read-only: OpenCode's database and analytics queries.
   `internal/state` is ocman's writable store.
-- Favorites, archive, snooze, queue, Factory and plugin conversation tables stay
+- Favorites, archive, snooze, queue and plugin conversation tables stay
   in `internal/state`, although their feature modules own the routes and workers.
 - `internal/sessionrecovery` has no workers and its queries stay in
   `internal/state`. Claude supervisor recovery stays in the Claude adapter.
@@ -55,8 +55,6 @@ or browser/backend data flows.
 
 ## Traps
 
-- State tests that import `internal/factory` must use `package state_test`.
-- `factory_control` only records proposals; user confirmation executes them.
 - `internal/sidebar` must not do accounting or platform RPCs during a request.
 - Automatic session naming must never send a command into the conversation or
   overwrite a manual name.

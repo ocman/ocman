@@ -3,7 +3,7 @@ title: MCP server
 weight: 3
 ---
 
-Ocman embeds an optional MCP (Model Context Protocol) server exposing Factory,
+Ocman embeds an optional MCP (Model Context Protocol) server exposing
 Inbox, routine, pull-request, session inspection, creation and messaging, and
 file-embedding tools.
 
@@ -134,12 +134,6 @@ production binary. Change it if you moved the listener with `-mcp-addr`.
 
 ## Tools
 
-Factory tools are available only when the instance-wide Factory beta toggle
-is enabled under Settings → App → Beta features. Disabling it removes them
-from discovery and rejects calls, including from clients with a cached tool
-list. Other MCP tools remain available. Factory also dispatches new work only
-while the toggle is on; sessions already running are not stopped.
-
 Agents should include a short, goal-focused `intent` string on every tool call,
 including help and read-only calls, for example
 `"intent": "Find the session that reported the build failure"`. The tool schemas
@@ -151,8 +145,6 @@ in `tools.ocman` calls; variables and computed values are not evaluated for disp
 
 | Tool | Description |
 |------|-------------|
-| `factory` | Native Factory control surface. Use `action: "help"` for actions, validation, examples, output schemas, and domain errors. Formula actions accept TOML only. Implementation Issues run sequentially on a shared branch; `complete_attempt` records a verified clean, pushed commit checkpoint without `pr_url`. A separate final delivery Issue creates or reuses the review-ready PR and completes with `pr_url`. |
-| `factory_control` | Proposes a change to an Epic: `reopen`, typed `mutate_graph` (applied without plan approval), `resolve_recovery`, `deliver_as_is`, `pause`, or `resume`, with a one-line `summary`. It only records the proposal; Ocman renders a card under the call and runs the change when the user clicks **Confirm**. |
 | `artifacts` | Publish and inspect project artifacts (reports, screenshots, generated files, links). Actions `help`, `create`, `list`, `get`; there is no delete. `create` needs `directory` and `title`, takes an optional `platform` + `session_id` pair, `files` (`{path}` or `{name, content, mime}`) and `links` (`{url, label}`), and returns the artifact `id`, its ocman UI `url`, item URLs, and a markdown snippet. `list` filters by directory or session and pages with `cursor`/`limit`. Installed skill: `ocman-artifacts`. |
 | `inbox` | Send owner-local Inbox items and recall them by opaque ID. Unknown and already recalled IDs are successful no-ops. Use `action: "help"` for schemas and examples. Agents should send only asynchronous completions needing attention, blocked decisions, or important failures, not routine progress. |
 | `routines` | Create, inspect, update, run, and soft-delete routines. Use `action: "help"` for current inputs, examples, output schemas, and domain errors. |
@@ -205,7 +197,7 @@ a link to the created session.
 Routine results link to the run history drawer, or to settings after creating
 or editing a routine. Their `url_scope: "serving_dashboard"` means the path
 only works on the dashboard of the instance that served the MCP call, not on
-the hub for routines defined on a remote instance. Artifact list rows, Factory epics and issues, and newly
+the hub for routines defined on a remote instance. Artifact list rows and newly
 sent Inbox items also include a dashboard `url`. Webhook inbox and delivery
 links open the corresponding drawer, even for deliveries outside the recent
 list while they are retained. For a dashboard link, use `url`, not the webhook's
@@ -373,79 +365,9 @@ navigate itself, so that mode is not a strict no-egress environment.
 
 ## Factory
 
-The bundled `ocman-factory` skill teaches the
-single action-based `factory` tool and directs agents to `action: "help"`
-before using detailed actions. When a result creates an epic or needs a human
-action, it carries a `[[ocman:card ...]]` marker and Ocman renders the card under
-that tool call. The tool text tells the agent a card is waiting for the user and
-that the user must handle it there; agents do not copy the marker into replies.
-
-Factory tool errors intentionally contain only domain-level guidance. Open
-Factory at `/factory` to inspect the native Issue graph.
-
-Agents can list and append persistent Issue comments with `issue_comments`
-and `add_issue_comment`. Comments are append-only and remain separate from the
-linked session conversation.
-
-Agent MCP sessions cannot perform operator decisions or change Factory
-configuration. Agents can propose executable tickets and structural edits with
-`mutate_graph`; each revised graph requires human approval before new work runs.
-While the initial proposal awaits materialization, revise that proposal instead
-of editing live work. `create` can create Epics after explicitly
-acknowledging local execution and uses the built-in tracer Formula. `save_formula`,
-`set_capacity_policy`, Plan decisions, recovery decisions, authority
-decisions, and `reopen_issue` (returning failed work to the queue) are
-refused. Each permission denial returns a card marker that renders with the tool call.
-Ocman interprets its type, target IDs, and action, then reads the live state to
-decide whether to render a card. Action markers show nothing while loading or
-after that action is resolved. Creation markers remain visible. A marker written
-in assistant text also renders; ordinary markdown links stay links and markers
-inside code examples are displayed literally.
-
-For example:
-
-```text
-[[ocman:card type=factory-epic epic=my-epic action=created]]
-[[ocman:card type=factory-issue epic=my-epic issue=my-epic.3 action=reopen_issue]]
-```
-
-IDs are percent-encoded when needed. The renderer handles live status, button
-availability, and click results, so the model does not need to reproduce UI logic.
-`reopen_issue` with `epic_id` and `issue_id` produces a card with
-**Reopen issue** for failed or cancelled implementation work. Rendering the card
-does nothing; clicking the button uses the same human-action endpoint as the
-Factory action inbox. The card refreshes live state and reports action errors.
-It also offers planning, materialization, plan decisions, recovery, and authority
-decisions when available. Graph editing, formula editing, and capacity changes
-link to their existing Factory screens. Requests without a resolvable target
-remain links to the action inbox.
-
-`submit_proposal` additionally requires the active
-Planning Attempt's `attempt_id` and `attempt_token`. Its manifest accepts an
-issue graph with `nodes` and typed `edges` (`blocks` or `on_failure`); legacy
-per-node `dependsOn` remains accepted for stored and older proposals.
-
-For a complete plan made in a regular session, use `create`, then `issues` to
-find the root `mol` ID, then `import_proposal`. It accepts `epic_id`,
-`manifest_json` in the same format as `submit_proposal`, and optional
-`rationale_markdown`, without attempt credentials. Import is allowed only before
-any Factory attempt has been claimed and while the approval gate is unresolved.
-It creates a proposal and returns a human approval card, without launching a
-planning session or implementation. Re-import after a revision request to submit
-the updated plan. The agent still cannot approve it. See
-[Use an existing plan](../factory/#use-an-existing-plan).
-
-Each Epic has one read-only control session where the user steers it (see
-[Control session](../factory/#control-session)). The agent there explains and
-proposes; every change goes through `factory_control`, whose card keeps it
-behind an explicit user confirmation in the conversation.
-
-> **Upgrade warning:** the native Factory cutover does not migrate legacy
-> Factory runs. Retired YAML Formula tables are kept under `legacy_factory_*`
-> names for manual recovery when the v66 migration completed successfully; an
-> installation already stamped with the defective v66 migration may have empty
-> repair tables because dropped data cannot be reconstructed. The native
-> Factory does not read these tables.
+The [Factory plugin](../factory/) contributes `factory_plugin` and
+`factory_plugin_control` when enabled and granted access to agent tools.
+Request `action: "help"` for the installed tool contract.
 
 ## Routines
 
@@ -719,7 +641,7 @@ those files directly anyway.
 
 ## Bundled skills
 
-Ocman bundles the `ocman-factory`, `ocman-routines`, `ocman-sessions`,
+Ocman bundles the `ocman-routines`, `ocman-sessions`,
 `ocman-inbox`, and `ocman-artifacts` skills. When Ocman prepares an enabled
 platform, it makes the same catalog available through that platform's native
 skill discovery:

@@ -3,7 +3,6 @@ import { PageState } from '../components/PageState';
 import { RouteButton } from '../components/Control';
 import { FOOTER_DESTINATIONS, NAV_ITEMS } from '../components/mainNavItems';
 import { suggestDestination, type Destination } from '../lib/suggestDestination';
-import { useBetaFeatures } from '../lib/betaFeatures';
 import { usePageTitle } from '../lib/headerContext';
 import styles from './NotFound.module.css';
 
@@ -11,9 +10,8 @@ import styles from './NotFound.module.css';
 export function NotFound() {
   usePageTitle('Page not found');
   const { pathname } = useLocation();
-  const beta = useBetaFeatures();
   const destinations: Destination[] = [
-    ...NAV_ITEMS.filter((item) => item.to !== '/' && (!item.beta || beta[item.beta])),
+    ...NAV_ITEMS.filter((item) => item.to !== '/'),
     ...FOOTER_DESTINATIONS,
   ];
   const suggestion = suggestDestination(pathname, destinations);

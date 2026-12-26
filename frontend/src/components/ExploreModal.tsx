@@ -42,7 +42,7 @@ function renderFileBody(file: RepoFileContent) {
     <>
       {file.truncated && <EmptyState>Showing the first 1 MiB of this file.</EmptyState>}
       {/\.(md|markdown)$/i.test(file.path)
-        ? <div className={`${styles.markdown} oc-md`}><MarkdownContent text={file.content} factoryCards={false} /></div>
+        ? <div className={`${styles.markdown} oc-md`}><MarkdownContent text={file.content} /></div>
         : <File file={{ name: file.path, contents: file.content }} options={FILE_OPTIONS} />}
     </>
   );

@@ -1,6 +1,5 @@
 import { test, expect, MOCK_SESSION } from './fixtures';
 
-test.use({ factoryBeta: true });
 
 for (const [label, origin] of [
   ['Background', { archived: true }],

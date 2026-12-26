@@ -24,7 +24,7 @@ func TestShutdownJoinsDetachedHandlerAfterForcedClose(t *testing.T) {
 	var written atomic.Bool
 	srv := newHTTPServer(ln.Addr().String(), fence.track(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 		close(entered)
-		detached := context.WithoutCancel(r.Context()) // like a confirmed Factory action
+		detached := context.WithoutCancel(r.Context()) // like a confirmed plugin action
 		<-r.Context().Done()
 		time.Sleep(200 * time.Millisecond) // the receipt outlives the connection
 		_ = detached

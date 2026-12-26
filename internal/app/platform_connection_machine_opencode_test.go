@@ -164,7 +164,7 @@ func TestMachineOpenCodeKeepsUserOwnedSkill(t *testing.T) {
 		createOpenCodeDB(t, path)
 		f, c := machineOpenCode(t, path, &factoryRuntime{})
 		skills := filepath.Join(c.Directory, "skills")
-		mine := filepath.Join(skills, "ocman-factory")
+		mine := filepath.Join(skills, "ocman-routines")
 		if redirected {
 			if err := os.Symlink(t.TempDir(), skills); err != nil {
 				t.Fatal(err)

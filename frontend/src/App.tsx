@@ -42,7 +42,6 @@ import { ImagePreviewProvider } from './components/ImagePreview';
 import { featureRoutes } from './features';
 import { isSidebarSessionsKey, noteSidebarEvent, patchSessionLists } from './lib/sessionsCache';
 import { isCompactSessionSnapshot } from './lib/sessionEventOrder';
-import { BetaFeaturesSync } from './components/BetaFeaturesSync';
 import { DeferredCommandPalette } from './components/DeferredCommandPalette';
 import { loadSessionDetail } from './pages/loadSessionDetail';
 
@@ -324,7 +323,6 @@ function AuthenticatedShell() {
   return (
     <>
       <ClientActivityReporter />
-      <BetaFeaturesSync />
       <FaviconNotify />
       <BellNotify />
       <NotificationNotify />

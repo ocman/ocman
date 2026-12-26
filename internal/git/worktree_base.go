@@ -72,24 +72,3 @@ func optionalBaseOutput(ctx context.Context, repoRoot string, args ...string) (s
 	}
 	return out, nil
 }
-
-// Factory needs a named delivery branch, while worktrees may start at HEAD.
-func resolveFactoryTarget(ctx context.Context, repoRoot string) (string, error) {
-	ref, err := ResolveBaseRef(ctx, repoRoot)
-	if err != nil {
-		return "", err
-	}
-	if ref != "" && ref != "HEAD" {
-		return BaseRefBranch(ref), nil
-	}
-	for _, branch := range []string{"main", "master"} {
-		valid, err := verifyBaseCommit(ctx, repoRoot, "refs/heads/"+branch)
-		if err != nil {
-			return "", err
-		}
-		if valid {
-			return branch, nil
-		}
-	}
-	return "", errors.New("specify a named Factory target branch; no usable default branch is available")
-}

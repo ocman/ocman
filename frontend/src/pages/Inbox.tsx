@@ -18,7 +18,6 @@ import { APIError, type InboxItem } from '../lib/api';
 import { fuzzyMatch } from '../lib/format';
 import { useClickOutside } from '../lib/useClickOutside';
 import { useShortcut } from '../lib/shortcutRegistry';
-import { useBetaFeatures } from '../lib/betaFeatures';
 import './Inbox.css';
 
 function sourceLabel(remoteId: string) {
@@ -105,7 +104,6 @@ function ReaderPlaceholder({ empty }: { empty: boolean }) {
 }
 
 export function Inbox() {
-  const factory = useBetaFeatures((s) => s.factory);
   const navigate = useNavigate();
   const fromInboxList = useLocation().state?.fromInboxList === true;
   const [searchParams, setSearchParams] = useSearchParams();
@@ -143,8 +141,7 @@ export function Inbox() {
   // Safari doesn't focus a clicked button, so blur carries no relatedTarget;
   // outside clicks are detected here instead of in onBlur.
   useClickOutside(actions, true, () => actions.current?.removeAttribute('open'));
-  const requestedCategory = searchParams.get('category') ?? 'all';
-  const activeCategory = !factory && requestedCategory === 'factory' ? 'all' : requestedCategory;
+  const activeCategory = searchParams.get('category') ?? 'all';
   const filtered = filter === 'unread' || activeCategory !== 'all' || !!query;
   const items = useMemo(() => (archived ? archivedInbox.data?.pages.flatMap((page) => page.items) : active.data?.items) ?? [],
     [archived, archivedInbox.data, active.data]);
@@ -269,7 +266,7 @@ export function Inbox() {
             <SegmentedControl label="Message status" compact options={filters.map(({ id, label, icon }) => ({ value: id, label, icon: `bi-${icon}` }))} value={filter} onChange={(id) => { setFilter(id); setSelected(new Set()); }} />
           </div>
           <div className="inbox-filter-row">
-            <SegmentedControl label="Message type" compact options={categories.filter(({ id }) => factory || id !== 'factory').map(({ id, label, icon }) => ({ value: id, label, icon: `bi-${icon}` }))} value={activeCategory} onChange={selectCategory} />
+            <SegmentedControl label="Message type" compact options={categories.map(({ id, label, icon }) => ({ value: id, label, icon: `bi-${icon}` }))} value={activeCategory} onChange={selectCategory} />
             <details className="inbox-action-menu" ref={actions} onKeyDown={(event) => {
               const menu = event.currentTarget;
               if (event.key !== 'Escape' || !menu.open) return;

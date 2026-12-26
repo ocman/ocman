@@ -169,11 +169,7 @@ const statuses = keysOf<Record<SessionStatus, true>>()({
 // internal/frontendcontract; never add a new interface here.
 const unchecked = new Set([
   'NotifyEntry', 'NotifyPrompt', 'ClientActivity', 'WebhookSubscription', 'WebhookRelaySettings',
-  'WebhookDispatchResult', 'WebhookDelivery', 'WebhookInbox', 'FactoryEpic', 'FactoryAttempt', 'FactoryClaimedPlan',
-  'FactoryMaterialization', 'FactoryPlanGate', 'FactoryPlanGateDecisionRequest', 'CreateWorkEpicRequest',
-  'FactoryIssue', 'FactoryIssueComment', 'FactoryRecoveryGate', 'FactoryAuthorityEscalationGate',
-  'FactoryProjectRequestGate', 'FactoryGraphMutation', 'FactoryQueueItem', 'FactoryCapacityPolicy',
-  'FactoryFormula', 'FactoryWorkflowStep', 'FactoryFormulaSaveRequest', 'FactoryFormulaValidationRequest',
+  'WebhookDispatchResult', 'WebhookDelivery', 'WebhookInbox',
   'GitInfo', 'RepoFileList', 'RepoFileContent', 'FilePart', 'SessionDetail', 'SharingSettings', 'ShareLink',
   'GlobalShareLink', 'SharedConversation', 'TaskSessionData', 'SessionEdit', 'WorkingTreeFile', 'WorkingTreeDiff',
   'DoctorReport', 'McpConfigStatus', 'HookPluginStatus', 'ProviderAccount', 'McpConfigInstallResult',

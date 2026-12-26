@@ -9,8 +9,8 @@ resources used by projects you have put away. Enter a whole number of minutes;
 
 An instance becomes eligible when all its normal, top-level sessions are
 archived and it has no running sessions, pending user prompts, quota-limited
-turns, queued messages, or active routine/Factory work. Completed subagents,
-branch-naming helpers, routine-created sessions, and Factory attempt sessions
+turns, queued messages, or active routine work. Completed subagents,
+branch-naming helpers, routine-created sessions, and historical Factory attempt sessions
 do not need separate archive actions. A routine targeting an existing user
 session does not change that session's archive requirement.
 

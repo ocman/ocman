@@ -1,5 +1,4 @@
 import { test, expect, MOCK_SESSION } from './fixtures';
-test.use({ factoryBeta: true });
 
 test('flat sessions use prompt or settled completion rather than streaming activity', async ({ mockedPage: page }) => {
   const rows = [

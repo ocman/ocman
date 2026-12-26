@@ -45,7 +45,7 @@ export function SessionPromptSlot({ permission, question, questionHidden = false
 
 /**
  * What sits below the thread: launch progress and composer.
- * Factory cards and pending prompts render inside the conversation viewport.
+ * Pending prompts render inside the conversation viewport.
  */
 export function SessionComposerSlot({
   sessionId,

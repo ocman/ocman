@@ -6,8 +6,6 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/ocman/ocman/internal/autoapprove"
-	"github.com/ocman/ocman/internal/factorymod"
 	"github.com/ocman/ocman/internal/httpx"
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/sessionhandoff"
@@ -161,40 +159,6 @@ func (s *Server) handleSessionPermission(w http.ResponseWriter, r *http.Request)
 		http.Error(w, "invalid reply value: expected once, always, or reject", http.StatusBadRequest)
 		return
 	}
-	factorySession := false
-	if req.Reply != "reject" {
-		var err error
-		factorySession, err = s.factoryModule().Service().IsImplementationSession(r.Context(), sessionID)
-		if err != nil {
-			factorymod.WriteError(w, err)
-			return
-		}
-	}
-	if factorySession {
-		adapter, ok := s.registry.PlatformForSession(r.Context(), sessionID)
-		if ok {
-			if prompts, err := adapter.ListPermissions(r.Context(), sessionID); err == nil {
-				for _, prompt := range prompts {
-					if id, _ := prompt["id"].(string); id == permissionID {
-						gate, handled, err := s.factoryModule().Service().EscalatePermission(r.Context(), sessionID, permissionID, stringValue(prompt["permission"]), strings.Join(autoapprove.PromptPatterns(prompt), ","))
-						if err != nil {
-							factorymod.WriteError(w, err)
-							return
-						}
-						if handled {
-							gate, err = s.factoryModule().Service().ResolveAuthorityEscalationGate(r.Context(), gate.IssueID, "approve")
-							if err != nil {
-								factorymod.WriteError(w, err)
-								return
-							}
-							httpx.WriteJSON(w, gate)
-							return
-						}
-					}
-				}
-			}
-		}
-	}
 	// The session service cancels any in-flight auto-approve judge
 	// (via the PermissionReplied hook) before forwarding the reply.
 	if err := s.sessions.RespondPermission(r.Context(), httpx.PlatformHint(r), platforms.RespondPermissionRequest{
@@ -207,8 +171,6 @@ func (s *Server) handleSessionPermission(w http.ResponseWriter, r *http.Request)
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
-
-func stringValue(value any) string { result, _ := value.(string); return result }
 
 // handleSessionQuestion dispatches POST /api/session/{id}/questions/{qid}
 // and POST /api/session/{id}/questions/{qid}/reject.

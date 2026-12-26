@@ -89,13 +89,13 @@ func TestInboxToolDiscoveryAndActions(t *testing.T) {
 	if items, err := store.ListInboxItems(t.Context()); err != nil || len(items) != 0 {
 		t.Fatalf("items after recall = %#v, %v", items, err)
 	}
-	for _, category := range []string{"general", "factory", "routine"} {
+	for _, category := range []string{"general", "routine"} {
 		if result := testutil.CallTool(t, srv, "inbox", map[string]any{"action": "send", "title": category, "body": "body", "category": category, "platform": "opencode", "session_id": "ses-origin"}); result.IsError {
 			t.Fatalf("category %s: %s", category, testutil.ResultText(result))
 		}
 	}
 	items, err = store.ListInboxItems(t.Context())
-	if err != nil || len(items) != 3 {
+	if err != nil || len(items) != 2 {
 		t.Fatalf("categorized items: %+v, %v", items, err)
 	}
 	for _, item := range items {
@@ -107,8 +107,11 @@ func TestInboxToolDiscoveryAndActions(t *testing.T) {
 			t.Fatalf("category not stored: %+v", item)
 		}
 	}
-	if result := testutil.CallTool(t, srv, "inbox", map[string]any{"action": "send", "title": "Fake permission", "body": "body", "category": "permission"}); !result.IsError {
-		t.Fatal("accepted an actionable category from MCP")
+	for _, category := range []string{"permission", "factory"} {
+		result := testutil.CallTool(t, srv, "inbox", map[string]any{"action": "send", "title": "Unsupported category", "body": "body", "category": category})
+		if !result.IsError {
+			t.Fatalf("MCP accepted category %q", category)
+		}
 	}
 
 	if err := store.Close(); err != nil {

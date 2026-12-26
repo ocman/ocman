@@ -11,7 +11,6 @@ import (
 
 	log "github.com/sirupsen/logrus"
 
-	mcplib "github.com/mark3labs/mcp-go/mcp"
 	mcpserver "github.com/mark3labs/mcp-go/server"
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/httpx"
@@ -134,9 +133,7 @@ func (s *Server) requireMCPToken(h http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
-// mcpHandler returns the MCP handler shared by both mounts. Only agents
-// speak MCP (the browser uses REST), so user-only Factory actions are
-// refused here as well as on the dedicated listener.
+// mcpHandler returns the MCP handler shared by both mounts.
 func (s *Server) mcpHandler() http.Handler {
 	s.mcpHandlerOnce.Do(func() { s.mcpHandlerCached = s.buildMCPHandler() })
 	return s.mcpHandlerCached
@@ -173,20 +170,15 @@ func (s *Server) buildMCPHandlerFor(sessionService sessionMCPService) http.Handl
 	if s.sessions != nil {
 		deps.ModelCatalog = s.sessions.DirectoryCatalog
 	}
-	var filters []module.ToolFilter
 	var dynamic []module.DynamicToolProvider
 	for _, m := range s.modules() {
 		if p, ok := m.(module.ToolProvider); ok {
 			deps.Tools = append(deps.Tools, p.Tools()...)
 		}
-		if f, ok := m.(module.ToolFilter); ok {
-			filters = append(filters, f)
-		}
 		if p, ok := m.(module.DynamicToolProvider); ok {
 			dynamic = append(dynamic, p)
 		}
 	}
-	deps.ToolFilter = moduleToolFilter(filters)
 	if len(dynamic) > 0 {
 		var builtin []string
 		for _, t := range internalmcp.ServerTools(deps) {
@@ -204,17 +196,6 @@ func (s *Server) buildMCPHandlerFor(sessionService sessionMCPService) http.Handl
 		}
 	}
 	return internalmcp.New(deps).Handler()
-}
-
-// moduleToolFilter applies every module's filter at request time, so the
-// shared MCP handler follows setting changes without a restart.
-func moduleToolFilter(filters []module.ToolFilter) func(context.Context, []mcplib.Tool) []mcplib.Tool {
-	return func(ctx context.Context, tools []mcplib.Tool) []mcplib.Tool {
-		for _, f := range filters {
-			tools = f.FilterTools(ctx, tools)
-		}
-		return tools
-	}
 }
 
 type sessionMCPService struct{ server *Server }
@@ -461,8 +442,6 @@ func (s *Server) startMCPListener() func() {
 	// requireLoopbackPeer is belt-and-braces: the listener is already
 	// loopback-bound, but it also rejects cross-origin browser requests.
 	// requireMCPToken is the credential. Agent sessions use this endpoint.
-	// Operator decisions remain user-only; mutable Factory Issues can be
-	// maintained from any agent session.
 	h := s.requireLoopbackPeer(s.requireMCPToken(s.mcpHandler().ServeHTTP))
 	mux.HandleFunc("/mcp", h)
 	mux.HandleFunc("/mcp/", h)

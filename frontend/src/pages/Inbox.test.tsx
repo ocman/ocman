@@ -7,9 +7,7 @@ import { APIError, api, type InboxItem } from '../lib/api';
 import { useArchivedInboxRefresh } from '../lib/inboxQueries';
 import { useShortcutDispatcher } from '../lib/shortcutRegistry';
 import { Inbox } from './Inbox';
-import { useBetaFeatures } from '../lib/betaFeatures';
 
-beforeEach(() => useBetaFeatures.setState({ factory: true }));
 
 /** Routes keydown events to registered shortcuts, as App does. */
 function Shortcuts() {
@@ -50,18 +48,6 @@ describe('Inbox', () => {
     vi.spyOn(api, 'pinInboxItem').mockResolvedValue(undefined);
     vi.spyOn(api, 'respondPermission').mockResolvedValue(undefined);
     vi.spyOn(api, 'archiveInboxItems').mockResolvedValue(undefined);
-  });
-
-  it('hides disabled Factory messages, deep links and filters and restores them on opt-in', async () => {
-    useBetaFeatures.setState({ factory: false });
-    renderInbox('/inbox?category=factory&item=laptop%3A2');
-    await screen.findByRole('button', { name: /Build \*\*finished\*\*/ });
-    expect(screen.queryByRole('radio', { name: 'Factory' })).not.toBeInTheDocument();
-    expect(screen.queryByText('Remote note')).not.toBeInTheDocument();
-    expect(api.markInboxItemRead).not.toHaveBeenCalled();
-    act(() => useBetaFeatures.setState({ factory: true }));
-    expect(await screen.findByRole('heading', { name: 'Remote note' })).toBeInTheDocument();
-    expect(screen.getByRole('radio', { name: 'Factory' })).toBeChecked();
   });
 
   it('resolves an owner-qualified MCP link on the emitting dashboard', async () => {
@@ -427,10 +413,8 @@ describe('Inbox', () => {
     });
   
     it('stops loading on scroll after a batch shows nothing new', async () => {
-      useBetaFeatures.setState({ factory: false });
-      const factoryPage = archivedPage(3, 2).map((item) => ({ ...item, category: 'factory' as const }));
       vi.mocked(api.archivedInbox).mockImplementation(async (before) => before === 'c1'
-        ? { items: factoryPage, nextCursor: 'c2', unreadTotal: 0 }
+        ? { items: [], nextCursor: 'c2', unreadTotal: 0 }
         : before ? pages.c1 : pages.first);
       const observers: { callback: IntersectionObserverCallback; disconnected: boolean }[] = [];
       vi.stubGlobal('IntersectionObserver', class {

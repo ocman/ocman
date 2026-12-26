@@ -6,18 +6,12 @@ import { snapshotJSON } from './snapshotJSON';
 import type { CachedProjectSettings } from './projectSettingsCache';
 import type { UsageDay } from './uiUsage';
 
-/** An Epic's control session: the one conversation where the user steers Factory. */
-export interface FactoryControlSession { epicId: string; platform: string; sessionId: string }
 /** A change the control session proposed; it runs only when the user confirms. */
-export interface FactoryControlAction { id: string; epicId: string; action: string; summary: string; status: 'pending' | 'confirmed' | 'dismissed' | 'done' | 'failed'; result?: string; requestedProject?: string }
 import type {
   WebhookDelivery, WebhookInbox, WebhookSubscription, ClientActivity, Stats, MetricsPerformance,
   AnalyticsOverview, DatabaseSizeSample, SubscriptionUsageResponse, MetricsLog, MetricsLogKind,
-  PermissionStats, Project, ProjectIdentity, InboxResponse, InboxItem, FactoryEpic, CreateWorkEpicRequest,
-  FactoryClaimedPlan, FactoryMaterialization, FactoryIssue, FactoryIssueComment, FactoryGraphMutation, FactoryGraphTarget,
-  FactoryQueueItem, FactoryRecoveryGate, FactoryAuthorityEscalationGate, FactoryProjectRequestGate,
-  FactoryProposal, FactoryPlanGateDecisionRequest, FactoryPlanGate, FactoryFormula,
-  FactoryFormulaValidationRequest, FactoryFormulaSaveRequest, FactoryCapacityPolicy, DoctorReport,
+  PermissionStats, Project, ProjectIdentity, InboxResponse, InboxItem,
+  DoctorReport,
   McpConfigStatus, McpConfigInstallResult, ActivityDay, ModelUsage, FavoriteEntry, HourlyData,
   HourlyTokensByModel, CapabilitiesResponse, Routine, RoutineInput, RoutineRun, SystemStats, AuthMe,
   ProviderAccount, HookPluginStatus,
@@ -71,7 +65,6 @@ export const api = {
   projects: (signal?: AbortSignal) => fetchJSON<Project[]>('/api/projects', signal),
   mergeProjects: (source: Pick<Project, 'directory' | 'remoteId'>, target: Pick<Project, 'directory' | 'remoteId'>) =>
     postJSON<{ ok: boolean }, { source: typeof source; target: typeof target }>('/api/project/merge', { source, target }),
-  factoryEpics: (signal?: AbortSignal) => fetchJSON<FactoryEpic[]>('/api/factory/epics', signal),
   inbox: (signal?: AbortSignal) => snapshotJSON<InboxResponse>('/api/inbox', signal),
   /** One page of archived messages, newest first; `before` is the previous page's `nextCursor`. */
   archivedInbox: (before?: string, signal?: AbortSignal, limit = 50) =>
@@ -86,68 +79,6 @@ export const api = {
     postJSON<void, { id: string; remoteId: string; pinned: boolean }>('/api/inbox/pin', { id, remoteId, pinned }, { parseJSON: false }),
   archiveInboxItems: (items: Pick<InboxItem, 'id' | 'remoteId'>[]) =>
     postJSON<void, { items: Pick<InboxItem, 'id' | 'remoteId'>[] }>('/api/inbox/archive', { items }, { parseJSON: false }),
-  factoryEpic: (id: string, signal?: AbortSignal) => fetchJSON<FactoryEpic>(`/api/factory/epics/${encodeURIComponent(id)}`, signal),
-  createFactoryEpic: (request: CreateWorkEpicRequest) => postJSON<FactoryEpic, CreateWorkEpicRequest>('/api/factory/epics', request),
-  factoryClaimPlan: (id: string, issueID: string) =>
-    postJSON<FactoryClaimedPlan, undefined>(`/api/factory/epics/${encodeURIComponent(id)}/plans/${encodeURIComponent(issueID)}`, undefined),
-  factoryMaterialize: (id: string, issueID: string) =>
-    postJSON<FactoryMaterialization, undefined>(`/api/factory/epics/${encodeURIComponent(id)}/materializations/${encodeURIComponent(issueID)}`, undefined),
-  reopenFactoryIssue: (id: string, issueID: string) =>
-    postJSON<unknown, undefined>(`/api/factory/epics/${encodeURIComponent(id)}/issues/${encodeURIComponent(issueID)}/reopen`, undefined),
-  factoryControl: async (id: string, signal?: AbortSignal): Promise<FactoryControlSession | null> => {
-    try {
-      return await fetchJSON<FactoryControlSession>(`/api/factory/epics/${encodeURIComponent(id)}/control`, signal);
-    } catch (error) {
-      if ((error as { status?: number }).status === 404) return null;
-      throw error;
-    }
-  },
-  openFactoryControl: (id: string) =>
-    postJSON<FactoryControlSession, undefined>(`/api/factory/epics/${encodeURIComponent(id)}/control`, undefined),
-  factoryControlAction: (id: string, actionID: string, signal?: AbortSignal) =>
-    fetchJSON<FactoryControlAction>(`/api/factory/epics/${encodeURIComponent(id)}/control-actions/${encodeURIComponent(actionID)}`, signal),
-  decideFactoryControlAction: (id: string, actionID: string, decision: 'confirm' | 'dismiss', acknowledgeLocalExecution?: boolean) =>
-    postJSON<FactoryControlAction, { acknowledgeLocalExecution: boolean } | undefined>(`/api/factory/epics/${encodeURIComponent(id)}/control-actions/${encodeURIComponent(actionID)}/${decision}`, acknowledgeLocalExecution === undefined ? undefined : { acknowledgeLocalExecution }),
-  discussFactoryIssue: (id: string, issueID: string) =>
-    postJSON<FactoryControlSession, undefined>(`/api/factory/epics/${encodeURIComponent(id)}/issues/${encodeURIComponent(issueID)}/discuss`, undefined),
-  transferFactoryIssue: (id: string, issueID: string) =>
-    postJSON<{ url: string }, undefined>(`/api/factory/epics/${encodeURIComponent(id)}/issues/${encodeURIComponent(issueID)}/transfer`, undefined),
-  cancelFactoryIssueTransfer: (id: string, issueID: string) =>
-    postJSON<void, undefined>(`/api/factory/epics/${encodeURIComponent(id)}/issues/${encodeURIComponent(issueID)}/transfer/cancel`, undefined, { parseJSON: false }),
-  factoryIssues: (id: string, signal?: AbortSignal) => fetchJSON<FactoryIssue[]>(`/api/factory/epics/${encodeURIComponent(id)}/issues`, signal),
-  factoryGraphTargets: (signal?: AbortSignal) => fetchJSON<FactoryGraphTarget[]>('/api/factory/graph-targets', signal),
-  factoryIssueComments: (epicID: string, issueID: string, signal?: AbortSignal) =>
-    fetchJSON<FactoryIssueComment[]>(`/api/factory/epics/${encodeURIComponent(epicID)}/issues/${encodeURIComponent(issueID)}/comments`, signal),
-  addFactoryIssueComment: (epicID: string, issueID: string, body: string) =>
-    postJSON<FactoryIssueComment, { body: string }>(`/api/factory/epics/${encodeURIComponent(epicID)}/issues/${encodeURIComponent(issueID)}/comments`, { body }),
-  factoryRemovedIssues: (id: string, signal?: AbortSignal) => fetchJSON<FactoryIssue[]>(`/api/factory/epics/${encodeURIComponent(id)}/removed-issues`, signal),
-  mutateFactoryGraph: (id: string, mutation: FactoryGraphMutation) =>
-    postJSON<void, FactoryGraphMutation>(`/api/factory/epics/${encodeURIComponent(id)}/mutations`, mutation, { parseJSON: false }),
-  factoryQueue: (signal?: AbortSignal) => fetchJSON<FactoryQueueItem[]>('/api/factory/queue', signal),
-  resolveFactoryRecoveryGate: (id: string, action: 'resume' | 'retry' | 'cancel', response: string) =>
-    postJSON<FactoryRecoveryGate, { response: string }>(`/api/factory/recovery-gates/${encodeURIComponent(id)}/${action}`, { response }),
-  resolveFactoryAuthorityGate: (id: string, action: 'approve' | 'reject') =>
-    postJSON<FactoryAuthorityEscalationGate, Record<string, never>>(`/api/factory/authority-gates/${encodeURIComponent(id)}/${action}`, {}),
-  resolveFactoryProjectGate: (id: string, action: 'approve' | 'reject', response: string, acknowledgeLocalExecution: boolean) =>
-    postJSON<FactoryProjectRequestGate, { response: string; acknowledgeLocalExecution: boolean }>(`/api/factory/project-gates/${encodeURIComponent(id)}/${action}`, { response, acknowledgeLocalExecution }),
-  factoryProposals: (id: string, signal?: AbortSignal) => fetchJSON<FactoryProposal[]>(`/api/factory/epics/${encodeURIComponent(id)}/proposals`, signal),
-  factoryPlanGate: (id: string, action: 'approve' | 'revise' | 'reject', request: FactoryPlanGateDecisionRequest) =>
-    postJSON<FactoryPlanGate, FactoryPlanGateDecisionRequest>(`/api/factory/epics/${encodeURIComponent(id)}/plan-gate/${action}`, request),
-  factoryCloseMol: (id: string, molID: string) =>
-    postJSON<void, undefined>(`/api/factory/epics/${encodeURIComponent(id)}/mols/${encodeURIComponent(molID)}/close`, undefined, { parseJSON: false }),
-  factoryDeliverAsIs: (id: string) =>
-    postJSON<{ leftOut: string[] }, undefined>(`/api/factory/epics/${encodeURIComponent(id)}/deliver-as-is`, undefined),
-  factoryCloseEpic: (id: string, force: boolean) =>
-    postJSON<void, undefined>(`/api/factory/epics/${encodeURIComponent(id)}/close${force ? '?force=true' : ''}`, undefined, { parseJSON: false }),
-  factorySetEpicPaused: (id: string, paused: boolean) =>
-    postJSON<void, undefined>(`/api/factory/epics/${encodeURIComponent(id)}/${paused ? 'pause' : 'resume'}`, undefined, { parseJSON: false }),
-  factoryFormula: (id: string, version: number, signal?: AbortSignal) => fetchJSON<FactoryFormula>(`/api/factory/formulas/${encodeURIComponent(id)}/${version}`, signal),
-  factoryFormulas: (signal?: AbortSignal) => fetchJSON<FactoryFormula[]>('/api/factory/formulas', signal),
-  validateFactoryFormula: (request: FactoryFormulaValidationRequest) => postJSON<FactoryFormula, FactoryFormulaValidationRequest>('/api/factory/formulas/validate', request),
-  previewFactoryFormula: (request: FactoryFormulaValidationRequest) => postJSON<FactoryFormula, FactoryFormulaValidationRequest>('/api/factory/formulas/preview', request),
-  saveFactoryFormula: (request: FactoryFormulaSaveRequest) => postJSON<FactoryFormula, FactoryFormulaSaveRequest>('/api/factory/formulas', request),
-  factoryCapacityPolicy: (signal?: AbortSignal) => fetchJSON<FactoryCapacityPolicy>('/api/factory/configuration', signal),
-  setFactoryCapacityPolicy: (policy: FactoryCapacityPolicy) => postJSON<FactoryCapacityPolicy, FactoryCapacityPolicy>('/api/factory/configuration', policy),
   getDoctor: (signal?: AbortSignal) => fetchJSON<DoctorReport>('/api/doctor', signal),
   getMcpConfig: (signal?: AbortSignal) => fetchJSON<McpConfigStatus>('/api/mcp/config', signal),
   installMcpConfig: () => postJSON<McpConfigInstallResult>('/api/mcp/config/install', undefined),

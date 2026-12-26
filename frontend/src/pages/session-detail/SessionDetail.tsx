@@ -80,9 +80,6 @@ import { useMobilePanel, useSessionOverlayViewport } from './useMobilePanel';
 import { useIsPhone } from '../../lib/useIsPhone';
 import type { MessageJumpHistory, SessionModal } from './SessionModals';
 import { SessionComposerSlot, SessionPromptSlot } from './SessionComposerSlot';
-import { FactoryPlanApproval } from '../../components/FactoryPlanApproval';
-import { FactorySessionRecovery } from '../../components/FactorySessionRecovery';
-import { useBetaFeatures } from '../../lib/betaFeatures';
 import { useDocumentVisible, usePanelOpen, usePanelVisible } from '../../lib/usePanelVisible';
 import { SessionEmptyDetail, SessionLoadError } from './SessionStatusViews';
 import { useSidebarHintFocus } from './useSidebarHintFocus';
@@ -145,8 +142,6 @@ export function SessionDetail({ id }: SessionDetailProps) {
   const [searchParams] = useSearchParams();
   const debugMode = searchParams.has('debug');
   const newConversation = id === NEW_SESSION_ID || searchParams.get('draftId') === id ? parseNewSessionParams(searchParams) : null;
-  const factoryEnabled = useBetaFeatures((s) => s.factory);
-  const factoryEpicID = factoryEnabled ? searchParams.get('factoryEpic') ?? '' : '';
   const [scrollToMessageBookmark, setScrollToMessageBookmark] = useState<{ sessionId: string; id: string; tick: number } | null>(null);
   const servedMessageJumpRef = useRef(0);
   const sidebarScope = `${id ?? ''}:${searchParams.get('platform') ?? ''}`;
@@ -1024,13 +1019,9 @@ export function SessionDetail({ id }: SessionDetailProps) {
                     />
                     </>
                   )}
-                  footer={factoryEpicID || session.factoryAttemptId || showPendingPrompt || showSseDebug || unansweredPrompt ? (
+                  footer={showPendingPrompt || showSseDebug || unansweredPrompt ? (
                     <>
                       {unansweredPrompt && <div role="status" className="oc-thread-error-note">The turn ended without a reply. The agent did not report an error.</div>}
-                      {factoryEnabled && <ErrorBoundary name="session:factory" inline resetKey={session.id}>
-                        <FactoryPlanApproval epicID={factoryEpicID} platformID={session.platform} sessionID={session.id} />
-                        {session.factoryAttemptId && <FactorySessionRecovery key={`${session.platform}/${session.id}`} platformID={session.platform} sessionID={session.id} />}
-                      </ErrorBoundary>}
                       {showSseDebug && (
                         <details className="oc-sse-debug">
                           <summary>SSE debug ({sseDebugEvents.length})</summary>

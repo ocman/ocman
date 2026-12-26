@@ -54,18 +54,8 @@ func TestResolveAuthPassword_Precedence(t *testing.T) {
 
 func TestEmbeddedSkillsUseActionContracts(t *testing.T) {
 	skills := skillCatalog
-	source := string(skills["ocman-factory"])
-	for _, required := range []string{
-		"factory", `"action":"help"`, "schemas", "examples",
-	} {
-		if !strings.Contains(strings.ToLower(source), strings.ToLower(required)) {
-			t.Errorf("Factory skill is missing %q", required)
-		}
-	}
-	for _, hidden := range []string{"beads", "sqlite", "prepare_factory_work", "create_factory_work_epic"} {
-		if strings.Contains(strings.ToLower(source), hidden) {
-			t.Errorf("Factory skill exposes implementation term %q", hidden)
-		}
+	if _, found := skills["ocman-factory"]; found {
+		t.Fatal("retired Factory skill still ships with core")
 	}
 	routinesSource := strings.ToLower(string(skills["ocman-routines"]))
 	for _, required := range []string{"routines", `"action":"help"`, "schemas", "examples"} {
@@ -104,8 +94,8 @@ func TestEmbeddedSkillsUseActionContracts(t *testing.T) {
 	if strings.Contains(artifactsSource, `"action":"delete"`) {
 		t.Error("Artifacts skill exposes delete")
 	}
-	if len(skills) != 5 {
-		t.Fatalf("embedded skills = %#v", skills)
+	if len(skills) != 4 {
+		t.Fatalf("embedded skill count = %d, want 4", len(skills))
 	}
 }
 

@@ -8,7 +8,6 @@ import { formatCount, formatNumber } from '../../lib/format';
 import { useAnalyticsOverview, useDatabaseSizes } from '../../lib/queries';
 import { ChartCard, ChartSkeleton, MetricCardsSkeleton } from './shared';
 import { KpiStrip } from './KpiStrip';
-import { useBetaFeatures } from '../../lib/betaFeatures';
 import { ForegroundUsage } from './RunTimeCharts';
 
 export function InstanceHealth() {
@@ -73,7 +72,6 @@ function DatabaseSizeChart({ samples, isLoading }: { samples?: DatabaseSizeSampl
 }
 
 function Inventory() {
-  const factoryEnabled = useBetaFeatures((s) => s.factory);
   const overviewQ = useAnalyticsOverview();
   const overview = overviewQ.data;
   const total = (counts: Record<string, number>) => Object.values(counts).reduce((sum, count) => sum + count, 0);
@@ -90,7 +88,7 @@ function Inventory() {
         </h2>
         {overviewQ.error instanceof Error && <InlineAlert>{overviewQ.error.message}</InlineAlert>}
         {overviewQ.isLoading && !overview && (
-          <MetricCardsSkeleton cards={factoryEnabled ? 7 : 4} label="Loading inventory" />
+          <MetricCardsSkeleton cards={4} label="Loading inventory" />
         )}
         {overview && (
           <>
@@ -112,25 +110,6 @@ function Inventory() {
                   value: formatNumber(total(overview.routineRunsByStatus)),
                   detail: breakdown(overview.routineRunsByStatus) || undefined,
                 },
-                ...(factoryEnabled
-                  ? [
-                      {
-                        label: 'Factory epics',
-                        value: formatNumber(total(overview.factoryEpicsByStatus)),
-                        detail: breakdown(overview.factoryEpicsByStatus) || undefined,
-                      },
-                      {
-                        label: 'Factory issues',
-                        value: formatNumber(total(overview.factoryIssuesByStatus)),
-                        detail: breakdown(overview.factoryIssuesByStatus) || undefined,
-                      },
-                      {
-                        label: 'Factory attempts',
-                        value: formatNumber(total(overview.factoryAttemptsByPhase)),
-                        detail: breakdown(overview.factoryAttemptsByTerminalOutcome) || undefined,
-                      },
-                    ]
-                  : []),
               ]}
             />
           </>

@@ -211,16 +211,6 @@ func (h *Host) startDetached(ctx context.Context, timeout time.Duration) (contex
 	}, true
 }
 
-func (h *Host) ValidateFactoryHandoff(ctx context.Context, repoRoot, branch string) (string, error) {
-	return git.ValidateFactoryHandoff(ctx, repoRoot, branch)
-}
-func (h *Host) PrepareFactoryWorkspace(ctx context.Context, repoRoot, branch, checkpoint, target string) (string, string, error) {
-	return git.PrepareFactoryWorkspace(ctx, repoRoot, branch, checkpoint, target)
-}
-func (h *Host) ValidateFactoryCheckpoint(ctx context.Context, repoRoot, branch, checkpoint string) (string, error) {
-	return git.ValidateFactoryCheckpoint(ctx, repoRoot, branch, checkpoint)
-}
-
 // ReadFile keeps the target inside dir, including after symlink resolution.
 func (h *Host) ReadFile(_ context.Context, dir, name string) ([]byte, error) {
 	root, err := filepath.EvalSymlinks(dir)

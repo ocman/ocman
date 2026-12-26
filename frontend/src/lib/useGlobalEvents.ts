@@ -6,7 +6,6 @@ import { onPageResume } from './pageResume';
 import { watchKeepalive } from './sseKeepalive';
 import type { QueuedMessage, Session } from './api';
 import { clearSettingsCache } from './projectSettingsCache';
-import { useBetaFeatures } from './betaFeatures';
 import { queryClient } from './queryClient';
 import { queryEventRefresh } from './queryEventRefresh';
 import { eventRefresh } from './eventRefresh';
@@ -340,7 +339,6 @@ function open(): void {
   stopWatch = watchKeepalive(next, recycle);
   next.addEventListener('ocman.settings.changed', () => {
     clearSettingsCache();
-    void useBetaFeatures.getState().load();
   });
   next.addEventListener('ocman.inbox.changed', () => {
     for (const cb of inboxChangedListeners) cb();

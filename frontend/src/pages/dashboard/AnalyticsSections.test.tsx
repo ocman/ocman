@@ -58,7 +58,6 @@ import { ModelsTab } from './ModelsTab';
 import { OverviewTab } from './OverviewTab';
 import { PerformanceTab } from './PerformanceTab';
 import { PermissionsTab } from './PermissionsTab';
-import { useBetaFeatures } from '../../lib/betaFeatures';
 
 const query = (data: unknown) => ({ data, isLoading: false, error: null });
 const metrics = {
@@ -130,7 +129,6 @@ function renderTab(component: React.ReactNode, path = '/') {
 
 describe('analytics sections', () => {
   beforeEach(() => {
-    useBetaFeatures.setState({ factory: false });
     vi.clearAllMocks();
     useActivity.mockReturnValue(query([{ date: '2026-09-01', messages: 2, userMessages: 1, sessions: 1 }]));
     useHourly.mockReturnValue(query([{ hour: 12, sessions: 1 }]));
@@ -166,10 +164,6 @@ describe('analytics sections', () => {
         totalProjects: 2,
         totalRoutines: 1,
         routineRunsByStatus: { done: 3 },
-        factoryEpicsByStatus: { active: 1 },
-        factoryIssuesByStatus: { done: 4 },
-        factoryAttemptsByPhase: { terminal: 5 },
-        factoryAttemptsByTerminalOutcome: { successful: 4 },
       }),
     );
     useDatabaseSizes.mockReturnValue(
@@ -206,21 +200,6 @@ describe('analytics sections', () => {
     useMetricLogs.mockImplementation(({ kind }: { kind: string }) =>
       query({ kind, total: 0, availableAgents: [], availableModels: [], [`${kind}s`]: [] }),
     );
-  });
-
-  it('hides Factory inventory until enabled and responds to the beta toggle', () => {
-    renderTab(<OverviewTab />);
-    renderTab(<InstanceHealth />);
-    const inventory = screen.getByRole('region', { name: 'All-time inventory' });
-    expect(within(inventory).queryAllByText(/Factory/)).toHaveLength(0);
-    expect(within(inventory).getByText('Sessions')).toBeInTheDocument();
-    expect(within(inventory).getByText('Routine runs')).toBeInTheDocument();
-    act(() => useBetaFeatures.setState({ factory: true }));
-    for (const label of ['Factory epics', 'Factory issues', 'Factory attempts']) {
-      expect(within(inventory).getByText(label)).toBeInTheDocument();
-    }
-    act(() => useBetaFeatures.setState({ factory: false }));
-    expect(within(inventory).queryAllByText(/Factory/)).toHaveLength(0);
   });
 
   it('plots concurrent sessions on a timestamp axis with the activity filters', () => {

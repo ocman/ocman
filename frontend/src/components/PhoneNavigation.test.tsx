@@ -4,7 +4,6 @@ import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, MemoryRouter, Route, RouterProvider, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PhoneNavigation } from './PhoneNavigation';
-import { useBetaFeatures } from '../lib/betaFeatures';
 import { fetchJSON } from '../lib/api';
 import { renderWithQuery } from '../test/renderWithQuery';
 
@@ -18,7 +17,6 @@ let listeners: Set<() => void>;
 const removeEventListener = vi.fn();
 
 beforeEach(() => {
-  useBetaFeatures.setState({ factory: false });
   plugins.pages = [];
   phone = true;
   listeners = new Set();

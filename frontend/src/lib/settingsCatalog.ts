@@ -32,12 +32,6 @@ export type SettingEntry = {
 
 export const SETTINGS = {
   ...RELAY_SETTINGS,
-  'factory-beta': {
-    group: 'app', title: 'Factory beta',
-    description: 'Enable the experimental Factory workspace and MCP tools for this instance. Off by default. Disabling it hides its interface but does not stop existing jobs or delete data.',
-    example: 'Enable Factory to create and monitor epics, then turn it off to hide it from navigation.',
-    keywords: 'beta features experimental opt in automation epics',
-  },
   'source-control-token': {
     group: 'connections', title: 'Source-control access token',
     description: 'Verify and save a per-host forge token on the hub. Saved tokens override CLI and environment credentials and are never returned to the browser.',

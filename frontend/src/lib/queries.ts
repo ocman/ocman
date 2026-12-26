@@ -10,7 +10,6 @@
  * state, sidebar layout, and other non-GET concerns.
  */
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
-export * from './factoryQueries';
 import { api } from './api';
 import { queryClient as appQueryClient } from './queryClient';
 import { useActivityScope } from './activityScopes';
@@ -19,8 +18,6 @@ import { queryEventRefresh } from './queryEventRefresh';
 import { pollInterval } from './resilientPolling';
 import { readSessionInventory } from './applySessionSnapshot';
 import { snapshotPollingDelay } from './snapshotJSON';
-import { useBetaFeatures } from './betaFeatures';
-import { withoutFactoryInbox } from './betaInbox';
 import type {
   Session,
   Project,
@@ -52,7 +49,6 @@ import {
 export { INBOX_TIMEOUT_MS };
 
 export function useInbox(background = false) {
-  const factory = useBetaFeatures((s) => s.factory);
   const { dismissed } = useInboxOptimisticState();
   return useQuery<InboxResponse>({
     queryKey: ['inbox'],
@@ -65,8 +61,7 @@ export function useInbox(background = false) {
     refetchInterval: pollInterval(10_000),
     refetchIntervalInBackground: background,
     select: (data) => {
-      const visible = factory ? data : withoutFactoryInbox(data);
-      return filterDismissedInbox(visible, dismissed);
+      return filterDismissedInbox(data, dismissed);
     },
   });
 }

@@ -29,7 +29,7 @@ func TestFileConfigFalseSpellingsDisableSecuritySettings(t *testing.T) {
 func TestFileConfigIgnoresRetiredSettings(t *testing.T) {
 	db := openTestStateDB(t)
 	path := filepath.Join(t.TempDir(), "config.yaml")
-	if err := os.WriteFile(path, []byte("version: 1\nsettings:\n  worktree.inherit_permissions: false\n  judge_model: p/m\n"), 0600); err != nil {
+	if err := os.WriteFile(path, []byte("version: 1\nsettings:\n  worktree.inherit_permissions: false\n  beta.factory: true\n  judge_model: p/m\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.EnableFileConfig(t.Context(), path); err != nil {

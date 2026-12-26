@@ -3,8 +3,6 @@ import { create } from 'zustand';
 import { api, type InboxItem, type InboxResponse } from './api';
 import { withDeadline } from './coalescedRefresh';
 import { eventRefresh } from './eventRefresh';
-import { useBetaFeatures } from './betaFeatures';
-import { withoutFactoryInbox } from './betaInbox';
 
 /** Bounds one inbox request so a stalled fetch cannot freeze later refreshes. */
 export const INBOX_TIMEOUT_MS = 20_000;
@@ -27,7 +25,6 @@ const settleRefresh = (client: QueryClient, failed: boolean) => useArchivedInbox
  * whole, and nothing refetches every loaded page: see archivedInboxRefresh.
  */
 export function useArchivedInbox(enabled: boolean) {
-  const factory = useBetaFeatures((s) => s.factory);
   return useInfiniteQuery<InboxResponse, Error, ArchivePages, string[], string | undefined>({
     queryKey: archivedKey,
     queryFn: ({ pageParam, signal }) => withDeadline(INBOX_TIMEOUT_MS, (deadline) => api.archivedInbox(pageParam, deadline), signal),
@@ -37,7 +34,6 @@ export function useArchivedInbox(enabled: boolean) {
     staleTime: Infinity,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
-    select: factory ? undefined : (data) => ({ ...data, pages: data.pages.map(withoutFactoryInbox) }),
   });
 }
 

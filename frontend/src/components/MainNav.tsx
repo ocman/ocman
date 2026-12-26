@@ -13,7 +13,6 @@ import { featureNavigation } from '../features';
 import { NAV_ITEMS } from './mainNavItems';
 import { PhoneNavigation } from './PhoneNavigation';
 import { OneOffSessionAction } from './OneOffSessionAction';
-import { useBetaFeatures } from '../lib/betaFeatures';
 import './MainNav.css';
 
 const SubscriptionUsageContent = lazyComponent(() => import('../pages/SubscriptionUsage').then((m) => m.SubscriptionUsageContent), 'Loading usage…', 'subscription-usage-popover');
@@ -27,7 +26,6 @@ export function MainNav({
   onMobileClose?: () => void;
 }) {
   const location = useLocation();
-  const beta = useBetaFeatures();
   const collapsed = useUiStore((state) => state.mainNavCollapsed);
   const toggleCollapsed = useUiStore((state) => state.toggleMainNav);
   const inbox = useInbox();
@@ -81,7 +79,7 @@ export function MainNav({
           <span className="main-nav-brand">ocman</span>
         </button>
         <nav id="main-navigation" aria-label="Main navigation">
-          {NAV_ITEMS.filter((item) => !item.beta || beta[item.beta]).map((item) => navLink(item))}
+          {NAV_ITEMS.map((item) => navLink(item))}
           {featureNavigation.map((Navigation, index) => <Navigation key={index} onNavigate={onMobileClose} />)}
           <NavLink
             to="/inbox"

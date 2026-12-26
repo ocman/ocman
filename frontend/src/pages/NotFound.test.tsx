@@ -1,10 +1,9 @@
 // @vitest-environment jsdom
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { NotFound } from './NotFound';
 import { suggestDestination } from '../lib/suggestDestination';
-import { useBetaFeatures } from '../lib/betaFeatures';
 
 const destinations = [
   { to: '/sessions', label: 'Sessions' },
@@ -28,7 +27,6 @@ describe('suggestDestination', () => {
 });
 
 describe('NotFound', () => {
-  beforeEach(() => useBetaFeatures.setState({ factory: false }));
 
   function renderAt(path: string) {
     render(<MemoryRouter initialEntries={[path]}><NotFound /></MemoryRouter>);
@@ -40,7 +38,7 @@ describe('NotFound', () => {
     expect(screen.getByRole('link', { name: 'Go to Home' })).toHaveAttribute('href', '/');
   });
 
-  it('lists other pages without hidden beta features when nothing matches', () => {
+  it('lists other pages when nothing matches', () => {
     renderAt('/does-not-exist');
     expect(screen.queryByRole('link', { name: /^Open / })).not.toBeInTheDocument();
     const others = screen.getByRole('navigation', { name: 'Other pages' });

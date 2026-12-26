@@ -79,8 +79,7 @@ export async function installAnalyticsDemo(page: Page) {
   await page.route('/api/activity*', route => route.fulfill({ json: activity }));
   await page.route('/api/analytics/overview', route => route.fulfill({ json: {
     inventoryScope: 'local', totalSessions: 48, subagentSessions: 12, totalProjects: 3, totalRoutines: 4,
-    routineRunsByStatus: { done: 28 }, factoryEpicsByStatus: {}, factoryIssuesByStatus: {},
-    factoryAttemptsByPhase: {}, factoryAttemptsByTerminalOutcome: {},
+    routineRunsByStatus: { done: 28 },
   } }));
   await page.route('/api/analytics/database-sizes*', route => route.fulfill({ json: Array.from({ length: 14 }, (_, index) => [
     { database: 'ocman', label: 'ocman', sampledAt: Date.UTC(2026, 9, index + 7), sizeBytes: (8 + index * 0.3) * 1024 * 1024 },
