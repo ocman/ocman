@@ -44,6 +44,10 @@ type Deps struct {
 	ReplacementStopping   func(context.Context, string) (*ocruntime.Instance, error)
 	CancelReplacementStop func(context.Context, string) error
 	SetMachineServer      func(string)
+	// SetMachineServerStopped reports whether this host confirmed that its
+	// OpenCode server stopped. A cleared SetMachineServer proves nothing: a
+	// surviving server is not routed until it is validated.
+	SetMachineServerStopped func(bool)
 	// OpenCodeService reads OpenCode v2's registered background service;
 	// nil never uses one (ocman on another database, tests).
 	OpenCodeService         func() (ocv2.Service, error)
@@ -66,7 +70,10 @@ type Deps struct {
 	StateDir                string
 	WorktreeActivity        func(context.Context, string) (context.Context, func(), error)
 	AdmitWorktreeCleanup    func(context.Context, hostsvc.CleanupWorktreeRequest) (context.Context, func(), error)
-	WorktreeLease           func(context.Context) (context.Context, func())
+	// AdmitWorktreeRollback fences a failed launch's checkout and refuses when
+	// a session uses it. Nil means nothing else can.
+	AdmitWorktreeRollback func(context.Context, string) (context.Context, func(), error)
+	WorktreeLease         func(context.Context) (context.Context, func())
 
 	ConnectionStore          *platformconnections.Store
 	ConnectionLifecycle      hostsvc.ConnectionLifecycle

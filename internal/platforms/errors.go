@@ -59,9 +59,9 @@ func (e *BusyError) Unwrap() error        { return e.Cause }
 // can offer to launch the missing process (see launchOpencodeInTmux).
 var ErrPlatformUnreachable = errors.New("platforms: no running instance for this location")
 
-// ErrNotRunning is the definite form of ErrPlatformUnreachable: discovery
-// succeeded and no process serves the session, so nothing in it can be running
-// or waiting. A process that exists but fails to answer is only unreachable.
+// ErrNotRunning is the definite form of ErrPlatformUnreachable: the owner of the
+// process confirmed that it stopped, so nothing in the session can be running or
+// waiting. A process that is missing or fails to answer is only unreachable.
 var ErrNotRunning = fmt.Errorf("%w (nothing is running)", ErrPlatformUnreachable)
 
 // ErrPlatformUnauthenticated is returned when a live platform process

@@ -171,6 +171,19 @@ describe('AI approval footnotes', () => {
     );
   }
 
+  it.each(['ai', 'user', 'plugin'] as const)('keeps %s as the approver', (approvedBy) => {
+    const messages: Message[] = [
+      makeMessage('a1', { role: 'assistant' }, 100),
+      { id: 'ocman-notice-p1', sessionId: 's', timeCreated: 400, data: { role: 'notice' } },
+    ];
+    const parts = [
+      toolPart('a1', 't1', 'pnpm test', 150),
+      makePart('ocman-notice-p1', { ...approval, approvedBy, metadata: { command: 'pnpm test' }, askedAt: 300, approvedAt: 400, reply: 'once' }, 'n1-part', 400),
+    ];
+    const [call] = asContentArray(createConvertMessages()(messages, parts)[0].content).filter((item) => item.type === 'tool-call');
+    expect(call.artifact?.ocmanApprovals).toEqual([expect.objectContaining({ approvedBy })]);
+  });
+
   it('gives concurrent identical commands one approval each', () => {
     const messages: Message[] = [
       makeMessage('a1', { role: 'assistant' }, 100),

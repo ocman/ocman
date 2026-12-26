@@ -48,7 +48,11 @@ func (m *Mapper) permissionReplied(r *Result, p obj) {
 	case outcome != convevents.ResolvedOnce && outcome != convevents.ResolvedAlways && outcome != convevents.ResolvedReject:
 		outcome = convevents.ResolvedDismissed
 	}
-	m.emit(r, convevents.PromptResolved{PromptID: id, Kind: convevents.PromptPermission, Outcome: outcome, By: convevents.ByUser})
+	by := convevents.ByUser
+	if actor := p.str("by"); actor == convevents.ByPlugin || actor == convevents.ByExternal {
+		by = actor // set by the owner, see autoapprove.AttributeReplies
+	}
+	m.emit(r, convevents.PromptResolved{PromptID: id, Kind: convevents.PromptPermission, Outcome: outcome, By: by})
 }
 
 func (m *Mapper) questionAsked(r *Result, p obj) {

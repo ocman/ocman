@@ -51,9 +51,13 @@ type autoApproveStatus struct {
 	// aiResponseInFlight distinguishes a safe verdict from an automatic
 	// reply (the AI's or a plugin's) currently being sent. An observed reply during this window is held
 	// until the adapter call says whether it was ours.
-	aiResponseInFlight   bool
-	aiResponseSucceeded  bool
-	expectedAIReply      string
+	aiResponseInFlight  bool
+	aiResponseSucceeded bool
+	expectedAIReply     string
+	// pluginReply marks that automatic reply as a plugin's; heldReplies are
+	// stream events waiting for its outcome.
+	pluginReply          bool
+	heldReplies          []heldReply
 	pendingObservedReply string
 	pendingObservedAt    int64
 	userCaptureStarted   bool
@@ -116,7 +120,7 @@ func (s *Service) pruneAutoApproveLocked(keep string) {
 	for len(s.autoApprove) > maxAutoApproveVerdicts {
 		removed := false
 		for key, status := range s.autoApprove {
-			if key != keep && status.cancel == nil {
+			if key != keep && status.cancel == nil && !status.aiResponseInFlight {
 				delete(s.autoApprove, key)
 				removed = true
 				break

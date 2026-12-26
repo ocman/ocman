@@ -184,6 +184,7 @@ func (h *Host) launchAndTrack(ctx context.Context, repoRoot string) (*hostsvc.En
 		return nil, err
 	}
 	log.WithFields(log.Fields{"repoRoot": repoRoot, "port": port}).Info("host: launching project opencode")
+	h.publishMachineStopped(false)
 	inst, err := h.runtime.Launch(ctx, ocruntime.LaunchSpec{
 		RepoRoot: repoRoot, Host: "127.0.0.1", Port: port,
 	})
@@ -205,6 +206,8 @@ func (h *Host) launchAndTrack(ctx context.Context, repoRoot string) (*hostsvc.En
 		log.WithError(probeErr).WithField("repoRoot", repoRoot).Error("host: launched opencode never became healthy; stopping it")
 		if err := h.runtime.Stop(context.WithoutCancel(ctx), inst); err != nil {
 			log.WithError(err).WithField("repoRoot", repoRoot).Warn("host: stopping unhealthy managed opencode")
+		} else {
+			h.publishMachineStopped(true)
 		}
 		h.clearInstance(repoRoot)
 		if h.store != nil {
@@ -336,6 +339,7 @@ func (h *Host) StopProjectOpencode(ctx context.Context, req hostsvc.EnsureProjec
 			if err := h.runtime.Stop(ctx, inst); err != nil {
 				return nil, err
 			}
+			h.publishMachineStopped(true)
 		}
 		h.clearInstance(repoRoot)
 		h.publishMachineServer("")

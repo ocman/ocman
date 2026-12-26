@@ -280,8 +280,8 @@ func New(database *db.DB, stateDB *state.DB, addr string, registry *platforms.Re
 		PermissionReplied: func(sessionID, permissionID string) {
 			s.aaSvc().Cancel(sessionID, permissionID)
 		},
-		PluginPermissionReply: func(req platforms.RespondPermissionRequest) func(context.Context, error) {
-			return s.aaSvc().BeginPluginReply(req.SessionID, req.PermissionID, req.Reply)
+		PluginPermissionReply: func(ctx context.Context, platform platforms.ID, req platforms.RespondPermissionRequest) func(context.Context, error) {
+			return s.aaSvc().BeginPluginReply(ctx, platform, req)
 		},
 		PermissionReplySucceeded: func(ctx context.Context, platform platforms.ID, req platforms.RespondPermissionRequest) {
 			if !req.ByPlugin {

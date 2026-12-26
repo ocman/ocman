@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/ocman/ocman/internal/git"
 	"github.com/ocman/ocman/internal/hostsvc"
@@ -26,14 +27,25 @@ func (h *Host) CleanupWorktree(ctx context.Context, req hostsvc.CleanupWorktreeR
 		return err
 	}
 	defer release()
+	if err := h.checkWorktreeTerminals(ctx, req.Path); err != nil {
+		return err
+	}
+	if err := git.CheckCleanupWorktree(ctx, req.Project, req.Path, req.Branch, req.Head); err != nil {
+		return err
+	}
+	return git.RemoveWorktree(ctx, req.Project, req.Path, false)
+}
+
+// checkWorktreeTerminals checks both managed terminals and all tmux sessions on
+// the owner. Any inspection error keeps the checkout, including an unavailable
+// tmux server.
+func (h *Host) checkWorktreeTerminals(ctx context.Context, worktree string) error {
 	if h.deps.CheckWorktreeTerminals != nil {
-		if err := h.deps.CheckWorktreeTerminals(ctx, req.Path); err != nil {
+		if err := h.deps.CheckWorktreeTerminals(ctx, worktree); err != nil {
 			return err
 		}
 	}
-	// Check both managed terminals and all tmux sessions on the owner. Any
-	// inspection error keeps the checkout, including an unavailable tmux server.
-	windows, err := h.TermWindows(ctx, req.Path)
+	windows, err := h.TermWindows(ctx, worktree)
 	if err != nil {
 		return err
 	}
@@ -46,14 +58,47 @@ func (h *Host) CleanupWorktree(ctx context.Context, req hostsvc.CleanupWorktreeR
 	}
 	for _, session := range sessions {
 		path := filepath.Clean(session.Path)
-		if path == req.Path || strings.HasPrefix(path, req.Path+string(filepath.Separator)) {
+		if path == worktree || strings.HasPrefix(path, worktree+string(filepath.Separator)) {
 			return fmt.Errorf("worktree has a tmux session")
 		}
 	}
-	if err := git.CheckCleanupWorktree(ctx, req.Project, req.Path, req.Branch, req.Head); err != nil {
+	return nil
+}
+
+// rollbackTimeout bounds how long a failed launch waits for other sessions'
+// admitted work before it leaves its checkout in place.
+const rollbackTimeout = 10 * time.Second
+
+// rollbackWorktree removes the checkout a failed launch created, and the branch
+// if deleteBranch is set. A checkout is visible to terminals and other sessions
+// before its launch settles, so one that is in use, has local changes or has
+// moved from head is kept.
+func (h *Host) rollbackWorktree(ctx context.Context, repoRoot string, created *git.CreateWorktreeResult, head string, deleteBranch bool) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), rollbackTimeout)
+	defer cancel()
+	if h.deps.AdmitWorktreeRollback != nil {
+		admitted, release, err := h.deps.AdmitWorktreeRollback(ctx, created.Path)
+		if err != nil {
+			return err
+		}
+		defer release()
+		ctx = admitted
+	}
+	if err := h.checkWorktreeTerminals(ctx, created.Path); err != nil {
 		return err
 	}
-	return git.RemoveWorktree(ctx, req.Project, req.Path, false)
+	if now, err := git.CheckoutHead(ctx, created.Path); err != nil {
+		return err
+	} else if head == "" || now != head {
+		return fmt.Errorf("worktree moved to another branch or commit")
+	}
+	if err := git.RemoveWorktree(ctx, repoRoot, created.Path, false); err != nil {
+		return err
+	}
+	if !deleteBranch {
+		return nil
+	}
+	return git.DeleteBranch(ctx, repoRoot, created.Branch)
 }
 
 func (h *Host) RestoreWorktree(ctx context.Context, checkpoint hostsvc.WorktreeCheckpoint) error {

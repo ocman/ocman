@@ -49,8 +49,10 @@ func (s *Server) proxyOwnerSessionEvents(ctx context.Context, sessionID string, 
 		s.autoapproveModule().EnsurePending(adapter, sessionID, entries)
 	}
 
+	attributed, done := s.aaSvc().AttributeReplies(rawWriter, syntheticWriter, flush)
+	defer done()
 	tee := &autoapprove.Tee{
-		W:     rawWriter,
+		W:     attributed,
 		Flush: flush,
 		OnPromptAsked: func(_ string, kind string, prompt platforms.LivePrompt) {
 			if kind == "permission" {

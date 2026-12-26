@@ -31,6 +31,7 @@ func (h *Host) markStopped(root string) {
 	h.generations[root]++
 	h.mu.Unlock()
 	h.publishMachineServer("")
+	h.publishMachineStopped(true)
 }
 
 // Called under the root's singleflight before discovery, probing or launching.

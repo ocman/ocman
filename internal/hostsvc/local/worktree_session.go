@@ -32,6 +32,7 @@ const provisionalPrefix = "session-"
 // never sits on the first message's critical path; nameWorktree renames the
 // branch and title afterwards while the worktree path stays put.
 func (h *Host) CreateWorktreeSession(ctx context.Context, req hostsvc.WorktreeSessionRequest) (*hostsvc.WorktreeSessionResult, error) {
+	outer := ctx
 	ctx, release, activityErr := h.beginWorktreeActivity(ctx, req.ProjectDir)
 	if activityErr != nil {
 		return nil, activityErr
@@ -109,15 +110,19 @@ func (h *Host) CreateWorktreeSession(ctx context.Context, req hostsvc.WorktreeSe
 	if err != nil {
 		return nil, err
 	}
+	head := ""
+	if !res.Reused {
+		head, _ = git.CheckoutHead(ctx, res.Path) // unknown keeps the checkout
+	}
 	rollback := func() {
 		// Remove only what this attempt created: never a reused checkout, and
 		// the branch only if it did not exist before.
 		if res.Reused {
 			return
 		}
-		_ = git.RemoveWorktree(context.WithoutCancel(ctx), repoRoot, res.Path, true)
-		if req.NewBranch && !res.BranchExisted {
-			_ = git.DeleteBranch(context.WithoutCancel(ctx), repoRoot, req.Branch)
+		release() // the rollback needs the exclusive side of this lease
+		if err := h.rollbackWorktree(outer, repoRoot, res, head, req.NewBranch && !res.BranchExisted); err != nil {
+			log.WithContext(ctx).WithError(err).WithField("path", res.Path).Warn("worktree: keeping the checkout of a failed launch")
 		}
 	}
 	if ensured.err != nil {

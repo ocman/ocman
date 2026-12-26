@@ -12,8 +12,21 @@ import (
 
 // portRecorder captures Deps.SetMachineServer publications.
 type portRecorder struct {
-	mu    sync.Mutex
-	ports []string
+	mu      sync.Mutex
+	ports   []string
+	stopped bool
+}
+
+func (p *portRecorder) setStopped(stopped bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.stopped = stopped
+}
+
+func (p *portRecorder) isStopped() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.stopped
 }
 
 func (p *portRecorder) set(port string) {
@@ -39,7 +52,7 @@ func v2Host(t *testing.T) (*Host, *fakeRuntime, *fakeStore, *portRecorder, strin
 	rt := &fakeRuntime{endpoint: "http://127.0.0.1:7777"}
 	store := newFakeStore()
 	rec := &portRecorder{}
-	h := New(Deps{Runtime: rt, ManagedStore: store, SetMachineServer: rec.set})
+	h := New(Deps{Runtime: rt, ManagedStore: store, SetMachineServer: rec.set, SetMachineServerStopped: rec.setStopped})
 	return h, rt, store, rec, filepath.Join(home, ".local", "share", "ocman", "opencode-v2")
 }
 
@@ -83,6 +96,15 @@ func TestV2RestartAndStopMachineServer(t *testing.T) {
 	}
 	if got := rec.last(); got != "" {
 		t.Errorf("SetMachineServer after stop = %q; want \"\"", got)
+	}
+	if !rec.isStopped() {
+		t.Error("a confirmed stop was not reported")
+	}
+	if _, err := h.EnsureProjectOpencode(ctx, hostsvc.EnsureProjectOpencodeRequest{ProjectDir: repo}); err != nil {
+		t.Fatal(err)
+	}
+	if rec.isStopped() {
+		t.Error("a launched server is still reported as stopped")
 	}
 }
 

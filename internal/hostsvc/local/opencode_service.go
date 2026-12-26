@@ -110,6 +110,7 @@ func (h *Host) noteServiceAlongside(ctx context.Context, root string, inst *ocru
 
 // launchOrUseService prefers the background service over a launch.
 func (h *Host) launchOrUseService(ctx context.Context, root string) (*hostsvc.EnsureRuntimeResult, error) {
+	h.publishMachineStopped(false)
 	if res, handled, err := h.useService(ctx, root); handled {
 		return res, err
 	}

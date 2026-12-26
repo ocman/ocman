@@ -149,6 +149,10 @@ func (f connectionFactory) openCode(ctx context.Context, c platformconnections.C
 		if discovery != nil {
 			discovery.SetMachineServer(port)
 		}
+	}, SetMachineServerStopped: func(stopped bool) {
+		if discovery != nil {
+			discovery.SetMachineServerStopped(stopped)
+		}
 	}}
 	var host *local.Host
 	shared := c.LegacyKind == "opencode" && sharesServiceDB(cfg.DBPath)

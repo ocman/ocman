@@ -44,6 +44,10 @@ func (s *Server) beginWorktreePlatformDirectoryActivity(ctx context.Context, p p
 	return s.worktreeCleanupModule().BeginOwnerDirectory(ctx, owner, dir)
 }
 
+func (s *Server) admitWorktreeRollback(ctx context.Context, path string) (context.Context, func(), error) {
+	return s.worktreeCleanupModule().AdmitRollback(ctx, path)
+}
+
 func (s *Server) admitWorktreeCleanup(ctx context.Context, req hostsvc.CleanupWorktreeRequest) (context.Context, func(), error) {
 	return s.worktreeCleanupModule().AdmitCleanup(ctx, req)
 }

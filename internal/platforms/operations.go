@@ -125,6 +125,8 @@ type RespondPermissionRequest struct {
 	// ByPlugin attributes the reply to a plugin instead of the user. Only the
 	// host's plugin broker sets it; it is never read from or sent to a peer.
 	ByPlugin bool `json:"-"`
+	// Prompt is the pending prompt a plugin answers, for the approval audit.
+	Prompt LivePrompt `json:"-"`
 }
 
 // RespondQuestionRequest submits answers to a pending question prompt.

@@ -459,7 +459,8 @@ func TestListQuestionsDiscoversMissedChildDirectoryPrompt(t *testing.T) {
 	}
 }
 
-// Only a session that no process serves is definitely without prompts.
+// Only the owning host's confirmed stop proves that a session has no prompts. A
+// server that survived an ocman restart is not published until it is validated.
 func TestRefreshPermissionsTellsStoppedFromUnreachable(t *testing.T) {
 	const dir, sid = "/repo/inbox", "ses-inbox"
 	port := fakePort(t, func(w http.ResponseWriter, _ *http.Request) {
@@ -468,10 +469,21 @@ func TestRefreshPermissionsTellsStoppedFromUnreachable(t *testing.T) {
 	withTestPort(t, dir, port)
 	database := newTestDBWithSessions(t, []testSession{{id: sid, directory: dir}, {id: "gone", directory: "/elsewhere"}})
 	a := New(database, nil, nil, ocapi.Auth{})
+	ambiguous := func(when, id string) {
+		t.Helper()
+		if _, err := a.RefreshPermissions(t.Context(), id); !errors.Is(err, platforms.ErrPlatformUnreachable) || errors.Is(err, platforms.ErrNotRunning) {
+			t.Fatalf("%s: %v, want an ambiguous failure", when, err)
+		}
+	}
+	ambiguous("instance not answering", sid)
+	ambiguous("no published route", "gone")
+	a.rt.SetMachineServer("")
+	ambiguous("cleared route", "gone")
+	a.rt.rememberSessionPort("gone", port)
+	a.rt.SetMachineServerStopped(true)
 	if _, err := a.RefreshPermissions(t.Context(), "gone"); !errors.Is(err, platforms.ErrNotRunning) || !errors.Is(err, platforms.ErrPlatformUnreachable) {
 		t.Fatalf("stopped: %v, want ErrNotRunning", err)
 	}
-	if _, err := a.RefreshPermissions(t.Context(), sid); err == nil || errors.Is(err, platforms.ErrNotRunning) {
-		t.Fatalf("instance not answering: %v, want an ambiguous failure", err)
-	}
+	a.rt.SetMachineServer(port)
+	ambiguous("published again", sid)
 }

@@ -273,6 +273,16 @@ func DeleteBranch(ctx context.Context, repoRoot, branch string) error {
 	return nil
 }
 
+// CheckoutHead identifies what a checkout has checked out: its commit and branch
+// ("HEAD" when detached).
+func CheckoutHead(ctx context.Context, path string) (string, error) {
+	out, err := gitexec.Command(ctx, "-C", path, "rev-parse", "HEAD", "--abbrev-ref", "HEAD").Output()
+	if err != nil {
+		return "", fmt.Errorf("reading checkout head: %w", err)
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
 // RenameBranch runs `git branch -m old new`; git also updates the HEAD of
 // the worktree that has old checked out, so its path stays valid.
 func RenameBranch(ctx context.Context, repoRoot, oldName, newName string) error {

@@ -111,6 +111,12 @@ func (h *Host) publishMachineServer(endpoint string) {
 	h.deps.SetMachineServer(port)
 }
 
+func (h *Host) publishMachineStopped(stopped bool) {
+	if h.deps.SetMachineServerStopped != nil {
+		h.deps.SetMachineServerStopped(stopped)
+	}
+}
+
 // machineSupervisorInterval bounds how long a crashed v2 server stays
 // down when nothing else asks for it.
 const machineSupervisorInterval = 30 * time.Second

@@ -8,12 +8,20 @@ import "os"
 
 // SetMachineServer publishes (or, with "", clears) the v2 machine server.
 func (d *Discovery) SetMachineServer(port string) {
+	if port != "" {
+		d.machineStopped.Store(false)
+	}
 	if prev, _ := d.machineServer.Load().(string); prev == port {
 		return
 	}
 	d.machineServer.Store(port)
 	d.resetPortCache()
 }
+
+// SetMachineServerStopped records whether the owning host confirmed that its
+// server stopped. A missing port alone can also mean a surviving server that is
+// not validated yet.
+func (d *Discovery) SetMachineServerStopped(stopped bool) { d.machineStopped.Store(stopped) }
 
 // MachineServerPort returns the v2 machine server's port, or "".
 func (d *Discovery) MachineServerPort() string {

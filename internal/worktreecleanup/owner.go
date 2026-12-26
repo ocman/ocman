@@ -28,6 +28,23 @@ func (m *Module) AdmitCleanup(ctx context.Context, req hostsvc.CleanupWorktreeRe
 	return ctx, release, nil
 }
 
+// AdmitRollback fences off new sessions and terminals while the host removes the
+// checkout of a failed launch, and refuses when any session already uses it.
+func (m *Module) AdmitRollback(ctx context.Context, path string) (context.Context, func(), error) {
+	if m.d.Store == nil {
+		return ctx, func() {}, nil
+	}
+	ctx, release, err := m.d.Store.TryWorktreeMaintenance(ctx)
+	if err != nil {
+		return ctx, nil, fmt.Errorf("waiting for other work to settle: %w", err)
+	}
+	if err := m.verifyRuntimeInventory(ctx, path, nil); err != nil {
+		release()
+		return ctx, nil, err
+	}
+	return ctx, release, nil
+}
+
 func (m *Module) verifyOwner(ctx context.Context, req hostsvc.CleanupWorktreeRequest) error {
 	directoryAt, err := m.directoryActivity(ctx, state.LocalRemoteID, req.Path)
 	if err != nil {

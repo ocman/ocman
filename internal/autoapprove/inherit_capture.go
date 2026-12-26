@@ -292,6 +292,7 @@ func (s *Service) beginAIResponse(sessionID, permissionID string, expectedReply 
 	}
 	status.aiResponseInFlight = true
 	status.aiResponseSucceeded = false
+	status.pluginReply = false
 	status.expectedAIReply = "once"
 	if len(expectedReply) > 0 {
 		status.expectedAIReply = expectedReply[0]

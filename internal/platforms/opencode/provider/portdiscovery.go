@@ -52,6 +52,9 @@ type Discovery struct {
 	// machineServer is the port of the OpenCode server that serves every
 	// directory on this machine ("" until one is published).
 	machineServer atomic.Value // string
+	// machineStopped is set by the host that owns the server, see
+	// SetMachineServerStopped.
+	machineStopped atomic.Bool
 }
 
 // NewDiscovery returns an empty discovery with no inventory source.

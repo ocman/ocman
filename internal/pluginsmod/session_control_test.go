@@ -153,7 +153,7 @@ func TestSessionControlFollowsTheActiveExecution(t *testing.T) {
 	if sessions.platform != "other" || len(sessions.aborted) != 1 || sessions.aborted[0].SessionID != "ses-b" {
 		t.Fatalf("abort went to %s %+v", sessions.platform, sessions.aborted)
 	}
-	if want := (platforms.RespondPermissionRequest{SessionID: "ses-b", PermissionID: "per", Reply: "reject", ByPlugin: true}); len(sessions.replies) != 1 || sessions.replies[0] != want {
+	if want := (platforms.RespondPermissionRequest{SessionID: "ses-b", PermissionID: "per", Reply: "reject", ByPlugin: true, Prompt: permissionPrompt("per")}); len(sessions.replies) != 1 || !reflect.DeepEqual(sessions.replies[0], want) {
 		t.Fatalf("replies %+v", sessions.replies)
 	}
 	err := c.Respond(t.Context(), "plugin-a", "build-1", "elsewhere", "once")

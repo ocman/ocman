@@ -65,6 +65,7 @@ func (s *Server) newLocalHost() hostsvc.Host {
 		CancelReplacementStop: s.cancelOpencodeReplacementStop,
 		// OpenCode v2: one server per machine, published to discovery.
 		SetMachineServer:        s.setOpenCodeMachineServer,
+		SetMachineServerStopped: s.setOpenCodeMachineServerStopped,
 		ManagedStore:            managedStoreOrNil(s.stateDB),
 		OpenCodeAuth:            func() ocapi.Auth { return s.openCodeAuth },
 		OpenCodeReloaded:        opencode.InvalidateCatalogsForPort,
@@ -81,19 +82,20 @@ func (s *Server) newLocalHost() hostsvc.Host {
 			}
 			return s.sessions.Create(ctx, id, req)
 		},
-		TmuxSessions:         s.hostTmuxSessions,
-		Projects:             s.hostProjects,
-		ProjectUpstreams:     s.hostProjectUpstreams,
-		FetchPRHead:          s.hostFetchPRHead,
-		Caps:                 s.hostCaps,
-		TermWindows:          term.Windows,
-		TermCreateWindow:     term.CreateWindow,
-		TermKillWindow:       term.KillWindow,
-		TermAttach:           term.AttachLocalPTY,
-		WorktreeActivity:     s.beginWorktreeDirectoryActivity,
-		AdmitWorktreeCleanup: s.admitWorktreeCleanup,
-		WorktreeLease:        s.stateDB.WorktreeActivity,
-		StateDir:             stateDirOrEmpty(s.stateDB),
+		TmuxSessions:          s.hostTmuxSessions,
+		Projects:              s.hostProjects,
+		ProjectUpstreams:      s.hostProjectUpstreams,
+		FetchPRHead:           s.hostFetchPRHead,
+		Caps:                  s.hostCaps,
+		TermWindows:           term.Windows,
+		TermCreateWindow:      term.CreateWindow,
+		TermKillWindow:        term.KillWindow,
+		TermAttach:            term.AttachLocalPTY,
+		WorktreeActivity:      s.beginWorktreeDirectoryActivity,
+		AdmitWorktreeCleanup:  s.admitWorktreeCleanup,
+		AdmitWorktreeRollback: s.admitWorktreeRollback,
+		WorktreeLease:         s.stateDB.WorktreeActivity,
+		StateDir:              stateDirOrEmpty(s.stateDB),
 	})
 	return host
 }
@@ -116,6 +118,12 @@ func (s *Server) openCodeDiscovery() *opencode.Discovery {
 func (s *Server) setOpenCodeMachineServer(port string) {
 	if d := s.openCodeDiscovery(); d != nil {
 		d.SetMachineServer(port)
+	}
+}
+
+func (s *Server) setOpenCodeMachineServerStopped(stopped bool) {
+	if d := s.openCodeDiscovery(); d != nil {
+		d.SetMachineServerStopped(stopped)
 	}
 }
 

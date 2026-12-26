@@ -2706,11 +2706,14 @@ sequenceDiagram
   `session_worktree.go` goes through the local host's `CreateWorktreeSession`, so
   checkout paths, reuse and rollback stay with the host. The host creates one
   session per checkout path at a time, and a failed creation removes only the
-  checkout and branch it added. `session_control.go`
+  checkout and branch it added. It keeps a checkout that a session or terminal
+  already uses, or that has local changes. `session_control.go`
   serves `status`, `abort` and `respond`; it resolves a run through the plugin's
   own receipt, then acts on the conversation's active execution. These calls have
   their own worker lane. A plugin's answer to a prompt is recorded as the
-  plugin's, never as a user decision or an automatic approval. See [ADR 0013](https://github.com/ocman/ocman/blob/main/docs/adr/0013-let-plugins-manage-their-own-project-sessions.md).
+  plugin's, never as a user decision or an automatic approval. The owner holds
+  the agent's reply event until that answer settles, so conversation streams,
+  including a hub's, name the right actor. See [ADR 0013](https://github.com/ocman/ocman/blob/main/docs/adr/0013-let-plugins-manage-their-own-project-sessions.md).
 - Session 1.6 `associatedProjectId` resolves through that same owner-local catalog
   under `session.associate`, independently of the private execution directory.
   `pluginsmod/session_projects.go` owns the append-only schema migration and

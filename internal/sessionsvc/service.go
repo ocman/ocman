@@ -40,7 +40,7 @@ type Hooks struct {
 	// PluginPermissionReply fires just before a plugin's reply is forwarded.
 	// The returned function takes the outcome. Between the two, an observed
 	// reply event can be the plugin's own and must not be credited to the user.
-	PluginPermissionReply func(platforms.RespondPermissionRequest) func(context.Context, error)
+	PluginPermissionReply func(context.Context, platforms.ID, platforms.RespondPermissionRequest) func(context.Context, error)
 	// PermissionReplySucceeded fires only after the adapter accepted the
 	// complete reply. Its bounded detached context preserves audit capture
 	// when the initiating request is canceled immediately after success.
@@ -386,7 +386,7 @@ func (s *Service) RespondPermission(ctx context.Context, platformID string, req 
 	}
 	settle := func(context.Context, error) {}
 	if req.ByPlugin && s.hooks.PluginPermissionReply != nil {
-		settle = s.hooks.PluginPermissionReply(req)
+		settle = s.hooks.PluginPermissionReply(ctx, p.ID(), req)
 	}
 	err = p.RespondPermission(ctx, req)
 	hookCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)

@@ -116,7 +116,7 @@ func (c sessionControl) Respond(ctx context.Context, pluginID, run, permissionID
 	// A subagent's prompt belongs to the subagent's session.
 	asker := cmp.Or(prompts[i].StringField("sessionID"), b.Session)
 	err = c.m.deps.Sessions.RespondPermission(ctx, b.Platform, platforms.RespondPermissionRequest{
-		SessionID: asker, PermissionID: permissionID, Reply: reply, ByPlugin: true,
+		SessionID: asker, PermissionID: permissionID, Reply: reply, ByPlugin: true, Prompt: prompts[i],
 	})
 	if platforms.IsMissing(err) {
 		// Answered or aborted since the check above.
