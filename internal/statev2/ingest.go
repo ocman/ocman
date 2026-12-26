@@ -47,7 +47,7 @@ func (d *DB) Commit(ctx context.Context, batch Batch) (CommitResult, error) {
 	}
 	batch.Messages = expireRawMessages(batch.Messages, rawHistoryCutoff(time.Now()))
 	if batch.Complete {
-		if err := markSnapshotContent(ctx, tx, s.Key); err != nil {
+		if err := markSnapshotContent(ctx, tx, batch); err != nil {
 			return CommitResult{}, err
 		}
 	}
@@ -97,10 +97,32 @@ func refreshCommittedAnalytics(ctx context.Context, tx *sql.Tx, batch Batch) err
 	return refreshAnalyticsSummary(ctx, tx, batch.Session.Key, changedAnalyticsMessages(changed))
 }
 
-func markSnapshotContent(ctx context.Context, tx *sql.Tx, key Key) error {
-	for _, table := range []string{"message", "part"} {
-		if _, err := tx.ExecContext(ctx, "UPDATE "+table+" SET source_deleted=1 WHERE instance_id=? AND session_id=?",
-			key.InstanceID, key.SessionID); err != nil {
+// markSnapshotContent marks retained rows the snapshot no longer lists. Rows it
+// does list are left to applyContent: marking them too would rewrite the whole
+// session, including every search document, on each snapshot.
+func markSnapshotContent(ctx context.Context, tx *sql.Tx, batch Batch) error {
+	messages := make([]string, len(batch.Messages))
+	for i, m := range batch.Messages {
+		messages[i] = m.ID
+	}
+	parts := make([][2]string, len(batch.Parts))
+	for i, p := range batch.Parts {
+		parts[i] = [2]string{p.MessageID, p.ID}
+	}
+	for _, mark := range []struct {
+		stmt string
+		ids  any
+	}{
+		{`UPDATE message SET source_deleted=1 WHERE instance_id=? AND session_id=? AND source_deleted=0
+			AND id NOT IN (SELECT value FROM json_each(?))`, messages},
+		{`UPDATE part SET source_deleted=1 WHERE instance_id=? AND session_id=? AND source_deleted=0
+			AND (message_id,id) NOT IN (SELECT json_extract(value,'$[0]'),json_extract(value,'$[1]') FROM json_each(?))`, parts},
+	} {
+		ids, err := json.Marshal(mark.ids)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, mark.stmt, batch.Session.InstanceID, batch.Session.SessionID, string(ids)); err != nil {
 			return err
 		}
 	}
@@ -162,33 +184,64 @@ func validCheckpoint(c CheckpointUpdate) bool {
 	return c.Stream != "" && c.Cursor != "" && c.Cursor != c.ExpectedCursor
 }
 
+// Both upserts skip rows that already hold the supplied values, so repeating
+// known content writes nothing and fires no search trigger. Every updated
+// column must also appear in the comparison.
+const upsertMessage = `INSERT INTO message(instance_id,session_id,id,position,role,model,created_at,completed_at,source_deleted,extensions,
+	provider,cost,tokens_input,tokens_output,tokens_reasoning,tokens_cache_read,tokens_cache_write,finish,has_error,error_name,agent,conversation_visible)
+	VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(instance_id,session_id,id) DO UPDATE SET
+	position=excluded.position,role=excluded.role,model=excluded.model,created_at=excluded.created_at,
+	completed_at=excluded.completed_at,source_deleted=excluded.source_deleted,extensions=excluded.extensions,
+	provider=excluded.provider,cost=excluded.cost,tokens_input=excluded.tokens_input,tokens_output=excluded.tokens_output,
+	tokens_reasoning=excluded.tokens_reasoning,tokens_cache_read=excluded.tokens_cache_read,
+	tokens_cache_write=excluded.tokens_cache_write,finish=excluded.finish,has_error=excluded.has_error,error_name=excluded.error_name,agent=excluded.agent,conversation_visible=excluded.conversation_visible
+	WHERE (message.position,message.role,message.model,message.created_at,message.completed_at,message.source_deleted,message.extensions,
+		message.provider,message.cost,message.tokens_input,message.tokens_output,message.tokens_reasoning,message.tokens_cache_read,
+		message.tokens_cache_write,message.finish,message.has_error,message.error_name,message.agent,message.conversation_visible) IS NOT
+		(excluded.position,excluded.role,excluded.model,excluded.created_at,excluded.completed_at,excluded.source_deleted,excluded.extensions,
+		excluded.provider,excluded.cost,excluded.tokens_input,excluded.tokens_output,excluded.tokens_reasoning,excluded.tokens_cache_read,
+		excluded.tokens_cache_write,excluded.finish,excluded.has_error,excluded.error_name,excluded.agent,excluded.conversation_visible)`
+
+// partOutputExpired keeps an archived tool payload when the source still sends
+// the full output. That difference alone is therefore not a change.
+const partOutputExpired = `(part.kind='tool' AND excluded.kind='tool' AND json_extract(part.extensions,'$.state.metadata.ocmanOutputExpired') IS 1)`
+
+const upsertPart = `INSERT INTO part(instance_id,session_id,message_id,id,position,kind,text,source_deleted,extensions,created_at,text_present)
+	VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(instance_id,session_id,message_id,id) DO UPDATE SET
+	position=excluded.position,kind=excluded.kind,text=excluded.text,source_deleted=excluded.source_deleted,
+	extensions=CASE WHEN ` + partOutputExpired + ` THEN part.extensions ELSE excluded.extensions END,
+	created_at=excluded.created_at,text_present=excluded.text_present
+	WHERE (part.position,part.kind,part.text,part.source_deleted,part.created_at,part.text_present) IS NOT
+		(excluded.position,excluded.kind,excluded.text,excluded.source_deleted,excluded.created_at,excluded.text_present)
+		OR (part.extensions IS NOT excluded.extensions AND NOT ` + partOutputExpired + `)`
+
 func applyContent(ctx context.Context, tx *sql.Tx, batch Batch) error {
 	s := batch.Session
-	for _, m := range batch.Messages {
-		_, err := tx.ExecContext(ctx, `INSERT INTO message(instance_id,session_id,id,position,role,model,created_at,completed_at,source_deleted,extensions,
-			provider,cost,tokens_input,tokens_output,tokens_reasoning,tokens_cache_read,tokens_cache_write,finish,has_error,error_name,agent,conversation_visible)
-			VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(instance_id,session_id,id) DO UPDATE SET
-			position=excluded.position,role=excluded.role,model=excluded.model,created_at=excluded.created_at,
-			completed_at=excluded.completed_at,source_deleted=excluded.source_deleted,extensions=excluded.extensions,
-			provider=excluded.provider,cost=excluded.cost,tokens_input=excluded.tokens_input,tokens_output=excluded.tokens_output,
-			tokens_reasoning=excluded.tokens_reasoning,tokens_cache_read=excluded.tokens_cache_read,
-			tokens_cache_write=excluded.tokens_cache_write,finish=excluded.finish,has_error=excluded.has_error,error_name=excluded.error_name,agent=excluded.agent,conversation_visible=excluded.conversation_visible`,
-			s.InstanceID, s.SessionID, m.ID, m.Position, m.Role, m.Model, m.CreatedAt, m.CompletedAt, m.SourceDeleted, jsonValue(m.Extensions),
-			m.Provider, m.Cost, m.TokensInput, m.TokensOutput, m.TokensReasoning, m.TokensCacheRead, m.TokensCacheWrite, m.Finish, m.HasError, m.ErrorName, m.Agent, m.ConversationVisible)
+	if len(batch.Messages) > 0 {
+		stmt, err := tx.PrepareContext(ctx, upsertMessage)
 		if err != nil {
 			return err
 		}
+		defer stmt.Close()
+		for _, m := range batch.Messages {
+			if _, err := stmt.ExecContext(ctx,
+				s.InstanceID, s.SessionID, m.ID, m.Position, m.Role, m.Model, m.CreatedAt, m.CompletedAt, m.SourceDeleted, jsonValue(m.Extensions),
+				m.Provider, m.Cost, m.TokensInput, m.TokensOutput, m.TokensReasoning, m.TokensCacheRead, m.TokensCacheWrite, m.Finish, m.HasError, m.ErrorName, m.Agent, m.ConversationVisible); err != nil {
+				return err
+			}
+		}
 	}
-	for _, p := range batch.Parts {
-		_, err := tx.ExecContext(ctx, `INSERT INTO part(instance_id,session_id,message_id,id,position,kind,text,source_deleted,extensions,created_at,text_present)
-			VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(instance_id,session_id,message_id,id) DO UPDATE SET
-			position=excluded.position,kind=excluded.kind,text=excluded.text,
-			source_deleted=excluded.source_deleted,extensions=CASE WHEN part.kind='tool' AND excluded.kind='tool'
-				AND json_extract(part.extensions,'$.state.metadata.ocmanOutputExpired')=1 THEN part.extensions
-				ELSE excluded.extensions END,created_at=excluded.created_at,text_present=excluded.text_present`,
-			s.InstanceID, s.SessionID, p.MessageID, p.ID, p.Position, p.Kind, p.Text, p.SourceDeleted, jsonValue(p.Extensions), p.CreatedAt, p.TextPresent)
+	if len(batch.Parts) > 0 {
+		stmt, err := tx.PrepareContext(ctx, upsertPart)
 		if err != nil {
 			return err
+		}
+		defer stmt.Close()
+		for _, p := range batch.Parts {
+			if _, err := stmt.ExecContext(ctx,
+				s.InstanceID, s.SessionID, p.MessageID, p.ID, p.Position, p.Kind, p.Text, p.SourceDeleted, jsonValue(p.Extensions), p.CreatedAt, p.TextPresent); err != nil {
+				return err
+			}
 		}
 	}
 	return nil

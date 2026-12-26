@@ -91,7 +91,8 @@ project and analytics projections.
 supplied message/part are full replacements of that record's fields. Omitted
 records remain untouched by default. `Batch.Complete` marks omitted messages and
 parts source-deleted while retaining their content, for authoritative full
-snapshots only. It atomically commits:
+snapshots only. A record that already holds the supplied values is not rewritten.
+It atomically commits:
 
 - Session, message and part changes.
 - The new session revision.
