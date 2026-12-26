@@ -53,17 +53,22 @@ func scanIndex(path, projects string, saved *indexCursor) (*entry, *indexCursor,
 	e.Mtime, e.Size = st.ModTime().UnixNano(), st.Size()
 	if e.ID != e.RootID {
 		var meta struct {
-			ToolUseID string `json:"toolUseId"`
+			ToolUseID   string `json:"toolUseId"`
+			Description string `json:"description"`
+			Phase       string `json:"workflowPhase"`
 		}
 		if data, err := os.ReadFile(strings.TrimSuffix(path, ".jsonl") + ".meta.json"); err == nil {
 			_ = json.Unmarshal(data, &meta)
 		}
 		e.ParentToolUseID = meta.ToolUseID
+		if e.RunID = workflowRunID(path, projects); e.RunID != "" {
+			e.Label, e.Phase = meta.Description, meta.Phase
+		}
 	}
 	prefix := s
 	conv := &Converter{SessionID: e.ID}
 	var handbackID string
-	var handedBack bool
+	var handedBack, handbackStructured bool
 	tools := map[string][]string{}
 	usages := map[string]usage{}
 	duplicateReplay := false
@@ -139,7 +144,7 @@ func scanIndex(path, projects string, saved *indexCursor) (*entry, *indexCursor,
 		if l.Type == "user" && handbackID != "" {
 			for _, b := range l.blocks() {
 				if b.Type == "tool_result" && b.ToolUseID == handbackID {
-					handedBack = successfulHandback(b)
+					handedBack = !b.IsError && (handbackStructured || successfulHandback(b))
 				}
 			}
 		}
@@ -161,14 +166,19 @@ func scanIndex(path, projects string, saved *indexCursor) (*entry, *indexCursor,
 				e.tasks = append(e.tasks, b.ID)
 			}
 			if e.ID != e.RootID && b.Name == "SubagentHandback" {
-				handbackID, handedBack = b.ID, false
+				handbackID, handedBack, handbackStructured = b.ID, false, false
+			}
+			// A workflow agent with a result schema returns it here instead.
+			if e.RunID != "" && b.Name == "StructuredOutput" {
+				handbackID, handedBack, handbackStructured = b.ID, false, true
 			}
 		}
 	}
 	conv.Finish()
 	toolTimes(conv.Parts, tools)
 	e.usage = analyticsRows(conv.Messages, tools)
-	e.Title = or(s.Custom, or(s.AI, or(s.Summary, s.Prompt)))
+	// Every workflow agent's prompt opens with the same harness text.
+	e.Title = or(e.Label, or(s.Custom, or(s.AI, or(s.Summary, s.Prompt))))
 	if e.Updated == 0 {
 		e.Updated = st.ModTime().UnixMilli()
 	}

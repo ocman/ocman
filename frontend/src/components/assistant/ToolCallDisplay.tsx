@@ -31,6 +31,8 @@ import { ApprovalLock } from './ApprovalLock';
 import { toolApprovals } from './toolApprovals';
 import { ToolApprovalHeader } from './ToolApprovalHeader';
 import { TaskToolCard } from './TaskToolCard';
+import { WorkflowAgents } from './WorkflowAgents';
+import { parseWorkflowAgents } from '../../lib/workflowAgents';
 import { FactoryMarkerCard } from '../FactoryMarkerCard';
 import { PluginToolConfirmationCard } from '../PluginToolConfirmation';
 import { pluginToolConfirmationFromOutput } from '../../lib/pluginAgentTools';
@@ -53,11 +55,13 @@ const A2UIToolResult = lazyComponent(() => import('./A2UIResult').then(m => m.A2
  */
 export const ToolCallDisplay: FC<ToolCallMessagePartProps> = (props) => {
   const approvals = toolApprovals(props.artifact);
+  const workflowAgents = parseWorkflowAgents((props.artifact as { workflowAgents?: unknown } | undefined)?.workflowAgents);
   return (
     <div className="oc-tool-source" data-perf="tool-call" data-tool-call-id={props.toolCallId}>
       {props.toolName === 'ocman:auto-approved'
         ? approvals.length > 0 && <ApprovalLock approvals={approvals} />
         : <ToolCallBody {...props} approvals={approvals} />}
+      {workflowAgents.length > 0 && <WorkflowAgents agents={workflowAgents} />}
       {isA2UIToolResult(props.toolName, props.argsText) && <A2UIToolResult toolName={props.toolName} argsText={props.argsText} result={props.result} />}
     </div>
   );

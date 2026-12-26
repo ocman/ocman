@@ -76,6 +76,42 @@ func setTaskSession(state map[string]any, id string) bool {
 	return true
 }
 
+// workflowAgents returns the agents listed on a workflow tool part. Each names
+// its native session in sessionId.
+func workflowAgents(part map[string]any) []map[string]any {
+	if tool, _ := part["tool"].(string); part["type"] != "tool" || tool != "workflow" {
+		return nil
+	}
+	listed, _ := nested(nested(part, "state"), "metadata")["workflowAgents"].([]any)
+	var agents []map[string]any
+	for _, entry := range listed {
+		if agent, ok := entry.(map[string]any); ok {
+			agents = append(agents, agent)
+		}
+	}
+	return agents
+}
+
+// projectWorkflowAgents adds each bound agent's Ocman ID to a workflow part.
+func (a *Adapter) projectWorkflowAgents(ctx context.Context, source sessioncatalog.Source, agents []map[string]any) error {
+	natives := make([]string, 0, len(agents))
+	for _, agent := range agents {
+		native, _ := agent["sessionId"].(string)
+		natives = append(natives, native)
+	}
+	resolved, err := a.resolveTaskChildren(ctx, source, natives)
+	if err != nil {
+		return err
+	}
+	for i, agent := range agents {
+		delete(agent, TaskSessionField)
+		if id := resolved[natives[i]]; id != "" {
+			agent[TaskSessionField] = id
+		}
+	}
+	return nil
+}
+
 // resolveTaskChildren maps child references to Ocman IDs within one physical
 // source. A reference is a native ID or, when the model resumes a child it
 // saw through ocman, an Ocman ID; both must name a ready, unpurged session of
@@ -137,6 +173,17 @@ func (a *Adapter) projectTaskParts(ctx context.Context, source sessioncatalog.So
 		if json.Unmarshal(parts[i].Data, &data) != nil {
 			continue
 		}
+		if agents := workflowAgents(data); len(agents) > 0 {
+			if err := a.projectWorkflowAgents(ctx, source, agents); err != nil {
+				return err
+			}
+			raw, err := json.Marshal(data)
+			if err != nil {
+				return err
+			}
+			parts[i].Data = raw
+			continue
+		}
 		state, native := taskState(data)
 		if state == nil {
 			continue
@@ -176,6 +223,12 @@ func (a *Adapter) projectTaskEvent(ctx context.Context, raw []byte) ([]byte, err
 			part = found
 			break
 		}
+	}
+	if agents := workflowAgents(part); len(agents) > 0 {
+		if err := a.projectWorkflowAgents(ctx, a.catalogSource(), agents); err != nil {
+			return nil, err
+		}
+		return json.Marshal(root)
 	}
 	state, native := taskState(part)
 	if state == nil {

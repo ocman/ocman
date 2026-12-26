@@ -74,6 +74,12 @@ enabled through initialization. Ocman keeps Claude Code's native system prompt
 and user/project settings, corresponding to the SDK's Claude Code preset rather
 than its empty system-prompt default.
 
+Agents started by Claude's Workflow tool are child sessions too. They appear
+below the workflow call in the conversation, grouped by phase, with a link and
+live status for each agent, and in the Lineage pane under their workflow label.
+Live status needs a session ocman runs; in a terminal session an agent that is
+still working reads as interrupted until it finishes.
+
 A result ends one turn, but background tasks can owe another turn. Ocman reads
 Claude's session-state events and delegated-task lifecycle before publishing idle.
 Older CLIs that emit no session-state events use the task ledger and result frame.

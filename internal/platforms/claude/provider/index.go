@@ -18,7 +18,7 @@ import (
 )
 
 // schemaVersion bumps wipe the index; it is disposable and has no migrations.
-const schemaVersion = 6
+const schemaVersion = 7
 
 const schema = `
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -30,7 +30,8 @@ CREATE TABLE session (
 	time_created INTEGER NOT NULL, time_updated INTEGER NOT NULL,
 	input_tokens INTEGER NOT NULL, output_tokens INTEGER NOT NULL,
 	latest_id TEXT NOT NULL, latest_role TEXT NOT NULL, latest_created INTEGER NOT NULL,
-	message_count INTEGER NOT NULL);
+	message_count INTEGER NOT NULL,
+	run_id TEXT NOT NULL DEFAULT '', label TEXT NOT NULL DEFAULT '', phase TEXT NOT NULL DEFAULT '');
 CREATE INDEX session_root ON session(root_id);
 CREATE TABLE message (session_id TEXT NOT NULL, idx INTEGER NOT NULL, offset INTEGER NOT NULL,
 	PRIMARY KEY (session_id, idx)) WITHOUT ROWID;
@@ -43,7 +44,11 @@ CREATE INDEX usage_indexed ON usage(indexed);`
 
 const entryColumns = `path, id, root_id, parent_id, parent_tool_use_id, mtime, size, end_offset,
 	title, directory, model, inferred, time_created, time_updated, input_tokens, output_tokens,
-	latest_id, latest_role, latest_created, message_count`
+	latest_id, latest_role, latest_created, message_count, run_id, label, phase`
+
+// entrySelect adds what an entry derives from its children's rows.
+const entrySelect = entryColumns + `, (SELECT COUNT(*) FROM session c
+	WHERE c.parent_id = session.id AND c.run_id != '' AND c.label != '')`
 
 // Index is the disposable transcript index (claude-index.db). Rows are keyed
 // by transcript path and invalidated by (mtime, size).
@@ -197,10 +202,10 @@ func (x *Index) index(ctx context.Context, path string) error {
 			return err
 		}
 	}
-	_, err = tx.ExecContext(ctx, `INSERT OR REPLACE INTO session (`+entryColumns+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+	_, err = tx.ExecContext(ctx, `INSERT OR REPLACE INTO session (`+entryColumns+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		e.Path, e.ID, e.RootID, e.ParentID, e.ParentToolUseID, e.Mtime, e.Size, e.End,
 		e.Title, e.Directory, e.Model, e.Inferred, e.Created, e.Updated, e.Input, e.Output,
-		e.LatestID, e.LatestRole, e.LatestCreated, e.Messages)
+		e.LatestID, e.LatestRole, e.LatestCreated, e.Messages, e.RunID, e.Label, e.Phase)
 	if err != nil {
 		return err
 	}
@@ -297,13 +302,13 @@ func scanEntry(scan func(...any) error) (*entry, error) {
 	e := &entry{}
 	err := scan(&e.Path, &e.ID, &e.RootID, &e.ParentID, &e.ParentToolUseID, &e.Mtime, &e.Size, &e.End,
 		&e.Title, &e.Directory, &e.Model, &e.Inferred, &e.Created, &e.Updated, &e.Input, &e.Output,
-		&e.LatestID, &e.LatestRole, &e.LatestCreated, &e.Messages)
+		&e.LatestID, &e.LatestRole, &e.LatestCreated, &e.Messages, &e.RunID, &e.Label, &e.Phase, &e.WorkflowAgents)
 	return e, err
 }
 
 // get returns nil, nil for an unknown session.
 func (x *Index) get(ctx context.Context, id string) (*entry, error) {
-	e, err := scanEntry(x.db.QueryRowContext(ctx, `SELECT `+entryColumns+` FROM session WHERE id = ?`, id).Scan)
+	e, err := scanEntry(x.db.QueryRowContext(ctx, `SELECT `+entrySelect+` FROM session WHERE id = ?`, id).Scan)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -311,7 +316,7 @@ func (x *Index) get(ctx context.Context, id string) (*entry, error) {
 }
 
 func (x *Index) query(ctx context.Context, where string, args ...any) ([]*entry, error) {
-	rows, err := x.db.QueryContext(ctx, `SELECT `+entryColumns+` FROM session WHERE `+where, args...)
+	rows, err := x.db.QueryContext(ctx, `SELECT `+entrySelect+` FROM session WHERE `+where, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -344,7 +349,8 @@ func (x *Index) offsets(ctx context.Context, id string) ([]int64, error) {
 	return out, rows.Err()
 }
 
-// children maps Task/Agent tool_use ids to the subagent sessions they spawned.
+// children maps Task/Agent tool_use ids to the subagent sessions they spawned,
+// and workflow run ids to their agents.
 func (x *Index) children(ctx context.Context, parent string) (map[string]string, error) {
 	rows, err := x.db.QueryContext(ctx, `SELECT parent_tool_use_id, id FROM session WHERE parent_id = ? AND parent_tool_use_id != ''`, parent)
 	if err != nil {
@@ -359,7 +365,11 @@ func (x *Index) children(ctx context.Context, parent string) (map[string]string,
 		}
 		out[tool] = id
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	return out, x.addWorkflowRuns(ctx, parent, out)
 }
 
 // convert reads only bytes [start, end) of a transcript.

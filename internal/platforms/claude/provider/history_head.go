@@ -36,13 +36,12 @@ func (h *HistoryReader) Head(ctx context.Context, id string) (*db.Session, strin
 	if err != nil {
 		return nil, "", "", err
 	}
-	version := transcriptVersion(info.ModTime().UnixNano(), info.Size())
-	if version != historyVersion(e) {
+	if info.ModTime().UnixNano() != e.Mtime || info.Size() != e.Size {
 		return nil, "", "", db.ErrHistoryChanged
 	}
 	row := e.session(time.Time{})
 	if h.live != nil {
 		h.live.overlay(&row)
 	}
-	return &row, version, e.Model, nil
+	return &row, historyVersion(e), e.Model, nil
 }

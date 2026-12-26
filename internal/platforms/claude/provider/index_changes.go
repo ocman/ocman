@@ -91,5 +91,7 @@ func isTranscript(path, projects string) bool {
 		return false
 	}
 	id, root := identify(path, projects)
-	return !strings.HasPrefix(filepath.Base(path), "agent-") || id != root
+	// Below a session directory only agent-*.jsonl files are transcripts:
+	// workflow runs also keep a journal.jsonl there.
+	return strings.HasPrefix(filepath.Base(path), "agent-") == (id != root)
 }

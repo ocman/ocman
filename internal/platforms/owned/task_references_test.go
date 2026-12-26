@@ -142,3 +142,47 @@ func mustBinding(t *testing.T, store *sessioncatalog.Store, a *Adapter, native s
 	}
 	return row.ID
 }
+
+func TestWorkflowPartsNameAgentsByOcmanID(t *testing.T) {
+	a, p, store := fixture(t)
+	p.rows = append(p.rows, db.Session{ID: "agent-a", ParentID: "native", Directory: "/repo"})
+	publish(t, a, p.rows...)
+	want := mustBinding(t, store, a, "agent-a")
+	const part = `{"id":"p","sessionID":"native","type":"tool","tool":"workflow","state":{"metadata":{"workflowAgents":[{"sessionId":"agent-a","label":"find:a"},{"sessionId":"agent-unbound","label":"find:b","ocmanSessionId":"ocm_stale"},"junk"]}}}`
+	check := func(source string, raw []byte) {
+		t.Helper()
+		var got struct {
+			State struct {
+				Metadata struct {
+					Agents []any `json:"workflowAgents"`
+				} `json:"metadata"`
+			} `json:"state"`
+		}
+		if err := json.Unmarshal(raw, &got); err != nil || len(got.State.Metadata.Agents) != 3 {
+			t.Fatalf("%s: %v %s", source, err, raw)
+		}
+		bound, _ := got.State.Metadata.Agents[0].(map[string]any)
+		unbound, _ := got.State.Metadata.Agents[1].(map[string]any)
+		if bound[TaskSessionField] != want || unbound[TaskSessionField] != nil {
+			t.Fatalf("%s: agents %s, want %s then none", source, raw, want)
+		}
+	}
+	parts := []db.Part{{ID: "p", Data: json.RawMessage(part)}}
+	if err := a.projectTaskParts(t.Context(), a.catalogSource(), parts); err != nil {
+		t.Fatal(err)
+	}
+	check("stored", parts[0].Data)
+	raw, err := a.projectTaskEvent(t.Context(), []byte(`{"type":"message.part.updated","properties":{"part":`+part+`}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var event struct {
+		Properties struct {
+			Part json.RawMessage `json:"part"`
+		} `json:"properties"`
+	}
+	if err := json.Unmarshal(raw, &event); err != nil {
+		t.Fatal(err)
+	}
+	check("live", event.Properties.Part)
+}

@@ -13,20 +13,21 @@ import (
 // line is one transcript (or stream-json) record. Unknown fields and types
 // are ignored, never rejected: new CLI releases add both.
 type line struct {
-	Type           string `json:"type"`
-	UUID           string `json:"uuid"`
-	Cwd            string `json:"cwd"`
-	Timestamp      string `json:"timestamp"`
-	IsMeta         bool   `json:"isMeta"`
-	CompactSummary bool   `json:"isCompactSummary"`
-	IsSynthetic    bool   `json:"isSynthetic"`
-	IsReplay       bool   `json:"isReplay"`
-	TurnCompanion  bool   `json:"turnCompanion"`
-	ParentUUID     string `json:"parentUuid"`
-	APIError       bool   `json:"isApiErrorMessage"`
-	AITitle        string `json:"aiTitle"`
-	CustomTitle    string `json:"customTitle"`
-	Summary        string `json:"summary"`
+	Type           string      `json:"type"`
+	UUID           string      `json:"uuid"`
+	Cwd            string      `json:"cwd"`
+	Timestamp      string      `json:"timestamp"`
+	IsMeta         bool        `json:"isMeta"`
+	CompactSummary bool        `json:"isCompactSummary"`
+	IsSynthetic    bool        `json:"isSynthetic"`
+	IsReplay       bool        `json:"isReplay"`
+	TurnCompanion  bool        `json:"turnCompanion"`
+	ParentUUID     string      `json:"parentUuid"`
+	APIError       bool        `json:"isApiErrorMessage"`
+	AITitle        string      `json:"aiTitle"`
+	CustomTitle    string      `json:"customTitle"`
+	Summary        string      `json:"summary"`
+	WorkflowRun    workflowRun `json:"toolUseResult"`
 	Message        struct {
 		ID         string          `json:"id"`
 		Model      string          `json:"model"`

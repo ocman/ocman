@@ -10,6 +10,7 @@ import (
 type subagentSession struct {
 	session   db.Session
 	root      string
+	workflow  string // the workflow task that runs it, if any
 	confirmed map[string]string
 }
 
@@ -35,25 +36,23 @@ func (l *live) subagentEvent(p *proc, raw []byte) {
 		if e.ToolUseID != "" && (e.TaskType == "local_agent" || e.TaskType == "") && p.children[e.ToolUseID] == nil {
 			l.startSubagent(p, child, e.ToolUseID, e.Description)
 		}
+		if e.ToolUseID != "" && e.TaskType == "local_workflow" {
+			l.workflowStarted(p, e.TaskID, e.ToolUseID)
+		}
 		return
 	}
+	l.workflowProgress(p, e.TaskID, raw)
 	status := e.Status
 	if e.Subtype == "task_updated" {
 		status = e.Patch.Status
 	} else if e.Subtype != "task_notification" {
 		return
 	}
-	var terminal db.SessionStatus
-	switch status {
-	case "completed":
-		terminal = db.StatusDone
-	case "failed":
-		terminal = db.StatusError
-	case "killed", "stopped":
-		terminal = db.StatusInterrupted
-	default:
+	terminal, ended := taskEnd(status)
+	if !ended {
 		return
 	}
+	l.workflowEnded(p, e.TaskID, terminal)
 	l.mu.Lock()
 	active := l.status[child].Status == db.StatusBusy
 	l.mu.Unlock()
@@ -73,15 +72,45 @@ func (l *live) subagentEvent(p *proc, raw []byte) {
 	l.finishSubagent(child, terminal)
 }
 
-func (l *live) startSubagent(p *proc, child, call, title string) {
-	parent := p.conv
+// taskEnd maps a task's status to the outcome of its session.
+func taskEnd(status string) (db.SessionStatus, bool) {
+	switch status {
+	case "completed", "done":
+		return db.StatusDone, true
+	case "failed":
+		return db.StatusError, true
+	case "killed", "stopped":
+		return db.StatusInterrupted, true
+	}
+	return "", false
+}
+
+// caller returns the conversation holding an open tool call: a subagent's, or
+// the root session's.
+func (p *proc) caller(call string) *Converter {
 	for _, c := range p.children {
 		if c.cur != nil && c.cur.tools[call] != nil {
-			parent = c
-			break
+			return c
 		}
 	}
-	s := db.Session{ID: child, ParentID: parent.SessionID, Directory: p.dir, Title: title, TimeCreated: now(), TimeUpdated: now(), Status: db.StatusBusy}
+	return p.conv
+}
+
+func (l *live) startSubagent(p *proc, child, call, title string) {
+	parent := p.caller(call)
+	if !l.openSubagent(p, child, parent.SessionID, title, "") {
+		return
+	}
+	p.children[call] = &Converter{SessionID: child}
+	if part := parent.Link(call, child); part != nil {
+		l.publish(parent.SessionID, nil, []map[string]any{part})
+	}
+}
+
+// openSubagent announces a running child session of parent. workflow is the
+// task that runs it, empty for a Task/Agent call.
+func (l *live) openSubagent(p *proc, child, parent, title, workflow string) bool {
+	s := db.Session{ID: child, ParentID: parent, Directory: p.dir, Title: title, TimeCreated: now(), TimeUpdated: now(), Status: db.StatusBusy}
 	props, _ := json.Marshal(map[string]any{"sessionID": child, "info": map[string]any{
 		"id": child, "parentID": s.ParentID, "directory": s.Directory, "title": title,
 		"time": map[string]any{"created": s.TimeCreated, "updated": s.TimeUpdated},
@@ -90,18 +119,15 @@ func (l *live) startSubagent(p *proc, child, call, title string) {
 	// the first child event. It is never written to root-session ownership.
 	if err := l.sup.Publish(providerprotocol.Event{Type: "session.created", Properties: props}, func() {
 		l.mu.Lock()
-		l.subagents[child] = subagentSession{session: s, root: p.id}
+		l.subagents[child] = subagentSession{session: s, root: p.id, workflow: workflow}
 		l.subs[p.id] = append(l.subs[p.id], child)
 		l.mu.Unlock()
 	}); err != nil {
 		l.publishFailed(p.id, err)
-		return
+		return false
 	}
-	p.children[call] = &Converter{SessionID: child}
 	l.emit(child, "", "session.status", map[string]any{"sessionID": child, "status": map[string]string{"type": "busy"}})
-	if part := parent.Link(call, child); part != nil {
-		l.publish(parent.SessionID, nil, []map[string]any{part})
-	}
+	return true
 }
 
 func (l *live) finishSubagent(child string, status db.SessionStatus) {

@@ -38,7 +38,9 @@ type proc struct {
 	conv     *Converter  // touched only by the reader goroutine
 	// children maps a spawning Task/Agent call id to its subagent's
 	// converter (reader goroutine only).
-	children       map[string]*Converter
+	children map[string]*Converter
+	// workflows maps a workflow task id to its launch (reader goroutine only).
+	workflows      map[string]workflowLaunch
 	dir            string // working directory
 	stderr         *tail
 	done           chan struct{} // closed once the child has been reaped

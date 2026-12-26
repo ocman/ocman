@@ -17,7 +17,8 @@ import (
 // part ids are prt_<message id>_<block ordinal>.
 type Converter struct {
 	SessionID string
-	// Children maps a Task/Agent tool_use id to its subagent session id.
+	// Children maps a Task/Agent tool_use id to its subagent session id, and a
+	// workflow run id to its agents (see addWorkflowRuns).
 	Children         map[string]string
 	Messages         []db.Message
 	Parts            []db.Part
@@ -138,6 +139,9 @@ func (c *Converter) add(l *line) {
 				c.cur.results[l.UUID] = b.ToolUseID
 			}
 			c.result(b, ts)
+			if state := c.cur.tools[b.ToolUseID]; state != nil {
+				c.linkWorkflow(state, l.WorkflowRun)
+			}
 		}
 		setCompleted(c.cur.info, ts)
 	}

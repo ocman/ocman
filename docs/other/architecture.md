@@ -1290,7 +1290,8 @@ flowchart TD
   keys; list projection, per-message byte offsets, subagent links), kept current
   by directory watches plus a 5 s mtime sweep. Detail pages read only their byte
   range through the single Claude to v1 converter; subagents are child sessions
-  linked from their Task/Agent part. Sessions ocman launches are driven by pooled
+  linked from their Task/Agent part, or listed on the Workflow part whose run
+  started them. Sessions ocman launches are driven by pooled
   `claude` children in the project supervisors (pipes, cap 20 across the
   machine, 10 min idle, `--resume` on the next send)
   started with `--permission-prompt-tool stdio`: each `can_use_tool` becomes a v1

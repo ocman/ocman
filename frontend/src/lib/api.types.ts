@@ -442,6 +442,8 @@ export interface PartData {
       ocmanOutputExpired?: boolean;
       /** Task tool parts: the subagent's Ocman session ID, once bound. */
       ocmanSessionId?: string;
+      /** Workflow tool parts: started agents; read with parseWorkflowAgents. */
+      workflowAgents?: unknown;
     };
     attachments?: FilePart[];
     /** Streamed tool arguments (OCE `tool.input` deltas) before `input` is parsed. */

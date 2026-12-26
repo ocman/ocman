@@ -12,16 +12,20 @@ import (
 // the Task/Agent calls it made (for subagent -> parent links).
 type entry struct {
 	Path, ID, RootID, ParentID, ParentToolUseID string
-	Mtime, Size, End                            int64 // End: bytes of complete lines
-	Title, Directory, Model, Inferred           string
-	Created, Updated, Input, Output             int64
-	LatestID, LatestRole                        string
-	LatestCreated                               int64
-	Messages                                    int
-	offsets                                     []int64
-	tasks                                       []string
-	usage                                       []db.AnalyticsMessage
-	readBytes                                   int64
+	// RunID, Label and Phase place a workflow agent; empty for other sessions.
+	RunID, Label, Phase string
+	// WorkflowAgents counts the labelled workflow agents this session launched.
+	WorkflowAgents                    int   `json:"-"`
+	Mtime, Size, End                  int64 // End: bytes of complete lines
+	Title, Directory, Model, Inferred string
+	Created, Updated, Input, Output   int64
+	LatestID, LatestRole              string
+	LatestCreated                     int64
+	Messages                          int
+	offsets                           []int64
+	tasks                             []string
+	usage                             []db.AnalyticsMessage
+	readBytes                         int64
 }
 
 // identify derives a transcript's session identity from its path:

@@ -5,6 +5,7 @@
 // else is a status-prefixed block with the raw output.
 
 import type { Part, PartData, FilePart, TaskSessionData } from './api';
+import { parseWorkflowAgents, type WorkflowAgent } from './workflowAgents';
 import { extractTaskId } from './taskId';
 import { parseAgentResult } from './taskNotification';
 import { parseSubagentEnvelope } from './subagentEnvelope';
@@ -19,7 +20,7 @@ export interface ToolCallItem {
   toolCallId: string;
   toolName: string;
   argsText: string;
-  artifact?: { ocmanApprovals: ToolApproval[]; projectDirectory?: string; explorationStatus?: string; questionTiming?: QuestionTiming };
+  artifact?: { ocmanApprovals: ToolApproval[]; projectDirectory?: string; explorationStatus?: string; questionTiming?: QuestionTiming; workflowAgents?: WorkflowAgent[] };
   result?: string;
 }
 
@@ -351,6 +352,8 @@ export function convertToolPart(
   }
 
   const toolCall = genericBlock(ctx, toolName, st, title, argsText, resultText, partIdx, toolCallId);
+  const workflowAgents = toolName === 'workflow' ? parseWorkflowAgents(st.metadata?.workflowAgents) : [];
+  if (workflowAgents.length > 0) toolCall.artifact = { ocmanApprovals: [], workflowAgents };
 
   return { toolCall, images };
 }

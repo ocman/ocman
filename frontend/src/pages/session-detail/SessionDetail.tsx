@@ -10,6 +10,7 @@
 // `useSession`; the page is mostly props plumbing from there to the
 // individual UI surfaces.
 
+import { ChildStatusContext } from '../../lib/workflowAgents';
 import { useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { flushSync } from 'react-dom';
@@ -358,6 +359,7 @@ export function SessionDetail({ id }: SessionDetailProps) {
     navigate,
   });
   const sessionTree = view.sessionTree;
+  const childStatuses = useMemo(() => new Map(sessionTree.map((child) => [child.id, child.status])), [sessionTree]);
   const loadNavigationSessions = async () => {
     if (!sidebarVisible || recentSessionsRef.current.length === 0) {
       await loadRecentSessions(abortControllerRef.current?.signal, true);
@@ -892,6 +894,7 @@ export function SessionDetail({ id }: SessionDetailProps) {
               >
                 <PreviewOwnerContext.Provider value={session.remoteId || 'local'}>
                 <PreviewSessionContext.Provider value={session.id}>
+                <ChildStatusContext.Provider value={childStatuses}>
                 <ExploreLinksContext.Provider value={Boolean(session.directory)}>
                 <SkillMentions key={`${session.platform}:${session.id}`} sessionId={session.id} platform={session.platform} commands={commands}>
                 <ConversationLaunchContext.Provider value={launchTimeline?.context ?? null}>
@@ -1071,6 +1074,7 @@ export function SessionDetail({ id }: SessionDetailProps) {
                 </ConversationLaunchContext.Provider>
                 </SkillMentions>
                 </ExploreLinksContext.Provider>
+                </ChildStatusContext.Provider>
                 </PreviewSessionContext.Provider>
                 </PreviewOwnerContext.Provider>
               </ErrorBoundary>

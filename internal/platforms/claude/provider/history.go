@@ -54,7 +54,15 @@ func (h *HistoryReader) Inventory(ctx context.Context) ([]db.HistoryEntry, error
 // and the invalidated resume cursors make ingestion re-read every session in full.
 const historyProjection = 3
 
-func historyVersion(e *entry) string { return transcriptVersion(e.Mtime, e.Size) }
+// historyVersion also moves when a workflow agent appears or gets its label:
+// both change converted history without touching the transcript.
+func historyVersion(e *entry) string {
+	version := transcriptVersion(e.Mtime, e.Size)
+	if e.WorkflowAgents > 0 || e.Label != "" {
+		version += fmt.Sprintf(":w%d", e.WorkflowAgents)
+	}
+	return version
+}
 
 func transcriptVersion(mtime, size int64) string {
 	return fmt.Sprintf("p%d:%d:%d", historyProjection, mtime, size)
