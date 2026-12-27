@@ -31,6 +31,8 @@ func TestPromptSuggestionFollowsTurnAndEndsWithTheNext(t *testing.T) {
 	id := h.create(t)
 	h.send(t, id, "hi")
 	waitFor(t, "suggestion", func() bool { return strings.Contains(h.snapshotBody(id), `"text":"write the tests"`) })
+	// The idle edge reaches the adapter on its own stream, maybe after the snapshot.
+	waitFor(t, "the turn's idle edge", func() bool { _, _, idles := h.events.get(id); return idles > 0 })
 	if _, _, idles := h.events.get(id); idles != 1 {
 		t.Fatalf("idle edges = %d, want the turn settled once", idles)
 	}
