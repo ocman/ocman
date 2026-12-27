@@ -234,6 +234,8 @@ func TestHandleSessionTasks_LogsUnexpectedReadError(t *testing.T) {
 			return nil, platforms.ErrUnsupported
 		case "offline":
 			return nil, platforms.ErrNotRunning
+		case "remote-offline":
+			return nil, platforms.ErrRemoteOffline
 		case "canceled":
 			return nil, context.Canceled
 		case "remote-canceled":
@@ -249,7 +251,7 @@ func TestHandleSessionTasks_LogsUnexpectedReadError(t *testing.T) {
 	t.Cleanup(func() { logger.ReplaceHooks(oldHooks) })
 	hook := logtest.NewGlobal()
 
-	r := httptest.NewRequest(http.MethodGet, "/api/session/root/tasks?platform=cnx_work&ids=failed,missing,unsupported,offline,canceled,remote-canceled,timed-out,readable", nil)
+	r := httptest.NewRequest(http.MethodGet, "/api/session/root/tasks?platform=cnx_work&ids=failed,missing,unsupported,offline,remote-offline,canceled,remote-canceled,timed-out,readable", nil)
 	w := httptest.NewRecorder()
 	s.handleSessionTasks(w, r)
 	var response struct{ Tasks map[string]json.RawMessage }

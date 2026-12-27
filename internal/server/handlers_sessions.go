@@ -410,7 +410,8 @@ func (s *Server) handleSessionTasks(w http.ResponseWriter, r *http.Request) {
 					out.historyErr = err
 					out.historyTask = item
 				case ctx.Err() != nil, errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded), status.Code(err) == codes.Canceled,
-					errors.Is(err, platforms.ErrNotFound), errors.Is(err, platforms.ErrUnsupported), errors.Is(err, platforms.ErrPlatformUnreachable):
+					errors.Is(err, platforms.ErrNotFound), errors.Is(err, platforms.ErrUnsupported),
+					errors.Is(err, platforms.ErrPlatformUnreachable), errors.Is(err, platforms.ErrRemoteOffline):
 				default:
 					log.WithError(err).WithFields(log.Fields{
 						"platform": s.sessionPlatformID(item.adapter), "platform_name": item.adapter.DisplayName(), "session_id": item.sessionID,
