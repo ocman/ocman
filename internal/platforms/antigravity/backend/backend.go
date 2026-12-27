@@ -42,6 +42,7 @@ type backend struct {
 	history interface {
 		HistorySnapshot(context.Context, string) (*db.HistorySnapshot, error)
 	}
+	timings  historyTimings
 	index    io.Closer // the history index's private summary copy
 	bindings string
 	mu       sync.Mutex // acquired after the supervisor publishing lock, never before
@@ -133,7 +134,7 @@ func open(ctx context.Context, opts Options) (*backend, *os.File, error) {
 		_ = lock.Close()
 		return nil, nil, fmt.Errorf("locking Antigravity supervisor bindings: %w", err)
 	}
-	b := &backend{ctx: ctx, opts: opts, history: index, index: index, bindings: bindings,
+	b := &backend{ctx: ctx, opts: opts, history: index, timings: defaultHistoryTimings, index: index, bindings: bindings,
 		sessions: map[string]*session{}}
 	b.prompts = &providersupervisor.PromptStore{
 		SupFunc:      func() *providersupervisor.Supervisor { return b.sup },

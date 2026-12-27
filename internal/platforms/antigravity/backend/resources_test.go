@@ -255,6 +255,20 @@ type closeRecorder struct{ closed atomic.Int32 }
 
 func (c *closeRecorder) Close() error { c.closed.Add(1); return nil }
 
+// The shared fixture shortens these waits; production must keep them.
+func TestOpenUsesProductionHistoryTimings(t *testing.T) {
+	b, lock, err := open(t.Context(), testOptions(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { b.stop(); _ = lock.Close() }()
+	want := historyTimings{baseline: 2 * time.Second, baselineRead: 600 * time.Millisecond, baselineRetry: 100 * time.Millisecond,
+		settle: time.Second, settleRetry: 80 * time.Millisecond}
+	if b.timings != want {
+		t.Fatalf("timings = %+v, want %+v", b.timings, want)
+	}
+}
+
 // Stopping removes the history index's private summary copy, but only once
 // no worker can still read through it.
 func TestStopClosesHistoryIndexAfterWorkersJoin(t *testing.T) {

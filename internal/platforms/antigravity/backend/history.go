@@ -14,12 +14,21 @@ import (
 	"github.com/ocman/ocman/internal/providerprotocol"
 )
 
+// historyTimings bounds how long a turn waits on native history.
+type historyTimings struct {
+	baseline      time.Duration // total wait for a readable transcript at admission
+	baselineRead  time.Duration // one transcript read at admission
+	baselineRetry time.Duration
+	settle        time.Duration // wait for native history when a turn settles
+	settleRetry   time.Duration
+}
+
+var defaultHistoryTimings = historyTimings{
+	baseline: 2 * time.Second, baselineRead: 600 * time.Millisecond, baselineRetry: 100 * time.Millisecond,
+	settle: time.Second, settleRetry: 80 * time.Millisecond,
+}
+
 const (
-	baselineTimeout     = 2 * time.Second        // total wait for a readable transcript at admission
-	baselineReadTimeout = 600 * time.Millisecond // one transcript read at admission
-	baselineRetryDelay  = 100 * time.Millisecond
-	settleTimeout       = time.Second // wait for native history when a turn settles
-	settleRetryDelay    = 80 * time.Millisecond
 	// retainTimeout bounds how long an unconfirmed turn holds acknowledgment.
 	// Past it, the turn is released if native history holds it, and its live
 	// messages are retracted otherwise.
@@ -57,10 +66,10 @@ func (b *backend) historyBaseline(ctx context.Context, s *session) baseline {
 	if s.fresh {
 		return baseline{known: true}
 	}
-	ctx, cancel := context.WithTimeout(ctx, baselineTimeout)
+	ctx, cancel := context.WithTimeout(ctx, b.timings.baseline)
 	defer cancel()
 	for {
-		read, stop := context.WithTimeout(ctx, baselineReadTimeout)
+		read, stop := context.WithTimeout(ctx, b.timings.baselineRead)
 		snapshot, err := b.history.HistorySnapshot(read, s.id)
 		stop()
 		switch {
@@ -71,7 +80,7 @@ func (b *backend) historyBaseline(ctx context.Context, s *session) baseline {
 		case s.fresh:
 			return baseline{known: true}
 		}
-		timer := time.NewTimer(baselineRetryDelay)
+		timer := time.NewTimer(b.timings.baselineRetry)
 		select {
 		case <-timer.C:
 		case <-ctx.Done():
@@ -91,7 +100,7 @@ func (b *backend) settledView(s *session, t *turn, reason acp.StopReason, unfini
 	}
 	var events []providerprotocol.Event
 	if pending[0].baseline.known {
-		ctx, cancel := context.WithTimeout(b.ctx, settleTimeout)
+		ctx, cancel := context.WithTimeout(b.ctx, b.timings.settle)
 		defer cancel()
 		for {
 			snapshot, err := b.history.HistorySnapshot(ctx, s.id)
@@ -104,7 +113,7 @@ func (b *backend) settledView(s *session, t *turn, reason acp.StopReason, unfini
 					return events, native
 				}
 			}
-			timer := time.NewTimer(settleRetryDelay)
+			timer := time.NewTimer(b.timings.settleRetry)
 			select {
 			case <-timer.C:
 				b.mu.Lock()
