@@ -18,7 +18,7 @@ export function InlinePreviewStatus({ preview: initial }: { preview: PreviewResu
     if (liveChecks && (status === 'open' || status === 'draft')) {
       return <ActivePRStatus key={JSON.stringify([owner, session, preview.url, preview.headSha])} preview={preview} owner={owner} />;
     }
-    return <PRStatusBadge inline status={status} approved={preview.prStatus?.approved} />;
+    return <PRStatusBadge inline status={status} verification={preview.stale ? 'status-unverified' : undefined} approved={preview.prStatus?.approved} />;
   }
   if ((preview.kind === 'issue' || preview.kind === 'ticket') && preview.status) {
     const status = preview.status.toLowerCase();
@@ -33,7 +33,7 @@ export function InlinePreviewStatus({ preview: initial }: { preview: PreviewResu
 function ActivePRStatus({ preview, owner }: { preview: PreviewResult; owner: string }) {
   const { ref, visible, unresolved, state, checks } = usePreviewCI(preview, owner, true);
   const { status, mergeable, approved } = usePreviewPRStatus(preview, owner, visible);
-  return <span ref={ref}><PRStatusBadge inline status={status} ci={state} checks={checks} checksPending={unresolved} mergeable={mergeable} approved={approved} /></span>;
+  return <span ref={ref}><PRStatusBadge inline status={status} verification={preview.stale ? 'status-unverified' : undefined} ci={state} checks={checks} checksPending={unresolved} mergeable={mergeable} approved={approved} /></span>;
 }
 
 function StatusIcon({ label, icon }: { label: string; icon: string }) {

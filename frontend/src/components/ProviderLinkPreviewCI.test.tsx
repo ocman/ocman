@@ -83,6 +83,34 @@ it.each(['Open', 'Draft'])('keeps the inline %s badge and card badge neutral unt
   expect(failed.map(badge => badge.dataset.prTone)).toEqual(['failure', 'failure']);
 });
 
+it.each([
+  ['Open', 'success'], ['Open', 'error'], ['Draft', 'success'], ['Draft', 'error'],
+])('keeps stale %s conversation badges and the card accent neutral after checks settle with %s', async (status, result) => {
+  const fetch = vi.fn();
+  if (result === 'error') fetch.mockRejectedValue(new Error('offline'));
+  else fetch.mockResolvedValue(response(done));
+  vi.stubGlobal('fetch', fetch);
+  const views = (stale: boolean) => {
+    const current = { ...preview, status, stale };
+    return <><InlinePreviewStatus preview={current} /><ProviderPreview providers={[]} preview={current} /></>;
+  };
+  const { rerender } = render(views(true));
+  const settled = await screen.findByLabelText(result === 'error' ? 'Failed to load checks' : 'All checks passed');
+  const badges = () => screen.getAllByRole('img', { name: new RegExp(`PR status: ${status}`) });
+  expect(badges().map(badge => badge.dataset.prTone)).toEqual(['unverified', 'unverified']);
+  for (const badge of badges()) expect(badge).toHaveAccessibleName(/Last known/);
+  expect(settled).toHaveAttribute('data-ci-state', 'unverified');
+
+  rerender(views(false));
+  expect(badges().map(badge => badge.dataset.prTone)).toEqual([status.toLowerCase(), status.toLowerCase()]);
+  expect(settled).toHaveAttribute('data-ci-state', result === 'error' ? 'unknown' : 'success');
+});
+
+it.each([['Open', 'unverified'], ['Merged', 'merged']])('marks a stale %s GitLab link as last known', (status, tone) => {
+  render(<InlinePreviewStatus preview={{ ...preview, provider: 'gitlab:code.example', status, stale: true }} />);
+  expect(screen.getByRole('img', { name: `PR status: ${status}, Last known` })).toHaveAttribute('data-pr-tone', tone);
+});
+
 it('does not settle rate-limited stale checks and retries errors', async () => {
   vi.useFakeTimers();
   const fetch = vi.fn().mockResolvedValueOnce(response(done, true)).mockRejectedValueOnce(new Error('offline')).mockResolvedValue(response(done));

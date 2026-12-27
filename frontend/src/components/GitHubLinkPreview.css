@@ -118,8 +118,8 @@
 .gh-preview--commit .gh-preview__icon { color: var(--gh-blue); }
 
 /* Open PR cards follow CI; the OPEN label still describes the PR lifecycle. */
-.gh-preview--open:has([data-ci-state="loading"]) { border-left-color: var(--text-dim); }
-.gh-preview--open:has([data-ci-state="loading"]) .gh-preview__icon { color: var(--text-dim); }
+.gh-preview--open:has([data-ci-state="unverified"]) { border-left-color: var(--text-dim); }
+.gh-preview--open:has([data-ci-state="unverified"]) .gh-preview__icon { color: var(--text-dim); }
 .gh-preview--open:has([data-ci-state="pending"]) { border-left-color: var(--yellow); }
 .gh-preview--open:has([data-ci-state="pending"]) .gh-preview__icon { color: var(--yellow); }
 .gh-preview--open:has([data-ci-state="failure"]) { border-left-color: var(--gh-red); }
