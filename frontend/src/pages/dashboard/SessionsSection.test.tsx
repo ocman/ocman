@@ -93,6 +93,7 @@ describe('SessionsSection auto-archive settings', () => {
 
     const input = await screen.findByRole('spinbutton', { name: 'Archive inactive sessions and projects after days' });
     fireEvent.change(input, { target: { value: '14' } });
+    fireEvent.blur(input);
     const toggle = screen.getByRole('checkbox', { name: 'Automatically archive inactive sessions and projects' });
     await waitFor(() => expect(toggle).toBeDisabled());
 
@@ -112,6 +113,7 @@ describe('SessionsSection model fallthrough thresholds', () => {
     expect(screen.getByRole('spinbutton', { name: 'Model fallthrough cooldown in minutes' })).toHaveValue(15);
 
     fireEvent.change(patience, { target: { value: '2' } });
+    fireEvent.blur(patience);
     await waitFor(() => expect(m.setModelFallthroughSettings).toHaveBeenCalledWith({ patienceMinutes: 2, fallbackMinutes: 15 }));
   });
 
@@ -122,6 +124,7 @@ describe('SessionsSection model fallthrough thresholds', () => {
 
     const cooldown = await screen.findByRole('spinbutton', { name: 'Model fallthrough cooldown in minutes' });
     fireEvent.change(cooldown, { target: { value: '30' } });
+    fireEvent.blur(cooldown);
     await waitFor(() => expect(m.setModelFallthroughSettings).toHaveBeenCalled());
     await waitFor(() => expect(cooldown).toHaveValue(15));
   });

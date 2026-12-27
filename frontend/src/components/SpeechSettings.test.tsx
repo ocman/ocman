@@ -34,6 +34,7 @@ it('loads delayed voices, persists preferences and previews the selected voice',
   fireEvent.click(screen.getByRole('checkbox', { name: 'Automatically read answers aloud' }));
   fireEvent.change(screen.getByRole('combobox'), { target: { value: 'voice' } });
   fireEvent.change(screen.getByRole('spinbutton'), { target: { value: '1.5' } });
+  fireEvent.blur(screen.getByRole('spinbutton'));
   expect(useUiStore.getState()).toMatchObject({ autoReadAnswers: true, speechVoiceURI: 'voice', speechRate: 1.5 });
   fireEvent.click(screen.getByRole('button', { name: 'Preview voice' }));
   expect(speak.mock.calls[0][0]).toMatchObject({ voice, rate: 1.5 });

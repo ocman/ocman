@@ -1,4 +1,4 @@
-import { type ComponentProps, type ReactNode } from 'react';
+import { useState, type ComponentProps, type ReactNode } from 'react';
 import { SaveStatus } from './SaveStatus';
 import styles from './SettingRow.module.css';
 import { TextField } from './Control';
@@ -116,8 +116,9 @@ export function SettingToggle({
 }
 
 /**
- * SettingNumber is a numeric input with a unit suffix that runs `onSave` and
- * shows save status. `parse` maps the raw input value to the saved value.
+ * SettingNumber is a numeric input with a unit suffix that saves on blur or
+ * Enter when the value changed, kept within min and max. An unfinished number
+ * is never saved. `parse` maps the raw input value to the saved value.
  */
 export function SettingNumber({
   value,
@@ -142,6 +143,17 @@ export function SettingNumber({
   ariaLabel?: string;
   disabled?: boolean;
 }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const commit = () => {
+    if (draft === null) return;
+    setDraft(null);
+    const typed = Number(draft);
+    if (draft.trim() === '' || !Number.isFinite(typed)) return;
+    const raw = Math.min(max ?? Infinity, Math.max(min ?? -Infinity, typed));
+    if (raw === value) return;
+    const next = parse ? parse(raw) : raw;
+    void save.track(() => withMinSpinner(() => onSave(next))).catch(() => {});
+  };
   return (
     <div className={styles.numberInput}>
       <TextField className={styles.number}
@@ -151,12 +163,10 @@ export function SettingNumber({
         step={step}
         aria-label={ariaLabel}
         disabled={disabled}
-        value={value}
-        onChange={(e) => {
-          const raw = Number(e.target.value) || 0;
-          const next = parse ? parse(raw) : raw;
-          void save.track(() => withMinSpinner(() => onSave(next))).catch(() => {});
-        }}
+        value={draft ?? value}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => { if (e.key === 'Enter') commit(); }}
       />
       <span className={styles.unit}>{unit}</span>
       <SaveStatus state={save.state} />

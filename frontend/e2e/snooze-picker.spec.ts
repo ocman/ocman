@@ -6,6 +6,7 @@ for (const width of [320, 390, 1280]) {
     await page.goto('/settings?tab=sessions');
     const minutes = page.getByRole('spinbutton', { name: 'Quick choice 1 minutes' });
     await minutes.fill('15');
+    await minutes.press('Enter');
     await expect(minutes).toHaveValue('15');
     await page.reload();
     await expect(page.getByRole('spinbutton', { name: 'Quick choice 1 minutes' })).toHaveValue('15');

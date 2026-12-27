@@ -14,7 +14,9 @@ beforeEach(() => {
 it('edits and persists duration and morning shortcuts, adds, removes and resets choices', async () => {
   const user = userEvent.setup();
   render(<SnoozeSettings />);
-  fireEvent.change(screen.getByRole('spinbutton', { name: 'Quick choice 1 minutes' }), { target: { value: '15' } });
+  const minutes = screen.getByRole('spinbutton', { name: 'Quick choice 1 minutes' });
+  fireEvent.change(minutes, { target: { value: '15' } });
+  fireEvent.blur(minutes);
   const time = screen.getByLabelText('Quick choice 4 time');
   fireEvent.change(time, { target: { value: '07:30' } });
   fireEvent.blur(time);
