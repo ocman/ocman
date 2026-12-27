@@ -84,7 +84,7 @@ describe('PullRequests', () => {
     expect(screen.getByTestId('location')).toHaveTextContent(/^\/pull-requests$/);
     await userEvent.selectOptions(screen.getByLabelText('Repository'), 'acme/api');
     await userEvent.selectOptions(screen.getByLabelText('Machine'), 'Box');
-    expect(screen.getByTestId('location')).toHaveTextContent('repo=acme%2Fapi&machine=Box');
+    expect(screen.getByTestId('location')).toHaveTextContent('repo=github.com%2Facme%2Fapi&machine=box');
     expect(screen.getAllByRole('link', { name: /^Change/ })).toHaveLength(1);
     await userEvent.selectOptions(screen.getByLabelText('Machine'), 'This machine');
     expect(screen.getByText('No matching pull requests')).toBeInTheDocument();
@@ -100,10 +100,28 @@ describe('PullRequests', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Refresh pull requests' }));
     expect(await screen.findByText('1 check failing')).toBeInTheDocument();
     expect(list).toHaveBeenLastCalledWith(undefined, true);
-    list.mockRejectedValue(new Error('offline'));
+    list.mockRejectedValueOnce(new Error('offline'));
     await userEvent.click(screen.getByRole('button', { name: 'Refresh pull requests' }));
     expect(await screen.findByText(/Could not refresh pull requests. offline/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Change 1' })).toBeInTheDocument();
+    list.mockClear();
+    await userEvent.click(screen.getByRole('button', { name: /retry|try again/i }));
+    await waitFor(() => expect(screen.queryByText(/Could not refresh/)).not.toBeInTheDocument());
+    expect(list).toHaveBeenCalledWith(undefined, true);
+  });
+
+  it('keeps same-name machines and repositories apart and survives a rename', async () => {
+    const forgejo = pr(2, { sessions: [session('b', { remoteId: 'box-2', remoteName: 'Box' })] });
+    forgejo.remote = { ...forgejo.remote, host: 'git.example.com', type: 'forgejo' };
+    list.mockResolvedValue(reply([pr(1, { sessions: [session('a', { remoteId: 'box-1', remoteName: 'Box' })] }), forgejo]));
+    show('/pull-requests?machine=box-2');
+    expect(await screen.findByRole('link', { name: 'Change 2' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Change 1' })).not.toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Box (box-1)' })).toBeInTheDocument();
+    await userEvent.selectOptions(screen.getByLabelText('Machine'), '');
+    await userEvent.selectOptions(screen.getByLabelText('Repository'), 'acme/viewer (git.example.com)');
+    expect(screen.getAllByRole('link', { name: /^Change/ })).toHaveLength(1);
+    expect(screen.getByRole('link', { name: 'Change 2' })).toBeInTheDocument();
   });
 
   it('explains an empty list, missing machines and a failed first load', async () => {

@@ -95,7 +95,7 @@ or select that count to list them. Search matches PR titles, numbers, branches
 and session names. Search, repository and machine filters are kept in the URL.
 
 The list opens from saved statuses and rereads outdated ones in the background
-while the page is open, most recently updated first and up to 40 PRs at a time.
+while the page is open, longest unread first and up to 40 PRs at a time.
 **Refresh** rereads them sooner. A warning names machines whose PRs may be
 missing because they are offline, still syncing or running an older version.
 

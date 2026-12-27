@@ -1,8 +1,10 @@
 package prworkflow
 
 import (
+	"cmp"
 	"context"
 	"net/http"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -86,17 +88,22 @@ func newOverviewState() *overviewState {
 func (m *Module) overview(w http.ResponseWriter, r *http.Request) {
 	links, err := m.readLinks(r.Context(), "")
 	if err != nil {
-		http.Error(w, "Could not load linked PRs", http.StatusInternalServerError)
+		httpx.ServerError(w, "loading linked PRs", err)
 		return
 	}
 	prs := map[string]*overviewPR{}
 	for _, l := range links {
+		// A closed PR may have been reopened since its link was saved.
+		if l.PR.Status == "closed" {
+			l.PR = m.latestObserved(r.Context(), l)
+		}
 		if l.PR.Status == "merged" || l.PR.Status == "closed" {
 			continue
 		}
 		l.Platform = m.currentPlatform(r.Context(), l)
 		title := ""
-		if m.d.SessionTitle != nil {
+		// A remote owner's titles come from its snapshot, never from a live read.
+		if owner, _ := platforms.SplitPlatformID(l.Platform); owner == "" && m.d.SessionTitle != nil {
 			title = m.d.SessionTitle(r.Context(), l.Platform, l.SessionID)
 		}
 		p := addOverviewLink(prs, l, title, "")
@@ -104,15 +111,12 @@ func (m *Module) overview(w http.ResponseWriter, r *http.Request) {
 	}
 	unavailable, err := m.addRemoteOverview(r.Context(), prs)
 	if err != nil {
-		http.Error(w, "Could not read the connected machines", http.StatusInternalServerError)
+		httpx.ServerError(w, "reading connected machines", err)
 		return
 	}
 	rows := make([]*overviewPR, 0, len(prs))
 	for key, p := range prs {
-		if entry, ok := m.cachedPRStatus(r.Context(), Link{Remote: p.Remote, Number: p.Number}); ok &&
-			(entry.pr.Status == "merged" || !entry.pr.UpdatedAt.Before(p.PR.UpdatedAt)) {
-			p.PR = entry.pr
-		}
+		p.PR = m.latestObserved(r.Context(), Link{Remote: p.Remote, Number: p.Number, PR: p.PR})
 		if p.PR.Status == "merged" || p.PR.Status == "closed" {
 			continue
 		}
@@ -131,6 +135,14 @@ func (m *Module) overview(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, map[string]any{"pullRequests": rows, "unavailableMachines": unavailable, "refreshing": refreshing})
 }
 
+// latestObserved returns the cached PR unless l's own copy is newer.
+func (m *Module) latestObserved(ctx context.Context, l Link) forge.PR {
+	if entry, ok := m.cachedPRStatus(ctx, l); ok && (entry.pr.Status == "merged" || !entry.pr.UpdatedAt.Before(l.PR.UpdatedAt)) {
+		return entry.pr
+	}
+	return l.PR
+}
+
 func addOverviewLink(prs map[string]*overviewPR, l Link, title, machine string) *overviewPR {
 	key := prStatusURL(l)
 	p := prs[key]
@@ -141,9 +153,12 @@ func addOverviewLink(prs map[string]*overviewPR, l Link, title, machine string) 
 	} else if l.PR.UpdatedAt.After(p.PR.UpdatedAt) {
 		p.PR = l.PR
 	}
-	for _, known := range p.Sessions {
+	for i := range p.Sessions {
+		known := &p.Sessions[i]
 		if known.Platform == l.Platform && known.SessionID == l.SessionID {
-			return p // a legacy hub row also present in its owner's snapshot
+			// A legacy hub row also present in its owner's snapshot.
+			known.Title, known.RemoteName = cmp.Or(known.Title, title), cmp.Or(known.RemoteName, machine)
+			return p
 		}
 	}
 	p.Sessions = append(p.Sessions, overviewSession{Platform: l.Platform, SessionID: l.SessionID, Title: title,
@@ -236,6 +251,20 @@ func (m *Module) overviewStatusDue(ctx context.Context, p *overviewPR, now time.
 	return !ok || now.Sub(time.UnixMilli(entry.next.Int64).Add(-sidebarMetadataTTL)) >= age
 }
 
+// lastTried is when the oldest of p's due reads was last attempted.
+func (s *overviewState) lastTried(p *overviewPR, status, checks bool) time.Time {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	entry := s.checks[p.key]
+	if entry.sha != p.PR.HeadSHA {
+		entry.at = time.Time{}
+	}
+	if !checks || (status && s.status[p.key].Before(entry.at)) {
+		return s.status[p.key]
+	}
+	return entry.at
+}
+
 // startOverviewRefresh reads outdated rows in the background, one run at a
 // time. It reports whether a run is active.
 func (m *Module) startOverviewRefresh(rows []*overviewPR, force bool) bool {
@@ -252,21 +281,32 @@ func (m *Module) startOverviewRefresh(rows []*overviewPR, force bool) bool {
 	s.mu.Unlock()
 	stop := func() { s.mu.Lock(); s.running = false; s.mu.Unlock() }
 
-	now, count := m.now(), 0
-	hosts := map[string][]*overviewPR{}
+	now := m.now()
+	type dueRow struct {
+		p     *overviewPR
+		tried time.Time // zero when never read
+	}
+	var due []dueRow
 	for _, p := range rows {
-		host := watchHost(Link{Remote: p.Remote})
-		if count == overviewRefreshBatch || m.pausedUntil(host).After(now) {
+		if m.pausedUntil(watchHost(Link{Remote: p.Remote})).After(now) {
 			continue
 		}
-		if m.overviewStatusDue(context.Background(), p, now, force) || s.checksDue(p, now, force) {
-			hosts[host] = append(hosts[host], p)
-			count++
+		status, checks := m.overviewStatusDue(context.Background(), p, now, force), s.checksDue(p, now, force)
+		if status || checks {
+			due = append(due, dueRow{p, s.lastTried(p, status, checks)})
 		}
 	}
-	if count == 0 {
+	if len(due) == 0 {
 		stop()
 		return false
+	}
+	// Longest waiting first, then in display order, so PRs that come due on
+	// every poll cannot keep the others out of the batch.
+	slices.SortStableFunc(due, func(a, b dueRow) int { return a.tried.Compare(b.tried) })
+	hosts := map[string][]*overviewPR{}
+	for _, d := range due[:min(len(due), overviewRefreshBatch)] {
+		host := watchHost(Link{Remote: d.p.Remote})
+		hosts[host] = append(hosts[host], d.p)
 	}
 	started := m.sidebar.workers.Go(func(ctx context.Context) {
 		var wg sync.WaitGroup

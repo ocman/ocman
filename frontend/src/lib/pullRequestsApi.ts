@@ -27,6 +27,9 @@ export const pullRequestsApi = {
 
 export const pullRequestKey = (row: PullRequestRow) => `${row.remote.host}/${row.remote.repo}#${row.number}`;
 
+/** Forge-qualified, so equal paths on different forges stay apart. GitHub ignores case. */
+export const repositoryKey = ({ remote }: PullRequestRow) => `${remote.host}/${remote.type === 'github' ? remote.repo.toLowerCase() : remote.repo}`;
+
 /** The link of one of the row's sessions, for the shared linked-PR state. */
 export const pullRequestLink = (row: PullRequestRow, session: PullRequestSession): PRLink => ({
   platform: session.platform, sessionId: session.sessionId, remoteId: session.remoteId, directory: session.directory,

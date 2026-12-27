@@ -12,7 +12,7 @@ import { SkeletonLines } from '../components/Skeleton';
 import { usePageTitle } from '../lib/headerContext';
 import { beginLinkedPRRead, useConfirmedPRMerges } from '../lib/linkedPRState';
 import { prWorkflowApi } from '../lib/prWorkflowApi';
-import { NEXT_STEPS, nextStep, pullRequestKey, pullRequestLink, pullRequestStatus, pullRequestsApi, type PullRequestRow } from '../lib/pullRequestsApi';
+import { NEXT_STEPS, nextStep, pullRequestKey, pullRequestLink, pullRequestStatus, pullRequestsApi, repositoryKey, type PullRequestRow } from '../lib/pullRequestsApi';
 import { queryEventRefresh } from '../lib/queryEventRefresh';
 import { pollingQuery } from '../lib/resilientPolling';
 import { useConfirm } from '../lib/useConfirm';
@@ -22,8 +22,14 @@ import styles from './PullRequests.module.css';
 const QUERY_KEY = ['pull-requests'];
 const NO_ROWS: PullRequestRow[] = [];
 const TONE_ICON = { bad: 'bi-x-circle', good: 'bi-check-circle', busy: 'bi-circle-half', quiet: 'bi-dash-circle' } as const;
-const machineName = (session: PullRequestRow['sessions'][number]) => session.remoteName || 'This machine';
-const unique = (values: string[]) => [...new Set(values)].sort((a, b) => a.localeCompare(b));
+
+/** Options by stable identity. A label shared by several of them gets its detail. */
+function filterOptions(entries: { value: string; label: string; detail: string }[], selected: string) {
+  const options = [...new Map(entries.map((entry) => [entry.value, entry])).values()];
+  if (selected && !options.some(({ value }) => value === selected)) options.push({ value: selected, label: selected, detail: '' });
+  return options.map(({ value, label, detail }) => ({ value, label: options.filter((other) => other.label === label).length > 1 ? `${label} (${detail})` : label }))
+    .sort((a, b) => a.label.localeCompare(b.label));
+}
 
 /** Filters live in the URL, so a filtered list can be shared and restored. */
 function usePullRequestFilters(open: PullRequestRow[]) {
@@ -40,22 +46,23 @@ function usePullRequestFilters(open: PullRequestRow[]) {
     return next;
   });
   const needle = search.trim().toLowerCase();
-  const rows = open.filter((row) => (!repo || row.remote.repo === repo)
-    && (!machine || row.sessions.some((session) => machineName(session) === machine))
+  const rows = open.filter((row) => (!repo || repositoryKey(row) === repo)
+    && (!machine || row.sessions.some((session) => session.remoteId === machine))
     && (!needle || [row.pr.title, `${row.remote.repo}#${row.number}`, row.pr.branch, ...row.sessions.map((session) => session.title)]
       .some((text) => text.toLowerCase().includes(needle))));
-  const repos = unique([...open.map((row) => row.remote.repo), ...(repo ? [repo] : [])]);
-  const machines = unique([...open.flatMap((row) => row.sessions.map(machineName)), ...(machine ? [machine] : [])]);
+  const repos = filterOptions(open.map((row) => ({ value: repositoryKey(row), label: row.remote.repo, detail: row.remote.host })), repo);
+  const machines = filterOptions(open.flatMap((row) => row.sessions.map(({ remoteId, remoteName }) => (
+    { value: remoteId, label: remoteId === 'local' ? 'This machine' : remoteName || remoteId, detail: remoteId }))), machine);
   return {
     rows, clear, active: !!(needle || repo || machine),
     controls: <>
       <SearchField className={styles.search} aria-label="Search pull requests" placeholder="Search PRs and sessions" value={search} onChange={(event) => filter('q', event.target.value, true)} />
       <div className={styles.selects}>
         <SelectField aria-label="Repository" value={repo} onChange={(event) => filter('repo', event.target.value)}>
-          <option value="">All repositories</option>{repos.map((name) => <option key={name} value={name}>{name}</option>)}
+          <option value="">All repositories</option>{repos.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
         </SelectField>
         {machines.length > 1 && <SelectField aria-label="Machine" value={machine} onChange={(event) => filter('machine', event.target.value)}>
-          <option value="">All machines</option>{machines.map((name) => <option key={name} value={name}>{name}</option>)}
+          <option value="">All machines</option>{machines.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
         </SelectField>}
       </div>
     </>,
@@ -69,6 +76,7 @@ export function PullRequests() {
   const [merging, setMerging] = useState('');
   const [mergeError, setMergeError] = useState('');
   const [refreshing, setRefreshing] = useState(false);
+  const [refreshError, setRefreshError] = useState('');
   const list = useQuery({ queryKey: QUERY_KEY, ...pollingQuery((signal) => pullRequestsApi.list(signal), 60_000) });
   useEffect(() => onPRMetadataUpdated(queryEventRefresh(client, QUERY_KEY).schedule), [client]);
 
@@ -81,8 +89,12 @@ export function PullRequests() {
 
   const refresh = async () => {
     setRefreshing(true);
-    try { client.setQueryData(QUERY_KEY, await pullRequestsApi.list(undefined, true)); }
-    catch { await list.refetch(); } // reports the failure through the query
+    try {
+      client.setQueryData(QUERY_KEY, await pullRequestsApi.list(undefined, true));
+      setRefreshError('');
+    } catch (error) {
+      setRefreshError(error instanceof Error ? error.message : 'Try again.');
+    }
     setRefreshing(false);
   };
   const merge = async (row: PullRequestRow) => {
@@ -104,7 +116,7 @@ export function PullRequests() {
     <PageState error title="Pull requests are unavailable" description={list.error.message} onRetry={() => void list.refetch()} retrying={list.isFetching} />
   </main>;
   const unavailable = list.data?.unavailableMachines ?? [];
-  const repoCount = new Set(rows.map((row) => `${row.remote.host}/${row.remote.repo}`)).size;
+  const repoCount = new Set(rows.map(repositoryKey)).size;
   // Steps are relative to when the list was read, so a render cannot move rows.
   const steps = NEXT_STEPS.map((step) => ({ ...step, rows: rows.filter((row) => nextStep(row, list.dataUpdatedAt) === step.id) })).filter((step) => step.rows.length > 0);
 
@@ -116,7 +128,8 @@ export function PullRequests() {
         <RefreshButton label="Refresh pull requests" loading={refreshing || !!list.data?.refreshing} onClick={() => void refresh()} />
       </div>
     </header>
-    {list.error && <InlineAlert onRetry={() => void list.refetch()} retrying={list.isFetching}>Could not refresh pull requests. {list.error.message}</InlineAlert>}
+    {refreshError ? <InlineAlert onRetry={() => void refresh()} retrying={refreshing}>Could not refresh pull requests. {refreshError}</InlineAlert>
+      : list.error && <InlineAlert onRetry={() => void list.refetch()} retrying={list.isFetching}>Could not refresh pull requests. {list.error.message}</InlineAlert>}
     {mergeError && <InlineAlert>{mergeError}</InlineAlert>}
     {unavailable.length > 0 && <InlineAlert tone="warning">Pull requests from {unavailable.join(', ')} may be missing. The {unavailable.length === 1 ? 'machine is' : 'machines are'} offline, still syncing or running an older version.</InlineAlert>}
     {list.isPending ? <SkeletonLines rows={8} label="Loading pull requests" />

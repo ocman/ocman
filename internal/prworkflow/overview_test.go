@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -284,7 +285,7 @@ func TestOverviewIncludesMachines(t *testing.T) {
 func TestOverviewWithoutForgeAndBatchLimit(t *testing.T) {
 	x := newOverviewFixture(t)
 	for n := 1; n <= overviewRefreshBatch+1; n++ {
-		x.add(t, "s"+string(rune('0'+n)), n, time.Duration(n)*time.Minute)
+		x.add(t, fmt.Sprintf("s%d", n), n, time.Duration(n)*time.Minute)
 	}
 	x.settle(t, "")
 	if len(x.of.looked) != overviewRefreshBatch || slices.Contains(x.of.looked, overviewRefreshBatch+1) {
@@ -319,5 +320,73 @@ func TestSidebarSnapshotTitlesUnfinishedPRs(t *testing.T) {
 	var rows []platforms.PullRequestSidebarLink
 	if err := json.Unmarshal(w.Body.Bytes(), &rows); err != nil || len(rows) != 2 || rows[0].Title != "Title of s1" || rows[1].Title != "" {
 		t.Fatalf("rows=%+v err=%v", rows, err)
+	}
+}
+
+// A connected owner can be slow; its titles come from the synced snapshot.
+func TestOverviewNeverAsksAnOwnerForTitles(t *testing.T) {
+	x := newOverviewFixture(t)
+	x.add(t, "s1", 1, time.Hour)
+	x.store(t, "r1", 1, func(l *Link) { l.Platform, l.RemoteID, l.PR = "r-box:opencode", "box", x.of.prs[1] })
+	x.m.d.SessionTitle = func(_ context.Context, platform, id string) string {
+		if platform != "opencode" {
+			t.Errorf("asked %s for the title of %s", platform, id)
+		}
+		return "Local"
+	}
+	x.m.d.Machines = func(context.Context) ([]Machine, error) {
+		return []Machine{{"box", "Box", []string{"r-box:opencode"}}}, nil
+	}
+	status, rows := platforms.PRSidebarUnsupported, []platforms.PullRequestSidebarLink(nil)
+	x.m.d.SidebarLinks = func(string) ([]platforms.PullRequestSidebarLink, platforms.PullRequestSidebarStatus) {
+		return rows, status
+	}
+	remote := func() overviewSession {
+		t.Helper()
+		for _, s := range x.read(t, "").PullRequests[0].Sessions {
+			if s.SessionID == "r1" {
+				return s
+			}
+		}
+		t.Fatal("legacy row missing")
+		return overviewSession{}
+	}
+	if s := remote(); s.Title != "" || s.RemoteID != "box" {
+		t.Fatalf("without a snapshot: %+v", s)
+	}
+	status = platforms.PRSidebarReady
+	rows = []platforms.PullRequestSidebarLink{{SessionID: "r1", Remote: forge.Remote{Host: "github.com", Type: forge.RemoteTypeGitHub, Repo: "team/repo"}, Number: 1, PR: x.of.prs[1], Title: "Synced"}}
+	if s := remote(); s.Title != "Synced" || s.RemoteName != "Box" {
+		t.Fatalf("with a snapshot: %+v", s)
+	}
+}
+
+// Running checks come due on every poll and must not starve the PRs that did
+// not fit in the first run.
+func TestOverviewReadsUncheckedPRsBeforeRunningOnes(t *testing.T) {
+	x := newOverviewFixture(t)
+	x.of.checks.State = forge.CIStatePending
+	last := overviewRefreshBatch + 1
+	for n := 1; n <= last; n++ {
+		x.add(t, fmt.Sprintf("s%d", n), n, time.Duration(n)*time.Minute)
+	}
+	x.settle(t, "")
+	x.reset()
+	x.now = x.now.Add(time.Minute)
+	x.settle(t, "")
+	if !slices.Contains(x.of.looked, last) || len(x.of.checked) != overviewRefreshBatch {
+		t.Fatalf("lookups=%v checks=%d", x.of.looked, len(x.of.checked))
+	}
+}
+
+func TestOverviewShowsAReopenedPR(t *testing.T) {
+	x := newOverviewFixture(t)
+	x.add(t, "s1", 1, time.Hour)
+	x.store(t, "s1", 1, func(l *Link) { l.PR = x.pr(1, "closed", time.Hour) })
+	if _, err := savePRStatus(t.Context(), x.m.d.DB.SQL(), x.only(t), x.pr(1, "open", time.Minute), x.now); err != nil {
+		t.Fatal(err)
+	}
+	if got := x.read(t, ""); len(got.PullRequests) != 1 || got.PullRequests[0].PR.Status != "open" {
+		t.Fatalf("reopened PR hidden: %+v", got)
 	}
 }
