@@ -61,11 +61,14 @@ func TestPushSnapshotReusesUnchangedLifecycles(t *testing.T) {
 	p.life = &platforms.SessionLifecycle{Status: db.StatusWaiting, LatestMessageRole: "assistant", LatestMessageID: "next"}
 	snapshot("finished again", 1, 3)
 
-	for version, read := range s.pushCompletions.reads {
-		read.at = read.at.Add(-completionMaxAge)
-		s.pushCompletions.reads[version] = read
+	s.pushCompletions.forget()
+	snapshot("forgotten", 3, 3)
+	// An answer that no row shows yet is found by the next backstop.
+	p.life = &platforms.SessionLifecycle{Status: db.StatusWaiting, LatestMessageRole: "assistant", LatestMessageID: "unlisted"}
+	s.pushCompletions.forget()
+	if rows, err := s.pushSnapshot(t.Context()); err != nil || len(rows) != 3 || !strings.HasSuffix(rows[0].Key, ":unlisted") {
+		t.Errorf("backstop missed a new answer: %+v, %v", rows, err)
 	}
-	snapshot("expired", 3, 3)
 
 	p.SessionList = p.SessionList[:1]
 	snapshot("rows gone", 0, 1)

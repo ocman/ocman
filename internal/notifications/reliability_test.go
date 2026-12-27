@@ -155,6 +155,16 @@ func TestBaselineForgetsEarlierReads(t *testing.T) {
 	step("no device", func() error { return m.tick(ctx) })
 	step("first device", func() error { return m.activate(ctx, subscription(t)) }, "forget", "snapshot")
 	step("ordinary check", func() error { return m.tick(ctx) }, "snapshot")
+	read := m.d.Snapshot
+	m.d.Snapshot = func(ctx context.Context) ([]Candidate, error) {
+		_, _ = read(ctx)
+		return nil, errors.New("owner offline")
+	}
+	calls = nil
+	if err := m.tick(ctx); err == nil || !slices.Equal(calls, []string{"snapshot", "forget"}) {
+		t.Errorf("failed check = %v, %v", calls, err)
+	}
+	m.d.Snapshot = read
 	m.baseline = nil // After a restart.
 	step("first check", func() error { return m.tick(ctx) }, "forget", "snapshot")
 }

@@ -91,6 +91,27 @@ func TestSettleDelay(t *testing.T) {
 	}
 }
 
+// Wakes only cover reported changes, so they must not postpone the check that
+// reads everything again.
+func TestBackstopRunsWhileWakesKeepComing(t *testing.T) {
+	m := fixture(t)
+	if err := m.store.save(t.Context(), subscription(t)); err != nil {
+		t.Fatal(err)
+	}
+	m.wakeDelay, m.minSnapshotGap = time.Millisecond, 0
+	m.d.Snapshot = func(context.Context) ([]Candidate, error) {
+		m.Wake()
+		return nil, nil
+	}
+	var forgets atomic.Int32
+	m.d.Forget = func() { forgets.Add(1) }
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { defer close(done); m.run(ctx, 200*time.Millisecond, time.Hour) }()
+	t.Cleanup(func() { cancel(); <-done })
+	awaitSnapshots(t, &forgets, 3) // The baseline, then two backstops.
+}
+
 func TestCancelDuringWakeSettleStopsRun(t *testing.T) {
 	m := fixture(t)
 	if err := m.store.save(t.Context(), subscription(t)); err != nil {

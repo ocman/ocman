@@ -13,7 +13,8 @@ import (
 // and, without an observer, could not propagate the failed iteration at all.
 //
 // A snapshot runs at start, after a Wake has settled, and every interval as a
-// backstop. Each snapshot compares current state with the previous one, so it
+// backstop, which wakes do not postpone because only it reads everything again
+// without a change to go by. Each snapshot compares current state with the previous one, so it
 // never depends on which events arrived: a lost event only waits for the
 // backstop.
 func (m *Module) runSnapshots(ctx context.Context, interval time.Duration, deliveryWake chan<- struct{}) {
@@ -32,11 +33,11 @@ func (m *Module) runSnapshots(ctx context.Context, interval time.Duration, deliv
 			default:
 			}
 		})
-		ticker.Reset(interval)
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+			m.forget()
 		case <-m.wake:
 			if !m.settle(ctx, settleDelay(time.Since(started), m.wakeDelay, m.minSnapshotGap)) {
 				return

@@ -34,7 +34,8 @@ type Candidate struct {
 type Deps struct {
 	Store    *state.DB
 	Snapshot func(context.Context) ([]Candidate, error)
-	// Forget, if set, drops reads that Snapshot kept from earlier calls.
+	// Forget, if set, drops reads that Snapshot kept from earlier calls. It
+	// runs before a baseline or backstop snapshot and after a failed one.
 	Forget func()
 	// Relevant must read current state for the requested event keys. A read
 	// failure must return an error, not an empty result (which drops alerts).
@@ -169,8 +170,8 @@ func (m *Module) activate(ctx context.Context, sub webpush.Subscription) error {
 	return nil
 }
 
-// forget keeps an earlier read from standing in for the baseline: an alert
-// missing there would later be sent as new.
+// forget keeps an earlier read from hiding a change that no event or listed
+// row shows. In a baseline such a change would later be sent as new.
 func (m *Module) forget() {
 	if m.d.Forget != nil {
 		m.d.Forget()
@@ -193,6 +194,7 @@ func (m *Module) tick(ctx context.Context) error {
 	}
 	candidates, err := m.d.Snapshot(ctx)
 	if err != nil {
+		m.forget() // The owner may have changed while it could not be read.
 		return err
 	}
 	next := make(map[string]bool, len(candidates))
