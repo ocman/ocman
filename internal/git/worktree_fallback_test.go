@@ -28,6 +28,8 @@ func TestWorktreeRefreshFallback(t *testing.T) {
 			gitRun(t, upstream, "clone", upstream, repo)
 			repo, _ = filepath.EvalSymlinks(repo)
 			want := freshGitOut(t, repo, "rev-parse", "HEAD")
+			// Git's default, whatever the developer's own configuration says.
+			gitRun(t, repo, "config", "branch.autoSetupMerge", "true")
 			for _, args := range tc.commands {
 				gitRun(t, repo, args...)
 			}
@@ -95,6 +97,7 @@ func TestWorktreeOfflineCreationIgnoresConfigLock(t *testing.T) {
 			upstream := initTestRepo(t)
 			repo := filepath.Join(t.TempDir(), "checkout")
 			gitRun(t, upstream, "clone", upstream, repo)
+			gitRun(t, repo, "config", "branch.autoSetupMerge", "true")
 			gitRun(t, repo, "remote", "set-url", "origin", "missing")
 			if err := os.WriteFile(filepath.Join(repo, ".git", "config.lock"), nil, 0o600); err != nil {
 				t.Fatal(err)
