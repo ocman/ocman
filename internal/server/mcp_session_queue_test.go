@@ -122,6 +122,25 @@ func TestMCPQueueHoldsBehindUnansweredMessage(t *testing.T) {
 	}
 }
 
+// The recovery sweep skips archived sessions, so a prompt held for one must
+// bring it back or it is never delivered.
+func TestMCPQueueResurfacesArchivedRecipient(t *testing.T) {
+	srv, r := newQueueRecipient(t, "claudecode")
+	r.status, r.role = db.StatusDone, "user"
+	r.nativeErr = platforms.ErrUnsupported
+	if err := srv.stateDB.ArchiveSession(t.Context(), "claudecode", "recipient", 1); err != nil {
+		t.Fatal(err)
+	}
+	got, err := (sessionMCPService{srv}).QueueSessionMessage(t.Context(), nil, "", "recipient", "go")
+	if err != nil || !got.Queued {
+		t.Fatalf("queue = %+v, %v", got, err)
+	}
+	srv.queueSvc().Sweep(t.Context())
+	if len(r.sent) != 1 || r.sent[0] != wantMCPAgentMessage("go") {
+		t.Fatalf("sweep delivered %q", r.sent)
+	}
+}
+
 func TestMCPQueueRefusals(t *testing.T) {
 	srv, r := newQueueRecipient(t, "claudecode")
 	svc := sessionMCPService{srv}

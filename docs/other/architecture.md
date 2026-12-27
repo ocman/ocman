@@ -1516,8 +1516,11 @@ flowchart TD
   `inbox`, `webhooks`, `routines` and `artifacts`. File embedding uses signed tokens
   whose key is persisted in `state.db`; `internal/filesystem` mints and serves
   them. Session messaging resolves the recipient's canonical identity or
-  unambiguous platform, then uses the shared `sendNow` and `sessionsvc` path.
-  It never creates a session or touches the held queue.
+  unambiguous platform, then uses the shared `sendNow` and `sessionsvc` path,
+  which never creates a session or touches the held queue. With `queue: true` it
+  goes through `queuemod` and `queuesvc` instead, which record the verified
+  calling session with the held message. Agents can list a session's held
+  messages, but cancel only those queued through this tool.
 - **internal/mcpauth.** The dedicated loopback MCP listener (`/mcp`, `/hook`)
   requires a per-install bearer token. `mcpauth` generates it once, seals it
   in `state.db` and publishes it 0600 as `<state dir>/mcp-token`. OpenCode's

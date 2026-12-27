@@ -128,3 +128,11 @@ func TestHeldMessageRestartsAStoppedRuntime(t *testing.T) {
 		})
 	}
 }
+
+// An unroutable session is unknown, not empty.
+func TestQueuedWithProvenanceNeedsAnOwner(t *testing.T) {
+	m := NewModule(Deps{Store: statetest.Open(t), Adapter: func(context.Context, string, string) (platforms.Platform, bool) { return nil, false }})
+	if _, _, err := m.QueuedWithProvenance(t.Context(), "r-1:codex", "s1"); !errors.Is(err, platforms.ErrPlatformUnreachable) {
+		t.Fatalf("err = %v", err)
+	}
+}

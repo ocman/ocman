@@ -223,7 +223,9 @@ queues. Never derive the `queue` flag from inferred status.
 
 - With `queue: false`, call shared `sendNow` without touching the held queue.
 - With `queue: true` on v2, use `platforms.NativeQueue`, `delivery: "queue"`,
-  unless ocman's queue already holds messages for that session.
+  unless ocman's queue already holds messages for that session. Prompts queued
+  through the `sessions` MCP tool always use ocman's queue, which alone records
+  who queued them (`queued_by`); agents may cancel only those.
 - `queuesvc` owns the queue domain; `queuemod` owns routes, native coordination,
   idle dispatch, sweep recovery, quota/model fallthrough and settings. Keep
   tables and cooldown persistence in `internal/state`.

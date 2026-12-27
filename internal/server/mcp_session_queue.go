@@ -17,8 +17,9 @@ import (
 const queuedPreviewRunes = 200
 
 // QueueSessionMessage holds a prompt until the recipient's current turn ends.
-// It always uses ocman's queue, never the platform's own: only ocman's records
-// who queued a message, which cancelling depends on. An idle recipient gets the
+// It is held in ocman's queue, not the platform's own: only ocman's records who
+// queued a message, which cancelling depends on. At delivery it still joins
+// messages the platform holds, and can then no longer be cancelled. An idle recipient gets the
 // prompt at once through the same delivery path.
 func (s sessionMCPService) QueueSessionMessage(ctx context.Context, caller *internalmcp.SessionCaller, platform, id, prompt string) (internalmcp.QueuedSession, error) {
 	queuedBy, err := s.queueProvenance(ctx, caller)
@@ -47,6 +48,9 @@ func (s sessionMCPService) QueueSessionMessage(ctx context.Context, caller *inte
 	if err != nil {
 		return internalmcp.QueuedSession{}, err
 	}
+	// As for the dashboard: the recovery sweep never delivers to an archived
+	// session, so a held prompt would otherwise be stranded.
+	s.server.resurfaceAfterUserMessage(platform, id)
 	out := internalmcp.QueuedSession{Platform: platform, SessionID: public, Sent: receipt.Sent, Queued: !receipt.Sent}
 	if out.Queued {
 		out.MessageID = receipt.ID

@@ -52,7 +52,7 @@ type CancelledMessage struct {
 
 // Queue refusals. Their text is shown to the calling agent.
 var (
-	ErrHeldByOther      = errors.New("message was not queued by this session through ocman.sessions; only the user can remove it, from the dashboard")
+	ErrHeldByOther      = errors.New("message was not queued by this session through ocman.sessions; only the session that queued it, or the user from the dashboard, can remove it")
 	ErrNotHeld          = errors.New("message is not held in this session's queue; it may already have been delivered or removed")
 	ErrHeldUnknown      = errors.New("message is not in ocman's queue and the platform's own queue could not be read; it may already have been delivered")
 	ErrQueueAfterSwitch = errors.New("the recipient just switched platforms and needs a first message before it can hold others; send without queue, or wait for the user")
@@ -73,9 +73,10 @@ var (
 	messageIDArgument = mcplib.WithString("message_id", mcplib.Description("cancel_queued: the held message's ID."))
 
 	queueRules = []string{
-		"send with queue: sent true means the recipient's platform accepted the prompt; queued true means ocman holds it under message_id and delivers it when the current turn ends. Never send a queued prompt again; ocman retries it",
+		"send with queue: sent true means the recipient's platform accepted the prompt; queued true means ocman holds it under message_id and delivers it when the current turn ends. Never send a queued prompt again: ocman retries it, then sets it aside as blocked after repeated failures (see queued)",
+		"send with queue: an idle recipient that already holds messages, or whose last message has no reply yet, can take about a minute to receive the prompt",
 		"queued is read-only; cancel_queued changes state and only drops messages queued by the same calling session. Messages from callers without session context can be cancelled by any caller of this tool",
-		"queued: incomplete true means the platform's own queue could not be read, so messages the user queued there may be missing",
+		"queued lists what this ocman and the platform hold, not follow-ups held by another machine's own ocman; incomplete true means the platform's own queue could not be read, so messages the user queued there may be missing",
 	}
 	queueErrors = func() []string {
 		out := []string{"queue must be a boolean", "message_id is required", "session queues are unavailable"}

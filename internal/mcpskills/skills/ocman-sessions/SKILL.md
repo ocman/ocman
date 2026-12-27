@@ -152,7 +152,7 @@ uncertain delivery failure.
 Add `queue: true` when the message should not interrupt the recipient's work.
 `sent: true` means an idle recipient already got it; `queued: true` means ocman
 holds it under `message_id` and delivers it when the turn ends. Do not send it
-again. Use `cancel_queued` if it became obsolete; ocman refuses messages that the
+again; `queued` shows it as `blocked` if delivery kept failing. Use `cancel_queued` if it became obsolete; ocman refuses messages that the
 user or another session queued.
 
 `{"action":"send","intent":"Hand over results after the current turn","session_id":"ocm_recipient","prompt":"The tests passed.","queue":true}`
