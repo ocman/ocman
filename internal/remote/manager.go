@@ -43,8 +43,11 @@ type Manager struct {
 	mu      sync.RWMutex
 	remotes map[int64]*managedRemote // keyed by hub-local id
 
-	// healthMu serializes persistHealth; taken before mu.
-	healthMu sync.Mutex
+	// healthOwner is the dial whose outcome may be saved for a hub-local id:
+	// the latest one since the remote was last edited. Unlike remotes it
+	// survives a disconnect. healthMu also spans the writes it guards.
+	healthMu    sync.Mutex
+	healthOwner map[int64]*managedRemote
 
 	// inventory caches each connected remote's project list, keyed by
 	// remote instance ID. Refreshed on connect and on a periodic timer
@@ -160,6 +163,7 @@ func (m *Manager) dial(ctx context.Context, r state.Remote) {
 		m.lifecycleMu.Unlock()
 		return
 	}
+	m.setHealthOwner(r.LocalID, mr)
 	m.mu.Lock()
 	// Replace any existing managed remote for this id.
 	if old, ok := m.remotes[r.LocalID]; ok {
@@ -527,19 +531,24 @@ func (m *Manager) soleInventoryOwner(dir string) string {
 	return owner
 }
 
-// persistHealth writes the connection outcome back to state.db, unless a
-// newer dial took over the row. healthMu spans the check and the write, so a
-// replaced dial can never write after its replacement.
+func (m *Manager) setHealthOwner(localID int64, mr *managedRemote) {
+	m.healthMu.Lock()
+	defer m.healthMu.Unlock()
+	if m.healthOwner == nil {
+		m.healthOwner = make(map[int64]*managedRemote)
+	}
+	m.healthOwner[localID] = mr
+}
+
+// persistHealth writes the connection outcome back to state.db, unless the
+// remote was edited or dialed again since mr started.
 func (m *Manager) persistHealth(ctx context.Context, mr *managedRemote) {
 	if m.store == nil {
 		return
 	}
 	m.healthMu.Lock()
 	defer m.healthMu.Unlock()
-	m.mu.RLock()
-	current, managed := m.remotes[mr.localID]
-	m.mu.RUnlock()
-	if managed && current != mr {
+	if m.healthOwner[mr.localID] != mr {
 		return
 	}
 	conn := mr.conn
@@ -725,11 +734,23 @@ func (m *Manager) Add(ctx context.Context, address, token, displayName string) (
 
 // Update edits a remote's config and reconnects with the new settings.
 func (m *Manager) Update(ctx context.Context, localID int64, displayName, address string, enabled bool, token *string) error {
-	if err := m.store.UpdateRemoteConfig(ctx, localID, displayName, address, enabled, token); err != nil {
+	if err := m.updateConfig(ctx, localID, displayName, address, enabled, token); err != nil {
 		return err
 	}
 	m.updateName(localID, displayName)
 	return m.Reconnect(ctx, localID)
+}
+
+// updateConfig saves the new config and stops earlier dials from saving their
+// outcome, in one step so none can land on the edited row.
+func (m *Manager) updateConfig(ctx context.Context, localID int64, displayName, address string, enabled bool, token *string) error {
+	m.healthMu.Lock()
+	defer m.healthMu.Unlock()
+	if err := m.store.UpdateRemoteConfig(ctx, localID, displayName, address, enabled, token); err != nil {
+		return err
+	}
+	delete(m.healthOwner, localID)
+	return nil
 }
 
 // updateName refreshes the live display name on a managed remote.
@@ -759,6 +780,9 @@ func (m *Manager) Reconnect(ctx context.Context, localID int64) error {
 // Remove disconnects and deletes a remote.
 func (m *Manager) Remove(ctx context.Context, localID int64) error {
 	m.disconnect(localID)
+	m.healthMu.Lock()
+	delete(m.healthOwner, localID)
+	m.healthMu.Unlock()
 	return m.store.DeleteRemote(ctx, localID)
 }
 

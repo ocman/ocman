@@ -57,19 +57,47 @@ func TestManagerRetriesIncompatibleRemoteAtTheMaximumDelay(t *testing.T) {
 	}
 }
 
+// parkedHandshakes stops each handshake it is asked to at the peer until the
+// test resumes it. Waits end with the test, so a failure cannot hang it.
+type parkedHandshakes struct {
+	reached, resume chan struct{}
+}
+
+func newParkedHandshakes() parkedHandshakes {
+	return parkedHandshakes{make(chan struct{}), make(chan struct{})}
+}
+
+func (p parkedHandshakes) park(t *testing.T) {
+	select {
+	case p.reached <- struct{}{}:
+	case <-t.Context().Done():
+		return
+	}
+	select {
+	case <-p.resume:
+	case <-t.Context().Done():
+	}
+}
+
+func (p parkedHandshakes) wait(t *testing.T) {
+	t.Helper()
+	select {
+	case <-p.reached:
+	case <-time.After(waitTimeout):
+		t.Fatal("handshake never reached the peer")
+	}
+}
+
 // Each retry would otherwise replace the reason with "connecting".
 func TestRedialKeepsVersionMismatchVisible(t *testing.T) {
-	handshake, resume := make(chan struct{}), make(chan struct{})
-	_, conn := startHookedProtocolPeer(t, ProtocolVersion-1, func() {
-		handshake <- struct{}{}
-		<-resume
-	})
+	handshake := newParkedHandshakes()
+	_, conn := startHookedProtocolPeer(t, ProtocolVersion-1, func() { handshake.park(t) })
 	for _, want := range []Health{HealthConnecting, HealthIncompatible} {
 		result := make(chan error, 1)
 		go func() { result <- conn.Connect(t.Context()) }()
-		<-handshake
+		handshake.wait(t)
 		got := conn.Health()
-		resume <- struct{}{}
+		handshake.resume <- struct{}{}
 		if err := <-result; err == nil || conn.Health() != HealthIncompatible {
 			t.Fatalf("mismatch not reported: %v, health %s", err, conn.Health())
 		}
@@ -80,36 +108,57 @@ func TestRedialKeepsVersionMismatchVisible(t *testing.T) {
 }
 
 // Editing a remote replaces its dial. A retry still in flight to the old
-// address must not write its mismatch over the new address's saved state.
+// address must not write its mismatch over the state saved since.
 func TestReplacedRetryDoesNotOverwriteSavedHealth(t *testing.T) {
-	var hellos atomic.Int32
-	parked, resume := make(chan struct{}), make(chan struct{})
-	_, mgr, id := startIncompatibleRemote(t, time.Millisecond, func() {
-		if hellos.Add(1) == 2 {
-			close(parked)
-			<-resume
-		}
-	})
-	<-parked
-	reg := platforms.NewRegistry()
-	reg.Register(&fakePlatform{id: "opencode"})
-	token := "tok"
-	if err := mgr.Update(t.Context(), id, "Box", startRealRemote(t, token, "replacement", reg), true, &token); err != nil {
-		t.Fatal(err)
-	}
-	saved := func() state.Remote {
-		row, err := mgr.store.GetRemote(t.Context(), id)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return row
-	}
-	testutil.WaitFor(t, waitTimeout, "the new address to be saved as connected", func() bool {
-		return saved().LastHealth == string(HealthConnected)
-	})
-	close(resume)
-	mgr.Stop() // joins the replaced dial
-	if row := saved(); row.LastHealth != string(HealthConnected) || row.RemoteID != "replacement" {
-		t.Fatalf("saved health = %s for %q, want the replacement's", row.LastHealth, row.RemoteID)
+	for _, tc := range []struct {
+		name            string
+		connect         bool // the edited remote connects first
+		disable         bool // it is then disabled, leaving no dial at all
+		health, savedID string
+	}{
+		{"replaced", true, false, string(HealthConnected), "replacement"},
+		{"replaced then disabled", true, true, string(HealthConnected), "replacement"},
+		{"edited and disabled", false, true, string(HealthIncompatible), ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var hellos atomic.Int32
+			retry := newParkedHandshakes()
+			_, mgr, id := startIncompatibleRemote(t, time.Millisecond, func() {
+				if hellos.Add(1) == 2 {
+					retry.park(t)
+				}
+			})
+			retry.wait(t)
+			saved := func() state.Remote {
+				row, err := mgr.store.GetRemote(t.Context(), id)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return row
+			}
+			reg := platforms.NewRegistry()
+			reg.Register(&fakePlatform{id: "opencode"})
+			token := "tok"
+			address := startRealRemote(t, token, "replacement", reg)
+			if tc.connect {
+				if err := mgr.Update(t.Context(), id, "Box", address, true, &token); err != nil {
+					t.Fatal(err)
+				}
+				testutil.WaitFor(t, waitTimeout, "the new address to be saved as connected", func() bool {
+					return saved().LastHealth == string(HealthConnected)
+				})
+			}
+			if tc.disable {
+				if err := mgr.Update(t.Context(), id, "Box", address, false, nil); err != nil {
+					t.Fatal(err)
+				}
+			}
+			before := saved()
+			mgr.Stop() // ends the parked handshake and joins the replaced dial
+			after := saved()
+			if after.LastHealth != tc.health || after.RemoteID != tc.savedID || after.LastSeen != before.LastSeen {
+				t.Fatalf("saved state = %+v, want it unchanged from %+v", after, before)
+			}
+		})
 	}
 }
