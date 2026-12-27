@@ -2,6 +2,7 @@ package local
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -10,16 +11,22 @@ import (
 	"github.com/ocman/ocman/internal/ocruntime"
 )
 
-// Every supervisor launch creates a directory holding its socket and spooled
-// conversation content. Only a tracked supervisor may keep one.
+// Every supervisor launch creates a directory holding its socket and, for
+// Claude, its child configs. Only a tracked supervisor may keep one.
 func TestStoppedSupervisorsLeaveNoRuntimeDirectory(t *testing.T) {
 	m, root, dir := providerManager(t)
 	config := "a"
 	m.Runtime.Identity = func() string { return config }
 	directories := func() string {
-		paths, err := filepath.Glob(filepath.Join(dir, "fake-*", "spool"))
+		entries, err := os.ReadDir(dir)
 		if err != nil {
 			t.Fatal(err)
+		}
+		var paths []string
+		for _, entry := range entries { // the fake tmux keeps plain files here too
+			if entry.IsDir() && strings.HasPrefix(entry.Name(), "fake-") {
+				paths = append(paths, filepath.Join(dir, entry.Name()))
+			}
 		}
 		return strings.Join(paths, "\n")
 	}
@@ -29,7 +36,7 @@ func TestStoppedSupervisorsLeaveNoRuntimeDirectory(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", step, err)
 		}
-		want := filepath.Join(filepath.Dir(strings.TrimPrefix(result.Endpoint, "unix://")), "spool")
+		want := filepath.Dir(strings.TrimPrefix(result.Endpoint, "unix://"))
 		if got := directories(); got != want {
 			t.Fatalf("%s left runtime directories:\n%s\nwant only\n%s", step, got, want)
 		}
