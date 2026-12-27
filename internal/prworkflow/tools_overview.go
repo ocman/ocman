@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -23,9 +24,16 @@ var overviewSteps = []struct {
 	{stepNeeds, "Needs you"}, {stepReady, "Ready to merge"}, {stepWaiting, "Waiting"}, {stepStale, "Stale"},
 }
 
+const (
+	defaultOverviewLimit = 50
+	maxOverviewLimit     = 500
+)
+
 type toolOverview struct {
-	Total  int                 `json:"total"`
-	Groups []toolOverviewGroup `json:"groups"`
+	// Total and each group's Count include PRs left out by the limit.
+	Total    int                 `json:"total"`
+	Returned int                 `json:"returned"`
+	Groups   []toolOverviewGroup `json:"groups"`
 	// UnavailableMachines may have more PRs that could not be read.
 	UnavailableMachines []toolOverviewMachine `json:"unavailableMachines"`
 	Refreshing          bool                  `json:"refreshing"`
@@ -70,11 +78,12 @@ type toolOverviewMachine struct {
 type overviewFilter struct {
 	remoteID, host, repo string
 	refresh              bool
+	limit                int
 }
 
 // parseOverviewFilter rejects mistyped arguments, so a filter is never ignored.
 func parseOverviewFilter(args map[string]any) (overviewFilter, error) {
-	var f overviewFilter
+	f := overviewFilter{limit: defaultOverviewLimit}
 	for key, field := range map[string]*string{"remote_id": &f.remoteID, "host": &f.host, "repo": &f.repo} {
 		if value, present := args[key]; present {
 			text, ok := value.(string)
@@ -90,6 +99,13 @@ func parseOverviewFilter(args map[string]any) (overviewFilter, error) {
 			return f, fmt.Errorf("refresh must be a boolean")
 		}
 		f.refresh = refresh
+	}
+	if value, present := args["limit"]; present {
+		limit, ok := value.(float64)
+		if !ok || limit != math.Trunc(limit) || limit < 1 || limit > maxOverviewLimit {
+			return f, fmt.Errorf("limit must be a whole number from 1 to %d", maxOverviewLimit)
+		}
+		f.limit = int(limit)
 	}
 	return f, nil
 }
@@ -141,11 +157,16 @@ func (m *Module) overviewTool(ctx context.Context, req mcplib.CallToolRequest) *
 	for _, step := range overviewSteps {
 		group := toolOverviewGroup{Step: step.step, Label: step.label, PullRequests: []toolOverviewPR{}}
 		for _, p := range list.rows {
-			if p.NextStep == step.step && filter.matches(p) {
+			if p.NextStep != step.step || !filter.matches(p) {
+				continue
+			}
+			group.Count++
+			// Groups come in page order, so a limit drops stale PRs first.
+			if result.Returned < filter.limit {
+				result.Returned++
 				group.PullRequests = append(group.PullRequests, compactOverviewPR(p, names))
 			}
 		}
-		group.Count = len(group.PullRequests)
 		result.Total += group.Count
 		result.Groups = append(result.Groups, group)
 	}

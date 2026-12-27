@@ -115,7 +115,7 @@ export function UpstreamRemoteGroup({
       ) : mine && identity.ready && !identity.login ? (
         <div className="oc-upstream-empty">Mine requires forge authentication.</div>
       ) : !list.error && list.items.length === 0 && !list.loading ? (
-        <div className="oc-upstream-empty">No {kind === 'prs' ? 'pull requests' : 'issues'}.</div>
+        <div className="oc-upstream-empty">No {kind === 'prs' ? 'pull requests' : 'issues'}{list.pagination.hasMore && ' on this page'}.</div>
       ) : null}
       <ul className="oc-upstream-list" data-testid={`upstream-${kind}-list`}>
         {list.items.map((item) => {

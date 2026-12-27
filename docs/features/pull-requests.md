@@ -220,7 +220,8 @@ The `pull_requests` tool exposes these workflows to local agents. Start with
   it answers from saved statuses and rereads outdated ones in the background;
   `refreshing: true` means a later call returns newer values. Optional
   `remote_id`, `host` and `repo` narrow the list, and `refresh: true` rereads
-  sooner. A `remote_id` that isn't
+  sooner. `limit` (default 50, maximum 500) drops PRs from the last groups first;
+  `total` and each group's `count` still include them. A `remote_id` that isn't
   connected returns an error.
 - `upstreams`, `list`, `checks`, `mergeability` read project forge information.
   Supply an absolute `directory` and explicit `remote_id`, using `local` for
@@ -357,7 +358,7 @@ flowchart LR
 - The overview's next step is decided once, in `prworkflow`. The page and the
   `pull_requests` overview both read it from there. `forge_issues` belongs to
   `projectforge` and calls the dashboard's issue list and launch handlers.
-- Its `pull_requests` MCP tool reuses fixed session HTTP handlers and an injected
+- The `prworkflow` module's `pull_requests` MCP tool reuses fixed session HTTP handlers and an injected
   `projectforge` PR-only handler. MCP authentication precedes dispatch; existing
   owner checks and validation still apply. Draft actions return prompts without
   sending them, and cross-fork fetch confirmation remains dashboard-only.

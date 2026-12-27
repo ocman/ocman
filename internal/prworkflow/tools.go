@@ -36,6 +36,7 @@ func (m *Module) Tools() []server.ServerTool {
 		mcplib.WithString("platform", mcplib.Description("Exact session platform, including named-account or remote prefixes. Optional with directory; narrows automatic lookup.")),
 		mcplib.WithString("host"), mcplib.WithString("repo"), mcplib.WithNumber("number"),
 		mcplib.WithString("sha"), mcplib.WithString("state"), mcplib.WithString("mine"),
+		mcplib.WithNumber("limit", mcplib.Description("overview only: maximum PRs, 1-500. Default 50.")),
 		mcplib.WithNumber("page"), mcplib.WithBoolean("refresh"),
 		mcplib.WithString("mode"), mcplib.WithString("task"),
 		mcplib.WithBoolean("detail", mcplib.Description("linked only: return full PR metadata instead of the compact default."))),

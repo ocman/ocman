@@ -176,6 +176,10 @@ func TestPRToolOverviewMachinesAndFilters(t *testing.T) {
 		"unknown machine":      {"remote_id": "elsewhere"},
 		"mistyped machine":     {"remote_id": 1},
 		"mistyped refresh":     {"refresh": "yes"},
+		"zero limit":           {"limit": 0.0},
+		"fractional limit":     {"limit": 1.5},
+		"huge limit":           {"limit": 501.0},
+		"mistyped limit":       {"limit": "all"},
 	} {
 		if _, text, failed := x.call(t, args); !failed {
 			t.Errorf("%s accepted: %s", name, text)
@@ -188,6 +192,22 @@ func TestPRToolOverviewMachinesAndFilters(t *testing.T) {
 	x.m.d.DB = nil
 	if _, _, failed := x.call(t, map[string]any{}); !failed {
 		t.Error("answered without storage")
+	}
+}
+
+// A limit keeps the most urgent groups, and the counts stay complete.
+func TestPRToolOverviewLimit(t *testing.T) {
+	x := newOverviewFixture(t)
+	x.add(t, "s1", 1, time.Hour)
+	x.add(t, "s2", 2, 2*time.Hour)
+	x.add(t, "s3", 3, 30*24*time.Hour)
+	got, text, failed := x.call(t, map[string]any{"limit": 1.0})
+	waiting, stale := got.Groups[2], got.Groups[3]
+	if failed || got.Total != 3 || got.Returned != 1 || waiting.Count != 2 || len(waiting.PullRequests) != 1 || waiting.PullRequests[0].Number != 1 || stale.Count != 1 || len(stale.PullRequests) != 0 {
+		t.Fatal(text)
+	}
+	if got, text, _ := x.call(t, map[string]any{}); got.Returned != 3 {
+		t.Fatal(text)
 	}
 }
 

@@ -72,6 +72,13 @@ it('also reconciles a manual link and only refreshes the matching owner, host an
   ]));
 });
 
+it.each([[true, 'No pull requests on this page.'], [false, 'No pull requests.']])('says whether an empty page can be the last one (more: %s)', async (hasMore, text) => {
+  vi.spyOn(api, 'fetchPRs').mockResolvedValue({ prs: [], pagination: { page: 1, hasMore }, rateLimit: { limited: false } });
+  render(view());
+  await openPRs();
+  expect(await screen.findByText(text)).toBeInTheDocument();
+});
+
 it('does not refresh when the linked PR is already in the project list', async () => {
   const fetch = vi.spyOn(api, 'fetchPRs').mockResolvedValue({
     prs: [link.pr], pagination: { page: 1, hasMore: false }, rateLimit: { limited: false },

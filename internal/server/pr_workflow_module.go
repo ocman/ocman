@@ -12,6 +12,7 @@ import (
 	"github.com/ocman/ocman/internal/httpx"
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/prworkflow"
+	"github.com/ocman/ocman/internal/remote"
 	"github.com/ocman/ocman/internal/sourcecontrol"
 	"github.com/ocman/ocman/internal/state"
 	log "github.com/sirupsen/logrus"
@@ -103,6 +104,8 @@ func publishedPRMachines(remotes []state.Remote, served map[string][]string, pub
 			AgentName: agentMachineName(r.DisplayName, r.Hostname, r.Address, r.LocalID)}
 		if _, id, ok := published(r.LocalID); ok {
 			machine.ID, machine.Platforms = id, served[id]
+		} else if r.LastHealth == string(remote.HealthDuplicateID) {
+			machine.ID = "" // It belongs to the accepted machine, also while that is offline.
 		}
 		machines = append(machines, machine)
 	}

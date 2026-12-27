@@ -148,6 +148,8 @@ func TestPRMachinesFollowThePublishedConnection(t *testing.T) {
 		{LocalID: 2, DisplayName: "Clone", Enabled: true},
 		{LocalID: 3, Address: "host:3", Enabled: true},
 		{LocalID: 4, DisplayName: "Disabled"},
+		{LocalID: 5, RemoteID: "gone", DisplayName: "Accepted", Enabled: true},
+		{LocalID: 6, RemoteID: "gone", DisplayName: "Refused", LastHealth: "duplicate-identity", Enabled: true},
 	}
 	got := publishedPRMachines(remotes, served, func(id int64) (hostsvc.Host, string, bool) { return nil, "box", id == 2 })
 	want := []prworkflow.Machine{
@@ -155,6 +157,9 @@ func TestPRMachinesFollowThePublishedConnection(t *testing.T) {
 		{ID: "box", Name: "Clone", Platforms: served["box"], AgentName: "Clone"},
 		// Agents never see an address.
 		{Name: "host:3", AgentName: "Remote 3"},
+		// A refused clone stays unaddressable while the accepted one is offline.
+		{ID: "gone", Name: "Accepted", AgentName: "Accepted"},
+		{Name: "Refused", AgentName: "Refused"},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("machines=%+v want %+v", got, want)
