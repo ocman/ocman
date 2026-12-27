@@ -213,25 +213,29 @@ export function useSessionActions({
     if (pendingPermission || pendingQuestion) return;
 
     setAwaitingAssistantResponse(true);
+    // The page stays mounted across navigation: a send that ends after its
+    // session was left may only touch that session's stored failures.
+    const isOpen = () => activeScope.current?.id === session.id
+      && (activeScope.current.routeSessionId === undefined || activeScope.current.routeSessionId === session.id);
 
     try {
       await sendMessage(session.id, text, images, model, agent, reasoning, session.platform, undefined, shareAsides);
       // Success — drop any prior failed entry for this id.
       // The pending slot auto-clears when SSE delivers the real
       // user message via `observeMessages`.
-      setFailedSends((prev) => prev.filter((e) => e.id !== entryId));
+      if (isOpen()) setFailedSends((prev) => prev.filter((e) => e.id !== entryId));
       removeFailedSend(session.id, entryId);
     } catch (e) {
       setAwaitingAssistantResponse(false);
       if (e instanceof BackendUnavailableError) throw e;
       if (isPromptBusy(e)) {
-        pending.clear();
-        void reconcileThread?.();
+        pending.clear(entryId);
+        if (isOpen()) void reconcileThread?.();
         throw e;
       }
       if (e instanceof SendRefusedError && !retrying) {
         // The composer keeps the text and says why.
-        pending.clear();
+        pending.clear(entryId);
         throw e;
       }
       remoteLog.error('Failed to send message', e);
@@ -239,13 +243,13 @@ export function useSessionActions({
       if (msg.includes('no running OpenCode instance')) {
         // Drop the optimistic bubble — the user wants to launch
         // OpenCode, not retry blindly.
-        pending.clear();
-        setFailedSends((prev) => prev.filter((e) => e.id !== entryId));
+        pending.clear(entryId);
+        if (isOpen()) setFailedSends((prev) => prev.filter((e) => e.id !== entryId));
         removeFailedSend(session.id, entryId);
-        setShowDisconnectedToast(true);
+        if (isOpen()) setShowDisconnectedToast(true);
         throw e;
       }
-      pending.fail(msg || 'Unknown error');
+      pending.fail(msg || 'Unknown error', entryId);
       const failed: FailedSend = {
         id: entryId,
         text,
@@ -258,7 +262,7 @@ export function useSessionActions({
         error: msg || 'Unknown error',
         failedAt: Date.now(),
       };
-      setFailedSends((prev) => {
+      if (isOpen()) setFailedSends((prev) => {
         const idx = prev.findIndex((e) => e.id === entryId);
         if (idx >= 0) return prev.map((e, i) => (i === idx ? failed : e));
         return [...prev, failed];

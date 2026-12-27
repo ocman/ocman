@@ -197,7 +197,7 @@ describe('useSessionActions — handleSend queue behaviour (#58)', () => {
     expect(options.pending.fail).not.toHaveBeenCalled();
     expect(options.setFailedSends).not.toHaveBeenCalled();
     await act(async () => { result.current.handleRetrySend('old'); });
-    expect(options.pending.fail).toHaveBeenCalledWith('btw-1 has no answer');
+    expect(options.pending.fail).toHaveBeenCalledWith('btw-1 has no answer', expect.any(String));
   });
 
   it('marks a retry that is too large as final', async () => {
@@ -259,7 +259,7 @@ describe('useSessionActions — handleSend queue behaviour (#58)', () => {
     const { result } = renderHook(() => useSessionActions(options));
 
     await expect(act(async () => result.current.handleSend('keep this'))).rejects.toBe(failure);
-    expect(options.pending.fail).toHaveBeenCalledWith('send rejected');
+    expect(options.pending.fail).toHaveBeenCalledWith('send rejected', expect.any(String));
     expect(options.setFailedSends).toHaveBeenCalled();
   });
 });
