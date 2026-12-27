@@ -479,3 +479,18 @@ func TestSidebarSnapshotReadsTitlesByExecution(t *testing.T) {
 		t.Fatalf("rows=%+v err=%v", rows, err)
 	}
 }
+
+func TestOverviewHonorsAPauseBeforeTheRequest(t *testing.T) {
+	x := newOverviewFixture(t)
+	x.add(t, "s1", 1, time.Hour)
+	x.pauseBeforeLookup()
+	x.settle(t, "")
+	if len(x.of.looked) != 0 || len(x.of.checked) != 0 {
+		t.Fatalf("read a paused host: lookups=%v checks=%v", x.of.looked, x.of.checked)
+	}
+	x.now = x.now.Add(3 * time.Minute)
+	x.settle(t, "")
+	if len(x.of.looked) != 1 || len(x.of.checked) != 1 {
+		t.Fatalf("skipped read counted as attempted: lookups=%v checks=%v", x.of.looked, x.of.checked)
+	}
+}

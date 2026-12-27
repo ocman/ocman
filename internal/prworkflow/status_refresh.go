@@ -73,7 +73,7 @@ func (m *Module) refreshStatuses(ctx context.Context) {
 			if ctx.Err() != nil {
 				return
 			}
-			if m.statusFailed(g.key, host, err) {
+			if errors.Is(err, errHostPaused) || m.statusFailed(g.key, host, err) {
 				hosts[host] = nil
 			}
 			continue
@@ -88,8 +88,18 @@ func (m *Module) lookupStatus(ctx context.Context, l Link) (forge.PR, error) {
 	// entries would use up the hourly allowance the dashboard depends on.
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	return m.lookupPRMetadata(ctx, l, true)
+	return m.lookupAdmittedPR(ctx, l, true, func() error {
+		if m.hostPaused(l) {
+			return errHostPaused
+		}
+		return nil
+	})
 }
+
+// errHostPaused means a read was skipped, not attempted.
+var errHostPaused = errors.New("forge host is paused by a rate limit")
+
+func (m *Module) hostPaused(l Link) bool { return m.pausedUntil(watchHost(l)).After(m.now()) }
 
 // dueStatuses groups links by PR and returns the PRs that need a forge read,
 // longest unchecked first. A status observed elsewhere is saved right away.
@@ -150,11 +160,8 @@ func (m *Module) ownedHere(ctx context.Context, links []Link) []Link {
 // statusForge returns nil when l's host should not be polled now. Anonymous
 // reads are skipped because their small quota is shared with the dashboard.
 func (m *Module) statusForge(ctx context.Context, l Link) forge.Forge {
-	if m.pausedUntil(watchHost(l)).After(m.now()) {
-		return nil
-	}
 	f, ok := m.d.ResolveForge(l.Remote)
-	if !ok {
+	if !ok || m.hostPaused(l) {
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
@@ -215,9 +222,29 @@ func (m *Module) pauseHostLocked(host string, err error) time.Time {
 // saveStatus stores pr with each link as it is by now. A watch started or a
 // newer status saved during the lookup wins. checked is when pr was observed.
 func (m *Module) saveStatus(ctx context.Context, links []Link, pr forge.PR, checked time.Time) {
+	if len(links) == 0 {
+		return
+	}
+	// Record the observation first, also when it changes no link: a lookup skips
+	// its cache write while the writer is busy, and without a record a late older
+	// observation could not be told apart.
+	if err := m.recordObservation(ctx, links[0], pr, checked); err != nil {
+		logStatusSave(ctx, links[0], err)
+		return
+	}
 	for _, l := range links {
 		m.saveLinkStatus(ctx, l, pr, checked)
 	}
+}
+
+// recordObservation puts pr in the status cache unless it holds this or a later
+// observation already. updateStatus then compares against it.
+func (m *Module) recordObservation(ctx context.Context, l Link, pr forge.PR, checked time.Time) error {
+	if entry, ok := m.cachedPRStatus(ctx, l); ok && (!entry.next.Valid || entry.next.Int64 >= checked.Add(sidebarMetadataTTL).UnixMilli()) {
+		return nil
+	}
+	_, err := savePRStatus(ctx, m.d.DB.SQL(), l, pr, checked)
+	return err
 }
 
 // samePR compares the stored form; equal times can differ in memory by zone.

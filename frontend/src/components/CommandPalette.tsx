@@ -145,7 +145,8 @@ function resultProjectKey(item: ResultItem | undefined): string | null {
 
 export function CommandPalette() {
   const [query, setQuery] = useState('');
-  const [fallbackIndex, setFallbackIndex] = useState(0);
+  // The id keeps a chosen command selected when rows above it come or go.
+  const [fallback, setFallback] = useState<{ index: number; id?: string }>({ index: 0 });
   const [selectedProjectKey, setSelectedProjectKey] = useState<string | null>(null);
   const explicitlySelectedProject = useRef(false);
   const listRef = useRef<HTMLDivElement>(null);
@@ -215,7 +216,7 @@ export function CommandPalette() {
     const controller = new AbortController();
     projectBrowserAbortRef.current = controller;
     setQuery(opts?.query ?? '');
-    setFallbackIndex(0);
+    setFallback({ index: 0 });
     inputRef.current?.focus();
     setProjectBrowser((prev) => ({
       ...prev,
@@ -233,7 +234,7 @@ export function CommandPalette() {
       .then((resp) => {
         if (controller.signal.aborted) return;
         projectBrowserAbortRef.current = null;
-        setFallbackIndex(0);
+        setFallback({ index: 0 });
         setProjectBrowser({
           open: true,
           directory: resp.directory,
@@ -320,7 +321,7 @@ export function CommandPalette() {
     if (!paletteOpen) return;
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setQuery('');
-    setFallbackIndex(0);
+    setFallback({ index: 0 });
     setSelectedProjectKey(null);
     explicitlySelectedProject.current = false;
     setPreselectedFor(null);
@@ -385,7 +386,7 @@ export function CommandPalette() {
         .then((resp) => {
           if (controller.signal.aborted) return;
           projectSearchAbortRef.current = null;
-          setFallbackIndex(0);
+          setFallback({ index: 0 });
           setProjectBrowser((prev) => ({
             ...prev,
             searchEntries: resp.entries,
@@ -502,12 +503,15 @@ export function CommandPalette() {
   const awaitingProjectResolution = !!projectSessionInitialDirectory && preselectedFor !== `${projectSessionInitialDirectory}\0${projectSessionInitialRemoteId || 'local'}`;
   const sessionSelection = useSessionSearchSelection(paletteOpen && mode === 'search', query, candidates);
   const results = sessionSelection.results;
+  const rememberedIndex = fallback.id === undefined ? -1 : results.findIndex((item) => 'id' in item && item.id === fallback.id);
+  const fallbackIndex = rememberedIndex >= 0 ? rememberedIndex : Math.max(0, Math.min(fallback.index, results.length - 1));
   const selectedIndex = mode === 'search' ? sessionSelection.index : mode !== 'project-session' ? fallbackIndex
     : selectedProjectKey !== null ? results.findIndex((item) => resultProjectKey(item) === selectedProjectKey)
     : awaitingProjectResolution ? -1 : fallbackIndex;
 
   function selectIndex(next: number) {
-    setFallbackIndex(next);
+    const item = results[next];
+    setFallback({ index: next, id: item && 'id' in item ? item.id : undefined });
     if (mode === 'search') sessionSelection.select(next);
     if (mode === 'project-session') {
       explicitlySelectedProject.current = true;
@@ -564,7 +568,7 @@ export function CommandPalette() {
     } else if (item.kind === 'scoped') {
       if (item.id === 'scoped.new-project') {
         setQuery('');
-        setFallbackIndex(0);
+        setFallback({ index: 0 });
         openProjectSessionPalette();
         return;
       }
@@ -642,7 +646,7 @@ export function CommandPalette() {
             value={query}
             onChange={(e) => {
               setQuery(e.target.value);
-              setFallbackIndex(0);
+              setFallback({ index: 0 });
               setSelectedProjectKey(null);
               sessionSelection.reset();
             }}

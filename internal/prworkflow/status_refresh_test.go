@@ -365,9 +365,6 @@ func TestStatusRefreshSavesDespiteASkippedCacheWrite(t *testing.T) {
 		time.AfterFunc(3*prStatusWriteTimeout, func() { _ = tx.Rollback() })
 	}
 	x.m.refreshStatuses(t.Context())
-	if entry, ok := x.m.cachedPRStatus(t.Context(), x.only(t)); !ok || entry.pr.Status != "open" {
-		t.Fatalf("the cache write was meant to time out: %+v", entry)
-	}
 	if got := x.saved(t, "s1").Status; got != "closed" {
 		t.Fatalf("status=%q", got)
 	}
@@ -432,5 +429,51 @@ func TestStatusRefreshLogsStorageFailures(t *testing.T) {
 	x.m.saveStatus(t.Context(), []Link{link}, merged, x.now)
 	if n := warnings(); n != 2 {
 		t.Fatalf("failed reads logged %d times", n)
+	}
+}
+
+// Two workers can read one PR while neither can write the cache. The later
+// observation must win whichever is saved last, also when it changes nothing.
+func TestStatusRefreshSavesInObservationOrder(t *testing.T) {
+	t.Parallel()
+	x := newRefreshFixture(t)
+	x.store(t, "s1", 1)
+	link := x.only(t)
+	if _, err := savePRStatus(t.Context(), x.m.d.DB.SQL(), link, refreshPR(1, "draft"), x.now.Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	x.m.saveStatus(t.Context(), []Link{link}, refreshPR(1, "open"), x.now.Add(time.Second))
+	x.m.saveStatus(t.Context(), []Link{link}, refreshPR(1, "closed"), x.now)
+	if got := x.saved(t, "s1").Status; got != "open" {
+		t.Fatalf("late older observation saved: %q", got)
+	}
+}
+
+// pauseBeforeLookup records a rate limit after a run admitted the PR but before
+// its request is sent, where resolving the forge is the last step.
+func (x *refreshFixture) pauseBeforeLookup() {
+	resolve, calls := x.m.d.ResolveForge, 0
+	x.m.d.ResolveForge = func(r forge.Remote) (forge.Forge, bool) {
+		if calls++; calls == 2 {
+			x.m.pauseHost("github/github.com", &forgehttp.ResponseError{Status: http.StatusTooManyRequests})
+		}
+		return resolve(r)
+	}
+}
+
+func TestStatusRefreshHonorsAPauseBeforeTheRequest(t *testing.T) {
+	t.Parallel()
+	x := newRefreshFixture(t)
+	x.store(t, "s1", 1)
+	x.forge.prs[1] = refreshPR(1, "merged")
+	x.pauseBeforeLookup()
+	x.m.refreshStatuses(t.Context())
+	if len(x.forge.looked) != 0 || len(x.m.statusRetry) != 0 {
+		t.Fatalf("lookups=%v retries=%v", x.forge.looked, x.m.statusRetry)
+	}
+	x.now = x.now.Add(3 * time.Minute)
+	x.m.refreshStatuses(t.Context())
+	if got := x.saved(t, "s1").Status; got != "merged" {
+		t.Fatalf("not read after the pause: %q", got)
 	}
 }

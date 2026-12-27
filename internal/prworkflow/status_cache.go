@@ -128,6 +128,12 @@ func savePRStatus(ctx context.Context, db statusExecer, l Link, pr forge.PR, che
 // lookupPRMetadata is for already-linked PRs. Force bypasses the mutable
 // cache, never a confirmed merge. Mutations still verify against the forge.
 func (m *Module) lookupPRMetadata(ctx context.Context, l Link, force bool) (forge.PR, error) {
+	return m.lookupAdmittedPR(ctx, l, force, func() error { return nil })
+}
+
+// lookupAdmittedPR calls admit right before a forge request, after everything
+// that can take time, and returns its error instead of sending the request.
+func (m *Module) lookupAdmittedPR(ctx context.Context, l Link, force bool, admit func() error) (forge.PR, error) {
 	if l.PR.Status == "merged" {
 		return l.PR, nil
 	}
@@ -141,6 +147,9 @@ func (m *Module) lookupPRMetadata(ctx context.Context, l Link, force bool) (forg
 	f, ok := m.d.ResolveForge(l.Remote)
 	if !ok {
 		return forge.PR{}, errMetadataForgeUnavailable
+	}
+	if err := admit(); err != nil {
+		return forge.PR{}, err
 	}
 	pr, err := f.LookupPR(forgehttp.WithFreshReads(ctx), l.Remote.Repo, l.Number)
 	if err != nil || m.d.DB == nil {

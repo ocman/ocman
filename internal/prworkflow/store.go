@@ -104,9 +104,9 @@ const updateLinkSQL = `UPDATE session_pull_request SET payload=json_set(?5, '$.p
 
 // updateStatus is update for a PR status observed at checked. It writes nothing
 // and returns errLinkGone when the status cache holds a different observation
-// that is not older, because that one won the race. An older one is no reason to
-// stop: a busy writer can make a lookup skip its cache write. A merge is final,
-// so it is always written.
+// that is not older, because that one won the race. The caller has recorded its
+// own observation there, so every later one is visible. A merge is final, so it
+// is always written.
 func (m *Module) updateStatus(ctx context.Context, l Link, checked time.Time) error {
 	if l.PR.Status == "merged" {
 		return m.update(ctx, l)

@@ -52,7 +52,7 @@ const mocks = vi.hoisted(() => {
     getTmuxClients: vi.fn(async () => ({ available: false, clients: [] })),
     switchTmuxSession: vi.fn(),
   };
-  return { uiState, apiState };
+  return { access: { local: true }, uiState, apiState };
 });
 
 vi.mock('../lib/remoteLog');
@@ -78,7 +78,7 @@ vi.mock('../lib/api', async () => {
 
 vi.mock('../lib/useCapabilities', () => ({
   useWorktreeLaunch: () => false,
-  useLocalAccess: () => true,
+  useLocalAccess: () => mocks.access.local,
 }));
 
 import { CommandPalette } from './CommandPalette';
@@ -682,4 +682,23 @@ describe('CommandPalette project mode', () => {
     expect(mocks.uiState.openProjectSessionPalette).toHaveBeenCalledOnce();
     expect(mocks.uiState.openProjectPalette).not.toHaveBeenCalled();
   });
+});
+
+it('keeps the highlighted command when a page above it turns out to be unavailable', () => {
+  mocks.uiState.paletteMode = 'command';
+  mocks.uiState.paletteOpen = true;
+  Element.prototype.scrollIntoView = vi.fn();
+  const { rerenderPalette } = renderPalette();
+  const input = screen.getByRole('combobox');
+  const labels = screen.getAllByRole('option').map((option) => option.textContent);
+  const artifacts = labels.findIndex((label) => label?.includes('Artifacts'));
+  expect(labels.slice(0, artifacts).some((label) => label?.includes('Pull requests'))).toBe(true);
+  for (let i = 0; i < artifacts; i++) fireEvent.keyDown(input, { key: 'ArrowDown' });
+  mocks.access.local = false;
+  rerenderPalette();
+  mocks.access.local = true;
+  expect(screen.queryByRole('option', { name: /Pull requests/ })).not.toBeInTheDocument();
+  expect(screen.getByRole('option', { name: /Artifacts/ })).toHaveAttribute('aria-selected', 'true');
+  fireEvent.keyDown(input, { key: 'Enter' });
+  expect(screen.getByTestId('location')).toHaveTextContent('/artifacts');
 });

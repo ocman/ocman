@@ -3,6 +3,7 @@ package prworkflow
 import (
 	"cmp"
 	"context"
+	"errors"
 	"net/http"
 	"slices"
 	"sort"
@@ -360,7 +361,7 @@ func (m *Module) startOverviewRefresh(rows []*overviewPR, force bool) bool {
 // learn a rate limit meanwhile, so the pause is checked before every read.
 func (m *Module) refreshOverviewHost(ctx context.Context, rows []*overviewPR, force bool) {
 	f := m.statusForge(ctx, Link{Remote: rows[0].Remote, Number: rows[0].Number})
-	paused := func() bool { return m.pausedUntil(watchHost(Link{Remote: rows[0].Remote})).After(m.now()) }
+	paused := func() bool { return m.hostPaused(Link{Remote: rows[0].Remote}) }
 	for _, p := range rows {
 		if ctx.Err() != nil || paused() {
 			return
@@ -368,24 +369,28 @@ func (m *Module) refreshOverviewHost(ctx context.Context, rows []*overviewPR, fo
 		now := m.now()
 		pr := p.PR
 		if m.overviewStatusDue(ctx, p, now, force) {
-			m.overviewState.mu.Lock()
-			m.overviewState.status[p.key] = now
-			m.overviewState.mu.Unlock()
 			if f != nil {
-				if read, err := m.lookupStatus(ctx, Link{Remote: p.Remote, Number: p.Number, PR: p.PR}); err == nil {
+				read, err := m.lookupStatus(ctx, Link{Remote: p.Remote, Number: p.Number, PR: p.PR})
+				if errors.Is(err, errHostPaused) {
+					return
+				}
+				if err == nil {
 					pr = read
 					m.saveStatus(ctx, m.ownedHere(ctx, p.local), pr, now)
 				} else if m.overviewHostFailed(p, err) {
 					f = nil
 				}
 			}
-		}
-		if paused() {
-			return
+			m.overviewState.mu.Lock()
+			m.overviewState.status[p.key] = now
+			m.overviewState.mu.Unlock()
 		}
 		current := &overviewPR{key: p.key, PR: pr}
 		if finished(pr) || !m.overviewState.checksDue(current, now, force) {
 			continue
+		}
+		if paused() {
+			return
 		}
 		var checks *overviewChecks
 		if f != nil {
