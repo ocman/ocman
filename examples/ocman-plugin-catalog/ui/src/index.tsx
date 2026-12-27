@@ -107,8 +107,9 @@ function ItemDetail() {
 function UnknownPage() {
   // Relative links here would resolve from the full URL, so link from the plugin root.
   const { basePath } = usePluginContext();
+  const { search } = useLocation();
   return <Page title="Page not found">
-    <PageState icon="signpost" title="Page not found" description="This catalog page does not exist."><RouteButton to={basePath}>Back to items</RouteButton></PageState>
+    <PageState icon="signpost" title="Page not found" description="This catalog page does not exist."><RouteButton to={`${basePath}${search}`}>Back to items</RouteButton></PageState>
   </Page>;
 }
 

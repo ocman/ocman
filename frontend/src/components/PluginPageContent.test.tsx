@@ -37,7 +37,9 @@ it('renders summary names, source paths, severity pills and location counts', ()
   expect(screen.getByText('medium')).toHaveClass('plugin-severity-medium');
   expect(screen.getByText('2 others')).toBeInTheDocument();
   expect(screen.getByText('1 other')).toBeInTheDocument();
-  expect(screen.getByRole('link', { name: 'View f1' })).toHaveAttribute('href', '/plugins/example.pentest/runs?ownerId=local&projectId=p1&itemId=f1');
+  // The link is named after its item; the opaque row ID only appears in the URL.
+  expect(screen.getByRole('link', { name: 'View <script>Race condition</script>' })).toHaveAttribute('href', '/plugins/example.pentest/runs?ownerId=local&projectId=p1&itemId=f1');
+  expect(screen.getByRole('link', { name: 'View Missing authorization' })).toHaveAttribute('href', '/plugins/example.pentest/runs?ownerId=local&projectId=p1&itemId=f2');
   expect(window.document.querySelector('script')).toBeNull();
   rerender(<MemoryRouter><PluginPageContent page={{ pluginId: 'example.pentest', ownerId: 'local', page: { id: 'runs', label: 'Runs' } }} projectId="p1" document={document} disabled cursor="" onCursor={() => {}} /></MemoryRouter>);
   expect(screen.queryByRole('link')).not.toBeInTheDocument();

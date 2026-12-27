@@ -116,10 +116,10 @@ test('tells a missing item from one that could not be loaded', async ({ mockedPa
   await expect(page.getByRole('heading', { name: 'Item not found', level: 2 })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Retry' })).toHaveCount(0);
 
-  await page.goto(`${root}/unknown/page`);
+  await page.goto(`${root}/unknown/page?ownerId=local&q=office`);
   await expect(page.getByRole('heading', { name: 'Page not found', level: 2 })).toBeVisible();
   await page.getByRole('link', { name: 'Back to items' }).click();
-  await expect(page).toHaveURL(root);
+  await expect(page).toHaveURL(`${root}?ownerId=local&q=office`);
 });
 
 test('keeps a loaded item visible when its refresh fails', async ({ mockedPage: page }) => {

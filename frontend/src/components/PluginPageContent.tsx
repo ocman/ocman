@@ -23,12 +23,12 @@ export function PluginPageContent({ page, projectId, document, disabled, cursor,
   }
   function itemAction(row: PageCollection['rows'][number], content?: ReactNode) {
     if (disabled) return content ?? 'Save or discard edits to open details.';
+    const title = collection ? itemTitle(row.values[collection.columns[0].key]) : row.id;
     if (collection?.detailPresentation === 'drawer' && !row.projectId) {
-      const title = itemTitle(row.values[collection.columns[0].key]);
       return <Button variant="link" className={content ? 'plugin-item-open' : undefined} aria-label={content ? `View ${title}` : undefined}
         onClick={() => setSelected({ id: row.id, title })}>{content ?? 'View'}</Button>;
     }
-    return <Link to={itemURL(row.id, row.projectId)} aria-label={`View ${row.id}`}>{content ?? 'View'}</Link>;
+    return <Link to={itemURL(row.id, row.projectId)} aria-label={`View ${content ? title : row.id}`}>{content ?? 'View'}</Link>;
   }
   return <>
     {detail && <section aria-label={detail.title}><h2>{detail.title}</h2>
