@@ -292,10 +292,14 @@ func TestNotifyProjectArchiveIsOwnerScoped(t *testing.T) {
 		{"", 1, 1},
 		{"owner", time.Now().Add(time.Hour).UnixMilli(), 1},
 	} {
-		entries, err := s.notificationEntriesForSessions(t.Context(), []db.Session{{
+		rows := []db.Session{{
 			ID: "session", Platform: "fake", RemoteID: tc.owner, Directory: "/repo",
 			Status: db.StatusWaiting, TimeUpdated: tc.updated,
-		}}, false, true)
+		}}
+		if err := s.applyNotifySessionState(t.Context(), rows); err != nil {
+			t.Fatal(err)
+		}
+		entries, err := s.notificationEntriesForSessions(t.Context(), rows, false, true)
 		if err != nil || len(entries) != tc.want {
 			t.Fatalf("owner=%q updated=%d: entries=%+v, err=%v", tc.owner, tc.updated, entries, err)
 		}

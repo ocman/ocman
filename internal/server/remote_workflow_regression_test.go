@@ -36,7 +36,7 @@ func TestHubReadsOwnerWatchCountsOncePerPlatformAndClearsSettledWatches(t *testi
 	reg.Register(p)
 	rows := []db.Session{{ID: "s1", Platform: string(p.ID()), BackgroundTaskCount: 2}, {ID: "s2", Platform: string(p.ID())}}
 	for range 2 {
-		if err := s.overlayPRWatchTasks(t.Context(), rows); err != nil {
+		if err := s.overlayPRWatchTasks(t.Context(), rows, nil); err != nil {
 			t.Fatal(err)
 		}
 		if rows[0].BackgroundTaskCount != 3 || rows[1].BackgroundTaskCount != 2 {
@@ -47,14 +47,14 @@ func TestHubReadsOwnerWatchCountsOncePerPlatformAndClearsSettledWatches(t *testi
 		t.Fatalf("reads=%d; should batch by platform", p.reads)
 	}
 	p.err = platforms.ErrRemoteOffline
-	if err := s.overlayPRWatchTasks(t.Context(), rows); err != nil {
+	if err := s.overlayPRWatchTasks(t.Context(), rows, nil); err != nil {
 		t.Fatal(err)
 	}
 	if rows[0].BackgroundTaskCount != 3 {
 		t.Fatal("failed read cleared owner state")
 	}
 	p.err, p.counts = nil, map[string]int{}
-	if err := s.overlayPRWatchTasks(t.Context(), rows); err != nil {
+	if err := s.overlayPRWatchTasks(t.Context(), rows, nil); err != nil {
 		t.Fatal(err)
 	}
 	if rows[0].BackgroundTaskCount != 2 || rows[1].BackgroundTaskCount != 0 {

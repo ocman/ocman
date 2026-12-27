@@ -7,6 +7,7 @@ import (
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/sessionupdates"
+	"github.com/ocman/ocman/internal/state"
 )
 
 func (s *Server) sessionUpdatesModule() *sessionupdates.Module {
@@ -29,10 +30,18 @@ func (s *Server) sessionUpdatesModule() *sessionupdates.Module {
 				// The single-row read names the native platform. PR watches and creator
 				// provenance are keyed by the connection and public conversation ID.
 				rows[0].Platform = key.Platform
-				if err := s.overlayPRWatchTasks(ctx, rows); err != nil {
+				conversation, switched, err := s.committedConversationKey(ctx, rows[0].ID)
+				if err != nil {
 					return nil, err
 				}
-				if err := s.applyConversationRowFlags(ctx, &rows[0]); err != nil {
+				var conversations map[string]state.Key
+				if switched {
+					conversations = map[string]state.Key{rows[0].ID: conversation}
+				}
+				if err := s.overlayPRWatchTasks(ctx, rows, conversations); err != nil {
+					return nil, err
+				}
+				if err := s.applyConversationRowFlags(ctx, &rows[0], conversations); err != nil {
 					return nil, err
 				}
 				// Creators belong to the original connection, not the active execution's.

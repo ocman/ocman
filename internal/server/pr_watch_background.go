@@ -13,7 +13,9 @@ import (
 
 // overlayPRWatchTasks adds owner-local work after platform observations. It must
 // precede completion decisions without changing the agent's foreground status.
-func (s *Server) overlayPRWatchTasks(ctx context.Context, sessions []db.Session) error {
+// Watches and archives of a switched conversation are stored under its public
+// ID, which conversations resolves for a row that still names its execution.
+func (s *Server) overlayPRWatchTasks(ctx context.Context, sessions []db.Session, conversations map[string]state.Key) error {
 	if len(sessions) == 0 {
 		return nil
 	}
@@ -53,13 +55,23 @@ func (s *Server) overlayPRWatchTasks(ctx context.Context, sessions []db.Session)
 		}
 	}
 	wg.Wait()
+	stateKey := func(row *db.Session) state.Key {
+		if key, ok := conversations[row.ID]; ok {
+			return key
+		}
+		return state.Key{Platform: s.sessionStatePlatform(row.Platform), SessionID: row.ID}
+	}
 	var watched []int
 	for i := range sessions {
-		count := max(counts[state.Key{Platform: sessions[i].Platform, SessionID: sessions[i].ID}], counts[state.Key{Platform: s.sessionStatePlatform(sessions[i].Platform), SessionID: sessions[i].ID}])
+		public := stateKey(&sessions[i]).SessionID
+		count := 0
+		for _, platform := range []string{sessions[i].Platform, s.sessionStatePlatform(sessions[i].Platform)} {
+			count = max(count, counts[state.Key{Platform: platform, SessionID: sessions[i].ID}], counts[state.Key{Platform: platform, SessionID: public}])
+		}
 		if owner, _ := platforms.SplitPlatformID(sessions[i].Platform); owner != "" {
 			ownerCount := sessions[i].ApplicationBackgroundTaskCount
 			if result := remoteCounts[sessions[i].Platform]; result != nil && result.counts != nil {
-				ownerCount = result.counts[sessions[i].ID]
+				ownerCount = max(result.counts[sessions[i].ID], result.counts[public])
 			}
 			// During the legacy transfer both databases can briefly contain the
 			// same watch. Never double-count it.
@@ -77,7 +89,7 @@ func (s *Server) overlayPRWatchTasks(ctx context.Context, sessions []db.Session)
 	}
 	keys := make([]state.Key, 0, len(watched))
 	for _, i := range watched {
-		keys = append(keys, state.Key{Platform: s.sessionStatePlatform(sessions[i].Platform), SessionID: sessions[i].ID})
+		keys = append(keys, stateKey(&sessions[i]))
 	}
 	archives, mode, err := s.stateDB.SidebarArchives(ctx, keys)
 	if err != nil {
@@ -87,7 +99,7 @@ func (s *Server) overlayPRWatchTasks(ctx context.Context, sessions []db.Session)
 	// watches were added. Reapply only the completion hold, preserving other flags.
 	for _, i := range watched {
 		row := &sessions[i]
-		if at, archived := archives[state.Key{Platform: s.sessionStatePlatform(row.Platform), SessionID: row.ID}]; archived && !s.shouldResurfaceSession(ctx, *row, at, mode) {
+		if at, archived := archives[stateKey(row)]; archived && !s.shouldResurfaceSession(ctx, *row, at, mode) {
 			row.Archived = true
 		}
 	}

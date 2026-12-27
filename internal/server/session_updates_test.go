@@ -208,6 +208,7 @@ func TestSwitchedConversationChangesKeepDisplayFlags(t *testing.T) {
 	if err := srv.stateDB.SnoozeSession(t.Context(), "old", root, until); err != nil {
 		t.Fatal(err)
 	}
+	seedPRWatch(t, srv, "test", root, true)
 	updates := srv.sessionUpdatesModule()
 	if err := updates.Start(t.Context()); err != nil {
 		t.Fatal(err)
@@ -226,7 +227,7 @@ func TestSwitchedConversationChangesKeepDisplayFlags(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, row := range []*db.Session{payload.Session, payload.Patch} {
-			if row == nil || row.ID != root || !row.Pinned || row.PinnedAt == 0 || row.SnoozedUntil != until {
+			if row == nil || row.ID != root || !row.Pinned || row.PinnedAt == 0 || row.SnoozedUntil != until || row.BackgroundTaskCount != 1 {
 				t.Fatalf("switched conversation lost its display flags: %s", event.data)
 			}
 		}
@@ -257,7 +258,11 @@ func TestSwitchedConversationFlagsDoNotWaitForTheWriter(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 	defer cancel()
 	row := db.Session{ID: binding, Platform: "test", ParentID: binding, Creator: &db.SessionCreator{Platform: "old", SessionID: binding}}
-	if err := srv.applyConversationRowFlags(ctx, &row); err != nil || !row.Pinned {
+	key, switched, err := srv.committedConversationKey(ctx, binding)
+	if err != nil || !switched {
+		t.Fatalf("conversation key waited on the writer or failed: %v", err)
+	}
+	if err := srv.applyConversationRowFlags(ctx, &row, map[string]state.Key{binding: key}); err != nil || !row.Pinned {
 		t.Fatalf("overlay waited on the writer or lost the pin: %+v %v", row, err)
 	}
 	if err := srv.handoffModule().ProjectLineageCommitted(ctx, &row); err != nil || row.ParentID != root || row.Creator == nil || row.Creator.SessionID != root || row.Creator.Platform != "test" {

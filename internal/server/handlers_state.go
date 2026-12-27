@@ -214,8 +214,12 @@ func (s *Server) handlePinSession(w http.ResponseWriter, r *http.Request) {
 // applySingleSessionState overlays user state for one session using indexed
 // point lookups instead of scanning full state tables.
 func (s *Server) applySingleSessionState(ctx context.Context, session *db.Session) error {
+	key, err := s.stateKeyFor(ctx, session.Platform, session.ID)
+	if err != nil {
+		return err
+	}
 	row := []db.Session{*session}
-	if err := s.overlayPRWatchTasks(ctx, row); err != nil {
+	if err := s.overlayPRWatchTasks(ctx, row, map[string]state.Key{session.ID: key}); err != nil {
 		return err
 	}
 	*session = row[0]
@@ -226,10 +230,6 @@ func (s *Server) applySingleSessionState(ctx context.Context, session *db.Sessio
 	}
 
 	mode, err := s.archiveResurfaceMode(ctx)
-	if err != nil {
-		return err
-	}
-	key, err := s.stateKeyFor(ctx, session.Platform, session.ID)
 	if err != nil {
 		return err
 	}
@@ -302,7 +302,11 @@ func (s *Server) applySessionStateReadOnly(ctx context.Context, sessions []db.Se
 }
 
 func (s *Server) applySessionStateWithWrites(ctx context.Context, sessions []db.Session, write bool) error {
-	if err := s.overlayPRWatchTasks(ctx, sessions); err != nil {
+	conversations, err := s.conversationStateKeys(ctx)
+	if err != nil {
+		return err
+	}
+	if err := s.overlayPRWatchTasks(ctx, sessions, conversations); err != nil {
 		return err
 	}
 	snoozed, err := s.stateDB.SnoozedSessions(ctx)
@@ -334,10 +338,6 @@ func (s *Server) applySessionStateWithWrites(ctx context.Context, sessions []db.
 		return err
 	}
 	pinned, err := s.stateDB.PinnedSessions(ctx)
-	if err != nil {
-		return err
-	}
-	conversations, err := s.conversationStateKeys(ctx)
 	if err != nil {
 		return err
 	}
@@ -433,13 +433,20 @@ func (s *Server) applySessionStateWithWrites(ctx context.Context, sessions []db.
 // applyNotifySessionState overlays seen and archive state without the full
 // list's pin, routine or Factory lookups.
 func (s *Server) applyNotifySessionState(ctx context.Context, sessions []db.Session) error {
-	if err := s.overlayPRWatchTasks(ctx, sessions); err != nil {
-		return err
-	}
 	conversations, err := s.conversationStateKeys(ctx)
 	if err != nil {
 		return err
 	}
+	if err := s.overlayPRWatchTasks(ctx, sessions, conversations); err != nil {
+		return err
+	}
+	return s.applyNotifyFlags(ctx, sessions, conversations)
+}
+
+// applyNotifyFlags is the only step on the notification path that persists a
+// resurfaced archive. Sidebar rows need it too: their read never writes, and a
+// local one matches project archives without folding worktrees to their project.
+func (s *Server) applyNotifyFlags(ctx context.Context, sessions []db.Session, conversations map[string]state.Key) error {
 	// This runs for nearly every session event: read the flags of the listed
 	// sessions only, not of every session ever seen or archived.
 	listed := newSidebarFlagKeys(conversations)

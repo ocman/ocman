@@ -49,13 +49,18 @@ func (s *Server) handleSidebarSessions(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) sidebarSessionRows(ctx context.Context, q platforms.SidebarQuery, strict bool) ([]db.Session, error) {
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	adapters := s.registry.Platforms()
 	conversations, err := s.conversationStateKeys(ctx)
 	if err != nil {
 		return nil, err
 	}
+	return s.sidebarSessionRowsFor(ctx, q, strict, conversations)
+}
+
+func (s *Server) sidebarSessionRowsFor(ctx context.Context, q platforms.SidebarQuery, strict bool, conversations map[string]state.Key) ([]db.Session, error) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	adapters := s.registry.Platforms()
+	var err error
 	// Owners need the pinned and snoozed identities before they read a page.
 	// The flags themselves are read afterwards, for the returned rows only.
 	var sticky map[state.Key]bool
@@ -221,7 +226,7 @@ func (s *Server) sidebarSessionRows(ctx context.Context, q platforms.SidebarQuer
 			return nil, err
 		}
 	}
-	if err := s.overlayPRWatchTasks(ctx, all); err != nil {
+	if err := s.overlayPRWatchTasks(ctx, all, conversations); err != nil {
 		return nil, err
 	}
 	if err := s.holdArchivedSetup(ctx, all); err != nil {

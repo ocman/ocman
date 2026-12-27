@@ -79,15 +79,28 @@ func (s *Server) notificationEntries(ctx context.Context, since int64, limit int
 
 func (s *Server) notificationSessionRows(ctx context.Context, since int64, limit int) ([]db.Session, error) {
 	if s.supportsSidebar() {
-		return s.sidebarSessionRows(ctx, platforms.SidebarQuery{Since: since, Limit: limit}, false)
+		return s.notificationSidebarRows(ctx, platforms.SidebarQuery{Since: since, Limit: limit}, false)
 	}
-	return sortAndLimitSessions(s.fanOutSessions(ctx, "", since, nil), limit), nil
+	all := sortAndLimitSessions(s.fanOutSessions(ctx, "", since, nil), limit)
+	return all, s.applyNotifySessionState(ctx, all)
 }
 
-func (s *Server) notificationEntriesForSessions(ctx context.Context, all []db.Session, push, includeDone bool) ([]notifyEntry, error) {
-	if err := s.applyNotifySessionState(ctx, all); err != nil {
+// notificationSidebarRows reuses the PR watches the sidebar read already
+// overlaid: counting them again would ask every remote twice per snapshot.
+func (s *Server) notificationSidebarRows(ctx context.Context, q platforms.SidebarQuery, strict bool) ([]db.Session, error) {
+	conversations, err := s.conversationStateKeys(ctx)
+	if err != nil {
 		return nil, err
 	}
+	all, err := s.sidebarSessionRowsFor(ctx, q, strict, conversations)
+	if err != nil {
+		return nil, err
+	}
+	return all, s.applyNotifyFlags(ctx, all, conversations)
+}
+
+// notificationEntriesForSessions expects rows with their user state applied.
+func (s *Server) notificationEntriesForSessions(ctx context.Context, all []db.Session, push, includeDone bool) ([]notifyEntry, error) {
 	if err := s.sessions.WaitForRoutineCreation(ctx); err != nil {
 		return nil, err
 	}

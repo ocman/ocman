@@ -96,9 +96,13 @@ func (s *Server) readPushCandidates(ctx context.Context, due map[string]bool) (c
 	}()
 	var all []db.Session
 	if s.supportsSidebar() {
-		all, err = s.sidebarSessionRows(ctx, platforms.SidebarQuery{Since: time.Now().Add(-7 * 24 * time.Hour).UnixMilli(), Limit: 500}, true)
+		all, err = s.notificationSidebarRows(ctx, platforms.SidebarQuery{Since: time.Now().Add(-7 * 24 * time.Hour).UnixMilli(), Limit: 500}, true)
 	} else {
 		all, err = s.fanOutSessionsResult(ctx, "", time.Now().Add(-7*24*time.Hour).UnixMilli(), nil)
+		if err == nil {
+			all = sortAndLimitSessions(all, 500)
+			err = s.applyNotifySessionState(ctx, all)
+		}
 	}
 	if err != nil {
 		return nil, err
