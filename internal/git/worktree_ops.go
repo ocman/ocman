@@ -223,7 +223,9 @@ func CreateWorktree(ctx context.Context, req CreateWorktreeRequest) (*CreateWork
 		if base == "" {
 			return nil, fmt.Errorf("worktree: repository has no usable commit; use the current checkout or create an initial commit")
 		}
-		args = append(args, "-b", req.Branch, "--", target)
+		// Tracking the base would point push and pull at it, and writing that
+		// to the shared config fails when several creations run at once.
+		args = append(args, "--no-track", "-b", req.Branch, "--", target)
 		args = append(args, base)
 	} else {
 		args = append(args, "--", target, req.Branch)

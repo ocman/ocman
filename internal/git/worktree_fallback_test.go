@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -58,6 +59,9 @@ func TestWorktreeRefreshFallback(t *testing.T) {
 			if got := freshGitOut(t, res.Path, "rev-parse", "HEAD"); got != want {
 				t.Fatalf("worktree HEAD = %s, want cached commit %s", got, want)
 			}
+			if got := runGit(t, repo, "config", "--default", "", "--get", "branch.fallback.merge"); strings.TrimSpace(got) != "" {
+				t.Fatalf("new branch tracks %s, want no upstream", got)
+			}
 			if got := freshGitOut(t, repo, "rev-parse", "HEAD"); got != sourceHead {
 				t.Fatal("fallback changed source checkout")
 			}
@@ -78,6 +82,25 @@ func TestWorktreeRefreshFallbackRequiresExplicitBase(t *testing.T) {
 			}
 			if _, err := os.Stat(WorktreePathFor(repo, "missing")); !os.IsNotExist(err) {
 				t.Fatalf("missing explicit base created worktree: %v", err)
+			}
+		})
+	}
+}
+
+// Git writes upstream settings under a lock on .git/config and gives up when
+// another creation holds it, leaving the new branch behind.
+func TestWorktreeOfflineCreationIgnoresConfigLock(t *testing.T) {
+	for _, base := range []string{"", "refs/remotes/origin/main"} {
+		t.Run("base="+base, func(t *testing.T) {
+			upstream := initTestRepo(t)
+			repo := filepath.Join(t.TempDir(), "checkout")
+			gitRun(t, upstream, "clone", upstream, repo)
+			gitRun(t, repo, "remote", "set-url", "origin", "missing")
+			if err := os.WriteFile(filepath.Join(repo, ".git", "config.lock"), nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := CreateWorktree(t.Context(), CreateWorktreeRequest{RepoRoot: repo, Branch: "offline", NewBranch: true, BaseRef: base}); err != nil {
+				t.Fatalf("offline creation needs the shared config: %v", err)
 			}
 		})
 	}
