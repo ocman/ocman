@@ -28,6 +28,13 @@ func (s *Service) settleRunning(ctx context.Context, recoverOrphans bool) error 
 			}
 			continue
 		}
+		// The launch may have failed since the runs were listed.
+		if current, err := s.store.GetRoutineRun(ctx, run.ID); err != nil {
+			result = errors.Join(result, err)
+			continue
+		} else if current.State != RunRunning {
+			continue
+		}
 		platform, ok := s.platforms.Get(platforms.ID(run.Platform))
 		if !ok {
 			continue

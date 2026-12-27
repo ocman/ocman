@@ -618,6 +618,46 @@ func TestTickLeavesRunAloneUntilPromptIsSent(t *testing.T) {
 	}
 }
 
+// A tick lists the running runs first. A launch that fails before the tick
+// reaches its run must not have its session archived as a success.
+func TestTickSkipsRunThatFailedAfterListing(t *testing.T) {
+	h := newHarness(t)
+	h.platform.status = db.StatusDone
+	first, err := h.svc.Create(t.Context(), validInput())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.svc.RunNow(t.Context(), first.ID); err != nil {
+		t.Fatal(err)
+	}
+	h.now.Add(1)
+	input := validInput()
+	input.Name, input.ArchiveSessionAfterSuccess = "Failing", true
+	failing, err := h.svc.Create(t.Context(), input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sending, reject, failed := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	h.platform.sendErr = errors.New("send failed")
+	h.platform.onSend = func() { close(sending); <-reject }
+	go func() {
+		defer close(failed)
+		if run, err := h.svc.RunNow(t.Context(), failing.ID); err != nil || run.State != RunFailure {
+			t.Errorf("failing run = %+v, %v", run, err)
+		}
+	}()
+	<-sending
+	// The tick reads the first run's session after listing both runs.
+	var once sync.Once
+	h.platform.onSession = func() { once.Do(func() { close(reject); <-failed }) }
+	if err := h.svc.Tick(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if archived, err := h.db.ArchivedSessions(t.Context()); err != nil || len(archived) != 0 {
+		t.Fatalf("archived = %+v, %v; want none", archived, err)
+	}
+}
+
 func TestStoreLossDuringTickIsReported(t *testing.T) {
 	h := newHarness(t)
 	routine, _ := h.svc.Create(t.Context(), validInput())
