@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -19,6 +20,22 @@ type heldForge struct {
 	*mergeForge
 	started chan struct{}
 	release chan struct{}
+	once    sync.Once
+}
+
+// free lets every held and later lookup finish.
+func (f *heldForge) free() { f.once.Do(func() { close(f.release) }) }
+
+// during runs f in the background until its lookup is held. The returned join
+// lets it finish; a test that fails before joining still cleans up.
+func (f *heldForge) during(t *testing.T, run func()) (join func()) {
+	t.Helper()
+	done := make(chan struct{})
+	join = func() { f.free(); <-done }
+	t.Cleanup(join)
+	go func() { defer close(done); run() }()
+	f.entered(t)
+	return join
 }
 
 func (f *heldForge) LookupPR(ctx context.Context, repo string, number int) (forge.PR, error) {
@@ -116,9 +133,7 @@ func TestSlowForgeReadDoesNotBlockOtherRequests(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			held := make(chan struct{})
-			go func() { defer close(held); holder.run(x) }()
-			slow.entered(t)
+			join := slow.during(t, func() { holder.run(x) })
 			for _, req := range []struct {
 				name, path, body string
 				want             int
@@ -139,8 +154,7 @@ func TestSlowForgeReadDoesNotBlockOtherRequests(t *testing.T) {
 					break
 				}
 			}
-			close(slow.release)
-			<-held
+			join()
 		})
 	}
 }
@@ -185,12 +199,9 @@ func TestChangesDuringWatchReadWin(t *testing.T) {
 			if err := x.m.put(t.Context(), l); err != nil {
 				t.Fatal(err)
 			}
-			held := make(chan struct{})
-			go func() { defer close(held); x.m.sweep(context.Background()) }()
-			slow.entered(t)
+			join := slow.during(t, func() { x.m.sweep(context.Background()) })
 			finishes(t, tt.name, func() { tt.act(t, x, slow) })
-			close(slow.release)
-			<-held
+			join()
 			links, err := x.m.links(t.Context(), "s1")
 			if err != nil {
 				t.Fatal(err)
@@ -236,14 +247,13 @@ func TestChangesDuringWatchStartWin(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			x, slow := lockFixture(t)
-			got := make(chan int, 1)
-			go func() { got <- x.serve("s1", "pull-requests", `{"action":"watch",`+prBody) }()
-			slow.entered(t)
+			var code int
+			join := slow.during(t, func() { code = x.serve("s1", "pull-requests", `{"action":"watch",`+prBody) })
 			if err := tt.act(x); err != nil {
 				t.Fatal(err)
 			}
-			close(slow.release)
-			if code := <-got; code != tt.want {
+			join()
+			if code != tt.want {
 				t.Fatalf("watch = %d, want %d", code, tt.want)
 			}
 		})
@@ -259,22 +269,44 @@ func TestStaleRefreshDoesNotRollBackWatch(t *testing.T) {
 	if err := x.m.put(t.Context(), l); err != nil {
 		t.Fatal(err)
 	}
-	refreshed := make(chan int, 1)
-	go func() { refreshed <- x.serve("s1", "pull-requests?refresh=true", "") }()
-	slow.entered(t)
+	var code int
+	join := slow.during(t, func() { code = x.serve("s1", "pull-requests?refresh=true", "") })
 	newer := slow.pr
 	newer.HeadSHA = "def"
 	x.m.d.ResolveForge = func(forge.Remote) (forge.Forge, bool) {
 		return &fakeForge{pr: newer, checks: slow.checks}, true
 	}
 	x.m.sweep(t.Context())
-	close(slow.release)
-	if code := <-refreshed; code != 200 {
+	join()
+	if code != 200 {
 		t.Fatalf("refresh = %d", code)
 	}
 	x.m.sweep(t.Context())
 	if got := ownerLink(t, x); got.Snapshot.SHA != "def" || got.PR.HeadSHA != "def" || len(x.sent) != 1 {
 		t.Fatalf("watch head %q, link head %q, notices %v", got.Snapshot.SHA, got.PR.HeadSHA, x.sent)
+	}
+}
+
+// Stopping the watch wins over the refresh, but the merge that refresh found is
+// still what the user must see.
+func TestRefreshStoppedMeanwhileStillShowsMerge(t *testing.T) {
+	x, slow := lockFixture(t)
+	l := ownerLink(t, x)
+	l.Watching, l.Snapshot = true, &Snapshot{SHA: "abc", Checks: forge.CIStatePending}
+	if err := x.m.put(t.Context(), l); err != nil {
+		t.Fatal(err)
+	}
+	slow.pr.Status = "merged"
+	var body string
+	join := slow.during(t, func() {
+		w := httptest.NewRecorder()
+		moduletest.Mount(x.m).ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/session/s1/pull-requests?refresh=true", nil))
+		body = w.Body.String()
+	})
+	x.request(t, "pull-requests", `{"action":"unwatch",`+prBody, 200)
+	join()
+	if !strings.Contains(body, `"status":"merged"`) || !strings.Contains(body, `"watching":false`) || len(x.sent) != 0 {
+		t.Fatalf("refresh = %s, notices %v", body, x.sent)
 	}
 }
 
@@ -287,14 +319,11 @@ func TestLinkDuringMergeStartsMerged(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			x, slow := lockFixture(t)
-			done := make(chan struct{})
-			go func() { defer close(done); link(x) }()
-			slow.entered(t)
+			join := slow.during(t, func() { link(x) })
 			if err := x.m.recordMerge(t.Context(), ownerLink(t, x), forge.PR{Number: 42, Status: "merged"}); err != nil {
 				t.Fatal(err)
 			}
-			close(slow.release)
-			<-done
+			join()
 			links, err := x.m.links(t.Context(), "s3")
 			if err != nil || len(links) != 1 || links[0].PR.Status != "merged" {
 				t.Fatalf("new link missed the confirmed merge: %+v %v", links, err)
@@ -329,15 +358,12 @@ func TestRateLimitKeepsLaterHostDeadline(t *testing.T) {
 	if err := x.m.put(t.Context(), l); err != nil {
 		t.Fatal(err)
 	}
-	done := make(chan struct{})
-	go func() { defer close(done); x.m.sweep(context.Background()) }()
-	slow.entered(t)
+	join := slow.during(t, func() { x.m.sweep(context.Background()) })
 	later := time.Now().Add(time.Hour).Truncate(time.Millisecond)
 	x.m.mu.Lock()
 	x.m.paused[watchHost(l)] = later
 	x.m.mu.Unlock()
-	close(slow.release)
-	<-done
+	join()
 	if got := ownerLink(t, x); !x.m.pausedUntil(watchHost(l)).Equal(later) || got.NextAt != later.UnixMilli() {
 		t.Fatalf("host pause shortened: next poll %s, want %s", time.UnixMilli(got.NextAt), later)
 	}
@@ -359,6 +385,8 @@ func TestSlowLegacyTransferDoesNotBlockOtherRemoteRequests(t *testing.T) {
 	owner := slowOwner{started: make(chan struct{}, 8), release: make(chan struct{})}
 	x.m.d.Remote = func(Target) (platforms.PullRequestWorkflow, error) { return owner, nil }
 	held := make(chan struct{})
+	release := sync.OnceFunc(func() { close(owner.release) })
+	t.Cleanup(func() { release(); <-held })
 	go func() { defer close(held); x.m.sweep(context.Background()) }()
 	select {
 	case <-owner.started:
@@ -370,7 +398,7 @@ func TestSlowLegacyTransferDoesNotBlockOtherRemoteRequests(t *testing.T) {
 			t.Errorf("list = %d, want 200", got)
 		}
 	})
-	close(owner.release)
+	release()
 	<-held
 	if links, err := x.m.links(t.Context(), ""); err != nil || len(links) != 0 {
 		t.Fatalf("transferred link left on the hub: %+v %v", links, err)

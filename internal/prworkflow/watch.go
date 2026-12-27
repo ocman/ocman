@@ -231,7 +231,8 @@ func (m *Module) processLink(ctx context.Context, l *Link, refreshed bool, reads
 	// state; applying this read could repeat or resurrect a notice.
 	unchanged := sameWatch(before, stored)
 	stored.Platform = before.Platform
-	if refreshed && unchanged {
+	// A confirmed merge is final, whatever happened to the watch.
+	if before.PR.Status == "merged" || refreshed && unchanged {
 		stored.applyMetadata(before.PR)
 	}
 	*l = stored
