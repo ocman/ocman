@@ -2,9 +2,11 @@ package providersupervisor
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -22,31 +24,33 @@ func event(kind, props string) providerprotocol.Event {
 }
 
 // stream reads n sequence ids from an attached /events stream, then
-// disconnects.
-func stream(t *testing.T, server *httptest.Server, query string, n int) []uint64 {
-	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+// disconnects. It returns errors so that it can run outside the test goroutine.
+func stream(ctx context.Context, server *httptest.Server, query string, n int) ([]uint64, error) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, server.URL+"/events?"+query, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, server.URL+"/events?"+query, nil)
+	if err != nil {
+		return nil, err
+	}
 	resp, err := server.Client().Do(req)
 	if err != nil {
-		t.Fatal(err)
+		return nil, err
 	}
 	defer func() { _ = resp.Body.Close() }()
 	var ids []uint64
 	for scanner := bufio.NewScanner(resp.Body); len(ids) < n; {
 		if !scanner.Scan() {
-			t.Fatalf("stream ended after %d of %d events: %v", len(ids), n, scanner.Err())
+			return ids, fmt.Errorf("stream ended after %d of %d events: %w", len(ids), n, cmp.Or(scanner.Err(), io.EOF))
 		}
 		if value, ok := strings.CutPrefix(scanner.Text(), "id: "); ok {
 			id, err := strconv.ParseUint(value, 10, 64)
 			if err != nil {
-				t.Fatal(err)
+				return ids, err
 			}
 			ids = append(ids, id)
 		}
 	}
-	return ids
+	return ids, nil
 }
 
 func sequences(from, to uint64) []uint64 {
@@ -60,29 +64,49 @@ func sequences(from, to uint64) []uint64 {
 // Publishers of several sessions, snapshots and streams run concurrently.
 // Callbacks run in sequence order, each session keeps its publisher's order,
 // and an unscoped stream sees every sequence once and in order, also across a
-// reconnect from its last cursor.
+// reconnect from its last cursor. A snapshot's cursor covers exactly the events
+// its state includes.
 func TestConcurrentPublishersKeepOneOrder(t *testing.T) {
 	const sessions, each = 4, 200
 	s := supervisor(t)
 	server := httptest.NewServer(s)
 	defer server.Close()
-	first := make(chan []uint64, 1)
-	go func() { first <- stream(t, server, "after=0", sessions*each/2) }()
+	type result struct {
+		ids []uint64
+		err error
+	}
+	first := make(chan result, 1)
+	go func() {
+		ids, err := stream(t.Context(), server, "after=0", sessions*each/2)
+		first <- result{ids, err}
+	}()
 
-	var applied []uint64 // guarded by s.mu: callbacks run under it
+	var applied []uint64       // guarded by s.mu: callbacks run under it
+	counts := map[string]int{} // guarded by s.mu: events applied per session
+	s.backend.Snapshot = func(_ context.Context, id string) ([]providerprotocol.Event, error) {
+		return []providerprotocol.Event{event("count", strconv.Itoa(counts[id]))}, nil
+	}
+	var snapshots [sessions][]providerprotocol.Snapshot
 	var wg sync.WaitGroup
 	for i := range sessions {
+		id := fmt.Sprint("s", i)
 		wg.Go(func() {
 			for j := range each {
 				props := fmt.Sprintf(`{"part":{"sessionID":"s%d","id":"p%d"}}`, i, j)
-				if err := s.Publish(event("message.part.updated", props), func() { applied = append(applied, s.seq) }); err != nil {
+				if err := s.Publish(event("message.part.updated", props), func() { applied = append(applied, s.seq); counts[id]++ }); err != nil {
 					t.Error(err)
 				}
 			}
 		})
 		wg.Go(func() {
 			for range 20 {
-				request(s, "GET", fmt.Sprintf("/sessions/s%d/snapshot", i), "")
+				var snap providerprotocol.Snapshot
+				w := request(s, "GET", "/sessions/"+id+"/snapshot", "")
+				if err := json.Unmarshal(w.Body.Bytes(), &snap); err != nil || w.Code != http.StatusOK || snap.Lease == "" || len(snap.Events) != 1 {
+					t.Errorf("snapshot: status %d, %+v, %v", w.Code, snap, err)
+					return
+				}
+				snapshots[i] = append(snapshots[i], snap)
 			}
 		})
 	}
@@ -101,9 +125,33 @@ func TestConcurrentPublishersKeepOneOrder(t *testing.T) {
 				t.Fatalf("session s%d record %d = %s", i, j, rec.Event.Properties)
 			}
 		}
+		for _, snap := range snapshots[i] {
+			covered := 0
+			for _, rec := range records {
+				if rec.Sequence <= snap.Cursor {
+					covered++
+				}
+			}
+			if state := string(snap.Events[0].Properties); state != strconv.Itoa(covered) {
+				t.Fatalf("session s%d snapshot at %d includes %s events, want %d", i, snap.Cursor, state, covered)
+			}
+		}
 	}
-	got := <-first
-	got = append(got, stream(t, server, fmt.Sprint("after=", got[len(got)-1]), sessions*each/2)...)
+	var got []uint64
+	select {
+	case res := <-first:
+		if res.err != nil {
+			t.Fatal(res.err)
+		}
+		got = res.ids
+	case <-time.After(20 * time.Second):
+		t.Fatal("the first stream never reported")
+	}
+	rest, err := stream(t.Context(), server, fmt.Sprint("after=", got[len(got)-1]), sessions*each/2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got = append(got, rest...)
 	if !slices.Equal(got, sequences(1, sessions*each)) {
 		t.Fatalf("streamed sequences %v", got)
 	}
