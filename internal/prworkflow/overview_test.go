@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -492,5 +493,80 @@ func TestOverviewHonorsAPauseBeforeTheRequest(t *testing.T) {
 	x.settle(t, "")
 	if len(x.of.looked) != 1 || len(x.of.checked) != 1 {
 		t.Fatalf("skipped read counted as attempted: lookups=%v checks=%v", x.of.looked, x.of.checked)
+	}
+}
+
+// scriptedLookups answers lookups in call order.
+type scriptedLookups struct {
+	*overviewForge
+	calls   atomic.Int32
+	lookups []func() forge.PR
+}
+
+func (f *scriptedLookups) LookupPR(context.Context, string, int) (forge.PR, error) {
+	return f.lookups[f.calls.Add(1)-1](), nil
+}
+
+// The overview starts first but reads the PR last, after it was reopened, while
+// the periodic worker read it closed. Neither can write the cache in time, and
+// the worker saves first. The overview's later reading must still win.
+func TestOverlappingRefreshesKeepTheLatestReading(t *testing.T) {
+	x := newOverviewFixture(t)
+	x.add(t, "s1", 1, time.Hour)
+	link := x.only(t)
+	var ticks atomic.Int64
+	start := x.now
+	x.m.d.Now = func() time.Time { return start.Add(time.Duration(ticks.Add(1)) * time.Millisecond) }
+	// busy keeps the only writer past the lookup's cache write deadline.
+	busy := func() {
+		tx, err := x.m.d.DB.SQL().BeginTx(t.Context(), nil)
+		if err == nil {
+			_, err = tx.Exec(`DELETE FROM pr_conversation_route`)
+		}
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		time.AfterFunc(3*prStatusWriteTimeout, func() { _ = tx.Rollback() })
+	}
+	overviewWaits, workerRead, workerDone := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	f := &scriptedLookups{overviewForge: x.of}
+	f.lookups = []func() forge.PR{
+		func() forge.PR { busy(); close(workerRead); return x.pr(1, "closed", time.Hour) },
+		func() forge.PR { <-workerDone; busy(); return x.pr(1, "open", time.Hour) },
+	}
+	var resolved atomic.Int32
+	x.m.d.ResolveForge = func(forge.Remote) (forge.Forge, bool) {
+		if resolved.Add(1) == 2 { // the overview's lookup, just before its request
+			close(overviewWaits)
+			<-workerRead
+		}
+		return f, true
+	}
+	var overview sync.WaitGroup
+	overview.Go(func() {
+		p := &overviewPR{Remote: link.Remote, Number: 1, PR: link.PR, key: prStatusURL(link), local: []Link{link}}
+		x.m.refreshOverviewHost(t.Context(), []*overviewPR{p}, false)
+	})
+	<-overviewWaits
+	x.m.refreshStatuses(t.Context())
+	if got := x.saved(t, "s1").Status; got != "closed" {
+		t.Errorf("the worker was meant to save first: %q", got)
+	}
+	close(workerDone)
+	overview.Wait()
+	if got := x.saved(t, "s1").Status; got != "open" {
+		t.Fatalf("reopened PR saved as %q", got)
+	}
+	if entry, ok := x.m.cachedPRStatus(t.Context(), link); !ok || entry.pr.Status != "open" {
+		t.Fatalf("cached: %+v", entry)
+	}
+}
+
+func TestObservationTimesAreStrictlyOrdered(t *testing.T) {
+	x := newOverviewFixture(t)
+	first, second := x.m.observationTime(), x.m.observationTime()
+	if second.UnixMilli() <= first.UnixMilli() {
+		t.Fatalf("%v then %v", first, second)
 	}
 }

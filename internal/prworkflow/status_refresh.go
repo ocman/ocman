@@ -2,10 +2,12 @@ package prworkflow
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"sort"
 	"time"
 
@@ -67,8 +69,7 @@ func (m *Module) refreshStatuses(ctx context.Context) {
 			continue
 		}
 		lookups++
-		checked := m.now()
-		pr, err := m.lookupStatus(ctx, l)
+		pr, checked, err := m.lookupStatus(ctx, l)
 		if err != nil {
 			if ctx.Err() != nil {
 				return
@@ -83,7 +84,7 @@ func (m *Module) refreshStatuses(ctx context.Context) {
 	}
 }
 
-func (m *Module) lookupStatus(ctx context.Context, l Link) (forge.PR, error) {
+func (m *Module) lookupStatus(ctx context.Context, l Link) (forge.PR, time.Time, error) {
 	// Read live rather than through the shared GitHub cache: revalidating its
 	// entries would use up the hourly allowance the dashboard depends on.
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
@@ -122,9 +123,11 @@ func (m *Module) dueStatuses(ctx context.Context, links []Link) []*statusGroup {
 			continue
 		}
 		if entry, ok := m.cachedPRStatus(ctx, g.links[0]); ok {
-			g.checked = time.UnixMilli(entry.next.Int64).Add(-sidebarMetadataTTL)
+			g.checked = entry.checked()
 			if entry.pr.Status == "merged" || now.Sub(g.checked) < statusRefreshAge {
-				m.saveStatus(ctx, g.links, entry.pr, g.checked)
+				// These links were just read, so skip the ones that are current.
+				outdated := slices.DeleteFunc(g.links, func(l Link) bool { return samePR(l.PR, withBody(entry.pr, l)) })
+				m.saveStatus(ctx, outdated, entry.pr, g.checked)
 				continue
 			}
 		}
@@ -247,6 +250,12 @@ func (m *Module) recordObservation(ctx context.Context, l Link, pr forge.PR, che
 	return err
 }
 
+// withBody keeps l's description, which the status cache omits.
+func withBody(pr forge.PR, l Link) forge.PR {
+	pr.Body = cmp.Or(pr.Body, l.PR.Body)
+	return pr
+}
+
 // samePR compares the stored form; equal times can differ in memory by zone.
 func samePR(a, b forge.PR) bool {
 	a.UpdatedAt, b.UpdatedAt = a.UpdatedAt.UTC(), b.UpdatedAt.UTC()
@@ -256,12 +265,6 @@ func samePR(a, b forge.PR) bool {
 }
 
 func (m *Module) saveLinkStatus(ctx context.Context, l Link, pr forge.PR, checked time.Time) {
-	if pr.Body == "" {
-		pr.Body = l.PR.Body // the status cache omits descriptions
-	}
-	if samePR(l.PR, pr) {
-		return
-	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	stored, err := m.storedLink(ctx, l)
@@ -273,6 +276,11 @@ func (m *Module) saveLinkStatus(ctx context.Context, l Link, pr forge.PR, checke
 		return
 	}
 	if pr.Status != "merged" && pr.UpdatedAt.Before(stored.PR.UpdatedAt) {
+		return
+	}
+	// Compare with the stored row, not l: another worker may have saved an older
+	// reading since l was loaded.
+	if pr = withBody(pr, stored); samePR(stored.PR, pr) {
 		return
 	}
 	stored.PR = pr

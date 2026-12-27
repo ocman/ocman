@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/ocman/ocman/internal/forge"
@@ -96,7 +97,9 @@ type Module struct {
 	sidebar *sidebarLookups
 	// statusRetry delays PRs whose background status read failed. Only the
 	// status refresh worker uses it.
-	statusRetry   map[string]statusRetry
+	statusRetry map[string]statusRetry
+	// observed is the last observationTime, in Unix milliseconds.
+	observed      atomic.Int64
 	overviewState *overviewState
 }
 

@@ -57,6 +57,14 @@ func (e cachedPRStatus) fresh(now time.Time, force bool) bool {
 	return !e.next.Valid || (!force && now.UnixMilli() < e.next.Int64)
 }
 
+// checked is when the entry was observed, or zero for a merge, which is final.
+func (e cachedPRStatus) checked() time.Time {
+	if !e.next.Valid {
+		return time.Time{}
+	}
+	return time.UnixMilli(e.next.Int64).Add(-sidebarMetadataTTL)
+}
+
 func (m *Module) cachedPRStatus(ctx context.Context, l Link) (cachedPRStatus, bool) {
 	if m.d.DB == nil {
 		return cachedPRStatus{}, false
@@ -128,32 +136,48 @@ func savePRStatus(ctx context.Context, db statusExecer, l Link, pr forge.PR, che
 // lookupPRMetadata is for already-linked PRs. Force bypasses the mutable
 // cache, never a confirmed merge. Mutations still verify against the forge.
 func (m *Module) lookupPRMetadata(ctx context.Context, l Link, force bool) (forge.PR, error) {
-	return m.lookupAdmittedPR(ctx, l, force, func() error { return nil })
+	pr, _, err := m.lookupAdmittedPR(ctx, l, force, func() error { return nil })
+	return pr, err
+}
+
+// observationTime stamps a forge read when its request is sent. It is strictly
+// increasing at the cache's precision, so any two reads can be ordered.
+func (m *Module) observationTime() time.Time {
+	for {
+		last, now := m.observed.Load(), m.now()
+		if now.UnixMilli() <= last {
+			now = time.UnixMilli(last + 1)
+		}
+		if m.observed.CompareAndSwap(last, now.UnixMilli()) {
+			return now
+		}
+	}
 }
 
 // lookupAdmittedPR calls admit right before a forge request, after everything
-// that can take time, and returns its error instead of sending the request.
-func (m *Module) lookupAdmittedPR(ctx context.Context, l Link, force bool, admit func() error) (forge.PR, error) {
+// that can take time, and returns its error instead of sending the request. The
+// returned time is when the PR was observed; saves must be ordered by it.
+func (m *Module) lookupAdmittedPR(ctx context.Context, l Link, force bool, admit func() error) (forge.PR, time.Time, error) {
 	if l.PR.Status == "merged" {
-		return l.PR, nil
+		return l.PR, m.now(), nil
 	}
-	checked := m.now()
-	if entry, ok := m.cachedPRStatus(ctx, l); ok && entry.fresh(checked, force) {
-		return entry.pr, nil
+	if entry, ok := m.cachedPRStatus(ctx, l); ok && entry.fresh(m.now(), force) {
+		return entry.pr, entry.checked(), nil
 	}
 	if m.d.ResolveForge == nil {
-		return forge.PR{}, errMetadataForgeUnavailable
+		return forge.PR{}, time.Time{}, errMetadataForgeUnavailable
 	}
 	f, ok := m.d.ResolveForge(l.Remote)
 	if !ok {
-		return forge.PR{}, errMetadataForgeUnavailable
+		return forge.PR{}, time.Time{}, errMetadataForgeUnavailable
 	}
 	if err := admit(); err != nil {
-		return forge.PR{}, err
+		return forge.PR{}, time.Time{}, err
 	}
+	checked := m.observationTime()
 	pr, err := f.LookupPR(forgehttp.WithFreshReads(ctx), l.Remote.Repo, l.Number)
 	if err != nil || m.d.DB == nil {
-		return pr, err
+		return pr, checked, err
 	}
 	// An opportunistic cache write must not hold up the response if another
 	// operation owns the single SQLite writer. Explicit merges write in their
@@ -172,17 +196,17 @@ func (m *Module) lookupAdmittedPR(ctx context.Context, l Link, force bool, admit
 	if err != nil {
 		if pr.Status == "merged" {
 			logPRStatusCache(ctx, l, "save confirmed merge in", err)
-			return forge.PR{}, fmt.Errorf("persist merged PR status: %w", err)
+			return forge.PR{}, checked, fmt.Errorf("persist merged PR status: %w", err)
 		}
 		if !errors.Is(err, context.DeadlineExceeded) {
 			logPRStatusCache(ctx, l, "write", err)
 		}
 	} else if !saved {
 		if entry, ok := m.cachedPRStatus(ctx, l); ok && !entry.next.Valid {
-			return entry.pr, nil
+			return entry.pr, checked, nil
 		}
 	}
-	return pr, nil
+	return pr, checked, nil
 }
 
 func logPRStatusCache(ctx context.Context, l Link, op string, err error) {

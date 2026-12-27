@@ -277,7 +277,7 @@ func (m *Module) overviewStatusDue(ctx context.Context, p *overviewPR, now time.
 		return false
 	}
 	entry, ok := m.cachedPRStatus(ctx, Link{Remote: p.Remote, Number: p.Number})
-	return !ok || now.Sub(time.UnixMilli(entry.next.Int64).Add(-sidebarMetadataTTL)) >= age
+	return !ok || now.Sub(entry.checked()) >= age
 }
 
 // lastTried is when the oldest of p's due reads was last attempted.
@@ -370,13 +370,13 @@ func (m *Module) refreshOverviewHost(ctx context.Context, rows []*overviewPR, fo
 		pr := p.PR
 		if m.overviewStatusDue(ctx, p, now, force) {
 			if f != nil {
-				read, err := m.lookupStatus(ctx, Link{Remote: p.Remote, Number: p.Number, PR: p.PR})
+				read, checked, err := m.lookupStatus(ctx, Link{Remote: p.Remote, Number: p.Number, PR: p.PR})
 				if errors.Is(err, errHostPaused) {
 					return
 				}
 				if err == nil {
 					pr = read
-					m.saveStatus(ctx, m.ownedHere(ctx, p.local), pr, now)
+					m.saveStatus(ctx, m.ownedHere(ctx, p.local), pr, checked)
 				} else if m.overviewHostFailed(p, err) {
 					f = nil
 				}
