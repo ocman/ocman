@@ -420,6 +420,10 @@ func TestWorkflowAgentEndIsRetried(t *testing.T) {
 				t.Fatalf("agent=%s want=%s parent=%s host alive=%v", got, tc.want, parent, alive)
 			}
 			waitFor(t, "supervisor can drain", func() bool { return drainIdle(t, h) })
+			waitFor(t, "agent idle delivered", func() bool { _, _, n := h.events.get(child); return n > 0 })
+			if _, _, idles := h.events.get(child); idles != 1 {
+				t.Fatalf("agent went idle %d times, want once", idles)
+			}
 		})
 	}
 }
@@ -434,8 +438,9 @@ func TestParentSettlementKeepsPendingChildOutcome(t *testing.T) {
 	if a, b := l.status["agent-a"].Status, l.status["agent-b"].Status; a != db.StatusBusy || b != db.StatusError {
 		t.Fatalf("pending=%q (want untouched), other=%q (want error)", a, b)
 	}
+	// A second attempt would race the retry and publish a duplicate idle edge.
 	l.finishSubagent("agent-a", db.StatusInterrupted)
-	if got := l.status["agent-a"].Status; got != db.StatusDone {
-		t.Fatalf("pending outcome became %q", got)
+	if got := l.status["agent-a"].Status; got != db.StatusBusy {
+		t.Fatalf("a later end published %q beside the pending retry", got)
 	}
 }

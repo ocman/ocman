@@ -68,12 +68,12 @@ func (l *live) read(p *proc, stdout io.Reader) {
 		}
 		child.host = nil
 		l.subagents[id] = child
+		if _, pending := l.unsettled[id]; pending {
+			continue // it finished; its own retry saves that end
+		}
 		status := l.status[id].Status
 		if status == db.StatusBusy {
 			status = db.StatusInterrupted
-		}
-		if pending, ok := l.unsettled[id]; ok {
-			status = pending.status // it finished; only the write is outstanding
 		}
 		children[id] = settlement{status, l.accepted[id]}
 	}

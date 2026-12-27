@@ -214,16 +214,15 @@ func (l *live) trySettle(id string, status db.SessionStatus, gen uint64, first b
 	l.mu.Unlock()
 	events := make([]providerprotocol.Event, 0, len(children)+2)
 	for _, child := range children {
-		if !l.sup.Active(child) {
-			continue
-		}
 		l.mu.Lock()
 		childStatus := l.status[child].Status
 		_, pending := l.unsettled[child] // its own retry ends it, with its outcome
 		p := l.procs[id]
 		running := p != nil && (p.tasks[strings.TrimPrefix(child, "agent-")] || p.tasks[l.subagents[child].workflow])
 		l.mu.Unlock()
-		if running || pending {
+		// Active is read after pending: a retry finishing in between has
+		// already released the child, so it cannot get a second idle edge.
+		if running || pending || !l.sup.Active(child) {
 			continue
 		}
 		if childStatus == db.StatusBusy {

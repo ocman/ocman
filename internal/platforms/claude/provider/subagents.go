@@ -132,18 +132,16 @@ func (l *live) openSubagent(p *proc, child, parent, title, workflow string) bool
 }
 
 // finishSubagent ends a running child. An end that cannot be written yet is
-// retried until it is, so the child cannot block draining for good. Its first
-// outcome wins over whatever ends the workflow, parent or host meanwhile.
+// retried until it is, so the child cannot block draining for good. That retry
+// then owns the end: another attempt could publish a second idle edge.
 func (l *live) finishSubagent(child string, status db.SessionStatus) {
 	l.mu.Lock()
 	_, known := l.subagents[child]
 	active := l.status[child].Status == db.StatusBusy
-	if pending, ok := l.unsettled[child]; ok {
-		status = pending.status
-	}
+	_, pending := l.unsettled[child]
 	gen := l.accepted[child]
 	l.mu.Unlock()
-	if known && active {
+	if known && active && !pending {
 		l.settleWithRetry(child, status, gen, true)
 	}
 }
