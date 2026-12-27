@@ -53,10 +53,13 @@ func (s *Server) sidebarSessionRows(ctx context.Context, q platforms.SidebarQuer
 	if err != nil {
 		return nil, err
 	}
-	return s.sidebarSessionRowsFor(ctx, q, strict, conversations)
+	rows, _, err := s.sidebarSessionRowsFor(ctx, q, strict, conversations)
+	return rows, err
 }
 
-func (s *Server) sidebarSessionRowsFor(ctx context.Context, q platforms.SidebarQuery, strict bool, conversations map[string]state.Key) ([]db.Session, error) {
+// sidebarSessionRowsFor also returns the platform each remote owner's flags
+// are stored under, by the owner's route.
+func (s *Server) sidebarSessionRowsFor(ctx context.Context, q platforms.SidebarQuery, strict bool, conversations map[string]state.Key) ([]db.Session, map[string]string, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	adapters := s.registry.Platforms()
@@ -72,7 +75,7 @@ func (s *Server) sidebarSessionRowsFor(ctx context.Context, q platforms.SidebarQ
 		if load {
 			sticky, err = s.stateDB.SidebarSticky(ctx)
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 		}
 	}
@@ -82,11 +85,11 @@ func (s *Server) sidebarSessionRowsFor(ctx context.Context, q platforms.SidebarQ
 		if isLocalAdapter(a) {
 			reader, ok := a.(platforms.SidebarGroupReader)
 			if !ok {
-				return nil, platforms.ErrUnsupported
+				return nil, nil, platforms.ErrUnsupported
 			}
 			source, err := reader.SidebarSource(ctx)
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 			if local == nil {
 				local = reader
@@ -98,7 +101,7 @@ func (s *Server) sidebarSessionRowsFor(ctx context.Context, q platforms.SidebarQ
 	}
 	watches, err := s.stickyWatches(ctx, q)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	results := make([][]db.Session, len(adapters))
 	failures := make([]error, len(adapters))
@@ -109,7 +112,7 @@ func (s *Server) sidebarSessionRowsFor(ctx context.Context, q platforms.SidebarQ
 	}
 	bindings, err := s.handoffModule().Sidebar(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	retired := map[string]int{}
 	include := map[string][]string{}
@@ -171,7 +174,7 @@ func (s *Server) sidebarSessionRowsFor(ctx context.Context, q platforms.SidebarQ
 		if err != nil {
 			cancel()
 			wg.Wait()
-			return nil, err
+			return nil, nil, err
 		}
 		for i := range localRows {
 			s.registry.RememberSessions(platforms.ID(localRows[i].Platform), localRows[i:i+1])
@@ -182,6 +185,7 @@ func (s *Server) sidebarSessionRowsFor(ctx context.Context, q platforms.SidebarQ
 	shown.addConversations(localRows)
 	// Resolved once per page: an owner may disconnect before its rows are decorated.
 	statePlatforms := make([]string, len(results))
+	remotePlatforms := map[string]string{}
 	remoteRows := 0
 	for i, rows := range results {
 		if failures[i] != nil {
@@ -193,12 +197,13 @@ func (s *Server) sidebarSessionRowsFor(ctx context.Context, q platforms.SidebarQ
 		}
 		s.registry.RememberSessions(key, rows)
 		statePlatforms[i] = s.sessionStatePlatform(string(key))
+		remotePlatforms[string(key)] = statePlatforms[i]
 		shown.addRemote(rows, statePlatforms[i])
 		remoteRows += len(rows)
 	}
 	flags, err := s.sidebarFlags(ctx, shown)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	applyConversationFlags(localRows, conversations, flags)
 	all := slices.Grow(append([]db.Session{}, localRows...), remoteRows)
@@ -223,20 +228,20 @@ func (s *Server) sidebarSessionRowsFor(ctx context.Context, q platforms.SidebarQ
 	}
 	if strict {
 		if err := errors.Join(failures...); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 	if err := s.holdArchivedSetup(ctx, all); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	proj, projectErr := s.handoffModule().LoadProjection(ctx)
 	if projectErr != nil {
-		return nil, projectErr
+		return nil, nil, projectErr
 	}
 	all = proj.Apply(all)
 	// Watches follow the public ID, which a switch during the owner reads keeps.
 	if err := s.overlayPRWatchTasks(ctx, all, conversations); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	sort.SliceStable(all, func(i, j int) bool {
 		if all[i].TimeUpdated == all[j].TimeUpdated {
@@ -253,10 +258,10 @@ func (s *Server) sidebarSessionRowsFor(ctx context.Context, q platforms.SidebarQ
 		}
 	}
 	if err := s.enrichSidebarCreators(ctx, all, originalByRoot); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	proj.ApplyCreators(all)
-	return all, nil
+	return all, remotePlatforms, nil
 }
 
 // stickyWatches lists PR watches and pending deliveries held in this

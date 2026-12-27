@@ -310,8 +310,9 @@ func (s *Server) applyNotifySessionState(ctx context.Context, sessions []db.Sess
 //
 // Notifications apply it to sidebar rows too: that read never writes, and for
 // a local row it matches project archives without folding worktrees to their
-// project. They pass the state platforms resolved before that read; any other
-// platform is resolved now.
+// project. They pass the state platforms that read resolved, because an owner
+// that disconnected since no longer resolves to the one its flags are stored
+// under. Any other platform is resolved now.
 func (s *Server) applyUserFlags(ctx context.Context, sessions []db.Session, conversations map[string]state.Key, statePlatforms map[string]string, write bool) error {
 	// Notifications run this for nearly every session event: read the flags of
 	// the listed sessions only, not of every session ever seen or archived.

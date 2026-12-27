@@ -92,13 +92,7 @@ func (s *Server) notificationSidebarRows(ctx context.Context, q platforms.Sideba
 	if err != nil {
 		return nil, err
 	}
-	// An owner can disconnect after its rows were read, and then no longer
-	// resolves to the platform its flags are stored under.
-	statePlatforms := map[string]string{}
-	for _, entry := range s.registry.Entries() {
-		statePlatforms[string(entry.Key)] = s.sessionStatePlatform(string(entry.Key))
-	}
-	all, err := s.sidebarSessionRowsFor(ctx, q, strict, conversations)
+	all, statePlatforms, err := s.sidebarSessionRowsFor(ctx, q, strict, conversations)
 	if err != nil {
 		return nil, err
 	}
