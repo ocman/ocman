@@ -2,6 +2,7 @@ package remote
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"sync/atomic"
 	"testing"
@@ -48,10 +49,10 @@ func TestManager_EnabledRemotesAndInventoryLoop(t *testing.T) {
 		t.Errorf("RemoteName = %q, want Box", enabled[0].RemoteName)
 	}
 	deadline := time.Now().Add(time.Second)
-	for mgr.resolveDir("/home/u/app") != "abc123" && time.Now().Before(deadline) {
+	for mgr.soleInventoryOwner("/home/u/app") != "abc123" && time.Now().Before(deadline) {
 		time.Sleep(time.Millisecond)
 	}
-	if got := mgr.resolveDir("/home/u/app"); got != "abc123" {
+	if got := mgr.soleInventoryOwner("/home/u/app"); got != "abc123" {
 		t.Fatalf("connect-time inventory was not refreshed: owner = %q", got)
 	}
 
@@ -110,15 +111,15 @@ func TestManager_RemoveEvictsInventory(t *testing.T) {
 	}
 	waitForRegister(t, mgr.registry, "r-abc123:opencode")
 	mgr.RefreshInventories(context.Background())
-	if got := mgr.resolveDir("/home/u/app"); got != "abc123" {
-		t.Fatalf("precondition: resolveDir = %q, want abc123", got)
+	if got := mgr.soleInventoryOwner("/home/u/app"); got != "abc123" {
+		t.Fatalf("precondition: inventory owner = %q, want abc123", got)
 	}
 
 	if err := mgr.Remove(t.Context(), id); err != nil {
 		t.Fatalf("Remove: %v", err)
 	}
-	if got := mgr.resolveDir("/home/u/app"); got != "" {
-		t.Errorf("resolveDir after Remove = %q; want local (stale inventory not evicted)", got)
+	if got := mgr.soleInventoryOwner("/home/u/app"); got != "" {
+		t.Errorf("inventory owner after Remove = %q; want local (stale inventory not evicted)", got)
 	}
 }
 
@@ -204,6 +205,11 @@ func TestManager_ResolveTargets(t *testing.T) {
 // running an action on the wrong machine is worse than failing locally.
 func TestManager_ResolveDirOnlyPicksAnUnambiguousRemote(t *testing.T) {
 	onHub, missing := t.TempDir(), filepath.Join(t.TempDir(), "gone")
+	// A path that cannot be inspected may still be a hub checkout.
+	unreadable := filepath.Join(t.TempDir(), "loop")
+	if err := os.Symlink(unreadable, unreadable); err != nil {
+		t.Fatal(err)
+	}
 	for _, tc := range []struct {
 		name, dir, want string
 		inventory       map[string][]ProjectIdentity
@@ -211,6 +217,7 @@ func TestManager_ResolveDirOnlyPicksAnUnambiguousRemote(t *testing.T) {
 		{"one remote", missing, "abc", map[string][]ProjectIdentity{"abc": {{Dir: missing}}, "def": {{Dir: "/other"}}}},
 		{"one remote listing it twice", missing, "abc", map[string][]ProjectIdentity{"abc": {{Dir: missing, Platform: "a"}, {Dir: missing, Platform: "b"}}}},
 		{"also on the hub", onHub, "", map[string][]ProjectIdentity{"abc": {{Dir: onHub}}}},
+		{"unreadable on the hub", unreadable, "", map[string][]ProjectIdentity{"abc": {{Dir: unreadable}}}},
 		{"two remotes", missing, "", map[string][]ProjectIdentity{"abc": {{Dir: missing}}, "def": {{Dir: missing}}}},
 		{"no remote", missing, "", nil},
 	} {

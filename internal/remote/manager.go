@@ -2,6 +2,7 @@ package remote
 
 import (
 	"context"
+	"errors"
 	"os"
 	"slices"
 	"sync"
@@ -490,7 +491,9 @@ func (m *Manager) resolveDir(dir string) string {
 	if owner == "" {
 		return ""
 	}
-	if _, err := os.Stat(dir); err == nil {
+	// Any other result, such as a permission error, leaves open that the hub
+	// has the checkout.
+	if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
 		return ""
 	}
 	return owner
