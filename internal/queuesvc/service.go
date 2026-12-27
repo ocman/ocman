@@ -100,6 +100,11 @@ type Service struct {
 	// session.idle or a newer completed assistant message clears it. Guarded by mu.
 	drainGuards    map[sessionKey]drainGuard
 	nextGeneration uint64
+
+	// delivered holds the IDs of sent messages whose rows are not deleted yet,
+	// so a failed delete can never send them again. Guarded by mu. It does not
+	// survive a restart.
+	delivered map[string]struct{}
 }
 
 type completionInferer interface {
@@ -126,7 +131,25 @@ func New(store Store, sender Sender, status StatusInferer, notify func(context.C
 		notify:      notify,
 		locks:       map[sessionKey]*sessionLock{},
 		drainGuards: map[sessionKey]drainGuard{},
+		delivered:   map[string]struct{}{},
 	}
+}
+
+func (s *Service) setDelivered(id string, delivered bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if delivered {
+		s.delivered[id] = struct{}{}
+	} else {
+		delete(s.delivered, id)
+	}
+}
+
+func (s *Service) isDelivered(id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, ok := s.delivered[id]
+	return ok
 }
 
 func (s *Service) markDrained(key sessionKey, messageID string, createdAt int64) {
@@ -355,6 +378,7 @@ func (s *Service) Remove(ctx context.Context, sessionID, id string, scope ...str
 	if err != nil {
 		return false, err
 	}
+	s.setDelivered(id, false)
 	if removed {
 		// The row's own platform is authoritative: the caller only knows
 		// the bare session id, which several machines can share.

@@ -1,0 +1,97 @@
+package queuesvc
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"testing"
+
+	"github.com/ocman/ocman/internal/platforms"
+	"github.com/ocman/ocman/internal/state"
+)
+
+// lockedDeletes is a store that cannot record deliveries while failing is set.
+type lockedDeletes struct {
+	*memStore
+	failing bool
+}
+
+func (s *lockedDeletes) DeleteQueuedMessage(ctx context.Context, id string) (bool, error) {
+	if s.failing {
+		return false, errors.New("database is locked")
+	}
+	return s.memStore.DeleteQueuedMessage(ctx, id)
+}
+
+// The agent already has the prompt when its row cannot be deleted. Sending it
+// again repeats work with side effects.
+func TestDequeueFailureNeverResendsDeliveredMessage(t *testing.T) {
+	ctx := t.Context()
+	store := &lockedDeletes{memStore: &memStore{}, failing: true}
+	for _, id := range []string{"first", "second"} {
+		if err := store.EnqueueMessage(ctx, state.QueuedMessage{ID: id, Platform: "opencode", SessionID: "s1", Text: id}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sender, notes := &recSender{}, &notifyRec{}
+	svc := New(store, sender, statusStub{ok: true}, notes.fn())
+	assertSent := func(step string, want ...string) {
+		t.Helper()
+		if got := sender.messages(); !slices.Equal(got, want) {
+			t.Fatalf("%s: sent %q, want %q", step, got, want)
+		}
+	}
+
+	svc.Flush(ctx, "opencode", "s1")
+	assertSent("first flush", "first")
+	svc.Sweep(ctx)
+	svc.Sweep(ctx)
+	assertSent("sweeps while the delete fails", "first")
+	svc.Flush(ctx, "opencode", "s1")
+	assertSent("idle edge while the delete fails", "first")
+
+	// Once the store recovers, the stale row goes and the queue moves on.
+	store.failing = false
+	before := notes.count()
+	svc.Flush(ctx, "opencode", "s1")
+	assertSent("flush after recovery", "first", "second")
+	if rows, err := svc.List(ctx, "opencode", "s1"); err != nil || len(rows) != 0 {
+		t.Fatalf("queue after recovery = %+v, %v", rows, err)
+	}
+	if notes.count() != before+2 {
+		t.Fatalf("clients saw %d queue changes, want 2", notes.count()-before)
+	}
+	if len(svc.delivered) != 0 {
+		t.Fatalf("delivered IDs retained: %v", svc.delivered)
+	}
+}
+
+// Without a guard, a direct enqueue after the failed delete could chain a
+// second prompt into the turn the first one started.
+func TestDequeueFailureStillGuardsStartedTurn(t *testing.T) {
+	ctx := t.Context()
+	store := &lockedDeletes{memStore: &memStore{}, failing: true}
+	sender := &recSender{}
+	svc := New(store, sender, statusStub{ok: true}, nil)
+	if err := svc.Enqueue(ctx, "opencode", false, platforms.SendMessageRequest{SessionID: "s1", Message: "first"}); err != nil {
+		t.Fatal(err)
+	}
+	// The user clears the row, which leaves the queue empty mid-turn.
+	store.failing = false
+	rows, err := svc.List(ctx, "opencode", "s1")
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("queue = %+v, %v", rows, err)
+	}
+	if removed, err := svc.Remove(ctx, "s1", rows[0].ID); err != nil || !removed {
+		t.Fatalf("remove = %t, %v", removed, err)
+	}
+	if err := svc.Enqueue(ctx, "opencode", false, platforms.SendMessageRequest{SessionID: "s1", Message: "second"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := sender.messages(); !slices.Equal(got, []string{"first"}) {
+		t.Fatalf("sent %q during the first turn", got)
+	}
+	if len(svc.delivered) != 0 {
+		t.Fatalf("delivered IDs retained: %v", svc.delivered)
+	}
+}

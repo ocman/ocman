@@ -4,10 +4,12 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 
 	log "github.com/sirupsen/logrus"
 
 	"github.com/ocman/ocman/internal/platforms"
+	"github.com/ocman/ocman/internal/state"
 )
 
 // completionState is the lifecycle read already made by a guarded sweep.
@@ -68,7 +70,7 @@ func (s *Service) drainHead(ctx context.Context, key sessionKey, trustIdle bool,
 		defer func() { leave() }()
 	}
 
-	head, err := s.store.HeadQueuedMessage(ctx, key.Platform, sessionID)
+	head, err := s.unsentHead(ctx, key)
 	if err != nil {
 		log.WithError(err).WithField("sessionID", sessionID).
 			Warn("queuesvc: reading queue head")
@@ -175,13 +177,35 @@ func (s *Service) drainHead(ctx context.Context, key sessionKey, trustIdle bool,
 		}
 		return
 	}
-	if _, err := s.store.DeleteQueuedMessage(ctx, head.ID); err != nil {
-		log.WithError(err).WithField("messageID", head.ID).
-			Warn("queuesvc: dequeuing sent message")
-		return
-	}
+	s.setDelivered(head.ID, true)
 	// This send started a turn; block the enqueue fast-path until a real
 	// idle edge or a newer completed assistant message confirms it finished.
 	s.markDrained(key, latest.messageID, latest.createdAt)
+	if err := s.dequeueDelivered(ctx, key, head.ID); err != nil {
+		log.WithError(err).WithField("messageID", head.ID).
+			Warn("queuesvc: dequeuing sent message")
+	}
+}
+
+// unsentHead returns the oldest message still to be sent. A head that was
+// delivered but could not be deleted only has its delete retried.
+func (s *Service) unsentHead(ctx context.Context, key sessionKey) (*state.QueuedMessage, error) {
+	for {
+		head, err := s.store.HeadQueuedMessage(ctx, key.Platform, key.SessionID)
+		if err != nil || head == nil || !s.isDelivered(head.ID) {
+			return head, err
+		}
+		if err := s.dequeueDelivered(ctx, key, head.ID); err != nil {
+			return nil, fmt.Errorf("dequeuing delivered message %s: %w", head.ID, err)
+		}
+	}
+}
+
+func (s *Service) dequeueDelivered(ctx context.Context, key sessionKey, id string) error {
+	if _, err := s.store.DeleteQueuedMessage(ctx, id); err != nil {
+		return err
+	}
+	s.setDelivered(id, false)
 	s.fireNotify(ctx, key)
+	return nil
 }
