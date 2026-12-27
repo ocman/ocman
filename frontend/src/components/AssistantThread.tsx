@@ -391,6 +391,7 @@ export function AssistantThread({
   hasMore?: boolean;
   oldestMessageId?: string;
   loadingMore?: boolean;
+  /** Omitted until the stored history has replaced a cached page. */
   onLoadMore?: () => void;
   composer?: React.ReactNode;
   footer?: React.ReactNode;
@@ -540,6 +541,7 @@ export function AssistantThread({
     (viewportRef as React.MutableRefObject<HTMLDivElement | null>).current = el;
   };
 
+  const jumpHighlight = useRef<{ target: Element; timeout: ReturnType<typeof setTimeout> } | null>(null);
   useEffect(() => {
     // Later paging must not pull the reader back to a target already shown.
     if (!scrollToMessageId || !scrollToMessageTick || servedMessageJumpRef?.current === scrollToMessageTick) return;
@@ -555,11 +557,18 @@ export function AssistantThread({
     const viewportTop = threadJumpTop(viewport);
     const targetTop = target.getBoundingClientRect().top - viewportTop + viewport.scrollTop;
     scrollToHistory(Math.max(0, targetTop - 12));
-    if (servedMessageJumpRef) servedMessageJumpRef.current = scrollToMessageTick;
-    // No cleanup: the jump runs once, and paging right after it must not cut
-    // the highlight short.
+    // A cached page may lose the target when the stored history replaces it, so
+    // the jump stays open until then.
+    if (servedMessageJumpRef && onLoadMore) servedMessageJumpRef.current = scrollToMessageTick;
+    // Only the next jump ends a highlight early: paging right after this one
+    // must not.
+    if (jumpHighlight.current) {
+      clearTimeout(jumpHighlight.current.timeout);
+      jumpHighlight.current.target.classList.remove('oc-msg-scroll-highlight');
+      void target.offsetWidth; // restarts the animation on the same message
+    }
     target.classList.add('oc-msg-scroll-highlight');
-    setTimeout(() => target.classList.remove('oc-msg-scroll-highlight'), 1200);
+    jumpHighlight.current = { target, timeout: setTimeout(() => target.classList.remove('oc-msg-scroll-highlight'), 1200) };
   }, [scrollToMessageId, scrollToMessageTick, servedMessageJumpRef, hasMore, loadingMore, onLoadMore, scrollToHistory]);
 
   useEffect(() => {

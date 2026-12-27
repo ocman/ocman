@@ -522,6 +522,47 @@ describe('AssistantThread message jumps', () => {
     }
   });
 
+  it('repeats a jump that landed on cached history once the stored history is ready', () => {
+    const scrollTo = vi.spyOn(Element.prototype, 'scrollTo').mockImplementation(() => {});
+    const served = { current: 0 };
+    const onLoadMore = vi.fn();
+    // SessionDetail withholds onLoadMore until the opening read replaced the cached page.
+    const thread = (id: string, ready: boolean) => (
+      <AssistantThread scrollToMessageId={id} scrollToMessageTick={1} servedMessageJumpRef={served} hasMore onLoadMore={ready ? onLoadMore : undefined} />
+    );
+    try {
+      const { rerender } = render(thread('assistant-1', false));
+      expect(scrollTo).toHaveBeenCalledTimes(1);
+      // That read dropped the target, so it has to be paged in.
+      message.id = 'newer';
+      rerender(thread('assistant-1', true));
+      expect(onLoadMore).toHaveBeenCalledTimes(1);
+      message.id = 'assistant-1';
+      rerender(<AssistantThread scrollToMessageId="assistant-1" scrollToMessageTick={1} servedMessageJumpRef={served} onLoadMore={onLoadMore} />);
+      expect(scrollTo).toHaveBeenCalledTimes(2);
+      expect(served.current).toBe(1);
+    } finally {
+      message.id = 'assistant-1';
+      scrollTo.mockRestore();
+    }
+  });
+
+  it('gives a repeated jump to the same message its full highlight', () => {
+    vi.useFakeTimers();
+    const thread = (tick: number) => <AssistantThread scrollToMessageId="assistant-1" scrollToMessageTick={tick} servedMessageJumpRef={{ current: 0 }} />;
+    try {
+      const { rerender } = render(thread(1));
+      vi.advanceTimersByTime(800);
+      rerender(thread(2));
+      vi.advanceTimersByTime(800);
+      expect(document.querySelector('.oc-msg-scroll-highlight')).toBeInTheDocument();
+      vi.advanceTimersByTime(400);
+      expect(document.querySelector('.oc-msg-scroll-highlight')).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('pages back until the jump target is loaded', () => {
     const served = { current: 0 };
     const onLoadMore = vi.fn();
