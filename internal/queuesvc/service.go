@@ -102,8 +102,9 @@ type Service struct {
 	nextGeneration uint64
 
 	// delivered holds the IDs of sent messages whose rows are not deleted yet,
-	// so a failed delete can never send them again. Guarded by mu. It does not
-	// survive a restart.
+	// so a failed delete can never send them again. Guarded by mu. Only a drain
+	// clears an entry, under the session lock: another drain may hold a copy of
+	// the row Remove just deleted. It does not survive a restart.
 	delivered map[string]struct{}
 }
 
@@ -378,7 +379,6 @@ func (s *Service) Remove(ctx context.Context, sessionID, id string, scope ...str
 	if err != nil {
 		return false, err
 	}
-	s.setDelivered(id, false)
 	if removed {
 		// The row's own platform is authoritative: the caller only knows
 		// the bare session id, which several machines can share.

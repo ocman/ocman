@@ -14,6 +14,15 @@ import (
 type lockedDeletes struct {
 	*memStore
 	failing bool
+	onHead  func() // runs after the head is copied out
+}
+
+func (s *lockedDeletes) HeadQueuedMessage(ctx context.Context, platform, sessionID string) (*state.QueuedMessage, error) {
+	head, err := s.memStore.HeadQueuedMessage(ctx, platform, sessionID)
+	if s.onHead != nil {
+		s.onHead()
+	}
+	return head, err
 }
 
 func (s *lockedDeletes) DeleteQueuedMessage(ctx context.Context, id string) (bool, error) {
@@ -91,7 +100,51 @@ func TestDequeueFailureStillGuardsStartedTurn(t *testing.T) {
 	if got := sender.messages(); !slices.Equal(got, []string{"first"}) {
 		t.Fatalf("sent %q during the first turn", got)
 	}
-	if len(svc.delivered) != 0 {
-		t.Fatalf("delivered IDs retained: %v", svc.delivered)
+}
+
+// Removal takes no session lock, so it can land between a drain reading the
+// delivered head and checking whether to send it.
+func TestRemovingDeliveredMessageDuringFlushNeverResendsIt(t *testing.T) {
+	ctx := t.Context()
+	store := &lockedDeletes{memStore: &memStore{}, failing: true}
+	sender := &recSender{}
+	svc := New(store, sender, statusStub{ok: true}, nil)
+	if err := store.EnqueueMessage(ctx, state.QueuedMessage{ID: "first", Platform: "opencode", SessionID: "s1", Text: "first"}); err != nil {
+		t.Fatal(err)
+	}
+	svc.Flush(ctx, "opencode", "s1")
+	store.failing = false
+	store.onHead = func() {
+		store.onHead = nil
+		if removed, err := svc.Remove(ctx, "s1", "first"); err != nil || !removed {
+			t.Errorf("remove = %t, %v", removed, err)
+		}
+	}
+	svc.Flush(ctx, "opencode", "s1")
+	if got := sender.messages(); !slices.Equal(got, []string{"first"}) {
+		t.Fatalf("sent %q, want one delivery", got)
+	}
+}
+
+// A missed idle edge leaves recovery to the sweep once the turn has completed.
+func TestSweepRetriesFailedDequeueWithoutResending(t *testing.T) {
+	ctx := t.Context()
+	store := &lockedDeletes{memStore: &memStore{}, failing: true}
+	sender := &recSender{}
+	status := &statusStub{ok: true, completed: true, messageID: "before", createdAt: 1}
+	svc := New(store, sender, status, nil)
+	if err := store.EnqueueMessage(ctx, state.QueuedMessage{ID: "first", Platform: "opencode", SessionID: "s1", Text: "first"}); err != nil {
+		t.Fatal(err)
+	}
+	svc.Flush(ctx, "opencode", "s1")
+	status.messageID, status.createdAt = "answer", 2
+	svc.Sweep(ctx)
+	store.failing = false
+	svc.Sweep(ctx)
+	if got := sender.messages(); !slices.Equal(got, []string{"first"}) {
+		t.Fatalf("sent %q, want one delivery", got)
+	}
+	if rows, err := svc.List(ctx, "opencode", "s1"); err != nil || len(rows) != 0 {
+		t.Fatalf("queue after recovery = %+v, %v", rows, err)
 	}
 }
