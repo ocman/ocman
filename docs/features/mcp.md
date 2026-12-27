@@ -545,7 +545,8 @@ holds it in the same queue as the dashboard's follow-ups (`queued: true`) and de
 held message each time a turn ends. Held prompts keep the agent-message envelope,
 survive a restart and are retried by ocman, so never send them again. After
 repeated failures ocman sets a message aside: `queued` then shows it as `blocked`
-with the reason in `error`. An idle recipient that already holds messages, or
+with the reason in `error`. A message whose delivery could not be confirmed is
+set aside at once, because the agent may already have it. An idle recipient that already holds messages, or
 whose last message has no reply yet, waits for a recovery check that runs about
 once a minute. Each check delivers only the oldest message, so later ones also
 wait for the turns before them. Queuing resurfaces an archived recipient. A recipient that just switched

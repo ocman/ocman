@@ -3,6 +3,7 @@ package queuemod
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -147,8 +148,8 @@ func (s *Module) EnqueueFollowUp(ctx context.Context, platformID string, send pl
 					// lost response after native admission has an unknown
 					// outcome, so use the non-replayable upstream-error path
 					// (REST 422) instead, retaining definite upstream errors.
-					return &platforms.UpstreamError{Status: http.StatusConflict,
-						Message: "Follow-up delivery could not be confirmed. Check the conversation and queue before retrying."}
+					return fmt.Errorf("%w: %w", platforms.ErrDeliveryUnconfirmed, &platforms.UpstreamError{Status: http.StatusConflict,
+						Message: "Follow-up delivery could not be confirmed. Check the conversation and queue before retrying."})
 				}
 				return err
 			}

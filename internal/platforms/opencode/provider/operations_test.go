@@ -860,3 +860,40 @@ func TestCanceledFollowupToExistingSession(t *testing.T) {
 		t.Fatalf("follow-up error = %v, want cancellation", err)
 	}
 }
+
+// Unlike a refused connection, a lost reply may follow an accepted prompt.
+func TestSendMessageIsNotRepeatedOnAnotherPortAfterALostReply(t *testing.T) {
+	const sid, dir = "sess-send-lost", "/tmp/proj-send-lost"
+	var prompts int32
+	serve := func(lose bool) string {
+		return fakePort(t, func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/session/" + sid:
+				fmt.Fprintf(w, `{"id":%q}`, sid)
+			case "/session/" + sid + "/prompt_async":
+				atomic.AddInt32(&prompts, 1)
+				if lose {
+					panic(http.ErrAbortHandler)
+				}
+				w.WriteHeader(http.StatusNoContent)
+			default:
+				http.NotFound(w, r)
+			}
+		})
+	}
+	pinned, other := serve(true), serve(false)
+	defer setDiscoverPortsImplForTests(func() map[string]string { return map[string]string{dir: other} })()
+	resetPortCacheForTests()
+	resetSessionPortAffinityForTests()
+	defer resetSessionPortAffinityForTests()
+	a := New(newTestDBWithSession(t, sid, dir), nil, nil, ocapi.Auth{})
+	td.rememberSessionPort(sid, pinned)
+
+	err := a.SendMessage(t.Context(), platforms.SendMessageRequest{SessionID: sid, Message: "hello"})
+	if err == nil || !errors.Is(platforms.CheckDelivery(err), platforms.ErrDeliveryUnconfirmed) {
+		t.Fatalf("err = %v, want an unconfirmed delivery", err)
+	}
+	if got := atomic.LoadInt32(&prompts); got != 1 {
+		t.Fatalf("prompt sent %d times", got)
+	}
+}

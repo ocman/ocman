@@ -38,6 +38,9 @@ func (a *Adapter) SendMessage(ctx context.Context, req platforms.SendMessageRequ
 	}
 	a.rt.forgetSessionPort(req.SessionID, port)
 	a.rt.InvalidateOpenCodePortCache()
+	if errors.Is(platforms.CheckDelivery(err), platforms.ErrDeliveryUnconfirmed) {
+		return err // the first port may be working on it
+	}
 	retryPort, _, retryResolveErr := a.resolvePortCtx(ctx, req.SessionID)
 	if retryResolveErr == nil && retryPort != "" && retryPort != port {
 		if retryErr := a.sendMessageOnPort(ctx, retryPort, req); retryErr == nil {

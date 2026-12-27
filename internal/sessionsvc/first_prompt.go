@@ -86,7 +86,7 @@ func (s *Service) PrepareSendMessage(ctx context.Context, platformID string, req
 			return err
 		}
 		defer finish()
-		return complete(delivery, func() error { return p.SendMessage(delivery, req) })
+		return complete(delivery, func() error { return platforms.CheckDelivery(p.SendMessage(delivery, req)) })
 	}, nil
 }
 

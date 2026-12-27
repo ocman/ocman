@@ -161,7 +161,14 @@ func (s *Service) drainHead(ctx context.Context, key sessionKey, trustIdle bool,
 		if s.reason != nil {
 			reason = cmp.Or(s.reason(err), failedSend)
 		}
-		blocked, recErr := s.store.RecordQueuedMessageFailure(ctx, head.ID, reason)
+		var blocked bool
+		var recErr error
+		if errors.Is(err, platforms.ErrDeliveryUnconfirmed) {
+			// The agent may have it, so only the user may send it again.
+			blocked, recErr = true, s.store.BlockQueuedMessage(ctx, head.ID, reason)
+		} else {
+			blocked, recErr = s.store.RecordQueuedMessageFailure(ctx, head.ID, reason)
+		}
 		if recErr != nil {
 			log.WithError(recErr).WithField("messageID", head.ID).
 				Warn("queuesvc: recording send failure")
@@ -169,7 +176,7 @@ func (s *Service) drainHead(ctx context.Context, key sessionKey, trustIdle bool,
 		entry := log.WithError(err).WithField("sessionID", sessionID)
 		if blocked {
 			entry.WithField("messageID", head.ID).
-				Error("queuesvc: queued message set aside after repeated send failures")
+				Error("queuesvc: queued message set aside after failing to send")
 		} else {
 			entry.Warn("queuesvc: sending queued message")
 		}

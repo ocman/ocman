@@ -79,6 +79,35 @@ describe('api.sendMessage', () => {
     expect(captured).toHaveLength(1);
   });
 
+  it('repeats an unanswered send under the same ID, and only that one', async () => {
+    vi.useFakeTimers();
+    try {
+      const ids: string[] = [];
+      const answers: (() => Response)[] = [
+        () => { throw new TypeError('connection lost'); },
+        () => new Response('starting', { status: 503 }),
+        () => new Response(null, { status: 204 }),
+      ];
+      vi.stubGlobal('fetch', vi.fn(async (_url: string, init: RequestInit) => {
+        ids.push(new Headers(init.headers).get('Idempotency-Key') ?? '');
+        return (answers.shift() ?? (() => { throw new TypeError('connection lost'); }))();
+      }));
+      const send = (text: string) => api.sendMessage('s-repeat', text).catch(() => {});
+      for (const text of ['go', 'go', 'go', 'go', 'other']) await send(text);
+      vi.advanceTimersByTime(61_000);
+      await send('go');
+
+      expect(ids[0]).toMatch(/^[0-9a-f]{32}$/);
+      expect(ids[1]).toBe(ids[0]);
+      expect(ids[2]).toBe(ids[0]);
+      // Delivered, so the same text is a new message; so is different text,
+      // and so is the same text much later.
+      expect(new Set(ids.slice(2)).size).toBe(4);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('classifies a transient server failure as retryable', async () => {
     stubFetch(() => new Response('bad gateway', { status: 502 }));
 

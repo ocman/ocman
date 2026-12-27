@@ -3,6 +3,7 @@ package queuesvc
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"sync"
 	"testing"
@@ -68,6 +69,18 @@ func (m *memStore) RecordQueuedMessageFailure(_ context.Context, id, reason stri
 		return m.msgs[i].Blocked, nil
 	}
 	return false, nil
+}
+
+func (m *memStore) BlockQueuedMessage(_ context.Context, id, reason string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for i := range m.msgs {
+		if m.msgs[i].ID == id {
+			m.msgs[i].Attempts++
+			m.msgs[i].LastError, m.msgs[i].Blocked = reason, true
+		}
+	}
+	return nil
 }
 
 func (m *memStore) DeleteQueuedMessage(_ context.Context, id string) (bool, error) {
@@ -780,4 +793,34 @@ func TestSweep_DrainsStrandedBacklogWhenIdle(t *testing.T) {
 	if got := sender.messages(); len(got) != 2 || got[1] != "two" {
 		t.Fatalf("after idle edge = %v, want [one two]", got)
 	}
+}
+
+// The agent may already be answering a message whose reply was lost: its idle
+// edge must not send the message a second time.
+func TestFlush_UnconfirmedDeliveryIsNeverResent(t *testing.T) {
+	store := &memStore{}
+	sender := &unconfirmedSender{}
+	svc := New(store, sender, statusStub{running: false, ok: true}, nil)
+	_ = store.EnqueueMessage(t.Context(), state.QueuedMessage{ID: "x", Platform: "opencode", SessionID: "s1", Text: "maybe"})
+	_ = store.EnqueueMessage(t.Context(), state.QueuedMessage{ID: "y", Platform: "opencode", SessionID: "s1", Text: "next"})
+	for range 3 {
+		svc.Flush(t.Context(), "opencode", "s1")
+	}
+	if !slices.Equal(sender.sent, []string{"maybe", "next"}) {
+		t.Fatalf("sent %v, want each message once", sender.sent)
+	}
+	rows, _ := store.ListQueuedMessages(t.Context(), "opencode", "s1")
+	if len(rows) != 1 || rows[0].ID != "x" || !rows[0].Blocked || rows[0].LastError == "" {
+		t.Fatalf("queue = %+v, want the unconfirmed message kept and set aside", rows)
+	}
+}
+
+type unconfirmedSender struct{ sent []string }
+
+func (s *unconfirmedSender) SendNow(_ context.Context, _ string, req platforms.SendMessageRequest) error {
+	s.sent = append(s.sent, req.Message)
+	if req.Message == "maybe" {
+		return fmt.Errorf("reply lost: %w", platforms.ErrDeliveryUnconfirmed)
+	}
+	return nil
 }

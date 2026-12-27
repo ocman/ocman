@@ -94,8 +94,8 @@ func (s *Server) prepareBoundSend(ctx context.Context, platformID string, req pl
 	}
 	return func(delivery context.Context) error {
 		err := send(delivery)
-		// Native inbox admission is never replayed on an uncertain response.
-		if err == nil || req.Delivery == "queue" || !errors.Is(err, platforms.ErrPlatformUnreachable) {
+		// Nothing is replayed on an uncertain response.
+		if err == nil || req.Delivery == "queue" || errors.Is(err, platforms.ErrDeliveryUnconfirmed) || !errors.Is(err, platforms.ErrPlatformUnreachable) {
 			return err
 		}
 		// Recovery reads and launches still use the preparation lifetime.

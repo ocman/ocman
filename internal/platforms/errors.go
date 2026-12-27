@@ -3,7 +3,9 @@ package platforms
 import (
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
+	"net/url"
 )
 
 // ErrUnsupported is returned by Platform methods whose capability is not
@@ -63,6 +65,25 @@ var ErrPlatformUnreachable = errors.New("platforms: no running instance for this
 // process confirmed that it stopped, so nothing in the session can be running or
 // waiting. A process that is missing or fails to answer is only unreachable.
 var ErrNotRunning = fmt.Errorf("%w (nothing is running)", ErrPlatformUnreachable)
+
+// ErrDeliveryUnconfirmed marks a send whose request left ocman but whose answer
+// was lost, so the agent may be working on it. Only the user may send it again.
+// Handlers translate it into HTTP 422, which the composer never replays.
+var ErrDeliveryUnconfirmed = errors.New("delivery could not be confirmed. Check the conversation before sending the message again")
+
+// CheckDelivery adds ErrDeliveryUnconfirmed to an adapter's send error when the
+// request may have reached the agent: any transport failure of a write after the
+// dial.
+func CheckDelivery(err error) error {
+	var request *url.Error
+	if errors.Is(err, ErrDeliveryUnconfirmed) || !errors.As(err, &request) || request.Op == "Get" {
+		return err
+	}
+	if op := (*net.OpError)(nil); errors.As(err, &op) && op.Op == "dial" {
+		return err
+	}
+	return fmt.Errorf("%w: %w", ErrDeliveryUnconfirmed, err)
+}
 
 // ErrPlatformUnauthenticated is returned when a live platform process
 // refused ocman's credentials. Adapters translate their own authentication

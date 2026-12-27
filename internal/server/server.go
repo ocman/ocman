@@ -72,6 +72,7 @@ type Server struct {
 	db                       *db.DB
 	stateDB                  *state.DB
 	addr                     string
+	sendReceipts             sendReceipts
 	registry                 *platforms.Registry
 	sessions                 *sessionsvc.Service
 	connections              *platformconnections.Router

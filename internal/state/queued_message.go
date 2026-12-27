@@ -296,6 +296,15 @@ func (d *DB) RecordQueuedMessageFailure(ctx context.Context, id, reason string) 
 	return blocked, nil
 }
 
+// BlockQueuedMessage sets a message aside after one failure, for a send that
+// must not be repeated without the user.
+func (d *DB) BlockQueuedMessage(ctx context.Context, id, reason string) error {
+	if _, err := d.db.ExecContext(ctx, `UPDATE queued_message SET attempts = attempts + 1, last_error = ?, blocked = 1 WHERE id = ?`, reason, id); err != nil {
+		return fmt.Errorf("blocking queued message: %w", err)
+	}
+	return nil
+}
+
 // DeleteQueuedMessage removes a single queued message by id. Returns
 // whether a row was actually deleted.
 func (d *DB) DeleteQueuedMessage(ctx context.Context, id string) (bool, error) {

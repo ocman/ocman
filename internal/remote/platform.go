@@ -3,6 +3,7 @@ package remote
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"sync"
 	"time"
@@ -304,6 +305,9 @@ func (p *remotePlatform) SendMessage(ctx context.Context, req platforms.SendMess
 func sendMessageError(err error) error {
 	if status.Code(err) == codes.ResourceExhausted {
 		return platforms.ErrMessageTooLarge // shown to the user as is
+	}
+	if deliveryUnconfirmed(err) {
+		return fmt.Errorf("%w: %w", platforms.ErrDeliveryUnconfirmed, err)
 	}
 	return err
 }

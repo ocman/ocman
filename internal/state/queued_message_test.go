@@ -244,3 +244,23 @@ func TestMoveQueuedMessagesTx(t *testing.T) {
 		t.Fatalf("selections not adapted: %+v", rows[3])
 	}
 }
+
+// A send that may have reached the agent is set aside at once, never retried.
+func TestBlockQueuedMessage(t *testing.T) {
+	db := openTestStateDB(t)
+	for _, id := range []string{"maybe", "next"} {
+		if err := db.EnqueueMessage(t.Context(), QueuedMessage{ID: id, Platform: "opencode", SessionID: "s1", Text: id, CreatedAt: 1}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.BlockQueuedMessage(t.Context(), "maybe", "unconfirmed"); err != nil {
+		t.Fatal(err)
+	}
+	if head, err := db.HeadQueuedMessage(t.Context(), "opencode", "s1"); err != nil || head == nil || head.ID != "next" {
+		t.Fatalf("head = %v %v, want next", head, err)
+	}
+	all, err := db.ListQueuedMessages(t.Context(), "opencode", "s1")
+	if err != nil || len(all) != 2 || !all[0].Blocked || all[0].LastError != "unconfirmed" {
+		t.Fatalf("listed %+v %v", all, err)
+	}
+}

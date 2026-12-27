@@ -27,7 +27,23 @@ func WriteSessionPlatformError(w http.ResponseWriter, msg string, err error, pla
 	writePlatformError(w, msg, err, suffix, entry)
 }
 
+// DeliveryHeader marks a send whose outcome is unknown.
+const DeliveryHeader = "X-Ocman-Delivery"
+
+// UnconfirmedDelivery is what the user reads about such a send.
+const UnconfirmedDelivery = "The message may have been delivered: its delivery could not be confirmed. Check the conversation before sending it again."
+
 func writePlatformError(w http.ResponseWriter, msg string, err error, historyContext string, entry *log.Entry) {
+	if errors.Is(err, platforms.ErrDeliveryUnconfirmed) {
+		entry.WithError(err).Warn(msg)
+		w.Header().Set(DeliveryHeader, "unconfirmed")
+		body := UnconfirmedDelivery
+		if ue := (*platforms.UpstreamError)(nil); errors.As(err, &ue) && ue.Message != "" {
+			body = ue.Message
+		}
+		http.Error(w, body, http.StatusUnprocessableEntity)
+		return
+	}
 	if WriteCancellation(w, msg, err) {
 		return
 	}

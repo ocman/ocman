@@ -9,6 +9,21 @@ import { sessionQueueAPI } from './api.queue';
 import { snapshotJSON } from './snapshotJSON';
 import type { ConversationView } from './conversationView';
 
+// A send without a usable answer may have been delivered. Repeating the same
+// request shortly after reuses its ID, so the server can recognize it.
+const UNANSWERED_SEND_MS = 60_000;
+const unanswered = new Map<string, { id: string; at: number }>();
+
+function sendAttempt(url: string, body: string) {
+  const now = Date.now();
+  for (const [key, entry] of unanswered) if (now - entry.at > UNANSWERED_SEND_MS) unanswered.delete(key);
+  const key = `${url}\n${body}`;
+  // randomUUID needs a secure context, which plain HTTP on a LAN is not.
+  const id = unanswered.get(key)?.id ?? Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
+  unanswered.set(key, { id, at: now });
+  return { id, settle: () => { unanswered.delete(key); } };
+}
+
 export const sessionApi = {
   sessionBackgroundTasks: (sessionId: string, platform: string, signal?: AbortSignal) =>
     fetchJSON<{ count: number; tasks: BackgroundTask[] }>(`/api/session/${encodeURIComponent(sessionId)}/background${queryString({ platform })}`, signal),
@@ -87,10 +102,13 @@ export const sessionApi = {
     shareAsides?: boolean,
   ) => {
     const query = platform ? `?platform=${encodeURIComponent(platform)}` : '';
-    const resp = await apiFetch(`/api/session/${encodeURIComponent(sessionId)}/message${query}`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: messageBody({ message, images, model, agent, reasoning, queue, shareAsides }),
+    const url = `/api/session/${encodeURIComponent(sessionId)}/message${query}`;
+    const body = messageBody({ message, images, model, agent, reasoning, queue, shareAsides });
+    const attempt = sendAttempt(url, body);
+    const resp = await apiFetch(url, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': attempt.id }, body,
     });
+    if (![500, 502, 503, 504].includes(resp.status)) attempt.settle();
     if (resp.status === 204) return;
     if (resp.status === 413) throw new MessageTooLargeError();
     // Before the status: a refusal is final, so it must not be retried as an outage.

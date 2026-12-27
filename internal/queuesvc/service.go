@@ -44,6 +44,8 @@ type Store interface {
 	GetQueuedMessageSession(ctx context.Context, id string) (platform, sessionID string, ok bool, err error)
 	SessionsWithQueuedMessages(ctx context.Context) ([]state.QueuedSession, error)
 	RecordQueuedMessageFailure(ctx context.Context, id, reason string) (bool, error)
+	// BlockQueuedMessage sets a message aside at once, without further attempts.
+	BlockQueuedMessage(ctx context.Context, id, reason string) error
 }
 
 // Sender forwards a queued message to the owning platform. The server

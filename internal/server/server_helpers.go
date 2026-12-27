@@ -251,6 +251,8 @@ func queuedSendReason(err error) string {
 		return err.Error()
 	case errors.Is(err, platforms.ErrMessageTooLarge):
 		return platforms.ErrMessageTooLarge.Error()
+	case errors.Is(err, platforms.ErrDeliveryUnconfirmed):
+		return httpx.UnconfirmedDelivery
 	case errors.Is(err, platforms.ErrPlatformUnreachable), errors.Is(err, platforms.ErrRemoteOffline):
 		return "The agent could not be reached."
 	}

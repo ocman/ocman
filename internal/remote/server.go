@@ -71,6 +71,9 @@ func svcErr(err error) (out error) {
 		if errors.Is(err, platforms.ErrCreationRejected) {
 			out = withCreationRejected(out)
 		}
+		if errors.Is(err, platforms.ErrDeliveryUnconfirmed) {
+			out = withDeliveryUnconfirmed(out)
+		}
 	}()
 	if err == nil {
 		return nil
