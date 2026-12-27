@@ -12,7 +12,7 @@ import { SkeletonLines } from '../components/Skeleton';
 import { usePageTitle } from '../lib/headerContext';
 import { beginLinkedPRRead, useConfirmedPRMerges } from '../lib/linkedPRState';
 import { prWorkflowApi } from '../lib/prWorkflowApi';
-import { NEXT_STEPS, nextStep, pullRequestKey, pullRequestLink, pullRequestStatus, pullRequestsApi, repositoryKey, type PullRequestRow, type PullRequestSession } from '../lib/pullRequestsApi';
+import { NEXT_STEPS, pullRequestKey, pullRequestLink, pullRequestStatus, pullRequestsApi, repositoryKey, type PullRequestRow, type PullRequestSession } from '../lib/pullRequestsApi';
 import { queryEventRefresh } from '../lib/queryEventRefresh';
 import { pollingQuery } from '../lib/resilientPolling';
 import { useLocalAccess } from '../lib/useCapabilities';
@@ -123,8 +123,7 @@ export function PullRequests() {
   </main>;
   const unavailable = list.data?.unavailableMachines ?? [];
   const repoCount = new Set(rows.map(repositoryKey)).size;
-  // Steps are relative to when the list was read, so a render cannot move rows.
-  const steps = NEXT_STEPS.map((step) => ({ ...step, rows: rows.filter((row) => nextStep(row, list.dataUpdatedAt) === step.id) })).filter((step) => step.rows.length > 0);
+  const steps = NEXT_STEPS.map((step) => ({ ...step, rows: rows.filter((row) => row.nextStep === step.id) })).filter((step) => step.rows.length > 0);
 
   return <main className={styles.page}>
     <header className={styles.header}>

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"strconv"
 	"strings"
@@ -31,20 +32,13 @@ func (s *Server) projectMachines(ctx context.Context) ([]projectsmod.Machine, er
 }
 
 // remoteProjectMachines reports a row as connected only while its connection
-// is healthy and its own Host is published. Names never fall back to the
-// address, and a row whose instance ID belongs to another connected row
-// carries no ID, since using it would reach that other machine.
+// is healthy and its own Host is published. A row whose instance ID belongs to
+// another connected row carries no ID, since using it would reach that machine.
 func remoteProjectMachines(statuses []remote.RemoteStatus, published func(int64) (hostsvc.Host, string, bool), loaded func(string) bool) []projectsmod.Machine {
 	machines := make([]projectsmod.Machine, 0, len(statuses))
 	owned, own := map[string]bool{}, make([]bool, len(statuses))
 	for i, st := range statuses {
-		machine := projectsmod.Machine{Name: st.DisplayName, RemoteID: st.RemoteID, Status: st.Health}
-		if machine.Name == "" || withoutScheme(machine.Name) == withoutScheme(st.Address) {
-			machine.Name = st.Hostname
-		}
-		if machine.Name == "" {
-			machine.Name = "Remote " + strconv.FormatInt(st.LocalID, 10)
-		}
+		machine := projectsmod.Machine{Name: agentMachineName(st.DisplayName, st.Hostname, st.Address, st.LocalID), RemoteID: st.RemoteID, Status: st.Health}
 		_, id, ok := published(st.LocalID)
 		ok = ok && id != "" && id == st.RemoteID
 		if ok {
@@ -70,6 +64,14 @@ func remoteProjectMachines(statuses []remote.RemoteStatus, published func(int64)
 		}
 	}
 	return machines
+}
+
+// agentMachineName names a remote for agents, never by its address.
+func agentMachineName(display, hostname, address string, localID int64) string {
+	if display != "" && withoutScheme(display) != withoutScheme(address) {
+		return display
+	}
+	return cmp.Or(hostname, "Remote "+strconv.FormatInt(localID, 10))
 }
 
 func withoutScheme(address string) string {

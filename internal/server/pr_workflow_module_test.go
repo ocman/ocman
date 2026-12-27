@@ -150,7 +150,12 @@ func TestPRMachinesFollowThePublishedConnection(t *testing.T) {
 		{LocalID: 4, DisplayName: "Disabled"},
 	}
 	got := publishedPRMachines(remotes, served, func(id int64) (hostsvc.Host, string, bool) { return nil, "box", id == 2 })
-	want := []prworkflow.Machine{{ID: "box", Name: "Original"}, {ID: "box", Name: "Clone", Platforms: served["box"]}, {Name: "host:3"}}
+	want := []prworkflow.Machine{
+		{ID: "box", Name: "Original", AgentName: "Original"},
+		{ID: "box", Name: "Clone", Platforms: served["box"], AgentName: "Clone"},
+		// Agents never see an address.
+		{Name: "host:3", AgentName: "Remote 3"},
+	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("machines=%+v want %+v", got, want)
 	}

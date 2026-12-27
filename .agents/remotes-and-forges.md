@@ -100,6 +100,8 @@ launches, using the owner's compound platform. Keep archive/quick settings in
 - `GET /api/pull-requests` (the Pull requests page) must answer from saved links
   and remote snapshots without waiting for a forge. Forge reads belong in its
   single bounded background run, which honors host pauses. Report machines whose
-  links are unavailable instead of silently leaving them out.
+  links are unavailable instead of silently leaving them out. `nextStepOf` is the
+  only definition of its groups; never regroup PRs in the frontend. The
+  `pull_requests` MCP overview shows agents `Machine.AgentName`, never an address.
 - Launch prompts use customizable Settings templates persisted in state.db's
   `setting` table, not hard-coded client prompts.

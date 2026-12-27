@@ -4,17 +4,17 @@ const day = 86_400_000;
 const passed = { state: 'success', failed: [], total: 6, done: 6 };
 const local = (id: string, title: string, watching = false) => ({ platform: 'opencode', sessionId: id, title, directory: '/Users/me/code/viewer', remoteId: 'local', watching, reachable: true });
 const box = (id: string, title: string) => ({ ...local(id, title), platform: 'r-box:opencode', remoteId: 'box', remoteName: 'Workstation', directory: '/home/me/code/viewer' });
-const row = (repo: string, number: number, title: string, age: number, pr: object, checks: object | undefined, sessions: object[]) => ({
-  remote: { remote: 'origin', host: 'github.com', type: 'github', repo }, number, checks, sessions,
+const row = (repo: string, number: number, title: string, age: number, pr: object, checks: object | undefined, sessions: object[], nextStep: string) => ({
+  remote: { remote: 'origin', host: 'github.com', type: 'github', repo }, number, checks, sessions, nextStep,
   pr: { number, title, status: 'open', author: 'me', url: `https://github.com/${repo}/pull/${number}`, updatedAt: new Date(Date.now() - age).toISOString(), createdAt: '', labels: [], mergeable: true, headSha: 'abc', branch: 'topic', ...pr },
 });
 const pullRequests = [
-  row('acme/viewer', 412, 'Keep the selected region when the image reloads', day / 12, {}, { state: 'failure', failed: ['e2e', 'lint'], total: 6, done: 6 }, [local('s1', 'Region selection'), box('s2', 'Investigate the flaky region test'), local('s3', 'Review follow-up')]),
-  row('acme/api', 88, 'Stream large exports instead of buffering them', day / 4, { mergeable: false }, passed, [box('s4', 'Export memory use')]),
-  row('acme/viewer', 409, 'Add keyboard shortcuts for layer visibility', day / 3, {}, passed, [local('s5', 'Layer shortcuts', true)]),
-  row('acme/docs', 31, 'Explain how tokens are stored', day, {}, { state: 'pending', failed: [], total: 4, done: 1 }, [local('s6', 'Token storage docs')]),
-  row('acme/api', 85, 'Try a smaller connection pool', 2 * day, { status: 'draft' }, passed, [local('s7', 'Connection pool experiment'), local('s8', 'Pool benchmarks')]),
-  row('acme/viewer', 351, 'Replace the color picker', 40 * day, {}, passed, [local('s9', 'Color picker')]),
+  row('acme/viewer', 412, 'Keep the selected region when the image reloads', day / 12, {}, { state: 'failure', failed: ['e2e', 'lint'], total: 6, done: 6 }, [local('s1', 'Region selection'), box('s2', 'Investigate the flaky region test'), local('s3', 'Review follow-up')], 'needs'),
+  row('acme/api', 88, 'Stream large exports instead of buffering them', day / 4, { mergeable: false }, passed, [box('s4', 'Export memory use')], 'needs'),
+  row('acme/viewer', 409, 'Add keyboard shortcuts for layer visibility', day / 3, {}, passed, [local('s5', 'Layer shortcuts', true)], 'ready'),
+  row('acme/docs', 31, 'Explain how tokens are stored', day, {}, { state: 'pending', failed: [], total: 4, done: 1 }, [local('s6', 'Token storage docs')], 'waiting'),
+  row('acme/api', 85, 'Try a smaller connection pool', 2 * day, { status: 'draft' }, passed, [local('s7', 'Connection pool experiment'), local('s8', 'Pool benchmarks')], 'waiting'),
+  row('acme/viewer', 351, 'Replace the color picker', 40 * day, {}, passed, [local('s9', 'Color picker')], 'stale'),
 ];
 
 for (const [name, width, height] of [['desktop', 1360, 860], ['phone', 390, 844]] as const) {

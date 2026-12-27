@@ -2,8 +2,10 @@ package projectforge
 
 import "net/http"
 
-// PRToolHandler reuses project handlers after MCP authentication. It excludes
-// settings, credentials and issue operations; callers cannot choose a route.
+// PRToolHandler reuses project handlers after MCP authentication for the
+// pull_requests tool. It excludes settings, credentials and the issue list,
+// which belongs to this module's own forge_issues tool; callers cannot choose
+// a route.
 func (m *Module) PRToolHandler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/project/upstreams", m.handleUpstreams)

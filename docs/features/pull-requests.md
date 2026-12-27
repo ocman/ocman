@@ -212,6 +212,15 @@ the forge for the remaining context. Forge content is explicitly untrusted.
 The `pull_requests` tool exposes these workflows to local agents. Start with
 `{"action":"help"}` for inputs, output descriptions and examples.
 
+- `overview` lists every open or draft PR linked to a session, across projects
+  and machines, in the same groups as the
+  [Pull requests page](#find-open-pull-requests): `needs`, `ready`, `waiting` and
+  `stale`. Each PR has its check summary and linked sessions.
+  `unavailableMachines` names machines whose PRs may be missing. Like the page,
+  it answers from saved statuses and rereads outdated ones in the background;
+  `refreshing: true` means a later call returns newer values. Optional
+  `remote_id`, `host` and `repo` narrow the list. A `remote_id` that isn't
+  connected returns an error.
 - `upstreams`, `list`, `checks`, `mergeability` read project forge information.
   Supply an absolute `directory` and explicit `remote_id`, using `local` for
   this machine. Except `upstreams`, also supply the upstream `remote` name.
@@ -269,6 +278,24 @@ credits. Draft actions do not send messages or post comments. No action merges,
 force-pushes, archives sessions or changes credentials. Disconnected explicit
 owners fail closed, just as in the dashboard.
 
+### Issues
+
+The separate `forge_issues` tool covers issues on the forge, which are not
+Factory Issues. Its actions take the same `directory`, `remote_id` and `remote`
+as the project actions above.
+
+- `list` returns one page of issues with `pagination.hasMore`. Optional `state`
+  is `open`, `closed` or `all`; `mine` is a forge login and keeps issues that
+  login wrote or is assigned to. `mine` filters each page after it is read, so a
+  page can be empty while `hasMore` is true. Descriptions are left out unless
+  `detail` is `true`.
+- `launch` does what **Handle** does in the dashboard, with the same prompt
+  template. Supply `number`, `platform` and `mode`: `session` starts in the
+  project directory, `worktree` on a new `issue/<number>-<title>` branch.
+
+The tool never creates, edits, comments on or closes issues. Launches need user
+authorization, and disconnected owners fail closed.
+
 ## How the PR workflow works
 
 
@@ -279,6 +306,7 @@ flowchart LR
     Preview[Session popover] -->|saved links, then cached metadata| Workflow
     MCP[Agent pull_requests tool] -->|session and optional explicit repository| Workflow
     MCP --> Launch
+    IssueMCP[Agent forge_issues tool] -->|issue list and launch| Launch
     Launch[projectforge lists and launches] --> Workflow
     Workflow -->|owner-scoped session references on PR list rows| Launch
     UI -->|new link missing from matching list: refresh=1| Launch
@@ -322,6 +350,9 @@ flowchart LR
   with a ten-minute safety reread. Quiet settled PRs slow to five-minute due
   times on the two-minute worker. Provider rate limits pause the host without
   exhausting a watch's read-failure allowance. Terminal PRs skip checks/feedback.
+- The overview's next step is decided once, in `prworkflow`. The page and the
+  `pull_requests` overview both read it from there. `forge_issues` belongs to
+  `projectforge` and calls the dashboard's issue list and launch handlers.
 - Its `pull_requests` MCP tool reuses fixed session HTTP handlers and an injected
   `projectforge` PR-only handler. MCP authentication precedes dispatch; existing
   owner checks and validation still apply. Draft actions return prompts without

@@ -15,6 +15,8 @@ export interface PullRequestRow {
   /** Absent until the checks of the current head have been read. */
   checks?: PullRequestChecks;
   sessions: PullRequestSession[];
+  /** Decided by the hub when the list was read, so agents see the same groups. */
+  nextStep: NextStep;
 }
 export interface PullRequestsResponse {
   pullRequests: PullRequestRow[];
@@ -38,6 +40,7 @@ export const pullRequestLink = (row: PullRequestRow, session: PullRequestSession
   remote: row.remote, number: row.number, pr: row.pr, watching: session.watching,
 });
 
+/** Labels are repeated in internal/prworkflow/tools_overview.go; its test compares them. */
 export type NextStep = 'needs' | 'ready' | 'waiting' | 'stale';
 export const NEXT_STEPS: { id: NextStep; label: string; hint: string; icon: string }[] = [
   { id: 'needs', label: 'Needs you', hint: 'Failing checks or merge conflicts', icon: 'bi-exclamation-circle' },
@@ -45,13 +48,6 @@ export const NEXT_STEPS: { id: NextStep; label: string; hint: string; icon: stri
   { id: 'waiting', label: 'Waiting', hint: 'Checks running, drafts or no check result', icon: 'bi-hourglass-split' },
   { id: 'stale', label: 'Stale', hint: 'No activity for two weeks', icon: 'bi-moon' },
 ];
-const STALE_AFTER_MS = 14 * 86_400_000;
-
-export function nextStep({ pr, checks }: PullRequestRow, now: number): NextStep {
-  if (now - Date.parse(pr.updatedAt) > STALE_AFTER_MS) return 'stale';
-  if (pr.mergeable === false || checks?.state === 'failure') return 'needs';
-  return pr.status === 'open' && pr.mergeable === true && checks?.state === 'success' ? 'ready' : 'waiting';
-}
 
 export interface PullRequestStatus { tone: 'bad' | 'good' | 'busy' | 'quiet'; label: string; detail?: string }
 

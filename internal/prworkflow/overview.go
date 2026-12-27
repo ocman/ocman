@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"sort"
@@ -29,10 +30,12 @@ const (
 	overviewRefreshBatch = 40
 )
 
-// Machine is a remote owner with the platforms it currently serves.
+// Machine is a remote owner with the platforms it currently serves. Name can
+// be its address, so agents are shown AgentName instead.
 type Machine struct {
 	ID, Name  string
 	Platforms []string
+	AgentName string
 }
 
 type overviewSession struct {
@@ -69,6 +72,8 @@ type overviewPR struct {
 	PR       forge.PR          `json:"pr"`
 	Checks   *overviewChecks   `json:"checks,omitempty"`
 	Sessions []overviewSession `json:"sessions"`
+	// NextStep is the group the PR belongs to when the list was read.
+	NextStep nextStep `json:"nextStep"`
 
 	key   string
 	links []overviewLink
@@ -94,36 +99,62 @@ func newOverviewState() *overviewState {
 	return &overviewState{status: map[string]time.Time{}, checks: map[string]overviewCheckEntry{}}
 }
 
-// overview lists every unfinished linked PR across projects and machines from
-// saved state, so a slow forge or owner never delays it. Outdated statuses and
-// checks are then read in the background and announced by MetadataUpdated.
+// overviewList is one read of the overview. The slices are shared with the
+// background refresh, so callers must not change the rows.
+type overviewList struct {
+	rows        []*overviewPR
+	machines    []Machine
+	unavailable []Machine
+	refreshing  bool
+}
+
 func (m *Module) overview(w http.ResponseWriter, r *http.Request) {
-	links, err := m.readLinks(r.Context(), "")
+	list, err := m.readOverview(r.Context(), refreshRequested(r.URL.Query()))
 	if err != nil {
-		httpx.ServerError(w, "loading linked PRs", err)
+		httpx.ServerError(w, "reading the pull request overview", err)
 		return
+	}
+	unavailable := make([]string, 0, len(list.unavailable))
+	for _, machine := range list.unavailable {
+		unavailable = append(unavailable, machine.Name)
+	}
+	httpx.WriteJSON(w, map[string]any{"pullRequests": list.rows, "unavailableMachines": unavailable, "refreshing": list.refreshing})
+}
+
+// readOverview lists every unfinished linked PR across projects and machines
+// from saved state, so a slow forge or owner never delays it. Outdated statuses
+// and checks are then read in the background and announced by MetadataUpdated.
+func (m *Module) readOverview(ctx context.Context, force bool) (overviewList, error) {
+	var list overviewList
+	links, err := m.readLinks(ctx, "")
+	if err != nil {
+		return list, fmt.Errorf("loading linked PRs: %w", err)
 	}
 	prs := map[string]*overviewPR{}
 	for _, l := range links {
 		addOverviewLink(prs, overviewLink{Link: l, local: true})
 	}
-	reachable, unavailable, err := m.addRemoteOverview(r.Context(), prs)
-	if err != nil {
-		httpx.ServerError(w, "reading connected machines", err)
-		return
+	if m.d.Machines != nil && m.d.SidebarLinks != nil {
+		if list.machines, err = m.d.Machines(ctx); err != nil {
+			return list, fmt.Errorf("reading connected machines: %w", err)
+		}
 	}
+	reachable, unavailable := m.addRemoteOverview(list.machines, prs)
+	list.unavailable = unavailable
+	now := m.now()
 	rows := make([]*overviewPR, 0, len(prs))
 	for key, p := range prs {
 		if p.PR.Status == "merged" {
 			continue
 		}
-		p.PR = m.latestObserved(r.Context(), Link{Remote: p.Remote, Number: p.Number, PR: p.PR})
+		p.PR = m.latestObserved(ctx, Link{Remote: p.Remote, Number: p.Number, PR: p.PR})
 		if finished(p.PR) {
 			continue
 		}
 		p.key, p.PR.Body = key, ""
-		m.addOverviewSessions(r.Context(), p, reachable)
+		m.addOverviewSessions(ctx, p, reachable)
 		p.Checks = m.overviewState.checksFor(key, p.PR.HeadSHA)
+		p.NextStep = nextStepOf(p.PR, p.Checks, now)
 		rows = append(rows, p)
 	}
 	sort.Slice(rows, func(i, j int) bool {
@@ -132,9 +163,33 @@ func (m *Module) overview(w http.ResponseWriter, r *http.Request) {
 		}
 		return rows[i].key < rows[j].key
 	})
-	// Copy first: the refresh reads rows after this response is written.
-	refreshing := m.startOverviewRefresh(append([]*overviewPR(nil), rows...), refreshRequested(r.URL.Query()))
-	httpx.WriteJSON(w, map[string]any{"pullRequests": rows, "unavailableMachines": unavailable, "refreshing": refreshing})
+	list.rows = rows
+	// Copy first: the refresh reads rows after the caller has used them.
+	list.refreshing = m.startOverviewRefresh(append([]*overviewPR(nil), rows...), force)
+	return list, nil
+}
+
+// nextStep groups unfinished PRs by what has to happen next. This is the only
+// definition: the Pull requests page and the MCP overview both use it.
+type nextStep string
+
+const (
+	stepNeeds   nextStep = "needs"
+	stepReady   nextStep = "ready"
+	stepWaiting nextStep = "waiting"
+	stepStale   nextStep = "stale"
+)
+
+func nextStepOf(pr forge.PR, checks *overviewChecks, now time.Time) nextStep {
+	switch {
+	case now.Sub(pr.UpdatedAt) > overviewStaleAfter:
+		return stepStale
+	case pr.Mergeable != nil && !*pr.Mergeable, checks != nil && checks.State == forge.CIStateFailure:
+		return stepNeeds
+	case pr.Status == "open" && pr.Mergeable != nil && checks != nil && checks.State == forge.CIStateSuccess:
+		return stepReady
+	}
+	return stepWaiting
 }
 
 // latestObserved returns the cached PR unless l's own copy is newer.
@@ -196,15 +251,9 @@ func (m *Module) sessionTitle(ctx context.Context, l Link) string {
 
 // addRemoteOverview adds the hub's synced snapshots. It returns the connected
 // remote platforms and the machines whose links could not be read.
-func (m *Module) addRemoteOverview(ctx context.Context, prs map[string]*overviewPR) (map[string]bool, []string, error) {
-	reachable, unavailable := map[string]bool{}, []string{}
-	if m.d.Machines == nil || m.d.SidebarLinks == nil {
-		return reachable, unavailable, nil
-	}
-	machines, err := m.d.Machines(ctx)
-	if err != nil {
-		return nil, nil, err
-	}
+func (m *Module) addRemoteOverview(machines []Machine, prs map[string]*overviewPR) (map[string]bool, []Machine) {
+	reachable := map[string]bool{}
+	var unavailable []Machine
 	for _, machine := range machines {
 		complete := len(machine.Platforms) > 0
 		for _, platform := range machine.Platforms {
@@ -223,10 +272,10 @@ func (m *Module) addRemoteOverview(ctx context.Context, prs map[string]*overview
 			}
 		}
 		if !complete {
-			unavailable = append(unavailable, machine.Name)
+			unavailable = append(unavailable, machine)
 		}
 	}
-	return reachable, unavailable, nil
+	return reachable, unavailable
 }
 
 func (s *overviewState) checksFor(key, sha string) *overviewChecks {

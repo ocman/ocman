@@ -99,7 +99,8 @@ func publishedPRMachines(remotes []state.Remote, served map[string][]string, pub
 		if !r.Enabled {
 			continue
 		}
-		machine := prworkflow.Machine{ID: r.RemoteID, Name: cmp.Or(r.DisplayName, r.Hostname, r.Address)}
+		machine := prworkflow.Machine{ID: r.RemoteID, Name: cmp.Or(r.DisplayName, r.Hostname, r.Address),
+			AgentName: agentMachineName(r.DisplayName, r.Hostname, r.Address, r.LocalID)}
 		if _, id, ok := published(r.LocalID); ok {
 			machine.ID, machine.Platforms = id, served[id]
 		}

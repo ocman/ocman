@@ -1075,6 +1075,8 @@ flowchart TD
   forge with its own clients (`ResolveForge`, `KnowsForgejo`, read at call
   time). The module keeps the bounded, collapsed upstream-detection cache and
   launches through the shared session path on the owner's compound platform.
+  It contributes the `forge_issues` MCP tool, which calls the same issue list and
+  launch handlers.
   Prompt templates stay hub-wide settings, not owner-scoped. Project archive
   and quick settings belong to `internal/projectsmod`. Session start belongs to
   `internal/sessionlifecycle`.

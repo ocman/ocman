@@ -28,10 +28,10 @@ func (m *Module) Tools() []server.ServerTool {
 		mux.Handle("/api/project/", m.d.ProjectHandler)
 	}
 	return []server.ServerTool{{Tool: mcplib.NewTool("pull_requests",
-		mcplib.WithDescription("Browse PRs and checks, launch PR sessions, link PRs to sessions, watch changes, and prepare feedback/check/conflict task drafts. After creating a PR, use action link with host, repo and number to attach it to the current session, even when its project is another repository. Alternatively link by remote from the session checkout. A link response with status linked confirms the saved link; no follow-up lookup is needed. "+prSessionIdentityGuidance+" If linking fails, report the failure alongside the PR URL. Do not enable watching unless requested. Use action help for inputs and safety rules. Never merges or changes credentials."),
+		mcplib.WithDescription("Browse PRs and checks, see every unfinished linked PR across projects and machines with action overview, launch PR sessions, link PRs to sessions, watch changes, and prepare feedback/check/conflict task drafts. After creating a PR, use action link with host, repo and number to attach it to the current session, even when its project is another repository. Alternatively link by remote from the session checkout. A link response with status linked confirms the saved link; no follow-up lookup is needed. "+prSessionIdentityGuidance+" If linking fails, report the failure alongside the PR URL. Do not enable watching unless requested. Use action help for inputs and safety rules. Never merges or changes credentials."),
 		mcplib.WithString("action", mcplib.Required()),
 		mcplib.WithString("directory", mcplib.Description("Absolute project path, or current checkout path for automatic session lookup when identity is missing.")),
-		mcplib.WithString("remote_id", mcplib.Description("Project owner, or optional owner scope for session lookup; local means this machine.")), mcplib.WithString("remote"),
+		mcplib.WithString("remote_id", mcplib.Description("Project owner, or optional owner scope for session lookup and overview; local means this machine.")), mcplib.WithString("remote"),
 		mcplib.WithString("session_id", mcplib.Description("Session target. Omit with directory to look up a unique session automatically.")),
 		mcplib.WithString("platform", mcplib.Description("Exact session platform, including named-account or remote prefixes. Optional with directory; narrows automatic lookup.")),
 		mcplib.WithString("host"), mcplib.WithString("repo"), mcplib.WithNumber("number"),
@@ -43,6 +43,9 @@ func (m *Module) Tools() []server.ServerTool {
 			req, err := m.lookupToolSession(ctx, req)
 			if err != nil {
 				return mcplib.NewToolResultError(err.Error()), nil
+			}
+			if req.GetString("action", "") == "overview" {
+				return m.overviewTool(ctx, req), nil
 			}
 			return handlePRTool(ctx, mux, req), nil
 		}}}

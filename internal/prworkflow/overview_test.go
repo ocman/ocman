@@ -256,7 +256,7 @@ func TestOverviewIncludesMachines(t *testing.T) {
 	x.of.prs[1], x.of.prs[2] = newer, x.pr(2, "open", time.Hour)
 	remote := forge.Remote{Host: "github.com", Type: forge.RemoteTypeGitHub, Repo: "Team/Repo"}
 	x.m.d.Machines = func(context.Context) ([]Machine, error) {
-		return []Machine{{"box", "Box", []string{"r-box:opencode"}}, {"old", "Old", []string{"r-old:opencode"}}, {"off", "Off", nil}}, nil
+		return []Machine{{ID: "box", Name: "Box", Platforms: []string{"r-box:opencode"}, AgentName: "Box"}, {ID: "old", Name: "Old", Platforms: []string{"r-old:opencode"}, AgentName: "Old"}, {ID: "off", Name: "Off", Platforms: nil, AgentName: "Off"}}, nil
 	}
 	x.m.d.SidebarLinks = func(platform string) ([]platforms.PullRequestSidebarLink, platforms.PullRequestSidebarStatus) {
 		if platform != "r-box:opencode" {
@@ -341,7 +341,7 @@ func TestOverviewNeverAsksAnOwnerForTitles(t *testing.T) {
 		return "Local"
 	}
 	x.m.d.Machines = func(context.Context) ([]Machine, error) {
-		return []Machine{{"box", "Box", []string{"r-box:opencode"}}}, nil
+		return []Machine{{ID: "box", Name: "Box", Platforms: []string{"r-box:opencode"}, AgentName: "Box"}}, nil
 	}
 	status, rows := platforms.PRSidebarUnsupported, []platforms.PullRequestSidebarLink(nil)
 	x.m.d.SidebarLinks = func(string) ([]platforms.PullRequestSidebarLink, platforms.PullRequestSidebarStatus) {
@@ -402,7 +402,7 @@ func (x *overviewFixture) remoteSnapshot(rows ...platforms.PullRequestSidebarLin
 		rows[i].Remote = forge.Remote{Host: "github.com", Type: forge.RemoteTypeGitHub, Repo: "team/repo"}
 	}
 	x.m.d.Machines = func(context.Context) ([]Machine, error) {
-		return []Machine{{"box", "Box", []string{"r-box:opencode"}}}, nil
+		return []Machine{{ID: "box", Name: "Box", Platforms: []string{"r-box:opencode"}, AgentName: "Box"}}, nil
 	}
 	x.m.d.SidebarLinks = func(string) ([]platforms.PullRequestSidebarLink, platforms.PullRequestSidebarStatus) {
 		return rows, platforms.PRSidebarReady
