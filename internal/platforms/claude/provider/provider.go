@@ -45,9 +45,8 @@ type Options struct {
 	// MCPTokenPath holds the MCP listener's bearer token (mcpauth); each
 	// child gets it through a private --mcp-config file. Empty sends none.
 	MCPTokenPath string
-	// MCPConfigDir holds those config files while their child runs: the
-	// supervisor's runtime directory, which is removed with it. Empty keeps
-	// them beside the token.
+	// MCPConfigDir holds those config files while their child runs
+	// (MCPConfigDir). Empty keeps them beside the token.
 	MCPConfigDir string
 	// PromptSuggestionsPath is the owner's published suggested-prompts setting
 	// (promptsuggest). Empty means off.

@@ -32,7 +32,10 @@ type providerArgs struct {
 
 func claudeSupervisor(ctx context.Context, a providerArgs) (*providersupervisor.Supervisor, error) {
 	opts := claudeProjectOptions(a)
-	opts.MCPConfigDir = filepath.Dir(a.Spool)
+	opts.MCPConfigDir = claudeprovider.MCPConfigDir(a.Spool)
+	if err := os.MkdirAll(opts.MCPConfigDir, 0o700); err != nil {
+		return nil, err
+	}
 	return claudeprovider.NewSupervisor(ctx, opts, a.Spool)
 }
 

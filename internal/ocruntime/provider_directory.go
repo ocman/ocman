@@ -112,7 +112,8 @@ func removeInstance(ctx context.Context, directory, name string, alive func(cont
 		return false, err
 	}
 	defer root.Close()
-	return true, root.RemoveAll(name)
+	err = root.RemoveAll(name)
+	return err == nil, err
 }
 
 // InstanceGone reports a supervisor confirmed stopped.

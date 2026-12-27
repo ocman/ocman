@@ -935,6 +935,9 @@ flowchart TD
   `codex/transport` still
   registers the opt-in `codex` platform, launches its machine-wide supervisor
   through `ocruntime.BackendRuntime` and reattaches after dashboard restarts.
+  `hostsvc/local` removes a supervisor's runtime directory, with its spool, after
+  a confirmed stop; its startup sweep covers crashes. Neither touches one with a
+  managed row, a tmux session or a listening socket.
   Browsing uses a separate native reader and never starts execution. All paths
   share the captured canonical Codex home; `CODEX_PATH` selects the same CLI.
   Adapter executable, home, CLI, backend identity and MCP listener form the

@@ -109,9 +109,10 @@ func TestDashboardKillRestartComposition(t *testing.T) {
 		data, _ := os.ReadFile(args)
 		_ = json.Unmarshal(data, &argv)
 		if i := slices.Index(argv, "--mcp-config"); i >= 0 {
-			// The token-bearing config is a private file, never argv.
+			// The token-bearing config is a private file, never argv, in the
+			// supervisor's own directory so it cannot outlive it.
 			config, err := os.ReadFile(argv[i+1])
-			if err != nil || !strings.Contains(string(config), `"Authorization":"Bearer `) {
+			if err != nil || !strings.Contains(string(config), `"Authorization":"Bearer `) || filepath.Base(filepath.Dir(argv[i+1])) != "mcp" {
 				return "inline or tokenless: " + argv[i+1]
 			}
 			return string(config)

@@ -8,30 +8,29 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
-	"time"
 
 	"github.com/ocman/ocman/internal/ocruntime"
 )
 
-// sharedMCPConfig names the per-session configs that supervisors launched by
-// earlier versions keep beside the token file. Current ones write theirs to
-// their own runtime directory.
-var sharedMCPConfig = regexp.MustCompile(`^claude-mcp-[0-9a-f]{12}\.json$`)
+// sharedMCPConfig names the per-session configs, and their interrupted atomic
+// writes, that supervisors launched by earlier versions keep beside the token
+// file. Current supervisors write theirs to MCPConfigDir.
+var sharedMCPConfig = regexp.MustCompile(`^claude-mcp-[0-9a-f]{12}\.json(?:\.tmp[0-9]+)?$`)
+
+// MCPConfigDir is where the supervisor with this spool keeps its children's
+// configs: in its runtime directory, so they never outlive it. It exists from
+// startup on, which tells SweepMCPConfigs that the supervisor writes no shared
+// ones.
+func MCPConfigDir(spool string) string { return filepath.Join(filepath.Dir(spool), "mcp") }
 
 // SweepMCPConfigs removes the token-bearing configs earlier versions left in
-// dataDir. Those rewrote the file for every child they started, so one older
-// than every Claude supervisor still running belongs to no live child.
+// dataDir. Such a supervisor may replace any of them at any moment for a new
+// child, so nothing is removed until all of them are confirmed gone.
 func SweepMCPConfigs(ctx context.Context, dataDir, runtimes string) error {
 	return sweepMCPConfigs(ctx, dataDir, runtimes, ocruntime.InstanceGone)
 }
 
 func sweepMCPConfigs(ctx context.Context, dataDir, runtimes string, gone func(context.Context, string, string) (bool, error)) error {
-	entries, err := os.ReadDir(dataDir)
-	if err != nil {
-		return err
-	}
-	// A supervisor launching right now is covered by the same margin.
-	oldest := time.Now().Add(-time.Hour)
 	instances, err := os.ReadDir(runtimes)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
@@ -40,27 +39,20 @@ func sweepMCPConfigs(ctx context.Context, dataDir, runtimes string, gone func(co
 		if !strings.HasPrefix(instance.Name(), PlatformID+"-") {
 			continue
 		}
-		if stopped, err := gone(ctx, runtimes, instance.Name()); err == nil && stopped {
+		if _, err := os.Lstat(MCPConfigDir(filepath.Join(runtimes, instance.Name(), "spool"))); err == nil {
 			continue
 		}
-		// The socket is bound once, before the first child starts.
-		socket, err := os.Lstat(filepath.Join(runtimes, instance.Name(), "s"))
-		if errors.Is(err, fs.ErrNotExist) {
-			return nil // still starting; the next sweep decides
-		}
-		if err != nil {
+		if stopped, err := gone(ctx, runtimes, instance.Name()); err != nil || !stopped {
 			return err
 		}
-		if socket.ModTime().Before(oldest) {
-			oldest = socket.ModTime()
-		}
+	}
+	entries, err := os.ReadDir(dataDir)
+	if err != nil {
+		return err
 	}
 	var failed error
 	for _, entry := range entries {
-		if !entry.Type().IsRegular() || !sharedMCPConfig.MatchString(entry.Name()) {
-			continue
-		}
-		if info, err := entry.Info(); err == nil && info.ModTime().Before(oldest) {
+		if entry.Type().IsRegular() && sharedMCPConfig.MatchString(entry.Name()) {
 			failed = errors.Join(failed, os.Remove(filepath.Join(dataDir, entry.Name())))
 		}
 	}
