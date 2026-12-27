@@ -12,7 +12,10 @@ import (
 	log "github.com/sirupsen/logrus"
 	logtest "github.com/sirupsen/logrus/hooks/test"
 
+	"github.com/ocman/ocman/internal/module"
 	"github.com/ocman/ocman/internal/state"
+	"github.com/ocman/ocman/internal/state/statetest"
+	"github.com/ocman/ocman/internal/tasksvc"
 )
 
 func TestModuleRunStopsWithContext(t *testing.T) {
@@ -23,8 +26,9 @@ func TestModuleRunStopsWithContext(t *testing.T) {
 
 // The shared loop recovery keeps the scheduler alive and never logs the value.
 func TestModuleRunSurvivesPanickingTicks(t *testing.T) {
+	oldHooks := log.StandardLogger().ReplaceHooks(make(log.LevelHooks))
+	t.Cleanup(func() { log.StandardLogger().ReplaceHooks(oldHooks) })
 	hook := logtest.NewGlobal()
-	defer log.StandardLogger().ReplaceHooks(log.LevelHooks{})
 	synctest.Test(t, func(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), tickInterval+time.Second)
 		defer cancel()
@@ -38,6 +42,32 @@ func TestModuleRunSurvivesPanickingTicks(t *testing.T) {
 		if entry.Data["loop"] != "routines" || entry.Data["panic"] != nil || entry.Data["type"] == nil || entry.Data["stack"] == nil {
 			t.Fatalf("entry = %+v", entry.Data)
 		}
+	}
+}
+
+func TestPanickingTickFailsItsJobReceipt(t *testing.T) {
+	store := statetest.Open(t, tasksvc.Schema)
+	tasks := tasksvc.New(store, 1)
+	if err := tasks.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	defer tasks.Stop()
+	ctx, cancel := context.WithTimeout(module.WithScheduleObserver(t.Context(), tasks), 10*time.Second)
+	done := make(chan struct{})
+	go func() { defer close(done); (&Module{svc: &Service{}}).Run(ctx) }() // nil store panics inside Tick
+	defer func() { cancel(); <-done }()
+	for {
+		rows, err := tasks.List(ctx, "", "schedule.routines", 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(rows) == 1 && rows[0].FinishedAt != 0 {
+			if rows[0].Status != tasksvc.Failed || rows[0].Error != "scheduled task panicked" {
+				t.Fatalf("receipt = %s %q, want a failure without the panic value", rows[0].Status, rows[0].Error)
+			}
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }
 

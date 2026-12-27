@@ -183,8 +183,9 @@ func TestSafeCommandCachePrecedesBackendSelection(t *testing.T) {
 }
 
 func TestJudgePanicValueIsNotLogged(t *testing.T) {
+	oldHooks := log.StandardLogger().ReplaceHooks(make(log.LevelHooks))
+	t.Cleanup(func() { log.StandardLogger().ReplaceHooks(oldHooks) })
 	hook := logtest.NewGlobal()
-	defer log.StandardLogger().ReplaceHooks(log.LevelHooks{})
 	if result := evaluateJudge(func() JudgeResult { panic("a user's command") }); !result.EvaluationFailed {
 		t.Fatalf("result = %+v", result)
 	}

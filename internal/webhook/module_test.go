@@ -321,8 +321,9 @@ func (r *errorReporter) Fail(err error)             { r.err = err }
 // A panic still marks the job as failed, without logging a value that can hold
 // webhook content.
 func TestWebhookHistoryCleanupPanicIsReportedNotLogged(t *testing.T) {
+	oldHooks := log.StandardLogger().ReplaceHooks(make(log.LevelHooks))
+	t.Cleanup(func() { log.StandardLogger().ReplaceHooks(oldHooks) })
 	hook := logtest.NewGlobal()
-	defer log.StandardLogger().ReplaceHooks(log.LevelHooks{})
 	reporter := &errorReporter{}
 	(&Module{}).cleanHistory(module.WithProgressReporter(t.Context(), reporter)) // nil store panics
 	entry := hook.LastEntry()
