@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useProviderUsageHistory } from '../lib/providerUsageHistory';
 import { SubscriptionUsageHistory } from './SubscriptionUsageHistory';
 
@@ -18,7 +18,11 @@ const data = { sampleIntervalMs: 300000, samples: [{ sampledAt: 1793548800000, p
 } }] };
 
 describe('SubscriptionUsageHistory', () => {
-  beforeEach(() => vi.resetAllMocks());
+  beforeEach(() => {
+    vi.resetAllMocks();
+    vi.useFakeTimers({ now: 1793548800000 });
+  });
+  afterEach(() => vi.useRealTimers());
 
   it('graphs observed utilization and preserves URL scope when changing period', () => {
     vi.mocked(useProviderUsageHistory).mockReturnValue({ data, dataUpdatedAt: 1793548800000, refetch: vi.fn() } as never);
@@ -75,9 +79,23 @@ describe('SubscriptionUsageHistory', () => {
   });
 
   it('restores the comparison from the URL and starts all history at its first reading', () => {
+    vi.setSystemTime(1793548800000 + 86_400_000);
     vi.mocked(useProviderUsageHistory).mockReturnValue({ data, dataUpdatedAt: 1793548800000 + 86_400_000, refetch: vi.fn() } as never);
     mount('/analytics/subscription?subscriptionDays=0&subscriptionView=compare');
     expect(screen.getByRole('tab', { name: 'Compare accounts' })).toHaveAttribute('aria-selected', 'true');
     expect(chart.mock.lastCall?.[0].options.scales.x).toMatchObject({ min: 1793548800000, max: 1793548800000 + 86_400_000 });
+  });
+
+  it('expires a projection while refreshes keep failing', () => {
+    const at = 1793548800000;
+    const week = { sampleIntervalMs: 300000, samples: [{ sampledAt: at, provider: { id: 'codex', name: 'Codex', status: 'ok',
+      windows: [{ name: '7 days', usedPercent: 40, resetsAt: new Date(at + 3 * 86_400_000).toISOString() }] } }] };
+    vi.mocked(useProviderUsageHistory).mockReturnValue({ data: week, dataUpdatedAt: at, error: new Error('Offline'), refetch: vi.fn() } as never);
+    mount();
+    expect(screen.getByText('On pace to last')).toBeInTheDocument();
+    act(() => { vi.advanceTimersByTime(16 * 60_000); });
+    expect(screen.queryByText('On pace to last')).not.toBeInTheDocument();
+    expect(screen.getByText(/^Last reading/)).toBeInTheDocument();
+    expect(screen.getByText('60% left')).toBeInTheDocument();
   });
 });

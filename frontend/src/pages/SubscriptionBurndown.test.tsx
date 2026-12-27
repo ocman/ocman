@@ -39,7 +39,6 @@ describe('SubscriptionBurndown', () => {
   it.each([
     ['On pace to last', quota('7 days', 40)],
     ['Too early to project', quota('7 days', 10, 6.5 * DAY)],
-    ['Not used yet', quota('7 days', 0)],
     ['Used up', quota('7 days', 100)],
   ])('explains "%s"', (note, series) => {
     mount(SubscriptionBurndown, [series]);
@@ -62,6 +61,20 @@ describe('SubscriptionBurndown', () => {
     expect(screen.getByText('No readings in this period.')).toBeInTheDocument();
     expect(chart).not.toHaveBeenCalled();
   });
+
+  it('names an account whose quotas were all idle instead of plotting it', () => {
+    mount(SubscriptionBurndown, [quota('7 days', 0)]);
+    expect(screen.getByText('Not used in this period: 7 days')).toBeInTheDocument();
+    expect(screen.queryByText('No readings in this period.')).not.toBeInTheDocument();
+    expect(chart).not.toHaveBeenCalled();
+  });
+
+  it('shows a quota that was used before its latest reset as not used yet', () => {
+    const reset = quota('7 days', 0);
+    reset.data.unshift({ x: now - 3 * DAY, y: 50 });
+    mount(SubscriptionBurndown, [reset]);
+    expect(screen.getByText('Not used yet')).toBeInTheDocument();
+  });
 });
 
 describe('SubscriptionComparison', () => {
@@ -79,5 +92,13 @@ describe('SubscriptionComparison', () => {
   it('explains a period without readings', () => {
     mount(SubscriptionComparison, []);
     expect(screen.getByText('No readings in this period.')).toBeInTheDocument();
+  });
+
+  it('draws budgets of one account with different line styles', () => {
+    mount(SubscriptionComparison, [{ ...quota('Monthly', 40), key: 'budget:1' }, { ...quota('Team', 20), key: 'budget:2' }]);
+    const datasets = chart.mock.lastCall?.[0].data.datasets;
+    expect(datasets[0].borderColor).toBe(datasets[1].borderColor);
+    expect(datasets[0].borderDash).not.toEqual(datasets[1].borderDash);
+    expect(screen.getAllByRole('listitem').map(item => item.querySelector('svg line')?.getAttribute('stroke-dasharray'))).toEqual([null, '6 3']);
   });
 });

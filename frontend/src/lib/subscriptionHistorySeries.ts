@@ -37,7 +37,9 @@ const RESET_TOLERANCE_MS = 60_000;
 /**
  * Reported reset times are not stable: they jitter by a second between
  * readings, and an idle rolling window reports a later one every time. Only
- * treat a change as a reset when usage or elapsed time confirms it.
+ * treat a change as a reset when usage or elapsed time confirms it. A shift
+ * within the tolerance is always jitter, even past the old reset: a real reset
+ * moves the time by a whole quota period.
  */
 function quotaWasReset(previous: { at: number; percent: number; resetsAt?: number }, next: { at: number; percent: number; resetsAt?: number }): boolean {
   const drop = previous.percent - next.percent;

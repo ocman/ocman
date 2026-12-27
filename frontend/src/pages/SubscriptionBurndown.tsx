@@ -108,7 +108,7 @@ export function SubscriptionBurndown({ groups, colors, range }: {
           <h3 id={`history-${group.id}`}><i className="subscription-swatch" style={{ background: color }} aria-hidden="true" />{group.name}</h3>
           <ProviderUsageSource platformName={group.platformName} machineName={group.machineName} />
         </header>
-        {plots.length === 0 && <p className="subscription-status">No readings in this period.</p>}
+        {plots.length + strips.length + unused.length === 0 && <p className="subscription-status">No readings in this period.</p>}
         {plots.map(series => <BurndownPlot key={series.key} accountName={group.name} series={series} color={color} range={range} max={max} isOnly={plots.length === 1} />)}
         {strips.map(series => <WindowStrip key={series.key} series={series} color={color} min={min} max={max} />)}
         {unused.length > 0 && <p className="subscription-status">Not used in this period: {unused.map(series => series.label).join(', ')}</p>}

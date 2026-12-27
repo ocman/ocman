@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import './SubscriptionUsage.css';
 import './SubscriptionBurndown.css';
@@ -11,6 +11,7 @@ import { PageState } from '../components/PageState';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/Tabs';
 import { SERIES_COLORS } from '../lib/chartConfig';
 import { useProviderUsageHistory } from '../lib/providerUsageHistory';
+import { accountColorSlots } from '../lib/subscriptionBurndown';
 import { subscriptionHistorySeries } from '../lib/subscriptionHistorySeries';
 import { SubscriptionBurndown } from './SubscriptionBurndown';
 import { SubscriptionComparison } from './SubscriptionComparison';
@@ -22,8 +23,13 @@ export function SubscriptionUsageHistory() {
   const history = useProviderUsageHistory(days);
   const groups = history.data ? subscriptionHistorySeries(history.data) : [];
   const view = params.get('subscriptionView') === 'compare' ? 'compare' : 'burndown';
-  const [mountedAt] = useState(Date.now);
-  const now = history.dataUpdatedAt || mountedAt;
+  const [clock, setClock] = useState(Date.now);
+  useEffect(() => {
+    const timer = setInterval(() => setClock(Date.now()), 60_000);
+    return () => clearInterval(timer);
+  }, []);
+  // Not only the fetch time: readings must also age while refreshes fail.
+  const now = Math.max(clock, history.dataUpdatedAt || 0);
   const setParam = (name: string, value: string) => setParams(previous => {
     const next = new URLSearchParams(previous);
     next.set(name, value);
@@ -31,8 +37,7 @@ export function SubscriptionUsageHistory() {
   });
   const charts = {
     groups,
-    // By ID, so an account keeps its color in both views and on refresh.
-    colors: new Map(groups.map(group => group.id).sort().map((id, index) => [id, SERIES_COLORS[Math.min(index, SERIES_COLORS.length - 1)]])),
+    colors: new Map([...accountColorSlots(groups.map(group => group.id))].map(([id, slot]) => [id, SERIES_COLORS[Math.min(slot, SERIES_COLORS.length - 1)]])),
     range: {
       days, now,
       min: days > 0 ? now - days * 86_400_000 : Math.min(now - 3_600_000, ...groups.flatMap(group => group.series.map(series => series.data[0]?.x ?? now))),

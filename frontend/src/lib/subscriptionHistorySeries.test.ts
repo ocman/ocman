@@ -95,4 +95,10 @@ describe('subscriptionHistorySeries', () => {
     expect(series.periods).toHaveLength(1);
     expect(series.periods[0]).toMatchObject({ peak: 20, to: interval * 9 });
   });
+
+  it.each([[60_000, 1], [61_000, 2]])('needs a reset time to move more than a minute, even past the old reset (%s ms)', (shift, periods) => {
+    const reset = interval * 1.5;
+    const samples = [sample(interval, 10, new Date(reset).toISOString()), sample(interval * 2, 10, new Date(reset + shift).toISOString())];
+    expect(subscriptionHistorySeries(history(samples))[0].series[0].periods).toHaveLength(periods);
+  });
 });

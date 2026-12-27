@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { burndownLayout, burndownState, comparisonPanels, evenUseLine, quotaPeriodStart, timeTicks } from './subscriptionBurndown';
+import { accountColorSlots, burndownLayout, burndownState, comparisonPanels, evenUseLine, quotaPeriodStart, timeTicks } from './subscriptionBurndown';
 import type { SubscriptionHistoryGroup, SubscriptionHistorySeries } from './subscriptionHistorySeries';
 
 const HOUR = 3_600_000;
@@ -79,10 +79,13 @@ describe('burndownLayout', () => {
     expect([labels(layout.plots), labels(layout.strips), labels(layout.unused)]).toEqual([['7 days'], ['5 hours'], ['7 days · Fable']]);
   });
 
-  it('plots a short window when there is nothing longer, and one quota when none was used', () => {
+  it('plots a short window when there is nothing longer', () => {
     expect(burndownLayout([quota('5 hours', 10)], 0)).toMatchObject({ plots: [{ label: '5 hours' }], strips: [] });
-    const idle = burndownLayout([quota('7 days', 0), quota('7 days · Fable', 0)], 0);
-    expect([labels(idle.plots), labels(idle.unused)]).toEqual([['7 days'], ['7 days · Fable']]);
+  });
+
+  it('only names quotas when none was used', () => {
+    const idle = burndownLayout([quota('5 hours', 0), quota('7 days', 0)], 0);
+    expect([idle.plots, idle.strips, labels(idle.unused)]).toEqual([[], [], ['5 hours', '7 days']]);
   });
 });
 
@@ -103,8 +106,27 @@ describe('comparisonPanels', () => {
     expect(unused).toEqual(['7 days · Fable']);
   });
 
-  it('still shows windows when no account used any', () => {
-    expect(comparisonPanels([group('a', 'Work', [quota('7 days', 0)])], 0)).toMatchObject({ panels: [{ title: '7 days' }], unused: [] });
+  it('only names windows when no account used any', () => {
+    expect(comparisonPanels([group('a', 'Work', [quota('7 days', 0)])], 0)).toEqual({ panels: [], unused: ['7 days'] });
+  });
+
+  it('tells several budgets of one account apart, even with the same name', () => {
+    const { panels: [{ lines }] } = comparisonPanels([
+      group('a', 'Zen', [quota('Monthly', 7, { key: 'budget:1' }), quota('Monthly', 9, { key: 'budget:2' }), quota('Team', 3, { key: 'budget:3' })]),
+      group('b', 'Work', [quota('Monthly', 5, { key: 'budget:1' })]),
+    ], 0);
+    expect(lines.map(line => line.label)).toEqual(['Zen · Monthly', 'Zen · Monthly (2)', 'Zen · Team', 'Work · Monthly']);
+    expect(lines.map(line => line.accountLine)).toEqual([0, 1, 2, 0]);
+  });
+});
+
+describe('accountColorSlots', () => {
+  it('keeps the slot of an account when the visible accounts change', () => {
+    const slot = accountColorSlots(['b', 'a']).get('b');
+    expect(accountColorSlots(['b']).get('b')).toBe(slot);
+    const later = accountColorSlots(['0', 'b']);
+    expect(later.get('b')).toBe(slot);
+    expect(new Set([...later.values(), accountColorSlots(['a']).get('a')]).size).toBe(3);
   });
 });
 

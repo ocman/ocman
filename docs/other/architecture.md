@@ -372,7 +372,9 @@ flowchart LR
   or 0 for all history.
   Analytics → Subscription plots the quota left per account against even use
   until the reset, with a projection once a seventh of the period has passed.
-  Its second view compares the same quota window across accounts. Lines have gaps at
+  Windows shorter than a day are strips below it, or the chart itself when an
+  account has no longer quota. Quotas unused in the range are only named.
+  The second view compares the same quota window across accounts. Lines have gaps at
   failures, unreported metrics, resets, plan changes and extended downtime.
   Reported reset times jitter, so the browser only treats a changed one as a
   reset when usage or elapsed time confirms it.

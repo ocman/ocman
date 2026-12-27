@@ -39,19 +39,17 @@ const wasUsed = (series: SubscriptionHistorySeries, min: number) => series.data.
 /**
  * Splits the quotas of one account by how they read best. Windows shorter than
  * a day reset too often for a burndown, so they become strips, unless the
- * account has nothing longer. Untouched extra quotas are only named.
+ * account has nothing longer. Quotas nobody used in the range are only named.
  */
 export function burndownLayout(series: SubscriptionHistorySeries[], min: number) {
   const current = series.filter(item => hasReading(item, min));
   const isShort = (item: SubscriptionHistorySeries) => (periodMilliseconds(item.label) ?? Infinity) < DAY;
-  const long = current.filter(item => !isShort(item));
-  const candidates = long.length ? long : current;
-  const used = candidates.filter(item => wasUsed(item, min));
-  const plots = used.length ? used : candidates.slice(0, 1);
+  const used = current.filter(item => wasUsed(item, min));
+  const hasLong = current.some(item => !isShort(item));
   return {
-    plots,
-    strips: long.length ? current.filter(isShort) : [],
-    unused: candidates.filter(item => !plots.includes(item)),
+    plots: used.filter(item => !hasLong || !isShort(item)),
+    strips: used.filter(item => hasLong && isShort(item)),
+    unused: current.filter(item => !used.includes(item)),
   };
 }
 
@@ -112,10 +110,26 @@ export function timeTicks(min: number, max: number): { values: number[]; days: b
   return { values, days: !hours };
 }
 
+const colorSlots = new Map<string, number>();
+
+/**
+ * Color slot per account. Slots are remembered while the app is open, because
+ * a different range can hide accounts and must not recolor the others.
+ */
+export function accountColorSlots(ids: string[]): Map<string, number> {
+  const sorted = [...ids].sort();
+  for (const id of sorted) if (!colorSlots.has(id)) colorSlots.set(id, colorSlots.size);
+  return new Map(sorted.map(id => [id, colorSlots.get(id) ?? 0]));
+}
+
 export interface ComparisonLine {
   key: string;
   accountId: string;
+  /** Label before numbering duplicates. */
+  name: string;
   label: string;
+  /** Position among the lines of this account in the same panel. */
+  accountLine: number;
   data: SubscriptionHistorySeries['data'];
   /** The newest sample, or null when it had no reading. */
   latest: number | null;
@@ -135,18 +149,20 @@ export function comparisonPanels(groups: SubscriptionHistoryGroup[], min: number
       const title = isBudget ? 'Budgets' : series.label;
       const panel = byTitle.get(title) ?? { title, duration: isBudget ? Infinity : periodMilliseconds(title) ?? Number.MAX_VALUE, used: false, lines: [] };
       panel.used ||= wasUsed(series, min);
+      const label = isBudget ? `${account} · ${series.label}` : account;
+      const own = panel.lines.filter(line => line.accountId === group.id);
+      const sameName = own.filter(line => line.name === label).length;
       panel.lines.push({
         key: `${group.id}:${series.key}`, accountId: group.id, data: series.data,
-        label: isBudget ? `${account} · ${series.label}` : account,
+        name: label, label: sameName ? `${label} (${sameName + 1})` : label, accountLine: own.length,
         latest: series.data.at(-1)?.y ?? null,
       });
       byTitle.set(title, panel);
     }
   }
   const all = [...byTitle.values()].sort((a, b) => a.duration === b.duration ? 0 : a.duration - b.duration);
-  const anyUsed = all.some(panel => panel.used);
   return {
-    panels: all.filter(panel => panel.used || !anyUsed),
-    unused: anyUsed ? all.filter(panel => !panel.used).map(panel => panel.title) : [],
+    panels: all.filter(panel => panel.used),
+    unused: all.filter(panel => !panel.used).map(panel => panel.title),
   };
 }
