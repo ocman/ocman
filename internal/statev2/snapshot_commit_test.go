@@ -295,6 +295,7 @@ func BenchmarkCompleteCommit(b *testing.B) {
 func BenchmarkCompleteCommitRemoval(b *testing.B) {
 	for _, n := range []int{1000, 2000, 4000} {
 		b.Run(fmt.Sprint(n), func(b *testing.B) {
+			b.StopTimer()
 			d, err := Open(b.TempDir() + "/conversation.db")
 			if err != nil {
 				b.Fatal(err)
@@ -307,7 +308,6 @@ func BenchmarkCompleteCommitRemoval(b *testing.B) {
 			half := full
 			half.Messages, half.Parts = full.Messages[:n/2], full.Parts[:n]
 			for i := range b.N {
-				b.StopTimer()
 				full.ExpectedRevision = int64(2 * i)
 				if _, err := d.Commit(b.Context(), full); err != nil {
 					b.Fatal(err)
@@ -317,6 +317,7 @@ func BenchmarkCompleteCommitRemoval(b *testing.B) {
 				if _, err := d.Commit(b.Context(), half); err != nil {
 					b.Fatal(err)
 				}
+				b.StopTimer()
 			}
 		})
 	}
