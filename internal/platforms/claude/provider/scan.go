@@ -1,6 +1,9 @@
 package claudeprovider
 
 import (
+	"errors"
+	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -14,9 +17,12 @@ type entry struct {
 	Path, ID, RootID, ParentID, ParentToolUseID string
 	// RunID, Label and Phase place a workflow agent; empty for other sessions.
 	RunID, Label, Phase string
-	// WorkflowAgents counts the labelled workflow agents this session launched.
-	WorkflowAgents                    int   `json:"-"`
-	Mtime, Size, End                  int64 // End: bytes of complete lines
+	// Sidecar is the sidecarVersion the entry was indexed with.
+	Sidecar string
+	// WorkflowAgents identifies the labelled workflow agents this session
+	// launched, empty for none.
+	WorkflowAgents                    string `json:"-"`
+	Mtime, Size, End                  int64  // End: bytes of complete lines
 	Title, Directory, Model, Inferred string
 	Created, Updated, Input, Output   int64
 	LatestID, LatestRole              string
@@ -38,6 +44,22 @@ func identify(path, projects string) (id, root string) {
 		return id, parts[1]
 	}
 	return id, id
+}
+
+// sidecarVersion identifies the .meta.json beside a subagent's transcript. It
+// can arrive or change without a transcript write; empty when there is none.
+func sidecarVersion(path string) (string, error) {
+	if !strings.HasPrefix(filepath.Base(path), "agent-") {
+		return "", nil
+	}
+	st, err := os.Stat(strings.TrimSuffix(path, ".jsonl") + ".meta.json")
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%d:%d", st.ModTime().UnixNano(), st.Size()), nil
 }
 
 // scanFile reads a whole transcript once. A trailing partial line (still

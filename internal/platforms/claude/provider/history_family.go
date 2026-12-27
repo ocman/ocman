@@ -84,7 +84,11 @@ func (x *Index) syncPaths(ctx context.Context, paths []string) error {
 		if err != nil {
 			return err
 		}
-		if e != nil && e.Path == path && e.Mtime == st.ModTime().UnixNano() && e.Size == st.Size() {
+		sidecar, err := sidecarVersion(path)
+		if err != nil {
+			return err
+		}
+		if e != nil && e.Path == path && e.Mtime == st.ModTime().UnixNano() && e.Size == st.Size() && e.Sidecar == sidecar {
 			continue
 		}
 		if err := x.index(ctx, path); err != nil {

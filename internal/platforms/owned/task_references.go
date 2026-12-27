@@ -92,24 +92,23 @@ func workflowAgents(part map[string]any) []map[string]any {
 	return agents
 }
 
-// projectWorkflowAgents adds each bound agent's Ocman ID to a workflow part.
-func (a *Adapter) projectWorkflowAgents(ctx context.Context, source sessioncatalog.Source, agents []map[string]any) error {
+func workflowNatives(agents []map[string]any) []string {
 	natives := make([]string, 0, len(agents))
 	for _, agent := range agents {
 		native, _ := agent["sessionId"].(string)
 		natives = append(natives, native)
 	}
-	resolved, err := a.resolveTaskChildren(ctx, source, natives)
-	if err != nil {
-		return err
-	}
-	for i, agent := range agents {
-		delete(agent, TaskSessionField)
-		if id := resolved[natives[i]]; id != "" {
-			agent[TaskSessionField] = id
+	return natives
+}
+
+// setWorkflowSessions records each bound agent's Ocman ID and drops stale ones.
+func setWorkflowSessions(agents []map[string]any, resolved map[string]string) {
+	for i, native := range workflowNatives(agents) {
+		delete(agents[i], TaskSessionField)
+		if id := resolved[native]; id != "" {
+			agents[i][TaskSessionField] = id
 		}
 	}
-	return nil
 }
 
 // resolveTaskChildren maps child references to Ocman IDs within one physical
@@ -162,6 +161,7 @@ func (a *Adapter) projectTaskParts(ctx context.Context, source sessioncatalog.So
 		data   map[string]any
 		state  map[string]any
 		native string
+		agents []map[string]any // a workflow part's agents instead of one child
 	}
 	var tasks []task
 	var natives []string
@@ -174,21 +174,15 @@ func (a *Adapter) projectTaskParts(ctx context.Context, source sessioncatalog.So
 			continue
 		}
 		if agents := workflowAgents(data); len(agents) > 0 {
-			if err := a.projectWorkflowAgents(ctx, source, agents); err != nil {
-				return err
-			}
-			raw, err := json.Marshal(data)
-			if err != nil {
-				return err
-			}
-			parts[i].Data = raw
+			tasks = append(tasks, task{index: i, data: data, agents: agents})
+			natives = append(natives, workflowNatives(agents)...)
 			continue
 		}
 		state, native := taskState(data)
 		if state == nil {
 			continue
 		}
-		tasks = append(tasks, task{i, data, state, native})
+		tasks = append(tasks, task{index: i, data: data, state: state, native: native})
 		if native != "" {
 			natives = append(natives, native)
 		}
@@ -198,7 +192,9 @@ func (a *Adapter) projectTaskParts(ctx context.Context, source sessioncatalog.So
 		return err
 	}
 	for _, t := range tasks {
-		if !setTaskSession(t.state, resolved[t.native]) {
+		if t.agents != nil {
+			setWorkflowSessions(t.agents, resolved)
+		} else if !setTaskSession(t.state, resolved[t.native]) {
 			continue
 		}
 		raw, err := json.Marshal(t.data)
@@ -225,9 +221,11 @@ func (a *Adapter) projectTaskEvent(ctx context.Context, raw []byte) ([]byte, err
 		}
 	}
 	if agents := workflowAgents(part); len(agents) > 0 {
-		if err := a.projectWorkflowAgents(ctx, a.catalogSource(), agents); err != nil {
+		resolved, err := a.resolveTaskChildren(ctx, a.catalogSource(), workflowNatives(agents))
+		if err != nil {
 			return nil, err
 		}
+		setWorkflowSessions(agents, resolved)
 		return json.Marshal(root)
 	}
 	state, native := taskState(part)

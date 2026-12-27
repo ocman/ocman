@@ -211,12 +211,6 @@ func (l *live) trySettle(id string, status db.SessionStatus, gen uint64, first b
 	// only the parent's foreground turn has ended.
 	l.mu.Lock()
 	children := slices.Clone(l.subs[id])
-	// Agents can outlive the turn that started them.
-	for child, s := range l.subagents {
-		if s.root == id && !slices.Contains(children, child) {
-			children = append(children, child)
-		}
-	}
 	l.mu.Unlock()
 	events := make([]providerprotocol.Event, 0, len(children)+2)
 	for _, child := range children {

@@ -977,13 +977,6 @@
 .oc-task-result:focus-visible { outline: 1px solid var(--accent); }
 .oc-task-result-expanded { max-height: none; }
 .oc-task-notification .oc-task-result { cursor: auto; }
-/* Agents a workflow call started, below its tool block */
-.oc-workflow-agents { margin: 2px 12px 10px; font-size: 12px; }
-.oc-workflow-phase { margin: 6px 0 2px; color: var(--text-dim); font-size: 11px; font-weight: normal; }
-.oc-workflow-agents ul { margin: 0; padding: 0; list-style: none; }
-.oc-workflow-agents li { display: flex; align-items: center; gap: 6px; min-height: 22px; }
-.oc-workflow-agents a,
-.oc-workflow-agents li > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .oc-task-details { white-space: normal; overflow-wrap: anywhere; }
 .oc-task-details summary { cursor: pointer; }
 .oc-task-details dd { margin: 0 0 8px; white-space: pre-wrap; }

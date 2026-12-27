@@ -52,6 +52,10 @@ func scanIndex(path, projects string, saved *indexCursor) (*entry, *indexCursor,
 	e.ID, e.RootID = identify(path, projects)
 	e.Mtime, e.Size = st.ModTime().UnixNano(), st.Size()
 	if e.ID != e.RootID {
+		// Versioned before it is read: a later write stays visible as a change.
+		if e.Sidecar, err = sidecarVersion(path); err != nil {
+			return nil, nil, false, err
+		}
 		var meta struct {
 			ToolUseID   string `json:"toolUseId"`
 			Description string `json:"description"`

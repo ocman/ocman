@@ -2,6 +2,7 @@ package claudeprovider
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -72,14 +73,47 @@ func TestWorkflowEndSettlesRemainingAgents(t *testing.T) {
 	}
 }
 
-func TestWorkflowAgentsSettleWhenProcessEndsInLaterTurn(t *testing.T) {
-	l, p := runningWorkflow(t)
-	l.emit(p.id, "", "session.status", map[string]any{"sessionID": p.id, "status": map[string]string{"type": "busy"}})
-	p.busy = false
-	clear(p.tasks)
-	l.settle(p.id, db.StatusError, l.accepted[p.id])
-	if got := l.status["agent-a"].Status; got != db.StatusError {
-		t.Fatalf("agent outlived its process as %q", got)
+// The host can exit while its workflow runs, with the parent idle or in a later
+// turn. Nothing else ends the agents, and an active one blocks draining.
+func TestWorkflowAgentsSettleWhenHostExits(t *testing.T) {
+	for _, busy := range []bool{false, true} {
+		t.Run(fmt.Sprintf("parent busy=%v", busy), func(t *testing.T) {
+			fastRetries(t)
+			gate := filepath.Join(t.TempDir(), "exit")
+			out := func(message string) string { return `{"direction":"stdout","message":` + message + "}\n" }
+			system := func(event string) string { return out(`{"type":"system",` + event[1:]) }
+			rows := `{"direction":"stdin","message":{"type":"user"}}` + "\n" + out(workflowCall) + system(workflowStart) +
+				system(string(workflowProgress("task_progress", "", workflowAgentRow("a", "find:a", "start")))) +
+				out(`{"type":"result","subtype":"success"}`)
+			if busy {
+				rows += `{"direction":"stdin","message":{"type":"user"}}` + "\n"
+			}
+			rows += fmt.Sprintf(`{"direction":"wait","message":%q}`+"\n", gate)
+			h := startLive(t, writeFixture(t, rows), nil)
+			id := h.create(t)
+			h.send(t, id, "first")
+			waitFor(t, "foreground idle", func() bool { _, _, n := h.events.get(id); return n == 1 })
+			if busy {
+				h.send(t, id, "next")
+			}
+			if !h.supervisorActive("agent-a") {
+				t.Fatal("agent did not outlive the launching turn")
+			}
+			h.live.mu.Lock()
+			p := h.live.procs[id]
+			h.live.mu.Unlock()
+			if err := p.cmd.Process.Kill(); err != nil {
+				t.Fatal(err)
+			}
+			waitFor(t, "agent released", func() bool { return !h.supervisorActive("agent-a") })
+			h.live.mu.Lock()
+			got := h.live.status["agent-a"].Status
+			h.live.mu.Unlock()
+			if got != db.StatusInterrupted {
+				t.Fatalf("agent = %q after its host exited", got)
+			}
+			waitFor(t, "supervisor can drain", func() bool { return drainIdle(t, h) })
+		})
 	}
 }
 
@@ -234,24 +268,57 @@ func TestWorkflowHistoryNamesAgentsAndRefreshesParent(t *testing.T) {
 	}
 }
 
-func TestWorkflowAgentWithoutMetadataKeepsPromptTitle(t *testing.T) {
-	config, runDir := workflowHistory(t)
-	path := writeWorkflowAgent(t, runDir, "a", "", "1")
-	x := openSynced(t, config)
-	e, err := x.get(t.Context(), "agent-a")
-	if err != nil || !strings.HasPrefix(e.Title, "[Workflow harness") {
-		t.Fatalf("title without metadata: %+v %v", e, err)
-	}
-	// The sidecar can be written after the transcript.
-	meta := strings.TrimSuffix(path, ".jsonl") + ".meta.json"
-	if err := os.WriteFile(meta, []byte(`{"description":"find:a","workflowPhase":"Find"}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := x.syncChanges(t.Context(), []string{meta}); err != nil {
-		t.Fatal(err)
-	}
-	if e, err = x.get(t.Context(), "agent-a"); err != nil || e.Title != "find:a" {
-		t.Fatalf("title after metadata: %+v %v", e, err)
+// The sidecar can arrive or change after the transcript was indexed. Directory
+// notifications (macOS) and the sweep never name it.
+func TestWorkflowSidecarChangesRefreshUnchangedTranscript(t *testing.T) {
+	for name, notify := range map[string]func(x *Index, meta string) error{
+		"file event":      func(x *Index, meta string) error { return x.syncChanges(t.Context(), []string{meta}) },
+		"directory event": func(x *Index, meta string) error { return x.syncChanges(t.Context(), []string{filepath.Dir(meta)}) },
+		"sweep":           func(x *Index, _ string) error { return x.Sync(t.Context()) },
+		"family": func(x *Index, _ string) error {
+			_, err := (&HistoryReader{index: x}).Family(t.Context(), "root")
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			config, runDir := workflowHistory(t)
+			path := writeWorkflowAgent(t, runDir, "a", "", "1")
+			x := openSynced(t, config)
+			state := func() (title, parent, child string) {
+				t.Helper()
+				agent, err := x.get(t.Context(), "agent-a")
+				if err != nil {
+					t.Fatal(err)
+				}
+				root, err := x.get(t.Context(), "root")
+				if err != nil {
+					t.Fatal(err)
+				}
+				return agent.Title, historyVersion(root), historyVersion(agent)
+			}
+			title, parent, child := state()
+			if !strings.HasPrefix(title, "[Workflow harness") {
+				t.Fatalf("title without metadata: %q", title)
+			}
+			meta := strings.TrimSuffix(path, ".jsonl") + ".meta.json"
+			for _, label := range []string{"find:a", "renamed"} {
+				if err := os.WriteFile(meta, []byte(`{"description":"`+label+`","workflowPhase":"Find"}`), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				if err := notify(x, meta); err != nil {
+					t.Fatal(err)
+				}
+				gotTitle, gotParent, gotChild := state()
+				if gotTitle != label || gotParent == parent || gotChild == child {
+					t.Fatalf("title %q, parent %s -> %s, child %s -> %s", gotTitle, parent, gotParent, child, gotChild)
+				}
+				parent, child = gotParent, gotChild
+			}
+			parsed := x.parsed.Load()
+			if err := x.Sync(t.Context()); err != nil || x.parsed.Load() != parsed {
+				t.Fatalf("an unchanged sidecar reparsed %d transcripts (%v)", x.parsed.Load()-parsed, err)
+			}
+		})
 	}
 }
 

@@ -31,7 +31,8 @@ CREATE TABLE session (
 	input_tokens INTEGER NOT NULL, output_tokens INTEGER NOT NULL,
 	latest_id TEXT NOT NULL, latest_role TEXT NOT NULL, latest_created INTEGER NOT NULL,
 	message_count INTEGER NOT NULL,
-	run_id TEXT NOT NULL DEFAULT '', label TEXT NOT NULL DEFAULT '', phase TEXT NOT NULL DEFAULT '');
+	run_id TEXT NOT NULL DEFAULT '', label TEXT NOT NULL DEFAULT '', phase TEXT NOT NULL DEFAULT '',
+	sidecar TEXT NOT NULL DEFAULT '');
 CREATE INDEX session_root ON session(root_id);
 CREATE TABLE message (session_id TEXT NOT NULL, idx INTEGER NOT NULL, offset INTEGER NOT NULL,
 	PRIMARY KEY (session_id, idx)) WITHOUT ROWID;
@@ -44,10 +45,10 @@ CREATE INDEX usage_indexed ON usage(indexed);`
 
 const entryColumns = `path, id, root_id, parent_id, parent_tool_use_id, mtime, size, end_offset,
 	title, directory, model, inferred, time_created, time_updated, input_tokens, output_tokens,
-	latest_id, latest_role, latest_created, message_count, run_id, label, phase`
+	latest_id, latest_role, latest_created, message_count, run_id, label, phase, sidecar`
 
 // entrySelect adds what an entry derives from its children's rows.
-const entrySelect = entryColumns + `, (SELECT COUNT(*) FROM session c
+const entrySelect = entryColumns + `, (SELECT COALESCE(group_concat(json_array(c.id, c.label, c.phase), ',' ORDER BY c.id), '') FROM session c
 	WHERE c.parent_id = session.id AND c.run_id != '' AND c.label != '')`
 
 // Index is the disposable transcript index (claude-index.db). Rows are keyed
@@ -111,19 +112,23 @@ func (x *Index) Sync(ctx context.Context) error {
 
 // sync is Sync with x.mu held.
 func (x *Index) sync(ctx context.Context) error {
-	known := map[string][2]int64{}
-	rows, err := x.db.QueryContext(ctx, `SELECT path, mtime, size FROM session`)
+	type version struct {
+		mtime, size int64
+		sidecar     string
+	}
+	known := map[string]version{}
+	rows, err := x.db.QueryContext(ctx, `SELECT path, mtime, size, sidecar FROM session`)
 	if err != nil {
 		return err
 	}
 	for rows.Next() {
 		var path string
-		var mtime, size int64
-		if err := rows.Scan(&path, &mtime, &size); err != nil {
+		var v version
+		if err := rows.Scan(&path, &v.mtime, &v.size, &v.sidecar); err != nil {
 			rows.Close()
 			return err
 		}
-		known[path] = [2]int64{mtime, size}
+		known[path] = v
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
@@ -142,9 +147,13 @@ func (x *Index) sync(ctx context.Context) error {
 			}
 			return err
 		}
+		sidecar, err := sidecarVersion(path)
+		if err != nil {
+			return err
+		}
 		have, ok := known[path]
 		delete(known, path)
-		if ok && have == [2]int64{st.ModTime().UnixNano(), st.Size()} {
+		if ok && have == (version{st.ModTime().UnixNano(), st.Size(), sidecar}) {
 			continue
 		}
 		if err := x.index(ctx, path); err != nil {
@@ -202,10 +211,10 @@ func (x *Index) index(ctx context.Context, path string) error {
 			return err
 		}
 	}
-	_, err = tx.ExecContext(ctx, `INSERT OR REPLACE INTO session (`+entryColumns+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+	_, err = tx.ExecContext(ctx, `INSERT OR REPLACE INTO session (`+entryColumns+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		e.Path, e.ID, e.RootID, e.ParentID, e.ParentToolUseID, e.Mtime, e.Size, e.End,
 		e.Title, e.Directory, e.Model, e.Inferred, e.Created, e.Updated, e.Input, e.Output,
-		e.LatestID, e.LatestRole, e.LatestCreated, e.Messages, e.RunID, e.Label, e.Phase)
+		e.LatestID, e.LatestRole, e.LatestCreated, e.Messages, e.RunID, e.Label, e.Phase, e.Sidecar)
 	if err != nil {
 		return err
 	}
@@ -302,7 +311,7 @@ func scanEntry(scan func(...any) error) (*entry, error) {
 	e := &entry{}
 	err := scan(&e.Path, &e.ID, &e.RootID, &e.ParentID, &e.ParentToolUseID, &e.Mtime, &e.Size, &e.End,
 		&e.Title, &e.Directory, &e.Model, &e.Inferred, &e.Created, &e.Updated, &e.Input, &e.Output,
-		&e.LatestID, &e.LatestRole, &e.LatestCreated, &e.Messages, &e.RunID, &e.Label, &e.Phase, &e.WorkflowAgents)
+		&e.LatestID, &e.LatestRole, &e.LatestCreated, &e.Messages, &e.RunID, &e.Label, &e.Phase, &e.Sidecar, &e.WorkflowAgents)
 	return e, err
 }
 

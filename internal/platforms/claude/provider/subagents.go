@@ -10,6 +10,7 @@ import (
 type subagentSession struct {
 	session   db.Session
 	root      string
+	host      *proc  // the process running it; nil once that process exited
 	workflow  string // the workflow task that runs it, if any
 	confirmed map[string]string
 }
@@ -119,7 +120,7 @@ func (l *live) openSubagent(p *proc, child, parent, title, workflow string) bool
 	// the first child event. It is never written to root-session ownership.
 	if err := l.sup.Publish(providerprotocol.Event{Type: "session.created", Properties: props}, func() {
 		l.mu.Lock()
-		l.subagents[child] = subagentSession{session: s, root: p.id, workflow: workflow}
+		l.subagents[child] = subagentSession{session: s, root: p.id, host: p, workflow: workflow}
 		l.subs[p.id] = append(l.subs[p.id], child)
 		l.mu.Unlock()
 	}); err != nil {

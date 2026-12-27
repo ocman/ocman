@@ -61,29 +61,34 @@ func (l *live) read(p *proc, stdout io.Reader) {
 	gen := l.accepted[p.id]
 	// Process-owned children survive foreground view resets and cannot be
 	// confused with children belonging to a replacement host.
-	children := make(map[string]settlement, len(p.children))
-	for _, conv := range p.children {
-		status := l.status[conv.SessionID].Status
+	children := map[string]settlement{}
+	for id, child := range l.subagents {
+		if child.host != p {
+			continue
+		}
+		child.host = nil
+		l.subagents[id] = child
+		status := l.status[id].Status
 		if status == db.StatusBusy {
 			status = db.StatusInterrupted
 		}
-		children[conv.SessionID] = settlement{status, l.accepted[conv.SessionID]}
+		children[id] = settlement{status, l.accepted[id]}
 	}
 	l.slots.Broadcast()
 	l.mu.Unlock()
-	if !wasBusy {
-		for child, end := range children {
-			if l.sup.Active(child) {
-				l.settleWithRetry(child, end.status, end.gen, true)
-			}
-		}
-	}
 	if wasBusy {
 		reason := or(p.stderr.String(), p.cmd.ProcessState.String())
 		if streamErr != nil {
 			reason = streamErr.Error()
 		}
 		l.fail(p.id, fmt.Errorf("claude exited during the turn: %s", reason), gen)
+	}
+	// A failed turn settled the children it started; the rest, from earlier
+	// turns or an idle parent, have nothing else to end them.
+	for child, end := range children {
+		if l.sup.Active(child) {
+			l.settleWithRetry(child, end.status, end.gen, true)
+		}
 	}
 }
 

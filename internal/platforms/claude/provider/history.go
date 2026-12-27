@@ -5,7 +5,9 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -54,12 +56,13 @@ func (h *HistoryReader) Inventory(ctx context.Context) ([]db.HistoryEntry, error
 // and the invalidated resume cursors make ingestion re-read every session in full.
 const historyProjection = 3
 
-// historyVersion also moves when a workflow agent appears or gets its label:
+// historyVersion also moves when a workflow agent appears or its label changes:
 // both change converted history without touching the transcript.
 func historyVersion(e *entry) string {
 	version := transcriptVersion(e.Mtime, e.Size)
-	if e.WorkflowAgents > 0 || e.Label != "" {
-		version += fmt.Sprintf(":w%d", e.WorkflowAgents)
+	if e.WorkflowAgents != "" || e.Label != "" {
+		hash := sha256.Sum256([]byte(e.Label + "\x00" + e.Phase + "\x00" + e.WorkflowAgents))
+		version += ":w" + hex.EncodeToString(hash[:8])
 	}
 	return version
 }
