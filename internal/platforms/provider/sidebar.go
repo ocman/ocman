@@ -2,6 +2,7 @@ package provider
 
 import (
 	"maps"
+	"time"
 
 	"github.com/ocman/ocman/internal/platforms"
 )
@@ -12,11 +13,20 @@ func (a *Adapter) CachedSessionAvailable() bool {
 	return !a.draining && (a.ctx == nil || a.ctx.Err() == nil)
 }
 
+// liveStateLostLocked reports whether the headless stream has been down too
+// long for cached status and prompts to describe the supervisor: it may have
+// died mid-turn, and then never reports the turn's end. LiveStatus still returns
+// that state, because cleanup and ownership checks must assume work goes on.
+func (a *Adapter) liveStateLostLocked() bool {
+	return !a.headlessConnected && !a.headlessLost.IsZero() && time.Since(a.headlessLost) > liveStateGrace
+}
+
 func (a *Adapter) CachedSessionObservations() map[string]platforms.LiveState {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
 	out := map[string]platforms.LiveState{}
-	if !a.headlessConnected || a.draining || (a.ctx != nil && a.ctx.Err() != nil) {
+	neverConnected := !a.headlessConnected && a.headlessLost.IsZero()
+	if neverConnected || a.liveStateLostLocked() || a.draining || (a.ctx != nil && a.ctx.Err() != nil) {
 		return out
 	}
 	maps.Copy(out, a.live)

@@ -18,8 +18,16 @@ func (a *Adapter) EnrichStoredSessions(ctx context.Context, rows []db.Session, p
 		}
 		return nil
 	}
-	permissions, questions := map[string]bool{}, map[string]bool{}
 	a.mu.RLock()
+	if a.liveStateLostLocked() {
+		a.mu.RUnlock()
+		// The next send relaunches the supervisor, so the session stays available.
+		for i := range rows {
+			platforms.OverlaySessionObservation(&rows[i], nil, connected)
+		}
+		return nil
+	}
+	permissions, questions := map[string]bool{}, map[string]bool{}
 	for _, p := range a.permissions {
 		if id, ok := p["sessionID"].(string); ok {
 			permissions[id] = true

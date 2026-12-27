@@ -61,6 +61,9 @@ and capabilities, and OpenCode v1 event shapes plus `limited` with `resetsAt`.
 - `internal/platforms/provider` owns per-adapter known-session, status and prompt
   caches, never package globals. Its headless watcher reconnects and acknowledges
   completed turns; browser streams replay from leased snapshots.
+  Once that watcher's stream stays down past a short grace, display reads drop
+  cached status and prompts (`liveStateLostLocked`); `LiveStatus` keeps them for
+  cleanup and ownership checks.
 - `providersupervisor.Supervisor` sequences events, retains them in a per-session
   in-memory spool and applies them in one step under `Supervisor.mu`.
   `BeginTurn`, `PublishIf` and replays check and publish under that same lock.

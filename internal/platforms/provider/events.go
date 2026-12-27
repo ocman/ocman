@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 
+	log "github.com/sirupsen/logrus"
+
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/providerprotocol"
@@ -32,23 +34,26 @@ func (a *Adapter) SetEventHandler(handler func(providerprotocol.Event)) {
 
 // WatchEvents keeps status and pending prompts current without a browser. Run
 // once per adapter, under the runtime's context. Reconnects replay the last
-// successfully applied provider-wide sequence.
+// successfully applied provider-wide sequence, soon after a drop and less
+// often while the stream keeps failing. Failures and recovery are logged.
 func (a *Adapter) WatchEvents(ctx context.Context) error {
 	if !a.Capabilities().Events {
 		return platforms.ErrUnsupported
 	}
+	health := &streamHealth{now: time.Now, fields: log.Fields{"platform": string(a.ID()), "endpoint": a.socket}}
 	for {
 		a.retryAcknowledgments(ctx)
-		a.mu.RLock()
-		after := a.seq
-		a.mu.RUnlock()
+		after := a.cursor()
 		// A draining supervisor's acknowledgment route is versioned: it is
 		// replaced, not pruned.
-		_ = a.streamURL(ctx, "", after, io.Discard, nil, "/events?consumer=headless&after="+strconv.FormatUint(after, 10), !a.draining)
+		path := "/events?consumer=headless&after=" + strconv.FormatUint(after, 10)
+		stable, err := health.watch(func(connected func()) error {
+			return a.streamFrom(ctx, "", after, io.Discard, nil, path, !a.draining, connected)
+		})
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		timer := time.NewTimer(time.Second)
+		timer := time.NewTimer(health.ended(err, a.cursor(), stable))
 		select {
 		case <-ctx.Done():
 			timer.Stop()
@@ -56,6 +61,12 @@ func (a *Adapter) WatchEvents(ctx context.Context) error {
 		case <-timer.C:
 		}
 	}
+}
+
+func (a *Adapter) cursor() uint64 {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return a.seq
 }
 
 func (a *Adapter) ProxyEvents(ctx context.Context, id string, w io.Writer, flush func()) error {
@@ -73,6 +84,11 @@ func (a *Adapter) stream(ctx context.Context, id string, after uint64, w io.Writ
 }
 
 func (a *Adapter) streamURL(ctx context.Context, id string, after uint64, w io.Writer, flush func(), path string, acknowledge bool, initialLimited ...map[string]bool) error {
+	return a.streamFrom(ctx, id, after, w, flush, path, acknowledge, nil, initialLimited...)
+}
+
+// streamFrom is streamURL calling connected, if any, once the stream is open.
+func (a *Adapter) streamFrom(ctx context.Context, id string, after uint64, w io.Writer, flush func(), path string, acknowledge bool, connected func(), initialLimited ...map[string]bool) error {
 	a.mu.RLock()
 	observedAtStart := a.seq
 	a.mu.RUnlock()
@@ -95,7 +111,14 @@ func (a *Adapter) streamURL(ctx context.Context, id string, after uint64, w io.W
 		a.mu.Lock()
 		a.headlessConnected = true
 		a.mu.Unlock()
-		defer func() { a.mu.Lock(); a.headlessConnected = false; a.mu.Unlock() }()
+		defer func() {
+			a.mu.Lock()
+			a.headlessConnected, a.headlessLost = false, time.Now()
+			a.mu.Unlock()
+		}()
+	}
+	if connected != nil {
+		connected()
 	}
 	scanner := bufio.NewScanner(watchdog.Reader(resp.Body))
 	scanner.Buffer(make([]byte, 4096), providerprotocol.MaxEventBytes)

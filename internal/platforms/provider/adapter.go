@@ -38,6 +38,8 @@ type Adapter struct {
 	seq               uint64
 	promptVersion     uint64
 	headlessConnected bool
+	headlessLost      time.Time // when the headless stream dropped; zero before the first connection
+	socket            string
 	sink              platforms.SessionEventSink
 	onEvent           func(providerprotocol.Event)
 	acks              map[string]uint64
@@ -74,6 +76,7 @@ func connect(ctx context.Context, socket string, draining bool) (*Adapter, error
 		ResponseHeaderTimeout: 10 * time.Second,
 	}
 	a := &Adapter{
+		socket: socket,
 		client: &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 		known:  make(map[string]bool), live: make(map[string]platforms.LiveState),
 		permissions: make(map[string]platforms.LivePrompt), questions: make(map[string]platforms.LivePrompt), ruled: make(map[string]bool),

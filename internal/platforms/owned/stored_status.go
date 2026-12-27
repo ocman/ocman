@@ -39,6 +39,7 @@ func (a *Adapter) storedStatus(ctx context.Context, id, port string) (db.Session
 		return settler.SettleStoredSessionStatus(identity.NativeID, port, inferred), nil
 	}
 	row := db.Session{ID: identity.NativeID, Directory: summary.Directory, Status: inferred}
-	a.enrichObservedStatus(&row)
+	live := a.observedStatus()(row.ID)
+	platforms.OverlaySessionObservation(&row, live, live != nil)
 	return row.Status, nil
 }

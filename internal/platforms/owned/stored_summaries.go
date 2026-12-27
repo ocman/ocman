@@ -112,8 +112,10 @@ func (a *Adapter) storedInstanceSessions(ctx context.Context, instance statev2.I
 			return nil, err
 		}
 	} else {
+		observed := a.observedStatus()
 		for i := range native {
-			a.enrichObservedStatus(&native[i])
+			live := observed(native[i].ID)
+			platforms.OverlaySessionObservation(&native[i], live, live != nil)
 		}
 	}
 	for i, observation := range native {
@@ -147,9 +149,20 @@ func (a *Adapter) storedNativeParents(ctx context.Context, instance statev2.Inst
 	return out, nil
 }
 
-func (a *Adapter) enrichObservedStatus(row *db.Session) {
-	observed := a.native.LiveStatus(row.ID)
-	platforms.OverlaySessionObservation(row, observed, observed != nil)
+// observedStatus looks up cached live state. Observations leave out what a
+// lost supervisor last reported; LiveStatus keeps it.
+func (a *Adapter) observedStatus() func(string) *platforms.LiveState {
+	observer, ok := a.native.(platforms.CachedSessionObserver)
+	if !ok {
+		return a.native.LiveStatus
+	}
+	observations := observer.CachedSessionObservations()
+	return func(id string) *platforms.LiveState {
+		if live, ok := observations[id]; ok {
+			return &live
+		}
+		return nil
+	}
 }
 
 func (a *Adapter) storedSummary(ctx context.Context, id string) (*db.Session, error) {
