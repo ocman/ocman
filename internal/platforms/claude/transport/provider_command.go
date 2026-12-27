@@ -31,7 +31,9 @@ type providerArgs struct {
 }
 
 func claudeSupervisor(ctx context.Context, a providerArgs) (*providersupervisor.Supervisor, error) {
-	return claudeprovider.NewSupervisor(ctx, claudeProjectOptions(a), a.Spool)
+	opts := claudeProjectOptions(a)
+	opts.MCPConfigDir = filepath.Dir(a.Spool)
+	return claudeprovider.NewSupervisor(ctx, opts, a.Spool)
 }
 
 // claudeProjectOptions configures a project supervisor: the default pool

@@ -177,6 +177,7 @@ func (m *ProviderManager) ensureRoot(ctx context.Context, root string) (*hostsvc
 		if err := m.State.DeleteManagedProvider(ctx, r.PlatformID, root); err != nil {
 			return nil, err
 		}
+		m.discard(ctx, inst)
 	}
 	inst, err := r.Launch(ctx, ocruntime.LaunchSpec{RepoRoot: root})
 	if err != nil {
@@ -201,6 +202,15 @@ func (m *ProviderManager) ensureRoot(ctx context.Context, root string) (*hostsvc
 			return nil, fmt.Errorf("provider supervisor did not become ready")
 		case <-timer.C:
 		}
+	}
+}
+
+// discard removes a stopped, untracked supervisor's directory. Failing only
+// leaves it for the startup sweep.
+func (m *ProviderManager) discard(ctx context.Context, inst *ocruntime.Instance) {
+	if err := m.Runtime.Discard(ctx, inst); err != nil {
+		log.WithError(err).WithFields(log.Fields{"platform": m.Runtime.PlatformID, "runtime_id": inst.ID}).
+			Debug("keeping a stopped supervisor's directory")
 	}
 }
 

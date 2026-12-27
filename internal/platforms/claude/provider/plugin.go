@@ -2,6 +2,7 @@ package claudeprovider
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -259,32 +260,37 @@ func WriteLaunchConfig(path, mcpAddr string) error {
 	return os.Rename(path+".tmp", path)
 }
 
-// mcpConfigArg is the --mcp-config argument for config: a 0600 file beside
-// the token file whose ocman entry carries the listener's bearer token, so
-// the token never appears in argv. Without a readable token the config is
-// passed inline as before, and ocman's listener refuses the connection.
-func (o Options) mcpConfigArg(config, sessionID string) string {
+// mcpConfigArg is the --mcp-config argument for config: a private file, also
+// returned as file, whose ocman entry carries the listener's bearer token, so
+// the token never appears in argv. Each child gets its own file, removed once
+// it is reaped, so a replacement never shares its predecessor's. Without a
+// readable token the config is passed inline as before, and ocman's listener
+// refuses the connection.
+func (o Options) mcpConfigArg(config, sessionID string) (arg, file string) {
 	token := mcpauth.ReadToken(o.MCPTokenPath)
 	if config == "" || token == "" {
-		return config
+		return config, ""
 	}
 	var doc struct {
 		MCPServers map[string]map[string]any `json:"mcpServers"`
 	}
 	if json.Unmarshal([]byte(config), &doc) != nil || doc.MCPServers["ocman"] == nil {
-		return config
+		return config, ""
 	}
 	doc.MCPServers["ocman"]["headers"] = mcpauth.SessionHeaders(token, "claudecode", sessionID)
 	data, err := json.Marshal(doc)
 	if err != nil {
-		return config
+		return config, ""
 	}
-	sum := sha256.Sum256(data)
-	path := filepath.Join(filepath.Dir(o.MCPTokenPath), "claude-mcp-"+hex.EncodeToString(sum[:6])+".json")
+	dir := o.MCPConfigDir
+	if dir == "" {
+		dir = filepath.Dir(o.MCPTokenPath)
+	}
+	path := filepath.Join(dir, "claude-mcp-"+rand.Text()+".json")
 	if err := mcpauth.WritePrivateFile(path, data); err != nil {
-		return config
+		return config, ""
 	}
-	return path
+	return path, path
 }
 
 // mcpConfig is the --mcp-config for a child spawned now.

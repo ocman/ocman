@@ -79,7 +79,11 @@ func (m *ProviderManager) CullIdle(ctx context.Context, root string, check func(
 		return false, errors.Join(err, m.resumeIdle(ctx, inst, token))
 	}
 	detach()
-	return true, m.State.DeleteManagedProvider(ctx, m.Runtime.PlatformID, root)
+	if err := m.State.DeleteManagedProvider(ctx, m.Runtime.PlatformID, root); err != nil {
+		return true, err
+	}
+	m.discard(ctx, inst)
+	return true, nil
 }
 
 func (m *ProviderManager) resumeIdle(ctx context.Context, inst *ocruntime.Instance, token string) error {

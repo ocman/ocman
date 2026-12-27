@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -279,6 +280,9 @@ func run() {
 				defer closer.Close()
 			}
 		}
+		var sweep sync.WaitGroup
+		sweep.Go(func() { sweepRuntimeLeftovers(ctx, connections, filepath.Dir(stateDBPath)) })
+		defer sweep.Wait() // cancelled first; reads state.db
 		connectionRouter := platformconnections.NewRouter(connections)
 		preparation, err := composeConnectionSessionCore(ctx, stateDB, historyDB, registry, integrations, ident.InstanceID, keys, connections, connectionRouter)
 		if err != nil {

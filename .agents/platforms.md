@@ -88,6 +88,12 @@ and capabilities, and OpenCode v1 event shapes plus `limited` with `resetsAt`.
   identity mismatch drains and replaces only when idle. While draining, keep
   prompts answerable using `provider.NewDraining`'s version-independent routes;
   new turns return `ErrBusy`.
+- `<data>/p/<instance>` holds a supervisor's socket and spool. `ProviderManager`
+  discards it after a confirmed stop; `sweepRuntimeLeftovers` removes crash
+  leftovers at startup. Delete one only through `ocruntime`, which requires no
+  managed row in any inventory, no tmux session and no listening socket.
+- Each Claude child gets its own token-bearing `--mcp-config` file in its
+  supervisor's directory, removed when the child is reaped.
 - Launches pass the resolved CLI, config directory, skills plugin and bound MCP
   address. Keep `claude-launch.json` updated so surviving supervisors' next
   children use a rebound listener.

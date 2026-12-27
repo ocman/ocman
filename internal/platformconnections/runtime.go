@@ -109,6 +109,25 @@ func (s *RuntimeStore) DeleteManagedProvider(ctx context.Context, platform, root
 	return err
 }
 
+// ManagedRuntimeIDs returns the runtime ID of every persisted supervisor, of
+// the machine-wide integrations as well as every named connection.
+func (s *Store) ManagedRuntimeIDs(ctx context.Context) (map[string]bool, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT runtime_id FROM managed_provider UNION SELECT runtime_id FROM platform_connection_runtime`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	ids := map[string]bool{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids[id] = true
+	}
+	return ids, rows.Err()
+}
+
 func (s *RuntimeStore) ListManagedProviders(ctx context.Context, platform string) ([]string, error) {
 	if err := s.check(platform); err != nil {
 		return nil, err

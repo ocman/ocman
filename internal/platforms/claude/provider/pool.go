@@ -6,11 +6,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"strings"
 	"sync"
 	"syscall"
 	"time"
+
+	log "github.com/sirupsen/logrus"
 
 	"github.com/ocman/ocman/internal/promptsuggest"
 )
@@ -21,6 +24,7 @@ type proc struct {
 	model      string
 	effort     string
 	mcp        string // the --mcp-config it was launched with
+	mcpFile    string // its private copy with the bearer token; empty when inline
 	suggest    bool   // initialized to suggest the next prompt
 	cmd        *exec.Cmd
 	stdin      io.WriteCloser
@@ -66,6 +70,16 @@ type proc struct {
 	stopIDs []string
 	// seq distinguishes this child's process work ID from its replacement's.
 	seq uint64
+}
+
+// removeMCPFile deletes a child's config once nothing can read it any more.
+func removeMCPFile(path string) {
+	if path == "" {
+		return
+	}
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		log.WithError(err).Warn("removing a Claude MCP config")
+	}
 }
 
 func (p *proc) freeSlotLocked() {
@@ -221,11 +235,18 @@ func (l *live) spawnLocked(id, model, effort string) (*proc, error) {
 		return nil, err
 	}
 	mcp := l.opts.mcpConfig()
-	cmd := exec.Command(l.opts.CLI, l.launchArgs(id, *o, model, effort, l.opts.mcpConfigArg(mcp, id))...)
+	mcpArg, mcpFile := l.opts.mcpConfigArg(mcp, id)
+	started := false
+	defer func() {
+		if !started {
+			removeMCPFile(mcpFile)
+		}
+	}()
+	cmd := exec.Command(l.opts.CLI, l.launchArgs(id, *o, model, effort, mcpArg)...)
 	cmd.Dir = o.Directory
 	cmd.Env = l.opts.sessionEnv(o.Directory)
 	cmd.Env = append(cmd.Env, "OCMAN_MANAGED=1")
-	p := &proc{id: id, model: model, effort: effort, mcp: mcp, suggest: promptsuggest.Enabled(l.opts.PromptSuggestionsPath), cmd: cmd, busy: true, pending: map[string]bool{}, conv: &Converter{SessionID: id},
+	p := &proc{id: id, model: model, effort: effort, mcp: mcp, mcpFile: mcpFile, suggest: promptsuggest.Enabled(l.opts.PromptSuggestionsPath), cmd: cmd, busy: true, pending: map[string]bool{}, conv: &Converter{SessionID: id},
 		children: map[string]*Converter{}, tasks: map[string]bool{}, controls: map[string]chan controlResult{}, dir: o.Directory, stderr: &tail{}, done: make(chan struct{})}
 	p.nativeMode = nativeMode(o.NativeMode)
 	cmd.Stderr = p.stderr
@@ -240,6 +261,7 @@ func (l *live) spawnLocked(id, model, effort string) (*proc, error) {
 	if err := cmd.Start(); err != nil {
 		return nil, fmt.Errorf("starting claude: %w", err)
 	}
+	started = true
 	p.stdin = stdin
 	l.spawned++
 	p.seq = l.spawned

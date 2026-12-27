@@ -17,6 +17,7 @@ func (l *live) read(p *proc, stdout io.Reader) {
 	}
 	_ = p.cmd.Wait()
 	close(p.done)
+	removeMCPFile(p.mcpFile)
 	l.mu.Lock()
 	hadTasks := len(p.tasks) > 0
 	clear(p.tasks)

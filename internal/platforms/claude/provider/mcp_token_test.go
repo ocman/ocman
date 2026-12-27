@@ -7,11 +7,14 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/ocman/ocman/internal/mcpauth"
+	"github.com/ocman/ocman/internal/platforms"
+	"github.com/ocman/ocman/internal/platforms/claude/provider/claudetest"
 )
 
 // Claude children get the listener's token through a private config file,
@@ -24,8 +27,8 @@ func TestMCPConfigArgCarriesTokenInPrivateFile(t *testing.T) {
 	}
 	opts := Options{MCPTokenPath: tokenFile}
 	config := MCPConfig("127.0.0.1:8227")
-	arg := opts.mcpConfigArg(config, "session-one")
-	if strings.Contains(arg, "tok-123") || filepath.Dir(arg) != dir {
+	arg, file := opts.mcpConfigArg(config, "session-one")
+	if strings.Contains(arg, "tok-123") || filepath.Dir(arg) != dir || file != arg {
 		t.Fatalf("argv value %q leaks the token or is not a file beside it", arg)
 	}
 	info, err := os.Stat(arg)
@@ -50,11 +53,13 @@ func TestMCPConfigArgCarriesTokenInPrivateFile(t *testing.T) {
 	if server.Headers[mcpauth.CallerPlatformHeader] != "claudecode" || server.Headers[mcpauth.CallerSessionHeader] != "session-one" {
 		t.Fatalf("missing transport caller: %+v", server.Headers)
 	}
-	if again := opts.mcpConfigArg(config, "session-one"); again != arg {
-		t.Fatalf("same config wrote %q then %q", arg, again)
+	// A replacement child must not lose its file when its predecessor's goes.
+	if again, _ := opts.mcpConfigArg(config, "session-one"); again == arg {
+		t.Fatal("two children of one session shared a config file")
 	}
-	if other := opts.mcpConfigArg(config, "session-two"); other == arg {
-		t.Fatal("different sessions shared caller context")
+	opts.MCPConfigDir = t.TempDir()
+	if own, _ := opts.mcpConfigArg(config, "session-two"); filepath.Dir(own) != opts.MCPConfigDir {
+		t.Fatalf("config %q is not in the supervisor's directory", own)
 	}
 
 	for name, tc := range map[string]struct {
@@ -67,7 +72,7 @@ func TestMCPConfigArgCarriesTokenInPrivateFile(t *testing.T) {
 		"not JSON":       {opts, "nope"},
 		"no ocman entry": {opts, `{"mcpServers":{}}`},
 	} {
-		if got := tc.opts.mcpConfigArg(tc.config, "session-one"); got != tc.config {
+		if got, file := tc.opts.mcpConfigArg(tc.config, "session-one"); got != tc.config || file != "" {
 			t.Errorf("%s: mcpConfigArg = %q, want the inline config", name, got)
 		}
 	}
@@ -108,5 +113,44 @@ func TestHookCommandPassesTokenFile(t *testing.T) {
 	}
 	if DefaultOptions("/data").MCPTokenPath != mcpauth.TokenPath("/data") {
 		t.Fatal("default options do not point at the data dir's token")
+	}
+}
+
+// Each child's config carries the bearer token, so it goes when the child does.
+func TestMCPConfigFileRemovedWithItsChild(t *testing.T) {
+	tokenFile := mcpauth.TokenPath(t.TempDir())
+	if err := mcpauth.WritePrivateFile(tokenFile, []byte("tok-123")); err != nil {
+		t.Fatal(err)
+	}
+	h := startLive(t, claudetest.Fixture("plain.jsonl"), func(o *Options) {
+		o.IdleTimeout, o.MCPTokenPath, o.MCPConfig = 100*time.Millisecond, tokenFile, MCPConfig("127.0.0.1:8227")
+	})
+	id := h.create(t)
+	files := func() (found []string) {
+		for _, dir := range []string{filepath.Dir(tokenFile), h.dir} {
+			matches, err := filepath.Glob(filepath.Join(dir, "claude-mcp-*"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			found = append(found, matches...)
+		}
+		return found
+	}
+	for turn := 1; turn <= 2; turn++ {
+		if err := h.adapter.SendMessage(t.Context(), platforms.SendMessageRequest{SessionID: id, Message: "hi"}); err != nil {
+			t.Fatal(err)
+		}
+		waitFor(t, "turn idle", func() bool { _, _, idles := h.events.get(id); return idles == turn })
+		if args := h.launchArgs(t); !strings.HasSuffix(args[slices.Index(args, "--mcp-config")+1], ".json") {
+			t.Fatalf("child was not launched with a private config file: %q", args)
+		}
+		waitFor(t, "idle child reaped", func() bool {
+			h.live.mu.Lock()
+			defer h.live.mu.Unlock()
+			return h.live.children == 0
+		})
+		if left := files(); len(left) != 0 {
+			t.Fatalf("exited child left its config: %v", left)
+		}
 	}
 }
