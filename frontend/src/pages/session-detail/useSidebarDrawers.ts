@@ -7,7 +7,7 @@ import { matchesSessionSearch } from './sidebarSessionSearch';
 import { hasBackgroundWork, hasPendingPrompt } from '../../lib/sessionVisibility';
 import { sessionAttentionKey } from '../../lib/sessionAttention';
 import { nestSessions } from '../../lib/nestSessions';
-import { lineageParents } from '../../lib/sessionListFilters';
+import { inheritedParents } from '../../lib/sessionListFilters';
 
 const DRAWERS = [
   { id: 'archived', label: 'Background', icon: 'bi-archive' },
@@ -32,7 +32,7 @@ export function runningSidebarDrawers(sessions: Session[], query: string, infos:
   const pluginKeys = hiddenSessionOrigins(sessions, { showFactory: true, showRoutines: true, showPlugins: false });
   const factoryKeys = hiddenSessionOrigins(sessions, { showFactory: false, showRoutines: true, showPlugins: true });
   const byKey = new Map(sessions.map(session => [`${session.platform}\0${session.id}`, session]));
-  const parentKey = lineageParents(sessions);
+  const parentKey = inheritedParents(sessions);
   const parents = new Map(sessions.map(session => [`${session.platform}\0${session.id}`, parentKey(session)]));
   const archivedKeys = new Set(sessions.filter(session => session.archived).map(session => `${session.platform}\0${session.id}`));
   const children = new Map<string, string[]>();

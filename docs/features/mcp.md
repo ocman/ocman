@@ -607,6 +607,8 @@ takes precedence. Missing or filtered creators leave the session top-level;
 cycles cannot hide rows. Independent sessions keep full cards and ordinary
 archive behavior, while native subagents remain compact. The children and origin
 filters follow these display links without changing lifecycle or permissions.
+Sessions started by a plugin session are the exception: they count as your own,
+so they stay in the normal list instead of being hidden with the plugin session.
 Sidebar nesting and row keys use canonical `ocm_*` identities directly; there is
 no fallback to platform-prefixed native IDs. Creator references still require
 the matching platform and machine scope.

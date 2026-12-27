@@ -39,6 +39,15 @@ describe('shared session filters', () => {
       .toEqual(['local\0ocm_child', 'planner\0ocm_parent']);
   });
 
+  it('keeps sessions that a plugin session or its subagent started for the user', () => {
+    const by = (sessionId: string) => ({ creator: { platform: 'local', sessionId, createdAt: 1 } });
+    const sessions = [row({ id: 'assistant', origin: 'plugin' }), row({ id: 'subagent', parentId: 'assistant' }),
+      row({ id: 'started', origin: 'user', ...by('assistant') }), row({ id: 'started-subagent', parentId: 'started' }),
+      row({ id: 'started-by-subagent', origin: 'user', ...by('subagent') }), row({ id: 'own', origin: 'plugin', ...by('assistant') })];
+    expect([...hiddenSessionOrigins(sessions, { showFactory: false, showRoutines: false, showPlugins: false })].sort())
+      .toEqual(['local\0assistant', 'local\0own', 'local\0subagent']);
+  });
+
   it.each<[{ session?: Partial<Session>; filters?: Partial<SessionListFilters>; search?: boolean; active?: string; hidden?: boolean }, boolean]>([
     [{}, true],
     [{ session: { archived: true } }, false],

@@ -31,6 +31,12 @@ describe('running sidebar drawers', () => {
     expect(runningSidebarDrawers(rows, '', {})[0].sessions.map(row => row.id)).toEqual(['parent']);
   });
 
+  it('leaves a session started by an archived plugin session out of every drawer', () => {
+    const rows = [session('assistant', { origin: 'plugin', archived: true }),
+      session('started', { origin: 'user', creator: { platform: 'local', sessionId: 'assistant', createdAt: 1 } })];
+    expect(runningSidebarDrawers(rows, '', {}).map(drawer => [drawer.id, drawer.sessions.map(row => row.id)])).toEqual([['plugins', ['assistant']]]);
+  });
+
   it('drops settled descendants and terminates cyclic archive ancestry', () => {
     const rows = [session('parent', { archived: true, parentId: 'child', status: 'done' }),
       session('child', { parentId: 'parent', status: 'done' })];
