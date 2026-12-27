@@ -23,6 +23,7 @@ type routineRequest struct {
 	RemoteID                   string                     `json:"remoteId"`
 	Agent                      string                     `json:"agent"`
 	Model                      string                     `json:"model"`
+	Reasoning                  string                     `json:"reasoning"`
 	SessionMode                string                     `json:"sessionMode"`
 	SessionID                  string                     `json:"sessionId"`
 	Worktree                   bool                       `json:"worktree"`
@@ -49,7 +50,7 @@ func (req routineRequest) input() (Input, error) {
 	}
 	return Input{
 		Platform: req.Platform,
-		Name:     req.Name, Prompt: req.Prompt, Directory: req.Directory, RemoteID: req.RemoteID, Agent: req.Agent, Model: req.Model, SessionMode: req.SessionMode, SessionID: req.SessionID,
+		Name:     req.Name, Prompt: req.Prompt, Directory: req.Directory, RemoteID: req.RemoteID, Agent: req.Agent, Model: req.Model, Reasoning: req.Reasoning, SessionMode: req.SessionMode, SessionID: req.SessionID,
 		Worktree: req.Worktree, CleanupWorktree: req.CleanupWorktree,
 		Schedule: Schedule{
 			Kind: req.Schedule.Kind, Timeout: time.Duration(req.Schedule.TimeoutMS) * time.Millisecond,

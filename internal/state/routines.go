@@ -23,6 +23,7 @@ type Routine struct {
 	RemoteID                   string `json:"remoteId"`
 	Agent                      string `json:"agent"`
 	Model                      string `json:"model"`
+	Reasoning                  string `json:"reasoning"`
 	SessionMode                string `json:"sessionMode"`
 	SessionID                  string `json:"sessionId"`
 	Worktree                   bool   `json:"worktree"`
@@ -56,6 +57,7 @@ type RoutineRun struct {
 	RemoteID                   string `json:"remoteId"`
 	Agent                      string `json:"agent"`
 	Model                      string `json:"model"`
+	Reasoning                  string `json:"reasoning"`
 	SessionMode                string `json:"sessionMode"`
 	TargetSessionID            string `json:"targetSessionId"`
 	Worktree                   bool   `json:"worktree"`
@@ -75,21 +77,21 @@ type RoutineRun struct {
 }
 
 const routineColumns = `id, name, prompt, directory, remote_id, agent, model, session_mode, session_id, schedule_kind, schedule_config_json, permission_rules_json,
-	next_due_at, enabled, deleted, delete_after_success, created_at, updated_at, deleted_at, expired_at, archive_session_after_success, notify_on_success, worktree, cleanup_worktree, platform`
+	next_due_at, enabled, deleted, delete_after_success, created_at, updated_at, deleted_at, expired_at, archive_session_after_success, notify_on_success, worktree, cleanup_worktree, platform, reasoning`
 
 func scanRoutine(row rowScanner) (Routine, error) {
 	var routine Routine
 	err := row.Scan(&routine.ID, &routine.Name, &routine.Prompt, &routine.Directory, &routine.RemoteID,
 		&routine.Agent, &routine.Model, &routine.SessionMode, &routine.SessionID, &routine.ScheduleKind, &routine.ScheduleConfigJSON, &routine.PermissionRulesJSON, &routine.NextDueAt, &routine.Enabled,
-		&routine.Deleted, &routine.DeleteAfterSuccess, &routine.CreatedAt, &routine.UpdatedAt, &routine.DeletedAt, &routine.ExpiredAt, &routine.ArchiveSessionAfterSuccess, &routine.NotifyOnSuccess, &routine.Worktree, &routine.CleanupWorktree, &routine.Platform)
+		&routine.Deleted, &routine.DeleteAfterSuccess, &routine.CreatedAt, &routine.UpdatedAt, &routine.DeletedAt, &routine.ExpiredAt, &routine.ArchiveSessionAfterSuccess, &routine.NotifyOnSuccess, &routine.Worktree, &routine.CleanupWorktree, &routine.Platform, &routine.Reasoning)
 	return routine, err
 }
 
 func (d *DB) CreateRoutine(ctx context.Context, routine Routine) error {
-	_, err := d.db.ExecContext(ctx, `INSERT INTO routine (`+routineColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+	_, err := d.db.ExecContext(ctx, `INSERT INTO routine (`+routineColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		routine.ID, routine.Name, routine.Prompt, routine.Directory, routine.RemoteID, routine.Agent, routine.Model, routine.SessionMode, routine.SessionID, routine.ScheduleKind,
 		routine.ScheduleConfigJSON, routine.PermissionRulesJSON, routine.NextDueAt, routine.Enabled, routine.Deleted, routine.DeleteAfterSuccess,
-		routine.CreatedAt, routine.UpdatedAt, routine.DeletedAt, routine.ExpiredAt, routine.ArchiveSessionAfterSuccess, routine.NotifyOnSuccess, routine.Worktree, routine.CleanupWorktree, routine.Platform)
+		routine.CreatedAt, routine.UpdatedAt, routine.DeletedAt, routine.ExpiredAt, routine.ArchiveSessionAfterSuccess, routine.NotifyOnSuccess, routine.Worktree, routine.CleanupWorktree, routine.Platform, routine.Reasoning)
 	if err != nil {
 		return fmt.Errorf("creating routine: %w", err)
 	}
@@ -128,9 +130,9 @@ func (d *DB) UpdateRoutine(ctx context.Context, routine Routine) error {
 		agent = ?, model = ?, session_mode = ?, session_id = CASE
 			WHEN ? = 'reuse' AND session_mode = 'reuse' AND directory = ? AND remote_id = ? AND platform = ? THEN session_id ELSE ? END,
 		schedule_kind = ?, schedule_config_json = ?, permission_rules_json = ?, next_due_at = ?, enabled = ?, delete_after_success = ?, archive_session_after_success = ?, notify_on_success = ?, worktree = ?, cleanup_worktree = ?, updated_at = ?, expired_at = 0
-		, platform = ? WHERE id = ? AND deleted = 0`, routine.Name, routine.Prompt, routine.Directory, routine.RemoteID,
+		, platform = ?, reasoning = ? WHERE id = ? AND deleted = 0`, routine.Name, routine.Prompt, routine.Directory, routine.RemoteID,
 		routine.Agent, routine.Model, routine.SessionMode, routine.SessionMode, routine.Directory, routine.RemoteID, routine.Platform, routine.SessionID, routine.ScheduleKind, routine.ScheduleConfigJSON, routine.PermissionRulesJSON, routine.NextDueAt, routine.Enabled, routine.DeleteAfterSuccess,
-		routine.ArchiveSessionAfterSuccess, routine.NotifyOnSuccess, routine.Worktree, routine.CleanupWorktree, routine.UpdatedAt, routine.Platform, routine.ID)
+		routine.ArchiveSessionAfterSuccess, routine.NotifyOnSuccess, routine.Worktree, routine.CleanupWorktree, routine.UpdatedAt, routine.Platform, routine.Reasoning, routine.ID)
 	if err != nil {
 		return fmt.Errorf("updating routine: %w", err)
 	}

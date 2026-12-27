@@ -60,6 +60,7 @@ type Input struct {
 	RemoteID                   string
 	Agent                      string
 	Model                      string
+	Reasoning                  string
 	SessionMode                string
 	SessionID                  string
 	Worktree                   bool
@@ -391,7 +392,7 @@ func (s *Service) claimAndDispatchPrompt(ctx context.Context, routine state.Rout
 			return s.failDispatch(ctx, run, fmt.Errorf("linking routine session: %w", err))
 		}
 	}
-	if err := s.sessions.SendMessage(ctx, platformID, platforms.SendMessageRequest{SessionID: sessionID, Message: prompt, Agent: run.Agent, Model: run.Model}); err != nil {
+	if err := s.sessions.SendMessage(ctx, platformID, platforms.SendMessageRequest{SessionID: sessionID, Message: prompt, Agent: run.Agent, Model: run.Model, Reasoning: run.Reasoning}); err != nil {
 		return s.failDispatch(ctx, run, err)
 	}
 	// The run is launched; reading it back must not fail on a cancelled caller.

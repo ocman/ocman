@@ -81,7 +81,8 @@ function ProjectDefaultsForm({ directory, remoteId, onClose }: { directory: stri
     {!defaults ? <>{!error ? <p role="status">Loading…</p> : <Button type="button" onClick={() => { setError(''); setAttempt(attempt + 1); }}>Retry</Button>}</> : <>
       <fieldset disabled={saving}>
         <SettingRow block label="Default model">
-          <ModelSelect floating value={defaults.model} models={[]} modelEntries={catalog.entries} ariaLabel="Default model" defaultLabel="Use inherited default" disabled={saving || catalog.loading} onChange={(model) => setDefaults({ ...defaults, model })} />
+          <ModelSelect floating value={defaults.model} models={[]} modelEntries={catalog.entries} ariaLabel="Default model" defaultLabel="Use inherited default" disabled={saving || catalog.loading} onChange={(model) => setDefaults({ ...defaults, model, reasoning: model === defaults.model ? defaults.reasoning : undefined })}
+            reasoning={{ value: defaults.reasoning ?? '', onChange: (reasoning) => setDefaults({ ...defaults, reasoning }) }} />
           {catalog.error && <small role="alert">Some platform model catalogs could not be loaded.</small>}
         </SettingRow>
         <SettingRow block label="Default agent">

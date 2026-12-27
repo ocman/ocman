@@ -313,6 +313,7 @@ func TestManualAndDueDispatchShareAtomicClaim(t *testing.T) {
 	input := validInput()
 	input.Agent = " build "
 	input.Model = " openai/gpt-5.4 "
+	input.Reasoning = " high "
 	input.Schedule = Schedule{Kind: ScheduleOnce, At: time.UnixMilli(h.now.Load()).Add(time.Minute)}
 	routine, err := h.svc.Create(t.Context(), input)
 	if err != nil {
@@ -337,11 +338,11 @@ func TestManualAndDueDispatchShareAtomicClaim(t *testing.T) {
 	if want := "Daily check " + time.UnixMilli(routine.NextDueAt).Format("2006-01-02 15:04"); len(h.platform.titles) != 1 || h.platform.titles[0] != want {
 		t.Fatalf("session titles = %q, want %q", h.platform.titles, want)
 	}
-	if request := h.platform.sent[0]; request.Agent != "build" || request.Model != "openai/gpt-5.4" {
+	if request := h.platform.sent[0]; request.Agent != "build" || request.Model != "openai/gpt-5.4" || request.Reasoning != "high" {
 		t.Fatalf("send request = %+v", request)
 	}
 	runs, err := h.db.ListRoutineRuns(t.Context(), routine.ID)
-	if err != nil || len(runs) != 1 || runs[0].State != RunRunning || runs[0].Agent != "build" || runs[0].Model != "openai/gpt-5.4" {
+	if err != nil || len(runs) != 1 || runs[0].State != RunRunning || runs[0].Agent != "build" || runs[0].Model != "openai/gpt-5.4" || runs[0].Reasoning != "high" {
 		t.Fatalf("runs = %+v, %v", runs, err)
 	}
 }

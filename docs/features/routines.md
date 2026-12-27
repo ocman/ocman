@@ -33,7 +33,8 @@ a unique name, the prompt, the target project, session behavior, and a schedule.
 The model selector shares the session composer's search, ranking, badges, and
 named-platform tabs. For new sessions, selecting a model also selects its
 platform and loads that platform's agents. Existing sessions use their own
-catalog. Select the default option to let the platform choose. You can also
+catalog. Select the default option to let the platform choose. When the selected
+model has reasoning levels, choose one below the model list. You can also
 disable a routine without deleting it.
 
 When no platform is supplied, new routines use the target machine's configured
@@ -78,7 +79,7 @@ successful run result. Each run keeps the cleanup choice it started with.
 
 Use **Settings** to change any of these fields, then **Save changes**. The change applies to future runs.
 Existing history keeps the name, prompt, project, session behavior, agent,
-model, and trigger recorded when each run started.
+model, reasoning effort, and trigger recorded when each run started.
 
 Select a routine row to open its side drawer with **History**, **Settings**, and
 **Stats** tabs. History and stats are read-only. Settings replaces the edit form

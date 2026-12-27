@@ -58,7 +58,7 @@ type routineAction struct {
 }
 
 var routineInputRequired = []string{"name", "prompt"}
-var routineInputOptional = []string{"directory", "platform", "remote_id", "agent", "model", "session_mode", "session_id", "worktree", "cleanup_worktree", "schedule_kind", "timeout_ms", "at", "cron", "timezone", "enabled", "delete_after_success", "archive_session_after_success", "notify_on_success", "permission_rules"}
+var routineInputOptional = []string{"directory", "platform", "remote_id", "agent", "model", "reasoning", "session_mode", "session_id", "worktree", "cleanup_worktree", "schedule_kind", "timeout_ms", "at", "cron", "timezone", "enabled", "delete_after_success", "archive_session_after_success", "notify_on_success", "permission_rules"}
 
 var routineActions = []routineAction{
 	{name: "help", description: "Describes every available routine action.", example: `{"action":"help"}`, output: "Routine action documentation"},
@@ -81,7 +81,7 @@ func routineServerTools(tools *routineTools) []server.ServerTool {
 		mcplib.WithString("platform"),
 		mcplib.WithString("project"),
 		mcplib.WithString("action", mcplib.Required()), mcplib.WithString("routine_id"), mcplib.WithString("name"), mcplib.WithString("prompt"),
-		mcplib.WithString("directory"), mcplib.WithString("remote_id"), mcplib.WithString("agent"), mcplib.WithString("model"),
+		mcplib.WithString("directory"), mcplib.WithString("remote_id"), mcplib.WithString("agent"), mcplib.WithString("model"), mcplib.WithString("reasoning"),
 		mcplib.WithString("session_mode"), mcplib.WithString("session_id"), mcplib.WithString("schedule_kind"), mcplib.WithNumber("timeout_ms"),
 		mcplib.WithNumber("at"), mcplib.WithString("cron"), mcplib.WithString("timezone"), mcplib.WithBoolean("enabled"), mcplib.WithBoolean("delete_after_success"),
 		mcplib.WithBoolean("archive_session_after_success"),
@@ -201,7 +201,7 @@ func routineHelp() map[string]any {
 	help["links"] = "Routine and run results include a root-relative url with url_scope=serving_dashboard. List, get, run, and history link to run history; create, update, and patch link to settings. Use it as a clickable Markdown link only on the serving dashboard or with that dashboard's known origin. Do not guess its origin or use the hub origin for a remote routine."
 	help["launch_defaults"] = "Omitted platform uses the target machine's configured default connection. New sessions resolve omitted model and agent from that connection's directory catalog before allocation. Patch preserves the saved connection unless platform is supplied."
 	help["errors"] = []string{"action is required", "unknown action", "invalid routine", "routine not found", "routine name already exists", "routine already has an active shared-session run", "routine request failed"}
-	help["rules"] = []string{"directory must be absolute when set; omit it to choose a known project at launch. Unbound routines require session_mode=new and schedule_kind=none", "session_mode is new, reuse, or existing; existing requires session_id", "schedule_kind is none, timeout, once, or cron", "timeout_ms is a positive millisecond delay", "at is a future Unix timestamp in milliseconds", "cron is a five-field expression and timezone is an IANA timezone", `permission_rules is a JSON array of {permission, pattern, action} objects; action is "allow", "deny", or "ask"; omit or pass [] for platform defaults`}
+	help["rules"] = []string{"directory must be absolute when set; omit it to choose a known project at launch. Unbound routines require session_mode=new and schedule_kind=none", "reasoning is a level the selected model reports, such as high; omit it for the model's default. When patching model, also patch reasoning", "session_mode is new, reuse, or existing; existing requires session_id", "schedule_kind is none, timeout, once, or cron", "timeout_ms is a positive millisecond delay", "at is a future Unix timestamp in milliseconds", "cron is a five-field expression and timezone is an IANA timezone", `permission_rules is a JSON array of {permission, pattern, action} objects; action is "allow", "deny", or "ask"; omit or pass [] for platform defaults`}
 	return help
 }
 
@@ -219,7 +219,7 @@ func routineInput(req mcplib.CallToolRequest, arguments map[string]any) (Input, 
 	return Input{
 		Platform: req.GetString("platform", ""),
 		Name:     req.GetString("name", ""), Prompt: req.GetString("prompt", ""), Directory: req.GetString("directory", ""),
-		RemoteID: req.GetString("remote_id", ""), Agent: req.GetString("agent", ""), Model: req.GetString("model", ""),
+		RemoteID: req.GetString("remote_id", ""), Agent: req.GetString("agent", ""), Model: req.GetString("model", ""), Reasoning: req.GetString("reasoning", ""),
 		SessionMode: req.GetString("session_mode", SessionNew), SessionID: req.GetString("session_id", ""),
 		Worktree: boolArgument(arguments, "worktree"), CleanupWorktree: boolArgument(arguments, "cleanup_worktree"),
 		Schedule: Schedule{Kind: req.GetString("schedule_kind", ScheduleNone), Timeout: time.Duration(timeoutMS) * time.Millisecond, At: time.UnixMilli(int64(req.GetInt("at", 0))), Cron: req.GetString("cron", ""), Timezone: req.GetString("timezone", "")},
@@ -240,7 +240,7 @@ func patchRoutineInput(existing state.Routine, req mcplib.CallToolRequest, argum
 	has := func(name string) bool { _, ok := arguments[name]; return ok }
 	for name, field := range map[string]*string{
 		"name": &input.Name, "prompt": &input.Prompt, "directory": &input.Directory, "remote_id": &input.RemoteID,
-		"platform": &input.Platform, "agent": &input.Agent, "model": &input.Model, "session_mode": &input.SessionMode, "session_id": &input.SessionID,
+		"platform": &input.Platform, "agent": &input.Agent, "model": &input.Model, "reasoning": &input.Reasoning, "session_mode": &input.SessionMode, "session_id": &input.SessionID,
 		"schedule_kind": &input.Schedule.Kind, "cron": &input.Schedule.Cron, "timezone": &input.Schedule.Timezone,
 	} {
 		if has(name) {

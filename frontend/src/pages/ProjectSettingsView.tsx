@@ -125,7 +125,7 @@ function ProjectSettingsContent({ directory, remoteId }: { directory: string; re
         <thead><tr><th scope="col">Setting</th><th scope="col">Value</th><th scope="col">Actions</th></tr></thead>
         <tbody>
           {[
-            ['Default model', defaults?.model || 'Use inherited default'],
+            ['Default model', defaults?.model ? `${defaults.model}${defaults.reasoning ? ` (${defaults.reasoning} effort)` : ''}` : 'Use inherited default'],
             ['Default agent', defaults?.agent || 'Use inherited default'],
             ['Default worktree behavior', defaults?.worktree === 'worktree' ? 'New worktree when available' : defaults?.worktree === 'current' ? 'Current checkout' : 'Use inherited default'],
             ['Default permission mode', PERMISSION_MODES.find((mode) => mode.id === defaults?.permissionMode && mode.id !== 'default')?.label || 'Use inherited default'],

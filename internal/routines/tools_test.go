@@ -192,7 +192,7 @@ func TestRoutineToolPermissionRules(t *testing.T) {
 
 func TestRoutineToolPatchKeepsUnspecifiedFields(t *testing.T) {
 	stored := state.Routine{
-		ID: "routine-1", Name: "Review", Prompt: "Old prompt", Directory: "/repo", RemoteID: "local", Agent: "plan", Model: "openai/gpt-5.4",
+		ID: "routine-1", Name: "Review", Prompt: "Old prompt", Directory: "/repo", RemoteID: "local", Agent: "plan", Model: "openai/gpt-5.4", Reasoning: "high",
 		SessionMode: SessionReuse, ScheduleKind: ScheduleCron, ScheduleConfigJSON: `{"cron":"0 9 * * 1-5","timezone":"Europe/Brussels"}`,
 		PermissionRulesJSON: `[{"permission":"bash","pattern":"git diff *","action":"allow"}]`, Enabled: true, ArchiveSessionAfterSuccess: true,
 	}
@@ -201,7 +201,7 @@ func TestRoutineToolPatchKeepsUnspecifiedFields(t *testing.T) {
 
 	patched := testutil.CallTool(t, srv, "routines", map[string]any{"action": "patch", "routine_id": "routine-1", "prompt": "New prompt", "cron": "0 8 * * *"})
 	in := svc.input
-	if patched.IsError || svc.id != "routine-1" || in.Prompt != "New prompt" || in.Name != "Review" || in.Agent != "plan" || in.Model != "openai/gpt-5.4" ||
+	if patched.IsError || svc.id != "routine-1" || in.Prompt != "New prompt" || in.Name != "Review" || in.Agent != "plan" || in.Model != "openai/gpt-5.4" || in.Reasoning != "high" ||
 		in.SessionMode != SessionReuse || in.Schedule.Kind != ScheduleCron || in.Schedule.Cron != "0 8 * * *" || in.Schedule.Timezone != "Europe/Brussels" ||
 		!in.Enabled || !in.ArchiveSessionAfterSuccess || len(in.PermissionRules) != 1 || in.PermissionRules[0].Pattern != "git diff *" || in.KeepSchedule {
 		t.Fatalf("patch result = %q, input = %#v", testutil.ResultText(patched), in)

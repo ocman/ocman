@@ -142,3 +142,25 @@ it.each([false, true])('offers startup agents for an empty catalog and retains c
   await userEvent.click(screen.getByRole('button', { name: 'Save' }));
   expect(postJSON).toHaveBeenCalledWith('/api/project/settings', { directory: '/repo', remoteId: 'local', defaults: { model: '', agent: 'plan', worktree: '' } });
 });
+
+it('saves a reasoning effort with the default model and clears it when the model changes', async () => {
+  vi.mocked(api.prepareSession).mockResolvedValue({ platform: 'opencode', agents: [], commands: [],
+    models: { models: [{ provider: 'p', model: 'm', reasoning: ['low', 'high'] }, { provider: 'p', model: 'other', reasoning: ['low'] }] } } as never);
+  render(<ProjectQuickSettings directory="/repo">repo</ProjectQuickSettings>);
+  const pick = async (name: string) => {
+    if (!screen.queryByRole('listbox')) await userEvent.click(screen.getByRole('combobox', { name: 'Default model' }));
+    await userEvent.click(screen.getByRole('option', { name }));
+  };
+  await open();
+  await pick('p/m');
+  await userEvent.click(screen.getByRole('radio', { name: 'high' }));
+  await pick('p/m');
+  expect(screen.getByRole('combobox', { name: 'Default model' })).toHaveTextContent('high');
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+  expect(postJSON).toHaveBeenLastCalledWith('/api/project/settings', { directory: '/repo', remoteId: 'local', defaults: { model: 'p/m', reasoning: 'high', agent: '', worktree: '' } });
+  await open();
+  await pick('p/m');
+  await userEvent.click(screen.getByRole('radio', { name: 'high' }));
+  await pick('p/other');
+  expect(screen.getByRole('radio', { name: 'default' })).toBeChecked();
+});

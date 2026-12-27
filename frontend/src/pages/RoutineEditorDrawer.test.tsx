@@ -98,3 +98,22 @@ it('defaults to the current checkout and saves an explicit cleanup opt-in', asyn
   await waitFor(() => expect(api.routines.update).toHaveBeenCalledWith('r', expect.objectContaining({ worktree: true, cleanupWorktree: true })));
 });
 
+
+it('edits the reasoning effort and drops it when another model is picked', async () => {
+  vi.mocked(api.prepareSession).mockResolvedValue({ platform: 'opencode', agents: [], commands: [],
+    models: { models: [{ provider: 'p', model: 'm', reasoning: ['low', 'high'] }, { provider: 'p', model: 'other', reasoning: ['low'] }] } } as never);
+  const user = userEvent.setup();
+  editor({ ...routine, model: 'p/m', reasoning: 'low' });
+  await user.click(screen.getByText('Session and model'));
+  const model = screen.getByRole('combobox', { name: 'Model' });
+  await waitFor(() => expect(model).not.toBeDisabled());
+  expect(model).toHaveTextContent('low');
+  await user.click(model);
+  await user.click(await screen.findByRole('radio', { name: 'high' }));
+  await user.click(screen.getByRole('button', { name: 'Save changes' }));
+  await waitFor(() => expect(api.routines.update).toHaveBeenLastCalledWith('r', expect.objectContaining({ model: 'p/m', reasoning: 'high' })));
+  await waitFor(() => expect(screen.getByRole('combobox', { name: 'Model' })).not.toBeDisabled());
+  await user.click(screen.getByRole('combobox', { name: 'Model' }));
+  await user.click(screen.getByRole('option', { name: 'p/other' }));
+  expect(screen.getByRole('radio', { name: 'default' })).toBeChecked();
+});

@@ -35,6 +35,12 @@ interface SearchSelectProps extends Pick<AriaAttributes, 'aria-invalid' | 'aria-
   // the closed field still shows a selection from any tab.
   tabs?: PickerTabsConfig;
   inTab?: (option: SearchSelectOption) => boolean;
+  /** Extra state of the selection, shown on the closed field. */
+  detail?: ReactNode;
+  /** Controls for the selection, below the list of the open menu. */
+  footer?: ReactNode;
+  /** Keep the menu open after newly picking this value, so its footer can be used. */
+  keepOpen?: (value: string) => boolean;
 }
 
 // ponytail: fixed render cap keeps huge catalogs (8k+ models) instant; virtualize if scrolling past it matters.
@@ -69,6 +75,9 @@ export function SearchSelect({
   search: searchOptions,
   tabs,
   inTab,
+  detail,
+  footer,
+  keepOpen,
   'aria-invalid': invalid,
   'aria-describedby': describedBy,
 }: SearchSelectProps) {
@@ -166,7 +175,7 @@ export function SearchSelect({
           setOpen((current) => !current);
         }}
       >
-        <span className="oc-search-select-label">{selected?.icon}<span className="oc-search-select-text">{selected?.displayLabel ?? selected?.label ?? (value || placeholder)}</span></span>
+        <span className="oc-search-select-label">{selected?.icon}<span className="oc-search-select-text">{selected?.displayLabel ?? selected?.label ?? (value || placeholder)}</span>{detail && <span className="oc-search-select-detail">{detail}</span>}</span>
         <i className="bi bi-chevron-down" aria-hidden="true" />
       </Button>
       {open && (
@@ -194,6 +203,7 @@ export function SearchSelect({
                   onClick={() => {
                     if (disabled || option.disabled) return;
                     onChange(option.value);
+                    if (option.value !== value && keepOpen?.(option.value)) return;
                     setOpen(false);
                     if (inline || floating) trigger.current?.focus();
                   }}
@@ -205,6 +215,7 @@ export function SearchSelect({
               {visible.length > MAX_VISIBLE && <small>Type to search {visible.length - MAX_VISIBLE} more…</small>}
             </span>
           </PickerTabs>
+          {footer && <div className="oc-search-select-footer">{footer}</div>}
         </span>
       )}
     </span>

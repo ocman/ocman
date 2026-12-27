@@ -98,6 +98,23 @@ describe('NewConversation', () => {
     mocks.start.mockResolvedValue({ sessionId: 'child', platform: 'r-machine:opencode', remoteId: 'machine', directory: '/worktrees/fix', firstMessageSent: true, firstMessageError: '' });
   });
 
+  it.each([
+    ['the project default', () => {}, 'prov/big', 'high'],
+    ['an explicit effort', () => composer.onReasoningChange!('low'), 'prov/big', 'low'],
+    ['an explicit platform default', () => composer.onReasoningChange!(''), 'prov/big', undefined],
+    ['another model', () => composer.onModelChange!('prov/other'), 'prov/other', undefined],
+    ['another model and effort together', () => { composer.onModelChange!('prov/other'); composer.onReasoningChange!('low'); }, 'prov/other', 'low'],
+  ])('starts with the project reasoning effort unless overridden: %s', async (_name, choose, model, reasoning) => {
+    mocks.settings.mockResolvedValue({ models: [], off: false, defaultAgent: 'build', defaults: { model: 'prov/big', reasoning: 'high', agent: '', worktree: '' } });
+    mount();
+    await ready();
+    expect(composer.selectedReasoning).toBe('high');
+    act(choose);
+    expect(composer.selectedReasoning).toBe(reasoning ?? '');
+    await act(() => composer.onSend!('Fix login'));
+    expect(mocks.start).toHaveBeenCalledWith(expect.objectContaining({ send: expect.objectContaining({ model, reasoning }) }));
+  });
+
   it('routes a cross-platform model pick to the sole matching named connection', async () => {
     mocks.namedPlatforms = true;
     queryClient.clear();

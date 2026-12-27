@@ -34,6 +34,14 @@ export function draftDefaultModel(catalog: DraftCatalog | undefined, remembered:
     || (providerDefault ? modelRef(providerDefault) : '');
 }
 
+/** The project's reasoning level, which applies only to the project's default model. */
+export function draftDefaultReasoning(catalog: DraftCatalog | undefined, model: string): string {
+  const { model: defaultModel, reasoning } = catalog?.defaults ?? {};
+  if (!reasoning || model !== defaultModel) return '';
+  const levels = catalog?.models.models.find((entry) => modelRef(entry) === model)?.reasoning;
+  return levels && !levels.includes(reasoning) ? '' : reasoning;
+}
+
 export function prepareDraftCatalog(result: PrepareSessionResponse, settings: CachedProjectSettings): DraftCatalog {
   // Catalogs can contain aliases rather than every supported custom model.
   // Only implicit defaults need this provider check; explicit picks stay intact.

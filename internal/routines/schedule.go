@@ -69,7 +69,7 @@ func buildRoutine(input Input, now time.Time) (state.Routine, error) {
 	return state.Routine{
 		Platform: input.Platform,
 		Name:     name, Prompt: input.Prompt, Directory: directory, RemoteID: remoteID,
-		Agent: strings.TrimSpace(input.Agent), Model: strings.TrimSpace(input.Model),
+		Agent: strings.TrimSpace(input.Agent), Model: strings.TrimSpace(input.Model), Reasoning: strings.TrimSpace(input.Reasoning),
 		SessionMode: sessionMode, SessionID: sessionID,
 		Worktree: input.Worktree, CleanupWorktree: input.CleanupWorktree,
 		ScheduleKind: input.Schedule.Kind, ScheduleConfigJSON: config, NextDueAt: due,
@@ -164,7 +164,7 @@ func InputFromRoutine(routine state.Routine, now time.Time) (Input, error) {
 	return Input{
 		Platform: routine.Platform,
 		Name:     routine.Name, Prompt: routine.Prompt, Directory: routine.Directory, RemoteID: routine.RemoteID,
-		Agent: routine.Agent, Model: routine.Model, SessionMode: routine.SessionMode, SessionID: routine.SessionID,
+		Agent: routine.Agent, Model: routine.Model, Reasoning: routine.Reasoning, SessionMode: routine.SessionMode, SessionID: routine.SessionID,
 		Worktree: routine.Worktree, CleanupWorktree: routine.CleanupWorktree,
 		Schedule: schedule, Enabled: routine.Enabled, DeleteAfterSuccess: routine.DeleteAfterSuccess,
 		ArchiveSessionAfterSuccess: routine.ArchiveSessionAfterSuccess, NotifyOnSuccess: routine.NotifyOnSuccess, PermissionRules: rules,

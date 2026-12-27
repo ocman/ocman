@@ -182,7 +182,7 @@ with its own model also updates the remembered choice. Assistant responses do
 not replace it, even if they report a different model.
 
 Click the project name in the header to open **Project defaults**. Choose a
-default model, agent, permission mode, and whether new conversations use a new
+default model with its reasoning effort, agent, permission mode, and whether new conversations use a new
 worktree or the current checkout, then Save. These preferences belong to that
 project on that machine and are shared by its sibling worktrees. A composer choice overrides
 the default for that conversation. **Use inherited default** clears an override.

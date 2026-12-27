@@ -15,6 +15,7 @@ import (
 // Empty values inherit the existing defaults.
 type Defaults struct {
 	Model          string `json:"model"`
+	Reasoning      string `json:"reasoning,omitempty"` // level for Model
 	Agent          string `json:"agent"`
 	Worktree       string `json:"worktree"`
 	PermissionMode string `json:"permissionMode,omitempty"`
@@ -48,6 +49,9 @@ func (d Defaults) validate() error {
 	}
 	if len(d.Agent) > 200 || strings.IndexFunc(d.Agent, unicode.IsControl) >= 0 || strings.TrimSpace(d.Agent) != d.Agent {
 		return fmt.Errorf("invalid default agent")
+	}
+	if len(d.Reasoning) > 200 || strings.IndexFunc(d.Reasoning, unicode.IsControl) >= 0 || strings.TrimSpace(d.Reasoning) != d.Reasoning {
+		return fmt.Errorf("invalid default reasoning effort")
 	}
 	if d.Worktree != "" && d.Worktree != "worktree" && d.Worktree != "current" {
 		return fmt.Errorf("worktree must be worktree, current, or empty")

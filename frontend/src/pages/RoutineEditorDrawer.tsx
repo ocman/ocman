@@ -21,7 +21,7 @@ import styles from './RoutineEditorDrawer.module.css';
 
 const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
 type FormState = {
-  name: string; prompt: string; directory: string; agent: string; model: string;
+  name: string; prompt: string; directory: string; agent: string; model: string; reasoning: string;
   sessionMode: RoutineSessionMode; sessionId: string; remoteId: string;
   worktree: boolean; cleanupWorktree: boolean;
   kind: RoutineScheduleKind; timeoutMinutes: string; at: string; cron: string; timezone: string;
@@ -29,7 +29,7 @@ type FormState = {
 };
 
 const emptyForm = (): FormState => ({
-  name: '', prompt: '', directory: '', agent: '', model: '', sessionMode: 'new', sessionId: '', remoteId: '', kind: 'none', timeoutMinutes: '30', at: '', cron: '', timezone,
+  name: '', prompt: '', directory: '', agent: '', model: '', reasoning: '', sessionMode: 'new', sessionId: '', remoteId: '', kind: 'none', timeoutMinutes: '30', at: '', cron: '', timezone,
   enabled: true, deleteAfterSuccess: false, archiveSessionAfterSuccess: false, notifyOnSuccess: false,
   worktree: false, cleanupWorktree: false,
 });
@@ -39,6 +39,7 @@ function formFor(routine: Routine): FormState {
   return {
     name: routine.name, prompt: routine.prompt, directory: routine.directory, agent: routine.agent,
     model: splitModelRef(routine.model).platform ? routine.model : qualifyModelRef(basePlatform(routine.platform || ''), routine.model),
+    reasoning: routine.reasoning ?? '',
     sessionMode: routine.sessionMode, sessionId: routine.sessionId, remoteId: routine.remoteId, kind: routine.scheduleKind,
     worktree: routine.worktree ?? false, cleanupWorktree: routine.cleanupWorktree ?? false,
     timeoutMinutes: String(Math.max(1, Math.round((routine.nextDueAt - routine.updatedAt) / 60_000))),
@@ -50,7 +51,7 @@ function formFor(routine: Routine): FormState {
 
 function inputFor(form: FormState, permissionRules: PermissionRule[]): RoutineInput {
   return {
-    name: form.name, prompt: form.prompt, directory: form.directory, remoteId: form.remoteId || 'local', agent: form.agent, model: form.model,
+    name: form.name, prompt: form.prompt, directory: form.directory, remoteId: form.remoteId || 'local', agent: form.agent, model: form.model, reasoning: form.reasoning,
     sessionMode: form.sessionMode, sessionId: form.sessionId,
     worktree: form.worktree, cleanupWorktree: form.cleanupWorktree,
     schedule: {
@@ -177,7 +178,7 @@ export function RoutineEditorForm({ routine, inboxes, onClose, onSaved, onRefres
         <div className={styles.field}><span>Project</span><SearchSelect value={selectedProjectKey} options={projectOptions} ariaLabel="Project" placeholder="Select a project" searchLabel="Search projects" disabled={busy} onChange={(key) => {
           if (!key) { setForm({ ...form, directory: '', sessionMode: 'new', sessionId: '', kind: 'none' }); return; }
           const project = availableProjects.find((item) => sessionKey(item.remoteId || 'local', item.directory) === key);
-          if (project) setForm({ ...form, directory: project.directory, remoteId: project.remoteId || 'local', sessionId: '', agent: '', model: '' });
+          if (project) setForm({ ...form, directory: project.directory, remoteId: project.remoteId || 'local', sessionId: '', agent: '', model: '', reasoning: '' });
         }} /></div>
         <label className={styles.field}>Trigger<SelectField aria-label="Trigger" value={trigger.inboxId ? `webhook:${trigger.inboxId}` : form.kind} onChange={(event) => {
           const value = event.target.value;
@@ -205,7 +206,8 @@ export function RoutineEditorForm({ routine, inboxes, onClose, onSaved, onRefres
               if (session) setForm({ ...form, sessionId: session.id, remoteId: session.remoteId || 'local' });
             }} /></div>}
             <div className={styles.field}><span>Agent</span><SearchSelect value={form.agent} options={agentOptions} ariaLabel="Agent" placeholder="Default agent" searchLabel="Search agents" disabled={busy || catalogLoading || !form.directory} onChange={(agent) => setForm({ ...form, agent })} /></div>
-            <div className={styles.field}><span>Model</span><ModelSelect value={form.model} models={[]} modelEntries={modelEntries} disabled={busy || catalogLoading || namedCatalog.loading || !form.directory} onChange={(model) => setForm({ ...form, model, agent: !model || !catalog.platform || modelRefPlatform(model) === basePlatform(catalog.platform) ? form.agent : '' })} />{namedCatalog.error && <small role="alert">Some platform model catalogs could not be loaded.</small>}</div>
+            <div className={styles.field}><span>Model</span><ModelSelect value={form.model} models={[]} modelEntries={modelEntries} disabled={busy || catalogLoading || namedCatalog.loading || !form.directory} onChange={(model) => setForm({ ...form, model, reasoning: model === form.model ? form.reasoning : '', agent: !model || !catalog.platform || modelRefPlatform(model) === basePlatform(catalog.platform) ? form.agent : '' })}
+              reasoning={{ value: form.reasoning, onChange: (reasoning) => setForm({ ...form, reasoning }) }} />{namedCatalog.error && <small role="alert">Some platform model catalogs could not be loaded.</small>}</div>
           </div>
         </details>
         <details className={styles.group}>

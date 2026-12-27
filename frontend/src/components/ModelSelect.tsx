@@ -7,6 +7,9 @@ import { ModelBadges } from './assistant/ModelBadges';
 import { useModelPlatformTabs } from './assistant/useModelPlatformTabs';
 import { ModelLabel } from './ModelLogo';
 import { PlatformLogo } from './PlatformBadge';
+import { EffortSlider } from './assistant/EffortSlider';
+import { describeModel } from './assistant/composerModel';
+import { orderEffortOptions } from './assistant/effortLevels';
 import { SearchSelect, type SearchSelectOption } from './SearchSelect';
 
 
@@ -21,6 +24,8 @@ interface ModelSelectProps {
   disabled?: boolean;
   allowCustom?: boolean;
   floating?: boolean;
+  /** Offers the selected model's reasoning levels below the list ('' is the default). The caller clears it when the model changes. */
+  reasoning?: { value: string; onChange: (value: string) => void };
 }
 
 /**
@@ -28,7 +33,7 @@ interface ModelSelectProps {
  * pinned favorites/defaults, sections, badges, and platform tabs. An empty
  * value is the default.
  */
-export function ModelSelect({ value, onChange, models, modelEntries, ariaLabel = 'Model', defaultLabel = 'Default model', disabled, allowCustom, floating }: ModelSelectProps) {
+export function ModelSelect({ value, onChange, models, modelEntries, ariaLabel = 'Model', defaultLabel = 'Default model', disabled, allowCustom, floating, reasoning }: ModelSelectProps) {
   const { rich, multiPlatform, entries } = useMemo(() => {
     const built = buildModelEntries(models, modelEntries, value);
     // Group by section (stable) so a favorite anywhere in the server order gets one header.
@@ -55,6 +60,11 @@ export function ModelSelect({ value, onChange, models, modelEntries, ariaLabel =
   });
   const options = [{ value: '', label: defaultLabel }, ...entries.map(toOption)];
 
+  // Keep a saved level selectable even when the catalog no longer lists it.
+  const effortsOf = (model: string) => reasoning && model
+    ? orderEffortOptions([...describeModel(model, modelEntries).reasoningOptions, model === value ? reasoning.value : '']) : [];
+  const efforts = effortsOf(value);
+
   return (
     <SearchSelect
       value={value}
@@ -76,6 +86,9 @@ export function ModelSelect({ value, onChange, models, modelEntries, ariaLabel =
       disabled={disabled}
       floating={floating}
       onChange={onChange}
+      detail={efforts.length > 0 && reasoning?.value}
+      keepOpen={(model) => effortsOf(model).length > 0}
+      footer={reasoning && efforts.length > 0 && <EffortSlider options={efforts} value={reasoning.value} onChange={reasoning.onChange} />}
     />
   );
 }

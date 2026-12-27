@@ -12,6 +12,8 @@ export interface CachedProjectSettings {
 
 export interface ProjectDefaults {
   model: string;
+  /** Reasoning level for `model`; empty is the model's own default. */
+  reasoning?: string;
   agent: string;
   worktree: '' | 'worktree' | 'current';
   permissionMode?: '' | 'default' | 'plan' | 'auto-edit' | 'yolo';

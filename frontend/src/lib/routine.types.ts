@@ -12,6 +12,7 @@ export interface Routine {
   platform?: string;
   agent: string;
   model: string;
+  reasoning?: string;
   sessionMode: RoutineSessionMode;
   sessionId: string;
   worktree?: boolean;
@@ -43,6 +44,7 @@ export interface RoutineRun {
   remoteId: string;
   agent: string;
   model: string;
+  reasoning?: string;
   sessionMode: RoutineSessionMode;
   targetSessionId: string;
   worktree?: boolean;
@@ -67,6 +69,7 @@ export interface RoutineInput {
   platform?: string;
   agent: string;
   model: string;
+  reasoning?: string;
   sessionMode: RoutineSessionMode;
   sessionId: string;
   worktree?: boolean;

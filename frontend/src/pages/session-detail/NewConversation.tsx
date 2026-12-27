@@ -18,7 +18,7 @@ import { basePlatform, qualifyModelRef, refPlatformOrDefault, splitModelRef } fr
 import { useConnectionSelection } from './useConnectionSelection';
 import { onSessionStartProgress } from '../../lib/useGlobalEvents';
 import { randomId } from '../../lib/randomId';
-import { draftDefaultModel } from './draftCatalog';
+import { draftDefaultModel, draftDefaultReasoning } from './draftCatalog';
 import { useDraftCatalog } from './useDraftCatalog';
 import { Composer, type ComposerHandle } from '../../components/assistant/Composer';
 import type { AttachedImage } from '../../components/assistant/useComposerAttachments';
@@ -131,6 +131,13 @@ function PreparedConversation({ params, composerRef, navigate }: NewConversation
   // Same precedence as an existing empty session: project setting, then
   // the last pick in this project, then the directory's most recent model.
   const activeModel = draftDefaultModel(defaultCatalog, getProjectModel(directory));
+  const activeReasoning = selectedReasoning || (selectedModel ? '' : draftDefaultReasoning(defaultCatalog, activeModel));
+  // An effort belongs to a model, so choosing one also pins the default model.
+  // That lets "default" override the project's effort.
+  const handleReasoningChange = (reasoning: string) => {
+    setSelectedModel((model) => model || activeModel);
+    setSelectedReasoning(reasoning);
+  };
   const attachmentPayload = usePendingDraftPayload(draftId);
   const agents = useMemo(() => catalog?.agents ?? [], [catalog]);
 
@@ -210,7 +217,7 @@ function PreparedConversation({ params, composerRef, navigate }: NewConversation
     : new Promise<Ready>((resolve, reject) => { readyWaiters.current.push({ resolve, reject }); });
   // Selections are resolved after readiness: a pick made before the catalog
   // arrived wins, otherwise the catalog's defaults apply.
-  const pick = (r: Ready) => ({ model: selectedModel || r.model, agent: selectedAgent || r.catalog.defaultAgent || '', reasoning: selectedReasoning });
+  const pick = (r: Ready) => ({ model: selectedModel || r.model, agent: selectedAgent || r.catalog.defaultAgent || '', reasoning: selectedReasoning || (selectedModel ? '' : draftDefaultReasoning(r.catalog, r.model)) });
 
   const start = useCallback(async (text: string, build: (ready: Ready) => Submission, images?: AttachedImage[]) => {
     if (durable.enabled) {
@@ -381,8 +388,8 @@ function PreparedConversation({ params, composerRef, navigate }: NewConversation
           agents={agents}
           agentsLoaded={!!catalog}
           commands={catalog?.commands}
-          selectedReasoning={selectedReasoning}
-          onReasoningChange={setSelectedReasoning}
+          selectedReasoning={activeReasoning}
+          onReasoningChange={handleReasoningChange}
           directory={directory}
           platform={platform}
            newConversation={!durable.submitted}
