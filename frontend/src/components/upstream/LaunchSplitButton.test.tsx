@@ -58,8 +58,14 @@ describe('LaunchSplitButton', () => {
     await screen.findByRole('button', { name: 'Confirm' });
     rerender(button(false));
     expect(screen.queryByRole('button', { name: 'Confirm' })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Review in new session' })).toBeEnabled();
     expect(spy).toHaveBeenCalledOnce();
+
+    spy.mockResolvedValue({ childSessionId: 'review', mode: 'session', platform: 'opencode', remoteId: 'local' });
+    await userEvent.click(screen.getByRole('button', { name: 'Review in new session' }));
+    await waitFor(() => expect(getSidebarSessions()[0]?.id).toBe('review'));
+    expect(screen.queryByRole('button', { name: 'Confirm' })).not.toBeInTheDocument();
+    expect(spy).toHaveBeenCalledTimes(2);
+    expect(spy).toHaveBeenLastCalledWith(expect.objectContaining({ mode: 'session', action: 'review', fetchHead: false }));
   });
 
   const fixes = (mode: string) => ['Address feedback', 'Fix failing checks', 'Resolve conflicts'].map((label) => `${label} in ${mode}`);

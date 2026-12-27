@@ -60,12 +60,9 @@ export function LaunchSplitButton({
   const [busy, setBusy] = useState(false);
   const [launched, setLaunched] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [confirmFetch, setConfirmFetch] = useState<null | { fetchTarget: string }>(null);
+  const [confirmFetch, setConfirmFetch] = useState<null | { fetchTarget: string; action: LaunchAction }>(null);
   const seedNewSession = useApiStore((s) => s.seedNewSession);
   const platform = useContext(LaunchPlatformContext);
-
-  // Track the mode/action to retry with after a cross-fork fetch confirm.
-  const [pendingAction, setPendingAction] = useState<LaunchAction>('handle');
 
   const disabled = busy || !directory;
   const isPR = type === 'pr';
@@ -83,7 +80,7 @@ export function LaunchSplitButton({
     setError(null);
     setLaunched(false);
     setMenuOpen(false);
-    setPendingAction(action);
+    setConfirmFetch(null);
     try {
       const res = await postHandle({
         dir: directory,
@@ -110,7 +107,7 @@ export function LaunchSplitButton({
     } catch (err) {
       if (err instanceof UpstreamApiError && err.envelope?.error.code === 'requires_fetch') {
         const ft = err.envelope.error.fetchTarget ?? '';
-        setConfirmFetch({ fetchTarget: ft });
+        setConfirmFetch({ fetchTarget: ft, action });
       } else {
         setError(err instanceof Error ? err.message : String(err));
       }
@@ -120,7 +117,9 @@ export function LaunchSplitButton({
   };
 
   // A PR that closed while the dialog was open no longer takes fixes.
-  if (confirmFetch && (open || pendingAction === 'review')) {
+  if (confirmFetch && !open && confirmFetch.action !== 'review') {
+    setConfirmFetch(null);
+  } else if (confirmFetch) {
     return (
       <div className="oc-upstream-launch oc-upstream-launch-confirm">
         <p>
@@ -132,8 +131,7 @@ export function LaunchSplitButton({
             type="button"
             disabled={disabled}
             onClick={() => {
-              setConfirmFetch(null);
-              void run('worktree', pendingAction, true);
+              void run('worktree', confirmFetch.action, true);
             }}
             data-testid="launch-confirm-fetch"
           >
