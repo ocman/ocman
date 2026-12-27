@@ -206,18 +206,24 @@ func (s *Server) handoffModule() *sessionhandoff.Module {
 // retired one would run the work where the conversation no longer shows it.
 // Requests already routed by withOwnedSessionPath carry their segment.
 func (s *Server) enqueueConversation(ctx context.Context, platform string, force bool, req platforms.SendMessageRequest) error {
+	_, err := s.enqueueConversationFrom(ctx, "", platform, force, req)
+	return err
+}
+
+// enqueueConversationFrom is enqueueConversation with recorded provenance.
+func (s *Server) enqueueConversationFrom(ctx context.Context, queuedBy, platform string, force bool, req platforms.SendMessageRequest) (queuesvc.Receipt, error) {
 	if s.stateDB != nil && identity.IsSessionID(req.SessionID) && sessionhandoff.Current(ctx).Root == "" {
 		m := s.handoffModule()
 		a, err := m.Active(ctx, req.SessionID)
 		if err != nil {
-			return err
+			return queuesvc.Receipt{}, err
 		}
 		if a.Root != "" {
 			// Hold the switch lock so the conversation cannot move between
 			// resolution and admission; a held message then blocks switching.
 			unlock, ok := m.Lock(a.Root)
 			if !ok {
-				return errSessionMutationInProgress
+				return queuesvc.Receipt{}, errSessionMutationInProgress
 			}
 			defer unlock()
 		}
@@ -226,23 +232,23 @@ func (s *Server) enqueueConversation(ctx context.Context, platform string, force
 		// the switch moves the queue or after it, on the new binding.
 		a, release, err := s.admitConversation(ctx, req.SessionID)
 		if errors.Is(err, sessionhandoff.ErrSwitching) {
-			return errSessionMutationInProgress
+			return queuesvc.Receipt{}, errSessionMutationInProgress
 		}
 		if err != nil {
-			return err
+			return queuesvc.Receipt{}, err
 		}
 		defer release()
 		if a.Root != "" {
 			owner, _ := platforms.SplitPlatformID(platform)
 			activeOwner, _ := platforms.SplitPlatformID(a.Platform)
 			if owner != activeOwner {
-				return platforms.ErrNotFound
+				return queuesvc.Receipt{}, platforms.ErrNotFound
 			}
 			platform, req.SessionID = a.Platform, a.Binding
 		}
 	}
 	afterEnqueueResolved()
-	return s.queueSvc().Enqueue(ctx, platform, force, req)
+	return s.queueSvc().EnqueueFrom(ctx, queuedBy, platform, force, req)
 }
 
 // afterEnqueueResolved lets tests pause between resolving the binding and

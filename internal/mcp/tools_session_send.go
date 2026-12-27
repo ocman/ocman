@@ -37,6 +37,11 @@ func (t *sessionTools) send(ctx context.Context, req mcplib.CallToolRequest) *mc
 	if _, present := req.GetArguments()["platform"]; present && err != nil {
 		return mcplib.NewToolResultError("platform must be a string")
 	}
+	if queue, err := queueRequested(req); err != nil {
+		return mcplib.NewToolResultError(err.Error())
+	} else if queue {
+		return t.sendQueued(ctx, req, strings.TrimSpace(platform), id, prompt)
+	}
 	sent, err := sender.SendSessionMessage(ctx, strings.TrimSpace(platform), id, prompt)
 	var ambiguous AmbiguousSessionError
 	switch {

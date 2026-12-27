@@ -98,15 +98,23 @@ func (s *Module) prepareDirect(ctx context.Context, platformID string, req platf
 	}, nil
 }
 
-// enqueueFollowUp holds send for the session's next idle edge.
-func (s *Module) EnqueueFollowUp(ctx context.Context, platformID string, send platforms.SendMessageRequest) error {
-	// A read-only session would accept the hold and fail every flush (FR-4).
-	if adapter, ok := s.d.Adapter(ctx, platformID, send.SessionID); ok {
+// RefuseReadOnly rejects a session ocman cannot write to: it would accept the
+// hold and fail every flush (FR-4).
+func (s *Module) RefuseReadOnly(ctx context.Context, platformID, sessionID string) error {
+	if adapter, ok := s.d.Adapter(ctx, platformID, sessionID); ok {
 		if reader, ok := adapter.(platforms.LifecycleReader); ok {
-			if lc, err := reader.SessionLifecycle(ctx, send.SessionID); err == nil && lc.ReadOnly {
+			if lc, err := reader.SessionLifecycle(ctx, sessionID); err == nil && lc != nil && lc.ReadOnly {
 				return &platforms.UpstreamError{Status: http.StatusForbidden, Message: "session is read-only in ocman"}
 			}
 		}
+	}
+	return nil
+}
+
+// enqueueFollowUp holds send for the session's next idle edge.
+func (s *Module) EnqueueFollowUp(ctx context.Context, platformID string, send platforms.SendMessageRequest) error {
+	if err := s.RefuseReadOnly(ctx, platformID, send.SessionID); err != nil {
+		return err
 	}
 	// Messages already held by ocman (queued while the platform was
 	// unreachable) go first: a native follow-up would overtake them.

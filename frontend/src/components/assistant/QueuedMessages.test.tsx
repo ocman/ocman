@@ -28,6 +28,12 @@ describe('QueuedMessages', () => {
     expect(screen.getByText('Not sent: btw-1 has no answer to share.').closest('button')).toBeNull();
   });
 
+  it('marks a message queued by an agent instead of showing it as the user\'s', () => {
+    const text = '<agent-message from="ocman.sessions">\n[Agent message] Sent by an agent through ocman.sessions, not the user. The message follows:\nTests passed\n</agent-message>';
+    render(<QueuedMessages messages={[{ id: 'a', text, hasImages: false }]} />);
+    expect(screen.getByText('Agent message: Tests passed').title).toBe('Agent message: Tests passed');
+  });
+
   it('forwards remove and move intents with the right id and direction', () => {
     const onRemove = vi.fn();
     const onMove = vi.fn();

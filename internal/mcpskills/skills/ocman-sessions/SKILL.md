@@ -120,11 +120,14 @@ schemas, limits, examples, and errors. Its actions:
 - `get` — one session by `platform` and `session_id`, with its latest messages.
 - `create` — start a new top-level session and send it `prompt`.
 - `send` — send `prompt` to an existing recipient's `session_id`, with optional
-  `platform` to disambiguate or target a remote machine.
+  `platform` to disambiguate or target a remote machine. `queue: true` waits for
+  the recipient's current turn to end.
+- `queued` / `cancel_queued` — list a session's held messages, or drop one you
+  queued by its `message_id`.
 - `archive` / `unarchive` — hide or restore a session by `session_id`, with
   optional `platform`.
 
-`list`, `search`, and `get` are read-only. The tool cannot cancel sessions.
+`list`, `search`, `get`, and `queued` are read-only. The tool cannot cancel sessions.
 When presenting a session to the user, use the returned `url` as a clickable
 Markdown link. Keep it root-relative so it opens on the current dashboard.
 
@@ -145,6 +148,14 @@ completion. Follow up with `get` to inspect replies. Do not blindly retry an
 uncertain delivery failure.
 
 `{"action":"send","intent":"Send the test results to the review session","session_id":"ocm_recipient","platform":"opencode","prompt":"The tests passed. Continue with the review."}`
+
+Add `queue: true` when the message should not interrupt the recipient's work.
+`sent: true` means an idle recipient already got it; `queued: true` means ocman
+holds it under `message_id` and delivers it when the turn ends. Do not send it
+again. Use `cancel_queued` if it became obsolete; ocman refuses messages that the
+user or another session queued.
+
+`{"action":"send","intent":"Hand over results after the current turn","session_id":"ocm_recipient","prompt":"The tests passed.","queue":true}`
 
 Use `create` only when the user asks for a separate session. OpenCode and managed
 Claude/Codex calls carry caller identity outside the agent's arguments. Do not

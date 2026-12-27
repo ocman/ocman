@@ -13,6 +13,15 @@ import (
 
 var errSessionMutationInProgress = errors.New("session mutation in progress; retry shortly")
 
+const (
+	agentMessageHead = "<agent-message from=\"ocman.sessions\">\n" +
+		"[Agent message] Sent by an agent through ocman.sessions, not the user. The message follows:\n"
+	agentMessageTail = "\n</agent-message>"
+)
+
+// agentMessage marks a prompt as sent by an agent, without user authority.
+func agentMessage(prompt string) string { return agentMessageHead + prompt + agentMessageTail }
+
 // SendSessionMessage uses the composer's direct-send path, never the held queue.
 // Keep MCP agent delivery distinct from human input in native history and the UI.
 func (s sessionMCPService) SendSessionMessage(ctx context.Context, platform, id, prompt string) (internalmcp.SentSession, error) {
@@ -28,10 +37,7 @@ func (s sessionMCPService) SendSessionMessage(ctx context.Context, platform, id,
 	if public == "" {
 		public = id
 	}
-	message := "<agent-message from=\"ocman.sessions\">\n" +
-		"[Agent message] Sent by an agent through ocman.sessions, not the user. The message follows:\n" +
-		prompt + "\n</agent-message>"
-	if err := s.server.sendNow(ctx, platform, platforms.SendMessageRequest{SessionID: id, Message: message}); err != nil {
+	if err := s.server.sendNow(ctx, platform, platforms.SendMessageRequest{SessionID: id, Message: agentMessage(prompt)}); err != nil {
 		return internalmcp.SentSession{}, err
 	}
 	return internalmcp.SentSession{Platform: platform, SessionID: public, Sent: true}, nil

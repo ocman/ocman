@@ -150,7 +150,7 @@ in `tools.ocman` calls; variables and computed values are not evaluated for disp
 | `routines` | Create, inspect, update, run, and soft-delete routines. Use `action: "help"` for current inputs, examples, output schemas, and domain errors. |
 | `webhooks` | Create and inspect owner-local webhook inboxes, subscribe or unsubscribe routines, inspect recent deliveries, and redeliver a stored delivery by ID to the current subscribers. Actions `help`, `list`, `get`, `create`, `subscribe`, `unsubscribe`, `deliveries`, `redeliver`. Uses the saved relay settings. Ingestion URLs are credentials; shared secrets and relay management credentials are omitted. |
 | `pull_requests` | Browse project PRs, checks and mergeability; launch PR sessions or worktrees; link/unlink PRs to sessions; start/stop persistent watches; prepare unsent feedback, checks and conflict task prompts. Use `action: "help"` for required inputs and examples. Project actions require an absolute `directory` and explicit `remote_id`; session actions accept `session_id` and `platform`, or an absolute `directory` for automatic unique-session lookup. Optional `platform` and `remote_id` narrow lookup; ambiguity returns candidates without performing the action. `checks` also accepts a linked PR's `host`, `repo` and `number` and reads its head commit; `linked` is compact by default and filters by `number`. Does not create or merge PRs, change credentials, or approve cross-fork fetches. See [Pull requests](../pull-requests/#mcp-tool). |
-| `sessions` | Session listing, search, detail inspection, creation, messaging, and archiving. Use `action: "help"` for schemas and examples. `list`, `search`, and `get` are read-only; search matches all available session IDs, titles, directories, platforms, and host names, and hides plugin sessions unless `origin` names `plugin`. With `content: true` it also searches user and assistant message text shown in the conversation (not tool output or hidden messages) in sessions updated in the last `since_days` (default 7). Each hit returns up to five `{partId, messageId, role, snippet}` matches. Content search reads this machine's retained conversation history across platforms and never covers remote owners. Results depend on history ingestion progress. `get` and `send` need the recipient's `session_id`; pass `platform` when that ID is ambiguous. `create` starts a new session. `send` delivers `prompt` to an existing session. `archive` and `unarchive` take a `session_id` and optional `platform` and resolve the session's update time on the server. An idle session is archived immediately. A busy session on this machine, including one archiving itself, returns `deferred: true` and is archived when its current turn finishes, because activity after the archive time would resurface it; a restart before then drops the deferred archive. A busy remote session is rejected. The tool cannot cancel sessions. |
+| `sessions` | Session listing, search, detail inspection, creation, messaging, and archiving. Use `action: "help"` for schemas and examples. `list`, `search`, and `get` are read-only; search matches all available session IDs, titles, directories, platforms, and host names, and hides plugin sessions unless `origin` names `plugin`. With `content: true` it also searches user and assistant message text shown in the conversation (not tool output or hidden messages) in sessions updated in the last `since_days` (default 7). Each hit returns up to five `{partId, messageId, role, snippet}` matches. Content search reads this machine's retained conversation history across platforms and never covers remote owners. Results depend on history ingestion progress. `get` and `send` need the recipient's `session_id`; pass `platform` when that ID is ambiguous. `create` starts a new session. `send` delivers `prompt` to an existing session, or holds it until the current turn ends with `queue: true`; `queued` lists held messages and `cancel_queued` drops one the caller queued. `archive` and `unarchive` take a `session_id` and optional `platform` and resolve the session's update time on the server. An idle session is archived immediately. A busy session on this machine, including one archiving itself, returns `deferred: true` and is archived when its current turn finishes, because activity after the archive time would resurface it; a restart before then drops the deferred archive. A busy remote session is rejected. The tool cannot cancel sessions. |
 | `investigate_link` | Prepare an [Investigate this link](#investigate-this-links). Requires `problem`, `project` (an absolute project directory), and `parent_session_id`. Optional `platform`, `model`, and `remote_id`. Returns `url` and `markdown`. |
 | `models` | Read the model catalog for an absolute `directory`, with optional `platform`. Pass the target's compound platform ID for a remote machine; omit it only when one platform is available. Returns `platform`, `models`, defaults, `hasProviders`, and `liveConnection`. Each model includes `provider`, `model`, `isAvailable`, and any reasoning variants. Use `provider/model` with `sessions` creation. Reads an existing instance without launching one; historical entries remain visible when live provider data is unavailable. |
 | `embed_file` | Make a file on disk viewable to the user in the ocman UI. Takes an absolute `path` (plus an optional `label`) and returns a signed URL and a markdown snippet the agent pastes into its reply. Images and SVGs render inline, videos play inline, and STL files offer an interactive 3D preview; PDFs and other types open or download in the browser. See [Embedding generated assets](#embedding-generated-assets). |
@@ -436,6 +436,36 @@ changing its held queue. The response
 `{platform, session_id, sent: true}` acknowledges delivery, not completion. Use
 `get` to inspect replies. Do not blindly retry a failed request whose delivery is
 uncertain, since that can send the same prompt twice.
+
+### Queued messages
+
+Add `queue: true` to `send` to wait for the recipient's current turn to end
+instead of interrupting it:
+
+```json
+{"action":"send","session_id":"ocm_recipient","prompt":"The tests passed. Continue with the review.","queue":true,"intent":"Hand over the results after the current turn"}
+```
+
+The response is `{platform, session_id, sent, queued, message_id?}`. An idle
+recipient gets the prompt right away (`sent: true`). Otherwise ocman holds it in
+the same queue as the dashboard's follow-ups (`queued: true`) and delivers one
+held message each time a turn ends. Held prompts keep the agent-message envelope,
+survive a restart and are retried by ocman, so never send them again. A
+recipient that just switched platforms must receive a direct message first.
+
+`queued` lists what a session holds, in delivery order, including the user's
+messages. Rows are compact: `text` is a preview, and `cancellable` marks the
+messages you may cancel. `incomplete: true` means the platform's own queue could
+not be read.
+
+`cancel_queued` takes `session_id` and `message_id`. It drops only messages that
+the same calling session queued through this tool. Messages from the user, from
+ocman or from another session are refused. Clients without caller context cannot
+be told apart, so any caller can cancel messages they queued. Once a message has
+been handed to the recipient's platform, it can no longer be cancelled.
+
+For a remote recipient, the ocman you call holds the message and delivers it
+through the connection. All three actions fail when that machine is disconnected.
 
 `create` sends `prompt` to the new session. OpenCode supplies the invoking session
 through its per-call `_meta["ai.opencode/sessionID"]`, including in Code Mode.

@@ -14,7 +14,8 @@ import (
 // permission-growth tables.
 // v139 indexes archived Inbox items in archive-time order.
 // v144 admits plugin permission resolutions.
-const latestSchemaVersion = 144
+// v145 records which agent queued a follow-up (queue_provenance.go).
+const latestSchemaVersion = 145
 
 // migrations maps each schema version to its DDL. Index 0 is unused.
 var migrations = []func(*sql.Tx) error{
@@ -162,6 +163,7 @@ var migrations = []func(*sql.Tx) error{
 	142: migrateSnoozedSessionIndex,
 	143: migrateQueueExpandAsides,
 	144: migratePluginPermissionResolutions,
+	145: migrateQueueProvenance,
 }
 
 // migratePermissionWaitIndexes bounds the two permission-growth tables'

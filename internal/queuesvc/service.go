@@ -220,23 +220,30 @@ var ErrSelectionConflict = errors.New("preserved selections cannot be overridden
 // queue intact even if the status poll blips to idle. A genuine
 // session.idle (via Flush) drains a backlog.
 func (s *Service) Enqueue(ctx context.Context, platformID string, forceQueue bool, req platforms.SendMessageRequest) error {
+	_, err := s.EnqueueFrom(ctx, "", platformID, forceQueue, req)
+	return err
+}
+
+// EnqueueFrom is Enqueue for a sender whose provenance is recorded with the
+// message (state.QueuedMessage.QueuedBy). The receipt says what happened to it.
+func (s *Service) EnqueueFrom(ctx context.Context, queuedBy, platformID string, forceQueue bool, req platforms.SendMessageRequest) (Receipt, error) {
 	if s.beginAdmission != nil {
 		finish, err := s.beginAdmission(ctx, platformID)
 		if err != nil {
-			return err
+			return Receipt{}, err
 		}
 		defer finish()
 	}
 	if req.Message == "" && len(req.Images) == 0 {
-		return ErrEmptyMessage
+		return Receipt{}, ErrEmptyMessage
 	}
 	if req.PreserveSelections && (req.Model != "" || req.Agent != "" || req.Reasoning != "") {
-		return ErrSelectionConflict
+		return Receipt{}, ErrSelectionConflict
 	}
 	// A model for another platform can never be sent; refuse it now rather
 	// than hold a message whose every drain attempt fails.
 	if _, err := platforms.ModelFor(platforms.ID(platformID).Base(), req.Model); err != nil {
-		return fmt.Errorf("%w: %w", ErrModelPlatform, err)
+		return Receipt{}, fmt.Errorf("%w: %w", ErrModelPlatform, err)
 	}
 	m := state.QueuedMessage{
 		ID:                 newID(),
@@ -249,19 +256,21 @@ func (s *Service) Enqueue(ctx context.Context, platformID string, forceQueue boo
 		Reasoning:          req.Reasoning,
 		PreserveSelections: req.PreserveSelections,
 		ExpandAsides:       req.ExpandAsides,
+		QueuedBy:           queuedBy,
 		CreatedAt:          nowMillis(),
 	}
 
+	receipt := Receipt{ID: m.ID}
 	key := sessionKey{Platform: platformID, SessionID: req.SessionID}
 	unlock := s.lockFor(key)
 	defer unlock()
 
 	existing, err := s.store.CountQueuedMessages(ctx, platformID, req.SessionID)
 	if err != nil {
-		return err
+		return Receipt{}, err
 	}
 	if err := s.store.EnqueueMessage(ctx, m); err != nil {
-		return err
+		return Receipt{}, err
 	}
 	// The caller asked to hold the message. Do NOT mark
 	// drained here — nothing has been sent yet. Marking drained would
@@ -273,15 +282,15 @@ func (s *Service) Enqueue(ctx context.Context, platformID string, forceQueue boo
 	// is only set once a message is actually sent (in drainHead).
 	if forceQueue {
 		s.fireNotify(ctx, key)
-		return nil
+		return receipt, nil
 	}
 	s.fireNotify(ctx, key)
 
 	// Idle send fast path — see doc comment.
 	if _, guarded := s.currentDrainGuard(key); existing == 0 && !guarded {
-		s.drainHead(ctx, key, false, nil)
+		receipt.Sent = s.drainHead(ctx, key, false, nil) == m.ID
 	}
-	return nil
+	return receipt, nil
 }
 
 // Sweep drains one message from every session whose queue is non-empty

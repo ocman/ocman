@@ -41,7 +41,8 @@ func (s *Service) Flush(ctx context.Context, platformID, sessionID string) {
 // drainHead sends the oldest queued message. The caller holds the session
 // lock. Flush trusts its idle edge; enqueue and Sweep gate on turn status.
 // A guarded sweep passes its existing read after checking guard generation.
-func (s *Service) drainHead(ctx context.Context, key sessionKey, trustIdle bool, prior *completionState) {
+// It returns the ID of the message the platform accepted, if any.
+func (s *Service) drainHead(ctx context.Context, key sessionKey, trustIdle bool, prior *completionState) (sent string) {
 	if s.startBlocked != nil && s.startBlocked(ctx, key.SessionID) {
 		return
 	}
@@ -177,6 +178,7 @@ func (s *Service) drainHead(ctx context.Context, key sessionKey, trustIdle bool,
 		}
 		return
 	}
+	sent = head.ID
 	s.setDelivered(head.ID, true)
 	// This send started a turn; block the enqueue fast-path until a real
 	// idle edge or a newer completed assistant message confirms it finished.
@@ -185,6 +187,7 @@ func (s *Service) drainHead(ctx context.Context, key sessionKey, trustIdle bool,
 		log.WithError(err).WithField("messageID", head.ID).
 			Warn("queuesvc: dequeuing sent message")
 	}
+	return sent
 }
 
 // unsentHead returns the oldest message still to be sent. A head that was
