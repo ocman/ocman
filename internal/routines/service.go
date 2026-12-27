@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/ocman/ocman/internal/db"
@@ -96,6 +97,10 @@ type Service struct {
 	normalizeUpstream func(string) string
 	projectCatalog    func(context.Context) ([]db.ProjectStats, error)
 	resolvePlatform   func(context.Context, string, string, string) (string, error)
+
+	// launching holds the IDs of claimed runs whose prompt has not been sent.
+	// A restart empties it; Recover settles what such a launch left behind.
+	launching sync.Map
 }
 
 func New(deps Deps) *Service {
@@ -324,6 +329,8 @@ func (s *Service) claimAndDispatchPrompt(ctx context.Context, routine state.Rout
 	if err != nil || !claimed {
 		return run, err
 	}
+	s.launching.Store(run.ID, struct{}{})
+	defer s.launching.Delete(run.ID)
 	// A webhook's delivery files live on this machine, so its run must too.
 	// The claimed run is the authoritative snapshot: an edit that moved the
 	// routine after the dispatcher's own check still lands here.

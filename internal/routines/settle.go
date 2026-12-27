@@ -17,6 +17,11 @@ func (s *Service) settleRunning(ctx context.Context, recoverOrphans bool) error 
 	}
 	var result error
 	for _, run := range runs {
+		// Until its prompt is sent, a linked session still shows its state from
+		// before this run. Check before reading the session, not after.
+		if _, launching := s.launching.Load(run.ID); launching {
+			continue
+		}
 		if run.Platform == "" || run.SessionID == "" {
 			if recoverOrphans {
 				result = errors.Join(result, s.finish(ctx, run, RunInterrupted, "dispatch interrupted before session linkage", ""))

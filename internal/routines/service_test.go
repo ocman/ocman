@@ -93,12 +93,13 @@ func (p *testPlatform) CreateSession(_ context.Context, req platforms.CreateSess
 }
 func (p *testPlatform) SendMessage(_ context.Context, req platforms.SendMessageRequest) error {
 	p.mu.Lock()
-	defer p.mu.Unlock()
 	p.sent = append(p.sent, req)
+	sendErr := p.sendErr
+	p.mu.Unlock()
 	if p.onSend != nil {
-		p.onSend()
+		p.onSend() // unlocked, so it can run a tick that reads the session
 	}
-	return p.sendErr
+	return sendErr
 }
 func (p *testPlatform) Session(_ context.Context, id string, _, _ int) (*platforms.SessionDetail, error) {
 	p.mu.Lock()
@@ -568,6 +569,52 @@ func TestStoreLossDuringDispatchIsReported(t *testing.T) {
 	routine, _ := h.svc.Create(t.Context(), validInput())
 	if _, err := h.svc.RunNow(t.Context(), routine.ID); err == nil || !strings.Contains(err.Error(), "database is closed") {
 		t.Fatalf("RunNow error = %v", err)
+	}
+}
+
+// The scheduler ticks while a manual or webhook run is still sending. Until the
+// prompt is accepted the session shows its state from before the run.
+func TestTickLeavesRunAloneUntilPromptIsSent(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		sendErr error
+		want    string
+	}{
+		{"accepted", nil, RunSuccess},
+		{"rejected", errors.New("send failed"), RunFailure},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t)
+			h.platform.status, h.platform.sendErr = db.StatusDone, tc.sendErr
+			input := validInput()
+			input.DeleteAfterSuccess = true
+			routine, err := h.svc.Create(t.Context(), input)
+			if err != nil {
+				t.Fatal(err)
+			}
+			h.platform.onSend = func() {
+				if err := h.svc.Tick(t.Context()); err != nil {
+					t.Error(err)
+				}
+				runs, err := h.db.ListRoutineRuns(t.Context(), routine.ID)
+				if err != nil || len(runs) != 1 || runs[0].State != RunRunning {
+					t.Errorf("runs while sending = %+v, %v", runs, err)
+				}
+				if got, err := h.db.GetRoutine(t.Context(), routine.ID); err != nil || got.Deleted {
+					t.Errorf("routine while sending: deleted=%v, %v", got.Deleted, err)
+				}
+			}
+			run, err := h.svc.RunNow(t.Context(), routine.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := h.svc.Tick(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if run, err = h.db.GetRoutineRun(t.Context(), run.ID); err != nil || run.State != tc.want {
+				t.Fatalf("settled run = %+v, %v; want %s", run, err, tc.want)
+			}
+		})
 	}
 }
 
