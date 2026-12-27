@@ -58,6 +58,53 @@ func TestRestartChangesCodexHome(t *testing.T) {
 	}
 }
 
+// Background recovery alone must reattach the surviving supervisor, and only
+// once the server has settled the listener that its identity includes.
+func TestRecoveryWaitsForMCPListener(t *testing.T) {
+	const addr = "127.0.0.1:9001"
+	r := newRig(t)
+	start := func() *Platform {
+		p, err := newPlatform(t.Context(), Config{State: r.store, DataDir: r.data, Version: "test", WaitForMCP: true}, launcher{exe: r.exe, cli: r.exe, acp: r.exe})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(p.Close)
+		return p
+	}
+	first := start()
+	first.SetMCPAddr(addr)
+	launched, err := first.EnsureRuntime(t.Context(), "/repo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	first.Close()
+
+	restarted := start()
+	recovered := make(chan struct{})
+	go func() { restarted.slot.Wait(); close(recovered) }()
+	// A caller that gives up while the listener is pending launches nothing.
+	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+	defer cancel()
+	if _, err := restarted.EnsureRuntime(ctx, "/repo"); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("ensure before the listener settled: %v", err)
+	}
+	select {
+	case <-recovered:
+		t.Fatal("recovery ran before the listener settled")
+	default:
+	}
+	restarted.SetMCPAddr(addr)
+	select {
+	case <-recovered:
+	case <-time.After(15 * time.Second):
+		t.Fatal("recovery did not finish after the listener settled")
+	}
+	adapter, endpoint, draining, _ := restarted.slot.State()
+	if adapter == nil || endpoint != launched.Endpoint || draining {
+		t.Fatalf("recovery attached %q (draining=%t), want the surviving %q", endpoint, draining, launched.Endpoint)
+	}
+}
+
 func TestMCPListenerRebind(t *testing.T) {
 	r := newRig(t)
 	p := r.platform(t.Context())
