@@ -355,20 +355,14 @@ func TestWorkflowAgentStructuredOutputEndsItsTurn(t *testing.T) {
 	}
 }
 
-// A finished agent whose end could not be written keeps its outcome and is
-// retried, without waiting for its host to exit or another turn to settle it.
-func TestWorkflowAgentEndIsRetried(t *testing.T) {
+// A finished agent goes idle once, with its own outcome, while its host lives
+// on: it waits for neither the host's exit nor another turn to settle it.
+func TestWorkflowAgentEndsOnce(t *testing.T) {
 	for _, tc := range []struct {
-		name, state string
-		want        db.SessionStatus
-		exit        bool
-	}{
-		{"done, host stays", "done", db.StatusDone, false},
-		{"error, host stays", "error", db.StatusError, false},
-		{"done, host exits first", "done", db.StatusDone, true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			fastRetries(t)
+		state string
+		want  db.SessionStatus
+	}{{"done", db.StatusDone}, {"error", db.StatusError}} {
+		t.Run(tc.state, func(t *testing.T) {
 			dir := t.TempDir()
 			finish, exit := filepath.Join(dir, "finish"), filepath.Join(dir, "exit")
 			out := func(message string) string { return `{"direction":"stdout","message":` + message + "}\n" }
@@ -392,35 +386,25 @@ func TestWorkflowAgentEndIsRetried(t *testing.T) {
 			h.live.mu.Unlock()
 
 			const child = "agent-a"
-			restore := h.spoolDown(t, child)
+			if !h.supervisorActive(child) {
+				t.Fatal("agent released before it ended")
+			}
 			if err := os.WriteFile(finish, nil, 0o600); err != nil {
 				t.Fatal(err)
 			}
+			waitFor(t, "agent idle delivered", func() bool { _, _, n := h.events.get(child); return n > 0 })
 			waitFor(t, "workflow end handled", func() bool {
 				h.live.mu.Lock()
 				defer h.live.mu.Unlock()
-				_, pending := h.live.unsettled[child]
-				return pending && len(p.tasks) == 0
+				return len(p.tasks) == 0
 			})
-			if tc.exit {
-				if err := p.cmd.Process.Kill(); err != nil {
-					t.Fatal(err)
-				}
-				waitFor(t, "host reaped", func() bool { return h.procs() == 0 })
-			}
-			if !h.supervisorActive(child) {
-				t.Fatal("agent released before its end could be saved")
-			}
-			restore()
-			waitFor(t, "agent released after recovery", func() bool { return !h.supervisorActive(child) })
+			waitFor(t, "supervisor can drain", func() bool { return !h.supervisorActive(child) && drainIdle(t, h) })
 			h.live.mu.Lock()
 			got, parent, alive := h.live.status[child].Status, h.live.status[id].Status, h.live.procs[id] == p
 			h.live.mu.Unlock()
-			if got != tc.want || parent != db.StatusDone || alive == tc.exit {
+			if got != tc.want || parent != db.StatusDone || !alive {
 				t.Fatalf("agent=%s want=%s parent=%s host alive=%v", got, tc.want, parent, alive)
 			}
-			waitFor(t, "supervisor can drain", func() bool { return drainIdle(t, h) })
-			waitFor(t, "agent idle delivered", func() bool { _, _, n := h.events.get(child); return n > 0 })
 			if _, _, idles := h.events.get(child); idles != 1 {
 				t.Fatalf("agent went idle %d times, want once", idles)
 			}
