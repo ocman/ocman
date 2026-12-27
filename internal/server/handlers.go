@@ -241,6 +241,7 @@ func (s *Server) handleCapabilities(w http.ResponseWriter, r *http.Request) {
 		"platforms":         out,
 		"ownedSessionIds":   s.registry.CanonicalSessionIDs(),
 		"hosts":             hosts,
+		"localAccess":       s.isPrivilegedRequest(r),
 		"hasEnabledRemotes": s.hasEnabledRemotes(ctx, len(hosts) > 1),
 		"worktreeSessions":  gitmod.SessionsAvailable(s.registry),
 		"mcpServer": map[string]interface{}{

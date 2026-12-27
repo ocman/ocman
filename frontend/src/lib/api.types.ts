@@ -1044,6 +1044,8 @@ export interface CapabilitiesResponse {
   ownedSessionIds?: boolean;
   /** Null when the hub could not read the remote configuration. */
   hasEnabledRemotes?: boolean | null;
+  /** False when this browser may not use routes limited to local access. */
+  localAccess?: boolean;
   platforms: PlatformCapabilityEntry[];
   /**
    * Host-scoped capabilities per machine (additive; multi-remote

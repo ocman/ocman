@@ -12,9 +12,10 @@ import { SkeletonLines } from '../components/Skeleton';
 import { usePageTitle } from '../lib/headerContext';
 import { beginLinkedPRRead, useConfirmedPRMerges } from '../lib/linkedPRState';
 import { prWorkflowApi } from '../lib/prWorkflowApi';
-import { NEXT_STEPS, nextStep, pullRequestKey, pullRequestLink, pullRequestStatus, pullRequestsApi, repositoryKey, type PullRequestRow } from '../lib/pullRequestsApi';
+import { NEXT_STEPS, nextStep, pullRequestKey, pullRequestLink, pullRequestStatus, pullRequestsApi, repositoryKey, type PullRequestRow, type PullRequestSession } from '../lib/pullRequestsApi';
 import { queryEventRefresh } from '../lib/queryEventRefresh';
 import { pollingQuery } from '../lib/resilientPolling';
+import { useLocalAccess } from '../lib/useCapabilities';
 import { useConfirm } from '../lib/useConfirm';
 import { onPRMetadataUpdated } from '../lib/useGlobalEvents';
 import styles from './PullRequests.module.css';
@@ -61,7 +62,7 @@ function usePullRequestFilters(open: PullRequestRow[]) {
         <SelectField aria-label="Repository" value={repo} onChange={(event) => filter('repo', event.target.value)}>
           <option value="">All repositories</option>{repos.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
         </SelectField>
-        {machines.length > 1 && <SelectField aria-label="Machine" value={machine} onChange={(event) => filter('machine', event.target.value)}>
+        {(machines.length > 1 || machine) && <SelectField aria-label="Machine" value={machine} onChange={(event) => filter('machine', event.target.value)}>
           <option value="">All machines</option>{machines.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
         </SelectField>}
       </div>
@@ -77,7 +78,8 @@ export function PullRequests() {
   const [mergeError, setMergeError] = useState('');
   const [refreshing, setRefreshing] = useState(false);
   const [refreshError, setRefreshError] = useState('');
-  const list = useQuery({ queryKey: QUERY_KEY, ...pollingQuery((signal) => pullRequestsApi.list(signal), 60_000) });
+  const localAccess = useLocalAccess();
+  const list = useQuery({ queryKey: QUERY_KEY, enabled: localAccess, ...pollingQuery((signal) => pullRequestsApi.list(signal), 60_000) });
   useEffect(() => onPRMetadataUpdated(queryEventRefresh(client, QUERY_KEY).schedule), [client]);
 
   const saved = list.data?.pullRequests ?? NO_ROWS;
@@ -90,16 +92,17 @@ export function PullRequests() {
   const refresh = async () => {
     setRefreshing(true);
     try {
-      client.setQueryData(QUERY_KEY, await pullRequestsApi.list(undefined, true));
+      await pullRequestsApi.list(undefined, true);
       setRefreshError('');
+      // Only starts the reads: its rows can be older than what an event fetched since.
+      await client.invalidateQueries({ queryKey: QUERY_KEY });
     } catch (error) {
       setRefreshError(error instanceof Error ? error.message : 'Try again.');
     }
     setRefreshing(false);
   };
-  const merge = async (row: PullRequestRow) => {
+  const merge = async (row: PullRequestRow, { sessionId, platform }: PullRequestSession) => {
     if (!await confirm({ title: `Merge PR #${row.number}?`, description: `Merge "${row.pr.title}" using the forge's default merge method. Current checks will be verified again before merging.`, confirmLabel: 'Merge PR' })) return;
-    const { sessionId, platform } = row.sessions[0];
     setMerging(pullRequestKey(row));
     setMergeError('');
     try {
@@ -112,6 +115,9 @@ export function PullRequests() {
     void client.invalidateQueries({ queryKey: QUERY_KEY });
   };
 
+  if (!localAccess) return <main className={styles.page}>
+    <PageState icon="bi-lock" title="Pull requests need local access" description="Open ocman on the machine it runs on, or through its configured public address, to see linked pull requests." />
+  </main>;
   if (list.isError && !list.data) return <main className={styles.page}>
     <PageState error title="Pull requests are unavailable" description={list.error.message} onRetry={() => void list.refetch()} retrying={list.isFetching} />
   </main>;
@@ -136,16 +142,18 @@ export function PullRequests() {
       : steps.length > 0 ? <div className={styles.queue}>{steps.map((step) => <section key={step.id} aria-label={step.label}>
         <h2 className={styles.step}><i className={`bi ${step.icon}`} aria-hidden="true" />{step.label}<span className={styles.stepCount}>{step.rows.length}</span><small>{step.hint}</small></h2>
         <ul>{step.rows.map((row) => <Row key={pullRequestKey(row)} row={row} refreshing={!!list.data?.refreshing} merging={merging}
-          onMerge={step.id === 'ready' && row.pr.headSha ? () => void merge(row) : undefined} />)}</ul>
+          onMerge={step.id === 'ready' && row.pr.headSha ? (session) => void merge(row, session) : undefined} />)}</ul>
       </section>)}</div>
       : active ? <PageState icon="bi-search" title="No matching pull requests" description="Try a different search or clear your filters to see all open pull requests."><Button type="button" onClick={clear}>Clear filters</Button></PageState>
       : <PageState icon="bi-git" title="No open pull requests" description="Open pull requests linked to your sessions appear here. Link one from a session's PRs & Issues pane, or ask your agent to link it." />}
   </main>;
 }
 
-function Row({ row, refreshing, merging, onMerge }: { row: PullRequestRow; refreshing: boolean; merging: string; onMerge?: () => void }) {
+function Row({ row, refreshing, merging, onMerge }: { row: PullRequestRow; refreshing: boolean; merging: string; onMerge?: (session: PullRequestSession) => void }) {
   const status = pullRequestStatus(row, refreshing);
   const name = `${row.remote.repo}#${row.number}`;
+  // The session's machine performs the merge, so it has to be connected.
+  const reachable = row.sessions.find((session) => session.reachable);
   const machines = [...new Map(row.sessions.map((session) => [session.remoteId, session])).values()];
   return <li className={styles.row}>
     <div className={styles.main}>
@@ -159,6 +167,6 @@ function Row({ row, refreshing, merging, onMerge }: { row: PullRequestRow; refre
     </div>
     <div className={styles.status} data-tone={status.tone}><i className={`bi ${TONE_ICON[status.tone]}`} aria-hidden="true" /><span>{status.label}{status.detail && <small> · {status.detail}</small>}</span></div>
     <div className={styles.sessions}><PullRequestSessions sessions={row.sessions} label={name} /></div>
-    {onMerge && <Button className={styles.merge} size="small" variant="accent" aria-label={`Merge ${name}`} disabled={!!merging} aria-busy={merging === pullRequestKey(row)} onClick={onMerge}>Merge</Button>}
+    {onMerge && reachable && <Button className={styles.merge} size="small" variant="accent" aria-label={`Merge ${name}`} disabled={!!merging} aria-busy={merging === pullRequestKey(row)} onClick={() => onMerge(reachable)}>Merge</Button>}
   </li>;
 }

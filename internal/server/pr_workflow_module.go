@@ -13,6 +13,7 @@ import (
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/prworkflow"
 	"github.com/ocman/ocman/internal/sourcecontrol"
+	"github.com/ocman/ocman/internal/state"
 	log "github.com/sirupsen/logrus"
 )
 
@@ -55,7 +56,15 @@ func (s *Server) prWorkflowModule() *prworkflow.Module {
 	})
 }
 
+// prSessionTitle reads committed state only: a switched conversation's title
+// comes from its active execution.
 func (s *Server) prSessionTitle(ctx context.Context, platform, id string) string {
+	if a, err := s.handoffModule().ActiveCommitted(ctx, id); err == nil && a.Root != "" {
+		if owner, _ := platforms.SplitPlatformID(a.Platform); owner != "" {
+			return ""
+		}
+		platform, id = a.Platform, a.Binding
+	}
 	if row, err := s.sessionMetadata(ctx, platform, id); err == nil && row != nil {
 		return row.Title
 	}
@@ -65,7 +74,7 @@ func (s *Server) prSessionTitle(ctx context.Context, platform, id string) string
 // prMachines includes enabled remotes that are disconnected, so the overview
 // can say whose pull requests are missing.
 func (s *Server) prMachines(ctx context.Context) ([]prworkflow.Machine, error) {
-	if s.stateDB == nil {
+	if s.stateDB == nil || s.remotes == nil {
 		return nil, nil
 	}
 	remotes, err := s.stateDB.ListRemotes(ctx)
@@ -78,14 +87,25 @@ func (s *Server) prMachines(ctx context.Context) ([]prworkflow.Machine, error) {
 			served[owner] = append(served[owner], string(entry.Key))
 		}
 	}
+	return publishedPRMachines(remotes, served, s.remotes.PublishedHost), nil
+}
+
+// publishedPRMachines gives each configuration the platforms published for it.
+// Its stored instance ID is not enough: a clone refused as a duplicate has the
+// same one, and must not borrow the accepted connection's sessions.
+func publishedPRMachines(remotes []state.Remote, served map[string][]string, published func(int64) (hostsvc.Host, string, bool)) []prworkflow.Machine {
 	var machines []prworkflow.Machine
 	for _, r := range remotes {
-		if r.Enabled {
-			name := cmp.Or(r.DisplayName, r.RemoteID, r.Address)
-			machines = append(machines, prworkflow.Machine{ID: r.RemoteID, Name: name, Platforms: served[r.RemoteID]})
+		if !r.Enabled {
+			continue
 		}
+		machine := prworkflow.Machine{ID: r.RemoteID, Name: cmp.Or(r.DisplayName, r.Hostname, r.Address)}
+		if _, id, ok := published(r.LocalID); ok {
+			machine.ID, machine.Platforms = id, served[id]
+		}
+		machines = append(machines, machine)
 	}
-	return machines, nil
+	return machines
 }
 
 // broadcastPRMetadataUpdated tells clients that a slow sidebar PR lookup

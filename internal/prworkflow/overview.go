@@ -42,6 +42,16 @@ type overviewSession struct {
 	RemoteID   string `json:"remoteId"`
 	RemoteName string `json:"remoteName,omitempty"`
 	Watching   bool   `json:"watching"`
+	// Reachable is false while the session's machine is disconnected.
+	Reachable bool `json:"reachable"`
+}
+
+// overviewLink is one owner's copy of a link; title and machine are set for
+// links from a remote snapshot.
+type overviewLink struct {
+	Link
+	title, machine string
+	local          bool
 }
 
 type overviewChecks struct {
@@ -60,6 +70,7 @@ type overviewPR struct {
 	Sessions []overviewSession `json:"sessions"`
 
 	key   string
+	links []overviewLink
 	local []Link
 }
 
@@ -93,34 +104,24 @@ func (m *Module) overview(w http.ResponseWriter, r *http.Request) {
 	}
 	prs := map[string]*overviewPR{}
 	for _, l := range links {
-		// A closed PR may have been reopened since its link was saved.
-		if l.PR.Status == "closed" {
-			l.PR = m.latestObserved(r.Context(), l)
-		}
-		if l.PR.Status == "merged" || l.PR.Status == "closed" {
-			continue
-		}
-		l.Platform = m.currentPlatform(r.Context(), l)
-		title := ""
-		// A remote owner's titles come from its snapshot, never from a live read.
-		if owner, _ := platforms.SplitPlatformID(l.Platform); owner == "" && m.d.SessionTitle != nil {
-			title = m.d.SessionTitle(r.Context(), l.Platform, l.SessionID)
-		}
-		p := addOverviewLink(prs, l, title, "")
-		p.local = append(p.local, l)
+		addOverviewLink(prs, overviewLink{Link: l, local: true})
 	}
-	unavailable, err := m.addRemoteOverview(r.Context(), prs)
+	reachable, unavailable, err := m.addRemoteOverview(r.Context(), prs)
 	if err != nil {
 		httpx.ServerError(w, "reading connected machines", err)
 		return
 	}
 	rows := make([]*overviewPR, 0, len(prs))
 	for key, p := range prs {
+		if p.PR.Status == "merged" {
+			continue
+		}
 		p.PR = m.latestObserved(r.Context(), Link{Remote: p.Remote, Number: p.Number, PR: p.PR})
-		if p.PR.Status == "merged" || p.PR.Status == "closed" {
+		if finished(p.PR) {
 			continue
 		}
 		p.key, p.PR.Body = key, ""
+		m.addOverviewSessions(r.Context(), p, reachable)
 		p.Checks = m.overviewState.checksFor(key, p.PR.HeadSHA)
 		rows = append(rows, p)
 	}
@@ -143,61 +144,88 @@ func (m *Module) latestObserved(ctx context.Context, l Link) forge.PR {
 	return l.PR
 }
 
-func addOverviewLink(prs map[string]*overviewPR, l Link, title, machine string) *overviewPR {
-	key := prStatusURL(l)
+func finished(pr forge.PR) bool { return pr.Status == "merged" || pr.Status == "closed" }
+
+// addOverviewLink groups l with the other links to its PR. A merge confirmed by
+// any owner is final; otherwise the newest copy describes the PR.
+func addOverviewLink(prs map[string]*overviewPR, l overviewLink) {
+	key := prStatusURL(l.Link)
 	p := prs[key]
 	if p == nil {
 		p = &overviewPR{Remote: l.Remote, Number: l.Number, PR: l.PR}
 		p.Remote.Name, p.Remote.URL = "", ""
 		prs[key] = p
-	} else if l.PR.UpdatedAt.After(p.PR.UpdatedAt) {
+	} else if p.PR.Status != "merged" && (l.PR.Status == "merged" || l.PR.UpdatedAt.After(p.PR.UpdatedAt)) {
 		p.PR = l.PR
 	}
-	for i := range p.Sessions {
-		known := &p.Sessions[i]
-		if known.Platform == l.Platform && known.SessionID == l.SessionID {
-			// A legacy hub row also present in its owner's snapshot.
-			known.Title, known.RemoteName = cmp.Or(known.Title, title), cmp.Or(known.RemoteName, machine)
-			return p
-		}
-	}
-	p.Sessions = append(p.Sessions, overviewSession{Platform: l.Platform, SessionID: l.SessionID, Title: title,
-		Directory: l.Directory, RemoteID: l.RemoteID, RemoteName: machine, Watching: l.Watching})
-	return p
+	p.links = append(p.links, l)
 }
 
-// addRemoteOverview adds the hub's synced snapshots and names the machines
-// whose links could not be read.
-func (m *Module) addRemoteOverview(ctx context.Context, prs map[string]*overviewPR) ([]string, error) {
-	unavailable := []string{}
+// addOverviewSessions fills p's sessions from its links. Reachable names the
+// remote platforms that are connected now.
+func (m *Module) addOverviewSessions(ctx context.Context, p *overviewPR, reachable map[string]bool) {
+	for _, l := range p.links {
+		if l.local {
+			l.Platform = m.currentPlatform(ctx, l.Link)
+			l.title = m.sessionTitle(ctx, l.Link)
+			p.local = append(p.local, l.Link)
+		}
+		i := slices.IndexFunc(p.Sessions, func(s overviewSession) bool { return s.Platform == l.Platform && s.SessionID == l.SessionID })
+		if i >= 0 {
+			// A legacy hub row also present in its owner's snapshot.
+			known := &p.Sessions[i]
+			known.Title, known.RemoteName = cmp.Or(known.Title, l.title), cmp.Or(known.RemoteName, l.machine)
+			continue
+		}
+		owner, _ := platforms.SplitPlatformID(l.Platform)
+		p.Sessions = append(p.Sessions, overviewSession{Platform: l.Platform, SessionID: l.SessionID, Title: l.title, Directory: l.Directory,
+			RemoteID: l.RemoteID, RemoteName: l.machine, Watching: l.Watching, Reachable: owner == "" || reachable[l.Platform]})
+	}
+}
+
+// sessionTitle names l's session by the execution its adapter knows. A remote
+// owner's titles come from its snapshot, never from a live read.
+func (m *Module) sessionTitle(ctx context.Context, l Link) string {
+	t := m.deliveryTarget(ctx, l)
+	if owner, _ := platforms.SplitPlatformID(t.Platform); owner != "" || m.d.SessionTitle == nil {
+		return ""
+	}
+	return m.d.SessionTitle(ctx, t.Platform, t.SessionID)
+}
+
+// addRemoteOverview adds the hub's synced snapshots. It returns the connected
+// remote platforms and the machines whose links could not be read.
+func (m *Module) addRemoteOverview(ctx context.Context, prs map[string]*overviewPR) (map[string]bool, []string, error) {
+	reachable, unavailable := map[string]bool{}, []string{}
 	if m.d.Machines == nil || m.d.SidebarLinks == nil {
-		return unavailable, nil
+		return reachable, unavailable, nil
 	}
 	machines, err := m.d.Machines(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	for _, machine := range machines {
 		complete := len(machine.Platforms) > 0
 		for _, platform := range machine.Platforms {
+			reachable[platform] = true
 			rows, status := m.d.SidebarLinks(platform)
 			if status != platforms.PRSidebarReady {
 				complete = false
 				continue
 			}
 			for _, row := range rows {
-				if row.Number <= 0 || !forge.ValidRepo(row.Remote.Repo) || row.PR.Status == "merged" || row.PR.Status == "closed" {
+				if row.Number <= 0 || !forge.ValidRepo(row.Remote.Repo) {
 					continue
 				}
-				addOverviewLink(prs, Link{Platform: platform, SessionID: row.SessionID, Directory: row.Directory, RemoteID: machine.ID,
-					Remote: row.Remote, Number: row.Number, PR: row.PR, Watching: row.Watching}, row.Title, machine.Name)
+				addOverviewLink(prs, overviewLink{title: row.Title, machine: machine.Name, Link: Link{Platform: platform, SessionID: row.SessionID,
+					Directory: row.Directory, RemoteID: machine.ID, Remote: row.Remote, Number: row.Number, PR: row.PR, Watching: row.Watching}})
 			}
 		}
 		if !complete {
 			unavailable = append(unavailable, machine.Name)
 		}
 	}
-	return unavailable, nil
+	return reachable, unavailable, nil
 }
 
 func (s *overviewState) checksFor(key, sha string) *overviewChecks {
@@ -328,11 +356,13 @@ func (m *Module) startOverviewRefresh(rows []*overviewPR, force bool) bool {
 }
 
 // refreshOverviewHost reads one host's rows in order. An unusable host still
-// counts as read, so an open page does not retry it at once.
+// counts as read, so an open page does not retry it at once. Any worker can
+// learn a rate limit meanwhile, so the pause is checked before every read.
 func (m *Module) refreshOverviewHost(ctx context.Context, rows []*overviewPR, force bool) {
 	f := m.statusForge(ctx, Link{Remote: rows[0].Remote, Number: rows[0].Number})
+	paused := func() bool { return m.pausedUntil(watchHost(Link{Remote: rows[0].Remote})).After(m.now()) }
 	for _, p := range rows {
-		if ctx.Err() != nil {
+		if ctx.Err() != nil || paused() {
 			return
 		}
 		now := m.now()
@@ -344,14 +374,17 @@ func (m *Module) refreshOverviewHost(ctx context.Context, rows []*overviewPR, fo
 			if f != nil {
 				if read, err := m.lookupStatus(ctx, Link{Remote: p.Remote, Number: p.Number, PR: p.PR}); err == nil {
 					pr = read
-					m.saveStatus(ctx, m.ownedHere(ctx, p.local), pr)
+					m.saveStatus(ctx, m.ownedHere(ctx, p.local), pr, now)
 				} else if m.overviewHostFailed(p, err) {
 					f = nil
 				}
 			}
 		}
+		if paused() {
+			return
+		}
 		current := &overviewPR{key: p.key, PR: pr}
-		if pr.Status == "merged" || pr.Status == "closed" || !m.overviewState.checksDue(current, now, force) {
+		if finished(pr) || !m.overviewState.checksDue(current, now, force) {
 			continue
 		}
 		var checks *overviewChecks

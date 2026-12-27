@@ -2,7 +2,7 @@ import { test, expect } from './fixtures';
 
 const day = 86_400_000;
 const passed = { state: 'success', failed: [], total: 6, done: 6 };
-const local = (id: string, title: string, watching = false) => ({ platform: 'opencode', sessionId: id, title, directory: '/Users/me/code/viewer', remoteId: 'local', watching });
+const local = (id: string, title: string, watching = false) => ({ platform: 'opencode', sessionId: id, title, directory: '/Users/me/code/viewer', remoteId: 'local', watching, reachable: true });
 const box = (id: string, title: string) => ({ ...local(id, title), platform: 'r-box:opencode', remoteId: 'box', remoteName: 'Workstation', directory: '/home/me/code/viewer' });
 const row = (repo: string, number: number, title: string, age: number, pr: object, checks: object | undefined, sessions: object[]) => ({
   remote: { remote: 'origin', host: 'github.com', type: 'github', repo }, number, checks, sessions,
@@ -56,3 +56,12 @@ for (const [name, width, height] of [['desktop', 1360, 860], ['phone', 390, 844]
     await expect(page).toHaveURL(/\/session\/s2\?platform=r-box/);
   });
 }
+
+test('hides pull requests from a browser without local access', async ({ mockedPage: page }) => {
+  await page.route('/api/capabilities', (route) => route.fulfill({ json: { localAccess: false, hosts: [], platforms: [] } }));
+  await page.goto('/pull-requests');
+  await expect(page.getByText('Pull requests need local access')).toBeVisible({ timeout: 15_000 });
+  const navigation = page.getByRole('navigation', { name: 'Main navigation' });
+  await expect(navigation.getByRole('link', { name: 'Routines' })).toBeVisible();
+  await expect(navigation.getByRole('link', { name: 'Pull requests' })).toHaveCount(0);
+});

@@ -189,3 +189,8 @@ export function useMachinePlatforms(remoteId = 'local'): PlatformCapabilityEntry
   const all = useCapabilities();
   return (all?.platforms ?? []).filter((p) => (p.remoteId ?? 'local') === remoteId);
 }
+
+/** Pages whose data is limited to local access stay hidden once the server says this browser lacks it. */
+export function useLocalAccess(): boolean {
+  return useCapabilities()?.localAccess !== false;
+}

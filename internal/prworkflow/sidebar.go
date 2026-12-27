@@ -152,8 +152,8 @@ func (m *Module) sidebarLinksOperation(w http.ResponseWriter, r *http.Request, p
 		l.PR.Body = "" // the linked card doesn't render the description
 		l.Remote.URL = ""
 		title := ""
-		if m.d.SessionTitle != nil && l.PR.Status != "merged" && l.PR.Status != "closed" {
-			title = m.d.SessionTitle(r.Context(), l.Platform, l.SessionID)
+		if !finished(l.PR) {
+			title = m.sessionTitle(r.Context(), l)
 		}
 		result = append(result, platforms.PullRequestSidebarLink{Title: title, SessionID: l.SessionID, Directory: l.Directory,
 			Remote: l.Remote, Number: l.Number, PR: l.PR, Watching: l.Watching, LastError: l.LastError})

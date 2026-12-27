@@ -78,6 +78,7 @@ vi.mock('../lib/api', async () => {
 
 vi.mock('../lib/useCapabilities', () => ({
   useWorktreeLaunch: () => false,
+  useLocalAccess: () => true,
 }));
 
 import { CommandPalette } from './CommandPalette';

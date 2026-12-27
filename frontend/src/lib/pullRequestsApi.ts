@@ -5,6 +5,8 @@ import type { CIState, PR, Upstream } from './upstreamApi';
 export interface PullRequestSession {
   platform: string; sessionId: string; title: string; directory: string;
   remoteId: string; remoteName?: string; watching: boolean;
+  /** False while the session's machine is disconnected. */
+  reachable: boolean;
 }
 export interface PullRequestChecks { state: CIState; failed: string[]; total: number; done: number }
 /** One unfinished PR with every session linked to it. */

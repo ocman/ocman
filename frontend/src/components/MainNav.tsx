@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import { useInbox } from '../lib/queries';
+import { useLocalAccess } from '../lib/useCapabilities';
 import { useUiStore } from '../lib/uiStore';
 import { useNotifySnapshot } from '../lib/useNotifyData';
 import { recentSessionAttentionEntries } from '../lib/sessionAttention';
@@ -29,6 +30,7 @@ export function MainNav({
   const collapsed = useUiStore((state) => state.mainNavCollapsed);
   const toggleCollapsed = useUiStore((state) => state.toggleMainNav);
   const inbox = useInbox();
+  const localAccess = useLocalAccess();
   const notify = useNotifySnapshot();
   const sessions = useSidebarSessionList();
   const { alwaysShowPrompts, showChildren } = useSessionListFilters();
@@ -79,7 +81,7 @@ export function MainNav({
           <span className="main-nav-brand">ocman</span>
         </button>
         <nav id="main-navigation" aria-label="Main navigation">
-          {NAV_ITEMS.map((item) => navLink(item))}
+          {NAV_ITEMS.filter((item) => localAccess || !item.localAccess).map((item) => navLink(item))}
           {featureNavigation.map((Navigation, index) => <Navigation key={index} onNavigate={onMobileClose} />)}
           <NavLink
             to="/inbox"

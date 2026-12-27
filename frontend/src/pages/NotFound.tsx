@@ -3,6 +3,7 @@ import { PageState } from '../components/PageState';
 import { RouteButton } from '../components/Control';
 import { FOOTER_DESTINATIONS, NAV_ITEMS } from '../components/mainNavItems';
 import { suggestDestination, type Destination } from '../lib/suggestDestination';
+import { useLocalAccess } from '../lib/useCapabilities';
 import { usePageTitle } from '../lib/headerContext';
 import styles from './NotFound.module.css';
 
@@ -10,8 +11,9 @@ import styles from './NotFound.module.css';
 export function NotFound() {
   usePageTitle('Page not found');
   const { pathname } = useLocation();
+  const localAccess = useLocalAccess();
   const destinations: Destination[] = [
-    ...NAV_ITEMS.filter((item) => item.to !== '/'),
+    ...NAV_ITEMS.filter((item) => item.to !== '/' && (localAccess || !item.localAccess)),
     ...FOOTER_DESTINATIONS,
   ];
   const suggestion = suggestDestination(pathname, destinations);

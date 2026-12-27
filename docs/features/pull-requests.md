@@ -99,6 +99,11 @@ while the page is open, longest unread first and up to 40 PRs at a time.
 **Refresh** rereads them sooner. A warning names machines whose PRs may be
 missing because they are offline, still syncing or running an older version.
 
+The page needs local access: open ocman on the machine it runs on, or through a
+local reverse proxy with its [public address](../../configuration/#http-serving)
+configured. It is hidden from browsers that connect to ocman directly over the
+network. **Merge** needs a linked session whose machine is connected.
+
 Only linked PRs appear. A PR opened outside ocman must be
 [linked to a session](#link-a-pr-to-a-session) first. New review comments are not
 shown here; [watch a PR](#watch-checks-and-feedback) to have them sent to its session.

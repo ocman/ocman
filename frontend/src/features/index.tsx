@@ -63,8 +63,11 @@ export interface Feature {
   routes?: FeatureRoute[];
   /** Header title for every other path under this prefix. */
   titlePrefix?: { prefix: string; title: ReactNode };
-  /** activePrefix also marks the link active for sub-pages outside `to`. */
-  nav?: { to: string; label: string; icon: string; activePrefix?: string };
+  /**
+   * activePrefix also marks the link active for sub-pages outside `to`.
+   * localAccess hides it from browsers the server refuses the page's data.
+   */
+  nav?: { to: string; label: string; icon: string; activePrefix?: string; localAccess?: boolean };
   /**
    * `always` sections stay mounted (hidden) while Settings is open, so
    * unsaved edits survive switching groups; `active` ones mount on demand.
@@ -90,7 +93,7 @@ export const FEATURES: Feature[] = [
   {
     id: 'pull-requests',
     routes: [{ path: '/pull-requests', element: <PullRequests />, layout: 'dashboard', title: 'Pull requests' }],
-    nav: { to: '/pull-requests', label: 'Pull requests', icon: 'bi-git' },
+    nav: { to: '/pull-requests', label: 'Pull requests', icon: 'bi-git', localAccess: true },
   },
   {
     id: 'routines',

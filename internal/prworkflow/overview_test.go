@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -28,6 +29,7 @@ type overviewForge struct {
 	checkErr error
 	userErr  error
 	looked   []int
+	onLookup func()
 	checked  []string
 }
 
@@ -39,6 +41,9 @@ func (f *overviewForge) LookupPR(_ context.Context, _ string, n int) (forge.PR, 
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.looked = append(f.looked, n)
+	if f.onLookup != nil {
+		f.onLookup()
+	}
 	return f.prs[n], f.err
 }
 
@@ -388,5 +393,89 @@ func TestOverviewShowsAReopenedPR(t *testing.T) {
 	}
 	if got := x.read(t, ""); len(got.PullRequests) != 1 || got.PullRequests[0].PR.Status != "open" {
 		t.Fatalf("reopened PR hidden: %+v", got)
+	}
+}
+
+func (x *overviewFixture) remoteSnapshot(rows ...platforms.PullRequestSidebarLink) {
+	for i := range rows {
+		rows[i].Remote = forge.Remote{Host: "github.com", Type: forge.RemoteTypeGitHub, Repo: "team/repo"}
+	}
+	x.m.d.Machines = func(context.Context) ([]Machine, error) {
+		return []Machine{{"box", "Box", []string{"r-box:opencode"}}}, nil
+	}
+	x.m.d.SidebarLinks = func(string) ([]platforms.PullRequestSidebarLink, platforms.PullRequestSidebarStatus) {
+		return rows, platforms.PRSidebarReady
+	}
+}
+
+// Every copy of a PR counts before finished ones are dropped.
+func TestOverviewReconcilesOwnersBeforeFiltering(t *testing.T) {
+	x := newOverviewFixture(t)
+	x.add(t, "s1", 1, time.Minute)
+	x.remoteSnapshot(
+		platforms.PullRequestSidebarLink{SessionID: "r1", Number: 1, PR: x.pr(1, "merged", time.Hour)},
+		platforms.PullRequestSidebarLink{SessionID: "r2", Number: 2, PR: x.pr(2, "closed", time.Hour)},
+		platforms.PullRequestSidebarLink{SessionID: "r3", Number: 3, PR: x.pr(3, "closed", time.Minute)},
+	)
+	x.add(t, "s3", 3, time.Hour)
+	link := x.only(t)
+	link.Number = 2
+	if _, err := savePRStatus(t.Context(), x.m.d.DB.SQL(), link, x.pr(2, "open", time.Minute), x.now); err != nil {
+		t.Fatal(err)
+	}
+	got := x.read(t, "").PullRequests
+	if len(got) != 1 || got[0].Number != 2 || got[0].PR.Status != "open" || got[0].Sessions[0].SessionID != "r2" {
+		t.Fatalf("want only the reopened PR: %+v", got)
+	}
+}
+
+func TestOverviewMarksReachableSessions(t *testing.T) {
+	x := newOverviewFixture(t)
+	x.add(t, "s1", 1, time.Hour)
+	x.store(t, "gone", 1, func(l *Link) { l.Platform, l.RemoteID, l.PR = "r-off:opencode", "off", x.of.prs[1] })
+	x.remoteSnapshot(platforms.PullRequestSidebarLink{SessionID: "r1", Number: 1, PR: x.of.prs[1]})
+	got := map[string]bool{}
+	for _, s := range x.read(t, "").PullRequests[0].Sessions {
+		got[s.SessionID] = s.Reachable
+	}
+	if want := map[string]bool{"s1": true, "gone": false, "r1": true}; !maps.Equal(got, want) {
+		t.Fatalf("reachable=%v want %v", got, want)
+	}
+}
+
+// Another worker can learn a host's rate limit after the run was admitted.
+func TestOverviewHonorsAPauseLearnedDuringTheRun(t *testing.T) {
+	x := newOverviewFixture(t)
+	x.add(t, "s1", 1, time.Minute)
+	x.add(t, "s2", 2, time.Hour)
+	x.of.onLookup = func() {
+		x.m.pauseHost("github/github.com", &forgehttp.ResponseError{Status: http.StatusTooManyRequests})
+	}
+	x.settle(t, "")
+	if len(x.of.looked) != 1 || len(x.of.checked) != 0 {
+		t.Fatalf("read a paused host: lookups=%v checks=%v", x.of.looked, x.of.checked)
+	}
+	x.of.onLookup = nil
+	x.reset()
+	x.now = x.now.Add(3 * time.Minute)
+	x.settle(t, "")
+	if !slices.Contains(x.of.looked, 2) || len(x.of.checked) != 2 {
+		t.Fatalf("skipped reads counted as attempted: lookups=%v checks=%v", x.of.looked, x.of.checked)
+	}
+}
+
+// The owner's adapter knows a switched conversation only by its execution.
+func TestSidebarSnapshotReadsTitlesByExecution(t *testing.T) {
+	x := newOverviewFixture(t)
+	x.add(t, "root", 1, time.Hour)
+	if err := x.m.setRoute(t.Context(), "root", "claude", "execution"); err != nil {
+		t.Fatal(err)
+	}
+	x.m.d.SessionTitle = func(_ context.Context, platform, id string) string { return platform + "/" + id }
+	w := httptest.NewRecorder()
+	x.m.sidebarLinksOperation(w, httptest.NewRequest(http.MethodPost, "/", nil), "claude")
+	var rows []platforms.PullRequestSidebarLink
+	if err := json.Unmarshal(w.Body.Bytes(), &rows); err != nil || len(rows) != 1 || rows[0].Title != "claude/execution" || rows[0].SessionID != "root" {
+		t.Fatalf("rows=%+v err=%v", rows, err)
 	}
 }

@@ -8,12 +8,13 @@ import { prWorkflowApi } from '../lib/prWorkflowApi';
 import { nextStep, pullRequestLink, pullRequestStatus, pullRequestsApi, type PullRequestRow, type PullRequestsResponse } from '../lib/pullRequestsApi';
 import { PullRequests } from './PullRequests';
 
-const mocks = vi.hoisted(() => ({ confirm: vi.fn(), updated: [] as (() => void)[] }));
+const mocks = vi.hoisted(() => ({ localAccess: true, confirm: vi.fn(), updated: [] as (() => void)[] }));
 vi.mock('../lib/headerContext', () => ({ usePageTitle: vi.fn() }));
+vi.mock('../lib/useCapabilities', async (original) => ({ ...(await original<typeof import('../lib/useCapabilities')>()), useLocalAccess: () => mocks.localAccess, useMultiHost: () => false }));
 vi.mock('../lib/useConfirm', () => ({ useConfirm: () => mocks.confirm }));
 vi.mock('../lib/useGlobalEvents', async (original) => ({ ...(await original<typeof import('../lib/useGlobalEvents')>()), onPRMetadataUpdated: (cb: () => void) => { mocks.updated.push(cb); return () => undefined; } }));
 
-const session = (sessionId: string, over = {}) => ({ platform: 'opencode', sessionId, title: `Work ${sessionId}`, directory: '/code/viewer', remoteId: 'local', watching: false, ...over });
+const session = (sessionId: string, over = {}) => ({ platform: 'opencode', sessionId, title: `Work ${sessionId}`, directory: '/code/viewer', remoteId: 'local', watching: false, reachable: true, ...over });
 const passed = { state: 'success' as const, failed: [], total: 3, done: 3 };
 function pr(number: number, over: Partial<PullRequestRow> = {}, meta = {}): PullRequestRow {
   return {
@@ -34,7 +35,7 @@ function show(entry = '/pull-requests') {
 const list = vi.spyOn(pullRequestsApi, 'list');
 const change = vi.spyOn(prWorkflowApi, 'change');
 
-beforeEach(() => { vi.clearAllMocks(); mocks.updated.length = 0; mocks.confirm.mockResolvedValue(true); });
+beforeEach(() => { vi.clearAllMocks(); mocks.updated.length = 0; mocks.localAccess = true; mocks.confirm.mockResolvedValue(true); });
 
 describe('PullRequests', () => {
   it('groups PRs by next step and only offers a merge when ready', async () => {
@@ -99,7 +100,7 @@ describe('PullRequests', () => {
     list.mockResolvedValue(reply([pr(1, { checks: failing })]));
     await userEvent.click(screen.getByRole('button', { name: 'Refresh pull requests' }));
     expect(await screen.findByText('1 check failing')).toBeInTheDocument();
-    expect(list).toHaveBeenLastCalledWith(undefined, true);
+    expect(list).toHaveBeenCalledWith(undefined, true);
     list.mockRejectedValueOnce(new Error('offline'));
     await userEvent.click(screen.getByRole('button', { name: 'Refresh pull requests' }));
     expect(await screen.findByText(/Could not refresh pull requests. offline/)).toBeInTheDocument();
@@ -122,6 +123,44 @@ describe('PullRequests', () => {
     await userEvent.selectOptions(screen.getByLabelText('Repository'), 'acme/viewer (git.example.com)');
     expect(screen.getAllByRole('link', { name: /^Change/ })).toHaveLength(1);
     expect(screen.getByRole('link', { name: 'Change 2' })).toBeInTheDocument();
+  });
+
+  it('never shows the forced response over newer rows', async () => {
+    let answer = (_: PullRequestsResponse) => {};
+    let current = reply([pr(1, { checks: undefined })]);
+    list.mockImplementation((_, force) => force ? new Promise((resolve) => { answer = resolve; }) : Promise.resolve(current));
+    show();
+    await userEvent.click(await screen.findByRole('button', { name: 'Refresh pull requests' }));
+    current = reply([pr(1)]);
+    act(() => mocks.updated.forEach((cb) => cb()));
+    expect(await screen.findByText('Checks passed')).toBeInTheDocument();
+    await act(async () => answer(reply([pr(1, { checks: undefined })], { refreshing: true })));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Refresh pull requests' })).toBeEnabled());
+    expect(screen.getByText('Checks passed')).toBeInTheDocument();
+  });
+
+  it('merges through a connected session, or not at all', async () => {
+    const offline = session('off', { platform: 'r-off:opencode', remoteId: 'off', remoteName: 'Off', reachable: false });
+    list.mockResolvedValue(reply([pr(1, { sessions: [offline, session('on', { platform: 'r-box:opencode', remoteId: 'box', remoteName: 'Box' })] }), pr(2, { sessions: [offline] })]));
+    change.mockRejectedValue(new Error('stop'));
+    show();
+    await userEvent.click(await screen.findByRole('button', { name: 'Merge acme/viewer#1' }));
+    expect(change).toHaveBeenCalledWith('on', 'r-box:opencode', expect.anything());
+    expect(screen.queryByRole('button', { name: 'Merge acme/viewer#2' })).not.toBeInTheDocument();
+  });
+
+  it('keeps a machine filter clearable when one machine is left', async () => {
+    list.mockResolvedValue(reply([pr(1)]));
+    show('/pull-requests?machine=local');
+    await userEvent.selectOptions(await screen.findByLabelText('Machine'), '');
+    expect(screen.getByTestId('location')).toHaveTextContent(/^\/pull-requests$/);
+  });
+
+  it('explains missing local access without asking for the list', () => {
+    mocks.localAccess = false;
+    show();
+    expect(screen.getByText('Pull requests need local access')).toBeInTheDocument();
+    expect(list).not.toHaveBeenCalled();
   });
 
   it('explains an empty list, missing machines and a failed first load', async () => {

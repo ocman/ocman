@@ -2,15 +2,20 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"testing"
 	"time"
 
 	"github.com/ocman/ocman/internal/db"
+	"github.com/ocman/ocman/internal/hostsvc"
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/prworkflow"
+	"github.com/ocman/ocman/internal/remote"
+	"github.com/ocman/ocman/internal/state"
 )
 
 type prLifecyclePlatform struct {
@@ -135,34 +140,45 @@ func TestPRMetadataEventCarriesNoIdentifiers(t *testing.T) {
 	}
 }
 
-func TestPRMachinesIncludeDisconnectedRemotes(t *testing.T) {
+func TestPRMachinesFollowThePublishedConnection(t *testing.T) {
+	served := map[string][]string{"box": {"r-box:fake"}}
+	// Both rows know the same instance ID, but only the clone is published.
+	remotes := []state.Remote{
+		{LocalID: 1, RemoteID: "box", DisplayName: "Original", Enabled: true},
+		{LocalID: 2, DisplayName: "Clone", Enabled: true},
+		{LocalID: 3, Address: "host:3", Enabled: true},
+		{LocalID: 4, DisplayName: "Disabled"},
+	}
+	got := publishedPRMachines(remotes, served, func(id int64) (hostsvc.Host, string, bool) { return nil, "box", id == 2 })
+	want := []prworkflow.Machine{{ID: "box", Name: "Original"}, {ID: "box", Name: "Clone", Platforms: served["box"]}, {Name: "host:3"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("machines=%+v want %+v", got, want)
+	}
+}
+
+func TestPRMachinesReadsConfiguredRemotes(t *testing.T) {
 	s := testServer(t)
 	s.registry.Register(&fakePlatform{PlatformID: "r-box:fake"})
-	for i, name := range []string{"Box", "", "Disabled"} {
-		id, err := s.stateDB.AddRemote(t.Context(), "host:"+string(rune('1'+i)), "token", name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		switch name {
-		case "Box":
-			err = s.stateDB.SetRemoteHealth(t.Context(), id, "box", "ok", "", 1, 1)
-		case "Disabled":
-			err = s.stateDB.UpdateRemoteConfig(t.Context(), id, name, "host:3", false, nil)
-		}
-		if err != nil {
-			t.Fatal(err)
-		}
+	s.SetRemoteManager(remote.NewManager(s.registry, s.router(), s.stateDB, ""))
+	if _, err := s.stateDB.AddRemote(t.Context(), "host:1", "token", "Box"); err != nil {
+		t.Fatal(err)
 	}
-	got, err := s.prMachines(t.Context())
-	if err != nil || len(got) != 2 {
+	if got, err := s.prMachines(t.Context()); err != nil || len(got) != 1 || got[0].Name != "Box" || got[0].Platforms != nil {
 		t.Fatalf("machines=%+v err=%v", got, err)
 	}
-	byName := map[string]prworkflow.Machine{got[0].Name: got[0], got[1].Name: got[1]}
-	if box := byName["Box"]; box.ID != "box" || len(box.Platforms) != 1 || box.Platforms[0] != "r-box:fake" {
-		t.Fatalf("connected: %+v", got)
-	}
-	if off, ok := byName["host:2"]; !ok || len(off.Platforms) != 0 {
-		t.Fatalf("never connected: %+v", got)
+}
+
+func TestCapabilitiesReportLocalAccess(t *testing.T) {
+	s := testServer(t)
+	for peer, want := range map[string]bool{"127.0.0.1:1": true, "192.0.2.1:1": false} {
+		r := httptest.NewRequest(http.MethodGet, "/api/capabilities", nil)
+		r.RemoteAddr = peer
+		w := httptest.NewRecorder()
+		s.handleCapabilities(w, r)
+		var got struct{ LocalAccess *bool }
+		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || got.LocalAccess == nil || *got.LocalAccess != want {
+			t.Fatalf("%s: localAccess=%v want %v (%v)", peer, got.LocalAccess, want, err)
+		}
 	}
 }
 
@@ -171,6 +187,7 @@ func TestPRMachinesWithoutState(t *testing.T) {
 		t.Fatal(got, err)
 	}
 	s := testServer(t)
+	s.SetRemoteManager(remote.NewManager(s.registry, s.router(), s.stateDB, ""))
 	if err := s.stateDB.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -190,6 +207,13 @@ func TestPRSessionTitle(t *testing.T) {
 	s.registry.Register(p)
 	if got := s.prSessionTitle(t.Context(), "fake", "s1"); got != "Fix login" {
 		t.Fatalf("title=%q", got)
+	}
+	root := "ocm_00000000-0000-4000-8000-000000000001"
+	if _, err := s.stateDB.SQL().Exec(`INSERT INTO session_segment(root,seq,binding,platform,start_count,end_count) VALUES(?,0,?,'old',0,1),(?,1,'s1','fake',0,NULL)`, root, root, root); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.prSessionTitle(t.Context(), "fake", root); got != "Fix login" {
+		t.Fatalf("switched session title=%q", got)
 	}
 	if got := s.prSessionTitle(t.Context(), "fake", "gone"); got != "" {
 		t.Fatalf("missing session title=%q", got)

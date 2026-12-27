@@ -67,6 +67,7 @@ func (m *Module) refreshStatuses(ctx context.Context) {
 			continue
 		}
 		lookups++
+		checked := m.now()
 		pr, err := m.lookupStatus(ctx, l)
 		if err != nil {
 			if ctx.Err() != nil {
@@ -78,7 +79,7 @@ func (m *Module) refreshStatuses(ctx context.Context) {
 			continue
 		}
 		delete(m.statusRetry, g.key)
-		m.saveStatus(ctx, g.links, pr)
+		m.saveStatus(ctx, g.links, pr, checked)
 	}
 }
 
@@ -113,7 +114,7 @@ func (m *Module) dueStatuses(ctx context.Context, links []Link) []*statusGroup {
 		if entry, ok := m.cachedPRStatus(ctx, g.links[0]); ok {
 			g.checked = time.UnixMilli(entry.next.Int64).Add(-sidebarMetadataTTL)
 			if entry.pr.Status == "merged" || now.Sub(g.checked) < statusRefreshAge {
-				m.saveStatus(ctx, g.links, entry.pr)
+				m.saveStatus(ctx, g.links, entry.pr, g.checked)
 				continue
 			}
 		}
@@ -212,10 +213,10 @@ func (m *Module) pauseHostLocked(host string, err error) time.Time {
 }
 
 // saveStatus stores pr with each link as it is by now. A watch started or a
-// newer status saved during the lookup wins.
-func (m *Module) saveStatus(ctx context.Context, links []Link, pr forge.PR) {
+// newer status saved during the lookup wins. checked is when pr was observed.
+func (m *Module) saveStatus(ctx context.Context, links []Link, pr forge.PR, checked time.Time) {
 	for _, l := range links {
-		m.saveLinkStatus(ctx, l, pr)
+		m.saveLinkStatus(ctx, l, pr, checked)
 	}
 }
 
@@ -227,7 +228,7 @@ func samePR(a, b forge.PR) bool {
 	return errLeft == nil && errRight == nil && bytes.Equal(left, right)
 }
 
-func (m *Module) saveLinkStatus(ctx context.Context, l Link, pr forge.PR) {
+func (m *Module) saveLinkStatus(ctx context.Context, l Link, pr forge.PR, checked time.Time) {
 	if pr.Body == "" {
 		pr.Body = l.PR.Body // the status cache omits descriptions
 	}
@@ -249,7 +250,7 @@ func (m *Module) saveLinkStatus(ctx context.Context, l Link, pr forge.PR) {
 	}
 	stored.PR = pr
 	// A failed write is retried from the status cache on the next run.
-	logStatusSave(ctx, l, m.updateStatus(ctx, stored))
+	logStatusSave(ctx, l, m.updateStatus(ctx, stored, checked))
 }
 
 // logStatusSave stays quiet when the link was removed or a newer observation

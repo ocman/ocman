@@ -343,6 +343,36 @@ func TestStatusRefreshDropsASupersededObservation(t *testing.T) {
 	}
 }
 
+// A busy writer can make the lookup skip its cache write. The older cache row
+// must not veto the newer status.
+func TestStatusRefreshSavesDespiteASkippedCacheWrite(t *testing.T) {
+	t.Parallel()
+	x := newRefreshFixture(t)
+	x.store(t, "s1", 1)
+	if _, err := savePRStatus(t.Context(), x.m.d.DB.SQL(), x.only(t), refreshPR(1, "open"), x.now.Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	x.forge.prs[1] = refreshPR(1, "closed")
+	x.forge.onFetch = func(int) {
+		tx, err := x.m.d.DB.SQL().BeginTx(t.Context(), nil)
+		if err == nil {
+			_, err = tx.Exec(`DELETE FROM pr_conversation_route`)
+		}
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		time.AfterFunc(3*prStatusWriteTimeout, func() { _ = tx.Rollback() })
+	}
+	x.m.refreshStatuses(t.Context())
+	if entry, ok := x.m.cachedPRStatus(t.Context(), x.only(t)); !ok || entry.pr.Status != "open" {
+		t.Fatalf("the cache write was meant to time out: %+v", entry)
+	}
+	if got := x.saved(t, "s1").Status; got != "closed" {
+		t.Fatalf("status=%q", got)
+	}
+}
+
 func TestStatusRefreshSavesACachedMergeDuringBackoff(t *testing.T) {
 	t.Parallel()
 	x := newRefreshFixture(t)
@@ -380,18 +410,18 @@ func TestStatusRefreshLogsStorageFailures(t *testing.T) {
 	if _, err := x.m.d.DB.SQL().Exec(`CREATE TRIGGER fail_update BEFORE UPDATE ON session_pull_request BEGIN SELECT RAISE(ABORT, 'disk full'); END`); err != nil {
 		t.Fatal(err)
 	}
-	x.m.saveStatus(t.Context(), []Link{link}, merged)
+	x.m.saveStatus(t.Context(), []Link{link}, merged, x.now)
 	if n := warnings(); n != 1 {
 		t.Fatalf("failed write logged %d times", n)
 	}
 	cancelled, cancel := context.WithCancel(t.Context())
 	cancel()
-	x.m.saveStatus(cancelled, []Link{link}, merged)
+	x.m.saveStatus(cancelled, []Link{link}, merged, x.now)
 	x.m.refreshStatuses(cancelled)
 	if err := x.m.remove(t.Context(), link); err != nil {
 		t.Fatal(err)
 	}
-	x.m.saveStatus(t.Context(), []Link{link}, merged)
+	x.m.saveStatus(t.Context(), []Link{link}, merged, x.now)
 	if n := warnings(); n != 0 {
 		t.Fatalf("cancellation or unlinking logged %d times", n)
 	}
@@ -399,7 +429,7 @@ func TestStatusRefreshLogsStorageFailures(t *testing.T) {
 		t.Fatal(err)
 	}
 	x.m.refreshStatuses(t.Context())
-	x.m.saveStatus(t.Context(), []Link{link}, merged)
+	x.m.saveStatus(t.Context(), []Link{link}, merged, x.now)
 	if n := warnings(); n != 2 {
 		t.Fatalf("failed reads logged %d times", n)
 	}

@@ -1,4 +1,5 @@
 import { useState, useEffect, useId, useRef, useMemo, useCallback } from 'react';
+import { useLocalAccess } from '../lib/useCapabilities';
 import './CommandPalette.css';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useProjects, useSessions } from '../lib/queries';
@@ -21,7 +22,7 @@ import { PaletteSearchOptions } from './PaletteSearchOptions';
 
 type CommandItem = { kind: 'command'; id: string; label: string; description: string; run?: () => void };
 type ScopedItem = { kind: 'scoped'; id: string; label: string; description: string };
-type NavItem = { kind: 'nav'; id: string; label: string; path: string };
+type NavItem = { kind: 'nav'; id: string; label: string; path: string; localAccess?: boolean };
 type CommandNavItem = CommandItem | ScopedItem | NavItem;
 
 // Title matches outrank directory matches; a query spanning both
@@ -70,7 +71,7 @@ const CLOSED_PROJECT_BROWSER: ProjectBrowserState = {
 const NAV_ITEMS: NavItem[] = [
   { kind: 'nav', id: 'nav.sessions', label: 'Sessions', path: '/' },
   { kind: 'nav', id: 'nav.projects', label: 'Projects', path: '/projects' },
-  { kind: 'nav', id: 'nav.pull-requests', label: 'Pull requests', path: '/pull-requests' },
+  { kind: 'nav', id: 'nav.pull-requests', label: 'Pull requests', path: '/pull-requests', localAccess: true },
   { kind: 'nav', id: 'nav.analytics', label: 'Analytics', path: '/analytics/overview' },
   { kind: 'nav', id: 'nav.artifacts', label: 'Artifacts', path: '/artifacts' },
 ];
@@ -175,6 +176,8 @@ export function CommandPalette() {
   const [includePluginSessions, setIncludePluginSessions] = useState(false);
   // Fetched while the session search is open; the cached list stays
   // readable for route lookups after it closes.
+  const localAccess = useLocalAccess();
+  const navItems = useMemo(() => NAV_ITEMS.filter((item) => localAccess || !item.localAccess), [localAccess]);
   const sessions = useSessions({ limit: 100, excludePluginSessions: mode === 'search' && !includePluginSessions ? 1 : undefined }, { enabled: paletteOpen && mode === 'search' }).data ?? null;
   const { matches: contentMatches, status: contentSearchStatus } = usePaletteContentSearch(paletteOpen && mode === 'search', query, includePluginSessions);
   const [actionInvocation, setActionInvocation] = useState<{ label: string; request: PluginActionRequest } | null>(null);
@@ -458,17 +461,17 @@ export function CommandPalette() {
     }
 
     if (!query.trim()) {
-      return dedupeCommandNavItems([...SCOPED_COMMANDS, ...staticCommands, ...NAV_ITEMS]);
+      return dedupeCommandNavItems([...SCOPED_COMMANDS, ...staticCommands, ...navItems]);
     }
 
     if (isCommandQuery(query)) {
       const q = stripCommandPrefix(query).toLowerCase();
-      return dedupeCommandNavItems(fuzzyRank([...staticCommands, ...SCOPED_COMMANDS, ...NAV_ITEMS], (item) => fuzzyScore(q, item.label)));
+      return dedupeCommandNavItems(fuzzyRank([...staticCommands, ...SCOPED_COMMANDS, ...navItems], (item) => fuzzyScore(q, item.label)));
     }
 
     const q = query.toLowerCase();
     // Commands, scoped commands and nav items rank together; sessions follow.
-    const actions = fuzzyRank([...staticCommands, ...SCOPED_COMMANDS, ...NAV_ITEMS], (item) => fuzzyScore(q, item.label));
+    const actions = fuzzyRank([...staticCommands, ...SCOPED_COMMANDS, ...navItems], (item) => fuzzyScore(q, item.label));
     const sessionResults = sessions
       ? fuzzyRank(sessions, sessionScore(query)).slice(0, 10).map((session) => ({
           kind: 'session' as const,
@@ -494,7 +497,7 @@ export function CommandPalette() {
     }
 
     return uniqueResults;
-  }, [mode, query, sessions, contentMatches, staticCommands, projectBrowser, projectList]);
+  }, [mode, query, sessions, contentMatches, staticCommands, projectBrowser, projectList, navItems]);
 
   const awaitingProjectResolution = !!projectSessionInitialDirectory && preselectedFor !== `${projectSessionInitialDirectory}\0${projectSessionInitialRemoteId || 'local'}`;
   const sessionSelection = useSessionSearchSelection(paletteOpen && mode === 'search', query, candidates);

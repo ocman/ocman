@@ -1,7 +1,7 @@
 import { featureNav } from '../features';
 
 // activePrefix: sub-pages living outside the link's own path (singular routes, sibling tabs).
-export const NAV_ITEMS: { to: string; label: string; icon: string; activePrefix?: string }[] = [
+export const NAV_ITEMS: { to: string; label: string; icon: string; activePrefix?: string; localAccess?: boolean }[] = [
   { to: '/', label: 'Home', icon: 'bi-house', activePrefix: '/session/' },
   { to: '/sessions', label: 'Sessions', icon: 'bi-collection' },
   { to: '/projects', label: 'Projects', icon: 'bi-folder', activePrefix: '/project/' },

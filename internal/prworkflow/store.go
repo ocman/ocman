@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"time"
 
 	"github.com/ocman/ocman/internal/forge"
 	"github.com/ocman/ocman/internal/state"
@@ -101,10 +102,12 @@ func (m *Module) update(ctx context.Context, l Link) error {
 const updateLinkSQL = `UPDATE session_pull_request SET payload=json_set(?5, '$.platform', COALESCE(json_extract(payload, '$.platform'), json_extract(?5, '$.platform')))
 	WHERE session_id=?1 AND host=?2 AND repo=?3 AND number=?4`
 
-// updateStatus is update for a PR status read earlier. It writes nothing and
-// returns errLinkGone when the status cache holds another observation, because
-// that one won the race. A merge is final, so it is always written.
-func (m *Module) updateStatus(ctx context.Context, l Link) error {
+// updateStatus is update for a PR status observed at checked. It writes nothing
+// and returns errLinkGone when the status cache holds a different observation
+// that is not older, because that one won the race. An older one is no reason to
+// stop: a busy writer can make a lookup skip its cache write. A merge is final,
+// so it is always written.
+func (m *Module) updateStatus(ctx context.Context, l Link, checked time.Time) error {
 	if l.PR.Status == "merged" {
 		return m.update(ctx, l)
 	}
@@ -114,7 +117,8 @@ func (m *Module) updateStatus(ctx context.Context, l Link) error {
 	if err != nil {
 		return err
 	}
-	return m.save(ctx, l, updateLinkSQL+` AND NOT EXISTS (SELECT 1 FROM pr_status_cache WHERE url=?6 AND metadata<>?7)`, prStatusURL(l), string(metadata))
+	return m.save(ctx, l, updateLinkSQL+` AND NOT EXISTS (SELECT 1 FROM pr_status_cache WHERE url=?6 AND metadata<>?7
+		AND (next_check_at IS NULL OR next_check_at>=?8))`, prStatusURL(l), string(metadata), checked.Add(sidebarMetadataTTL).UnixMilli())
 }
 
 // saveMergedLinks changes all matching rows on this owner in one transaction.
