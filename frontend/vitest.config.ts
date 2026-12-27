@@ -23,6 +23,7 @@ import { workerExecArgv } from './test/workerExecArgv.ts';
 const compiledInTests = [
   /\/src\/components\/RelativeTime\.tsx$/,
   /\/src\/components\/Plugin(Configuration|Settings|SettingsCard)\.tsx$/,
+  /\/src\/components\/assistant\/Composer\.tsx$/,
   /\/src\/pages\/session-detail\/(SessionSidebar|useMessageBookmarks|useStableDraftSidebar|useSidebar(DraftGroups|Drawers|ProjectFilter))\.tsx?$/,
 ];
 

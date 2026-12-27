@@ -34,6 +34,26 @@ export type { ComposerHandle } from './composerTypes';
 
 const ComposerDialogs = lazyComponent(() => import('./ComposerDialogs').then(m => m.ComposerDialogs), 'Loading picker…', 'composer-picker');
 
+// The React Compiler skips a component containing try/finally, or try/catch
+// around conditional expressions, so these two live outside Composer.
+/** Runs `action` and returns what it threw, staying synchronous when it is. */
+function attempt(action: () => void | Promise<void>): Promise<{ error: unknown } | null> | { error: unknown } | null {
+  try {
+    return action()?.then(() => null, (error: unknown) => ({ error })) ?? null;
+  } catch (error) {
+    return { error };
+  }
+}
+
+async function whilePending(setPending: (pending: boolean) => void, action: () => void | Promise<void>) {
+  setPending(true);
+  try {
+    await action();
+  } finally {
+    setPending(false);
+  }
+}
+
 export function Composer({
   onSend, onRetryChange, queueUnavailable, onAside, onCommand, onShell, shellExec, queuedShellCommand,
   onCancelQueuedShell, queuedMessages, onRemoveQueuedMessage, onMoveQueuedMessage,
@@ -199,38 +219,42 @@ export function Composer({
     setSendNotice(null);
     setAsideError('');
     onRetryChange?.(null);
+    const clearSubmitted = () => {
+      // Re-pointed mid-send: the textarea now holds another session's draft.
+      if (mountedRef.current && draftKeyRef.current === key) clearAfterSubmit(text, draftVersion);
+      else {
+        // A failed attempt may have restored the draft before a retry landed.
+        if (key && getDraft(key) === text) clearDraft(key);
+        if (mountedRef.current) attachments.clear();
+      }
+    };
     let retries = 0;
     let failure: unknown;
     while (mountedRef.current) {
-      try {
+      const outcome = attempt(() => {
         const submitted = execute();
-        if (submitted) await submitted;
-        // Re-pointed mid-send: the textarea now holds another session's draft.
-        if (mountedRef.current && draftKeyRef.current === key) clearAfterSubmit(text, draftVersion);
-        else {
-          // A failed attempt may have restored the draft before a retry landed.
-          if (key && getDraft(key) === text) clearDraft(key);
-          if (mountedRef.current) attachments.clear();
-        }
+        if (submitted) return submitted.then(clearSubmitted);
+        clearSubmitted();
+      });
+      const failed = outcome instanceof Promise ? await outcome : outcome;
+      if (!failed) break;
+      const err = failed.error;
+      if (key && text) saveDraft(key, text, draftVersion, previousDraft);
+      if (mountedRef.current && key && draftKeyRef.current === key) syncDraftNow(key);
+      // Back on the initiating key with an empty box: show the failed prompt again.
+      if (mountedRef.current && draftKeyRef.current === key && !el.value.trim()) { el.value = text; syncInputRef.current(text); }
+      if (queue === undefined || !(err instanceof BackendUnavailableError) || retries >= 5) {
+        if (err instanceof SendRefusedError) {
+          if (mountedRef.current && draftKeyRef.current === key) setAsideError(err.message);
+        } else if (mountedRef.current && !newConversation && draftKeyRef.current === key && queue !== undefined)
+          setSendNotice(queue ? 'queueFailed' : isPromptBusy(err) ? 'busy' : null);
+        failure = err;
         break;
-      } catch (err) {
-        if (key && text) saveDraft(key, text, draftVersion, previousDraft);
-        if (mountedRef.current && key && draftKeyRef.current === key) syncDraftNow(key);
-        // Back on the initiating key with an empty box: show the failed prompt again.
-        if (mountedRef.current && draftKeyRef.current === key && !el.value.trim()) { el.value = text; syncInputRef.current(text); }
-        if (queue === undefined || !(err instanceof BackendUnavailableError) || retries >= 5) {
-          if (err instanceof SendRefusedError) {
-            if (mountedRef.current && draftKeyRef.current === key) setAsideError(err.message);
-          } else if (mountedRef.current && !newConversation && draftKeyRef.current === key && queue !== undefined)
-            setSendNotice(queue ? 'queueFailed' : isPromptBusy(err) ? 'busy' : null);
-          failure = err;
-          break;
-        }
-        retries += 1;
-        const delaySeconds = 2 ** (retries - 1);
-        onRetryChange?.(delaySeconds);
-        await new Promise(resolve => window.setTimeout(resolve, 1_000 * delaySeconds));
       }
+      retries += 1;
+      const delaySeconds = 2 ** (retries - 1);
+      onRetryChange?.(delaySeconds);
+      await new Promise(resolve => window.setTimeout(resolve, 1_000 * delaySeconds));
     }
     inFlightRef.current = null;
     if (mountedRef.current) {
@@ -459,14 +483,7 @@ export function Composer({
                 source={machineSource}
                 remoteId={remoteId}
                 disabled={disabled || selectorDisabled}
-                onSelect={async (machine) => {
-                  setSwitchingMachine(true);
-                  try {
-                    await onMachineChange(machine);
-                  } finally {
-                    setSwitchingMachine(false);
-                  }
-                }}
+                onSelect={(machine) => whilePending(setSwitchingMachine, () => onMachineChange(machine))}
               />
             ) : <HostBadge showIcon alwaysShow={!!remoteId && remoteId !== 'local'}
               remoteId={remoteId} remoteName={remoteName} stale={remoteStale} />}
