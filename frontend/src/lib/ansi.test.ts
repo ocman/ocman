@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { parseAnsi, hasStyle } from './ansi';
 
 describe('parseAnsi', () => {
@@ -89,6 +89,58 @@ describe('parseAnsi', () => {
   it('keeps background colors separate from foreground', () => {
     const segs = parseAnsi('\x1b[41;37mwarn\x1b[0m');
     expect(segs[0]).toMatchObject({ fg: 'white', bg: 'red' });
+  });
+
+  it('strips mixed CSI, OSC, charset and lone escapes in one input', () => {
+    const input = '\x1b]8;;https://example.com\x1b\\link\x1b]8;;\x07 \x1b[31mred\x1b(B\x1b[m plain\x1b!';
+    expect(parseAnsi(input)).toEqual([
+      { text: 'link ' },
+      { text: 'red', fg: 'red' },
+      { text: ' plain!' },
+    ]);
+  });
+
+  it('drops only the ESC of an unterminated OSC and still parses what follows', () => {
+    expect(parseAnsi('a\x1b]0;title\x1b[31mred')).toEqual([
+      { text: 'a]0;title' },
+      { text: 'red', fg: 'red' },
+    ]);
+  });
+
+  it('drops only the ESC of an unterminated CSI', () => {
+    expect(parseAnsi('a\x1b[31')).toEqual([{ text: 'a[31' }]);
+  });
+
+  it('keeps no match position between calls', () => {
+    const input = 'x\x1b[31mred\x1b(B\x1b]0;t\x07';
+    const first = parseAnsi(input);
+    parseAnsi('\x1b[1m');
+    expect(parseAnsi(input)).toEqual(first);
+  });
+
+  it.each([
+    ['OSC hyperlinks', '\x1b]8;;https://example.com\x07link\x1b]8;;\x07\n'],
+    ['charset resets', 'text\x1b(B\n'],
+    ['unterminated OSC', '\x1b]0;title\n'],
+    ['lone ESC', 'text\x1b\n'],
+  ])('matches only at each escape, never searching ahead: %s', (_name, line) => {
+    // Count the positions each match may start from rather than time it: an
+    // unanchored regex can try every remaining character at every escape.
+    const input = line.repeat(500);
+    const escapes = input.split('\x1b').length - 1;
+    const exec = RegExp.prototype.exec;
+    let positions = 0;
+    const spy = vi.spyOn(RegExp.prototype, 'exec').mockImplementation(function (this: RegExp, text: string) {
+      positions += this.sticky ? 1 : text.length;
+      return exec.call(this, text);
+    });
+    try {
+      parseAnsi(input);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(positions).toBeGreaterThan(0);
+    expect(positions).toBeLessThanOrEqual(escapes * 3);
   });
 });
 

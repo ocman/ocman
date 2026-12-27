@@ -161,15 +161,24 @@ const ESC = '\x1b';
 // Control characters in these regexes are intentional — we are
 // matching terminal escape sequences, which by definition start with
 // ESC (0x1b). Disable the lint rule that complains about them.
+//
+// The regexes are sticky so a mismatch fails at the escape instead of
+// searching the rest of the input, which made parsing quadratic. Always
+// match through matchAt: sticky regexes carry a lastIndex between calls.
 /* eslint-disable no-control-regex */
-const CSI_RE = /\x1b\[([\d;?]*)([\x40-\x7e])/;
-const OSC_RE = /\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/;
+const CSI_RE = /\x1b\[([\d;?]*)([\x40-\x7e])/y;
+const OSC_RE = /\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/y;
 
 // Single-character escapes we strip without further interpretation:
 // ESC ( / ESC ) / ESC * / ESC + (charset designators) and a few
 // two-byte introducers. Mostly defensive — rare in modern output.
-const SHORT_ESC_RE = /\x1b[()*+\-./][\x20-\x7e]/;
+const SHORT_ESC_RE = /\x1b[()*+\-./][\x20-\x7e]/y;
 /* eslint-enable no-control-regex */
+
+function matchAt(re: RegExp, input: string, index: number): RegExpExecArray | null {
+  re.lastIndex = index;
+  return re.exec(input);
+}
 
 export function parseAnsi(input: string): AnsiSegment[] {
   if (!input) return [];
@@ -188,9 +197,8 @@ export function parseAnsi(input: string): AnsiSegment[] {
     if (escIdx > i) {
       out.push(makeSegment(input.slice(i, escIdx), state));
     }
-    const rest = input.slice(escIdx);
-    const csi = CSI_RE.exec(rest);
-    if (csi && csi.index === 0) {
+    const csi = matchAt(CSI_RE, input, escIdx);
+    if (csi) {
       if (csi[2] === 'm') {
         const params = csi[1] === ''
           ? [0]
@@ -201,13 +209,13 @@ export function parseAnsi(input: string): AnsiSegment[] {
       i = escIdx + csi[0].length;
       continue;
     }
-    const osc = OSC_RE.exec(rest);
-    if (osc && osc.index === 0) {
+    const osc = matchAt(OSC_RE, input, escIdx);
+    if (osc) {
       i = escIdx + osc[0].length;
       continue;
     }
-    const short = SHORT_ESC_RE.exec(rest);
-    if (short && short.index === 0) {
+    const short = matchAt(SHORT_ESC_RE, input, escIdx);
+    if (short) {
       i = escIdx + short[0].length;
       continue;
     }
