@@ -288,3 +288,47 @@ describe('patchSession', () => {
     expect(reduceSessionView(makeView(), { type: 'patchSession', patch: { title: 'x' } }).session?.title).toBe('x');
   });
 });
+
+// convertMessages caches by message and part identity, so a read that brings
+// nothing new must not hand it new objects.
+describe('reconcile load — unchanged content', () => {
+  // A REST read always parses fresh objects; part data arrives as JSON text.
+  const read = (lastText = 'live') => {
+    const json = JSON.stringify({
+      messages: [makeMessage('m1', 1, { tokens: { input: 1, output: 2 } as Message['data']['tokens'] }), makeMessage('m2', 2)],
+      parts: [
+        { ...makeTextPart('p1', 'm1', ''), data: JSON.stringify({ type: 'text', text: 'done' }) },
+        { ...makeTextPart('p2', 'm2', ''), data: JSON.stringify({ type: 'text', text: lastText }) },
+      ],
+      session: makeSession(),
+    });
+    return makeView(JSON.parse(json) as Partial<SessionView>);
+  };
+  const reconcile = (state: SessionView, view: SessionView) => reduceSessionView(state, { type: 'load', view, mode: 'reconcile' });
+  const loaded = () => reconcile(makeView({ _deltaOwnedFields: new Map([['p2', new Set(['text'])]]) }), read());
+
+  it('returns the same state for an identical read', () => {
+    const before = reconcile(loaded(), read());
+    expect(reconcile(before, read())).toBe(before);
+  });
+
+  it('replaces only the part that changed', () => {
+    const before = reconcile(loaded(), read());
+    const after = reconcile(before, read('live and longer'));
+    expect(after).not.toBe(before);
+    expect(after.messages).toBe(before.messages);
+    expect(after.session).toBe(before.session);
+    expect(after.parts[0]).toBe(before.parts[0]);
+    expect(decode(after.parts[1]).text).toBe('live and longer');
+  });
+
+  it('replaces only the message that changed', () => {
+    const before = reconcile(loaded(), read());
+    const incoming = read();
+    incoming.messages[1] = { ...incoming.messages[1], data: { role: 'assistant', finish: 'stop' } };
+    const after = reconcile(before, incoming);
+    expect(after.messages[0]).toBe(before.messages[0]);
+    expect(after.messages[1].data.finish).toBe('stop');
+    expect(after.parts).toBe(before.parts);
+  });
+});

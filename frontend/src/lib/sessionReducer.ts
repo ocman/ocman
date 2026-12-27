@@ -9,6 +9,7 @@
 //
 // No-op actions return the same state reference so React skips re-renders.
 
+import { replaceEqualDeep } from '@tanstack/react-query';
 import type { Message, Part } from './api';
 import type { SessionAction, SessionView } from './sessionViewTypes';
 import { upsertMessage, upsertSnapshotPart } from './sessionViewParts';
@@ -36,6 +37,9 @@ export { seedDeltaOwnedFields } from './sessionViewParts';
  * keep their local accumulated value when the server's snapshot of
  * the same part hasn't caught up — same rule as for non-final live
  * part upserts.
+ *
+ * Entries that come back unchanged keep their identity, and an entirely
+ * unchanged read returns `state`: rendering caches by object identity.
  */
 function reconcileLoad(state: SessionView, incoming: SessionView, statusRevision?: number): SessionView {
   if (state.sessionId !== incoming.sessionId) {
@@ -52,10 +56,12 @@ function reconcileLoad(state: SessionView, incoming: SessionView, statusRevision
   // survive. Sort by timeCreated to keep order stable.
   const messageById = new Map<string, Message>();
   for (const m of state.messages) messageById.set(m.id, m);
-  for (const m of incoming.messages) messageById.set(m.id, m);
+  for (const m of incoming.messages) messageById.set(m.id, replaceEqualDeep(messageById.get(m.id), m));
   const mergedMessages = Array.from(messageById.values()).sort(
     (a, b) => a.timeCreated - b.timeCreated,
   );
+  const sameMessages = mergedMessages.length === state.messages.length
+    && mergedMessages.every((m, i) => m === state.messages[i]);
 
   // Parts: server's data wins per-id, but each part flows through
   // `upsertSnapshotPart` so the delta-ownership rule applies. This
@@ -92,20 +98,22 @@ function reconcileLoad(state: SessionView, incoming: SessionView, statusRevision
   const nextPendingQuestion = state.pendingQuestion !== null
     ? state.pendingQuestion
     : incoming.pendingQuestion;
-  return {
+  const next: SessionView = {
     ...state,
     sessionId: incoming.sessionId,
-    session: nextSession,
+    session: replaceEqualDeep(state.session, nextSession),
     _statusFresh: incoming.session && !liveStatusWins ? incoming._statusFresh : state._statusFresh,
-    sessionTree: incoming.sessionTree,
-    compactions: incoming.compactions,
-    messages: mergedMessages,
+    sessionTree: replaceEqualDeep(state.sessionTree, incoming.sessionTree),
+    compactions: replaceEqualDeep(state.compactions, incoming.compactions),
+    messages: sameMessages ? state.messages : mergedMessages,
     parts: mergedParts,
     pendingPermission: nextPendingPermission,
     pendingQuestion: nextPendingQuestion,
     _deltaOwnedFields: ownedFields,
     _refetchRequested: false,
   };
+  const unchanged = (Object.keys(next) as (keyof SessionView)[]).every((key) => next[key] === state[key]);
+  return unchanged ? state : next;
 }
 
 function clearPrompt(state: SessionView, action: Extract<SessionAction, { type: 'clearPrompt' }>): SessionView {

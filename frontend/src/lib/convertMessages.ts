@@ -459,6 +459,7 @@ export type ConvertMessagesFn = (
  */
 export function createConvertMessages(): ConvertMessagesFn {
   const convertedMessageCache = new WeakMap<Message, ConvertedCacheEntry>();
+  const convertedNoticeCache = new WeakMap<Message, Pick<ConvertedCacheEntry, 'parts' | 'result'>>();
   const state: ConvertState = {
     lastResult: null,
     lastPartsRef: null,
@@ -523,7 +524,14 @@ export function createConvertMessages(): ConvertMessagesFn {
     }
 
   const result = filtered.map((m, idx): ThreadMessageLike => {
-    if (m.data?.role === 'notice') return convertNoticeMessage(m, partsByMsg[m.id] || EMPTY_PARTS);
+    if (m.data?.role === 'notice') {
+      const noticeParts = partsByMsg[m.id] || EMPTY_PARTS;
+      const cached = convertedNoticeCache.get(m);
+      if (cached && partsEqual(cached.parts, noticeParts)) return cached.result;
+      const notice = convertNoticeMessage(m, noticeParts);
+      convertedNoticeCache.set(m, { parts: noticeParts, result: notice });
+      return notice;
+    }
 
     const role = m.data.role as 'user' | 'assistant';
 

@@ -76,6 +76,40 @@ describe('createConversationStream', () => {
     expect(calls.reconcile).toBe(1);
   });
 
+  it('pauses quiet-turn repairs while the page is hidden and reads once on return', async () => {
+    const page = Object.assign(new EventTarget(), { hidden: false });
+    vi.stubGlobal('document', page);
+    const setHidden = (hidden: boolean) => { page.hidden = hidden; page.dispatchEvent(new Event('visibilitychange')); };
+    const { stream, source, send, calls } = setup({ isBusy: () => true });
+    stream.attach(source);
+    send({ type: 'session.status', status: 'busy' });
+    await vi.advanceTimersByTimeAsync(PROGRESS_RECONCILE_MS);
+    expect(calls.reconcile).toBe(1);
+
+    setHidden(true);
+    await vi.advanceTimersByTimeAsync(PROGRESS_RECONCILE_MS * 10);
+    expect(calls.reconcile).toBe(1);
+
+    setHidden(false);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(calls.reconcile).toBe(2);
+    await vi.advanceTimersByTimeAsync(PROGRESS_RECONCILE_MS);
+    expect(calls.reconcile).toBe(3);
+
+    // Too short an absence to miss a read.
+    setHidden(true);
+    setHidden(false);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(calls.reconcile).toBe(3);
+
+    setHidden(true);
+    await vi.advanceTimersByTimeAsync(PROGRESS_RECONCILE_MS);
+    stream.dispose();
+    setHidden(false);
+    await vi.advanceTimersByTimeAsync(PROGRESS_RECONCILE_MS);
+    expect(calls.reconcile).toBe(3);
+  });
+
   it('ignores malformed, foreign and wrong-version frames', () => {
     const { stream, source, send, raw, batches } = setup();
     stream.attach(source);

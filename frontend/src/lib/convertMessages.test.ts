@@ -888,3 +888,29 @@ describe('convertMessages — model-change metadata', () => {
   });
 
 });
+
+describe('standalone notices', () => {
+  const messages = [
+    makeMessage('m1', { role: 'user' }),
+    { id: 'notice', sessionId: 's', timeCreated: 5, data: { role: 'notice' } } as Message,
+  ];
+  const text = makePart('m1', { type: 'text', text: 'Hi' }, 'p1');
+  const failure = (reason: string) => makePart('notice', { type: 'turn-failure', text: reason } as PartData, 'p2', 5);
+
+  it('returns the previous result while nothing changed', () => {
+    const convert = createConvertMessages();
+    const parts = [text, failure('Limit reached')];
+    const first = convert(messages, parts);
+    expect(first).toHaveLength(2);
+    expect(convert(messages, parts)).toBe(first);
+    expect(convert(messages, [...parts])).toBe(first);
+  });
+
+  it('converts a notice again when its parts change', () => {
+    const convert = createConvertMessages();
+    const first = convert(messages, [text, failure('Limit reached')]);
+    const second = convert(messages, [text, failure('Limit lifted')]);
+    expect(second[0]).toBe(first[0]);
+    expect(asContentArray(second[1].content)).toEqual([{ type: 'text', text: 'Limit lifted' }]);
+  });
+});

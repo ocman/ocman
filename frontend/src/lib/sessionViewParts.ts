@@ -1,6 +1,7 @@
 // Message and part merging for the SessionDetail reducer, including the
 // delta field-ownership rule described in sessionReducer.ts.
 
+import { replaceEqualDeep } from '@tanstack/react-query';
 import type { Message, Part } from './api';
 import { DELTA_FIELD_PATH } from './conversation/events';
 import { findIndexById, replaceAt } from './conversation/partIndex';
@@ -145,6 +146,8 @@ export function upsertMessage(prev: Message[], msg: Message): Message[] {
  * In both cases, taking the longer string is strictly safe because
  * streaming fields are append-only — the shorter string is always a
  * prefix of the longer one.
+ *
+ * An unchanged part keeps its identity, and `parts` is returned as is.
  */
 export function upsertSnapshotPart(
   parts: Part[],
@@ -156,13 +159,8 @@ export function upsertSnapshotPart(
     return [...parts, snapshot];
   }
   const owned = ownedFields.get(snapshot.id);
-  if (!owned || owned.size === 0) {
-    const next = [...parts];
-    next[idx] = snapshot;
-    return next;
-  }
-  const patched = keepLongerStreamedFields(decode(snapshot), decode(parts[idx]), owned);
-  const next = [...parts];
-  next[idx] = encode(snapshot, patched);
-  return next;
+  const merged = replaceEqualDeep(parts[idx], !owned || owned.size === 0
+    ? snapshot
+    : encode(snapshot, keepLongerStreamedFields(decode(snapshot), decode(parts[idx]), owned)));
+  return merged === parts[idx] ? parts : replaceAt(parts, idx, merged);
 }
