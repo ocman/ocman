@@ -354,3 +354,88 @@ func TestWorkflowAgentStructuredOutputEndsItsTurn(t *testing.T) {
 		})
 	}
 }
+
+// A finished agent whose end could not be written keeps its outcome and is
+// retried, without waiting for its host to exit or another turn to settle it.
+func TestWorkflowAgentEndIsRetried(t *testing.T) {
+	for _, tc := range []struct {
+		name, state string
+		want        db.SessionStatus
+		exit        bool
+	}{
+		{"done, host stays", "done", db.StatusDone, false},
+		{"error, host stays", "error", db.StatusError, false},
+		{"done, host exits first", "done", db.StatusDone, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fastRetries(t)
+			dir := t.TempDir()
+			finish, exit := filepath.Join(dir, "finish"), filepath.Join(dir, "exit")
+			out := func(message string) string { return `{"direction":"stdout","message":` + message + "}\n" }
+			system := func(event string) string { return out(`{"type":"system",` + event[1:]) }
+			wait := func(gate string) string { return fmt.Sprintf(`{"direction":"wait","message":%q}`+"\n", gate) }
+			progress := func(state string) string {
+				return system(string(workflowProgress("task_progress", "", workflowAgentRow("a", "find:a", state))))
+			}
+			// The follow-up turn clears the parent's list of children.
+			rows := `{"direction":"stdin","message":{"type":"user"}}` + "\n" + out(workflowCall) + system(workflowStart) + progress("start") +
+				out(`{"type":"result","subtype":"success"}`) + oneTurn + wait(finish) + progress(tc.state) +
+				system(`{"subtype":"task_updated","task_id":"flow","patch":{"status":"killed"}}`) + wait(exit)
+			h := startLive(t, writeFixture(t, rows), nil)
+			id := h.create(t)
+			h.send(t, id, "first")
+			waitFor(t, "foreground idle", func() bool { _, _, n := h.events.get(id); return n == 1 })
+			h.send(t, id, "next")
+			waitFor(t, "followup idle", func() bool { _, _, n := h.events.get(id); return n == 2 })
+			h.live.mu.Lock()
+			p := h.live.procs[id]
+			h.live.mu.Unlock()
+
+			const child = "agent-a"
+			restore := h.spoolDown(t, child)
+			if err := os.WriteFile(finish, nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			waitFor(t, "workflow end handled", func() bool {
+				h.live.mu.Lock()
+				defer h.live.mu.Unlock()
+				_, pending := h.live.unsettled[child]
+				return pending && len(p.tasks) == 0
+			})
+			if tc.exit {
+				if err := p.cmd.Process.Kill(); err != nil {
+					t.Fatal(err)
+				}
+				waitFor(t, "host reaped", func() bool { return h.procs() == 0 })
+			}
+			if !h.supervisorActive(child) {
+				t.Fatal("agent released before its end could be saved")
+			}
+			restore()
+			waitFor(t, "agent released after recovery", func() bool { return !h.supervisorActive(child) })
+			h.live.mu.Lock()
+			got, parent, alive := h.live.status[child].Status, h.live.status[id].Status, h.live.procs[id] == p
+			h.live.mu.Unlock()
+			if got != tc.want || parent != db.StatusDone || alive == tc.exit {
+				t.Fatalf("agent=%s want=%s parent=%s host alive=%v", got, tc.want, parent, alive)
+			}
+			waitFor(t, "supervisor can drain", func() bool { return drainIdle(t, h) })
+		})
+	}
+}
+
+// Another path settling the parent must leave a pending child to its retry.
+func TestParentSettlementKeepsPendingChildOutcome(t *testing.T) {
+	l, p := runningWorkflow(t)
+	l.unsettled["agent-a"] = settlement{db.StatusDone, l.accepted["agent-a"]}
+	p.busy = false
+	clear(p.tasks)
+	l.settle(p.id, db.StatusError, l.accepted[p.id])
+	if a, b := l.status["agent-a"].Status, l.status["agent-b"].Status; a != db.StatusBusy || b != db.StatusError {
+		t.Fatalf("pending=%q (want untouched), other=%q (want error)", a, b)
+	}
+	l.finishSubagent("agent-a", db.StatusInterrupted)
+	if got := l.status["agent-a"].Status; got != db.StatusDone {
+		t.Fatalf("pending outcome became %q", got)
+	}
+}

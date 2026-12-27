@@ -72,6 +72,9 @@ func (l *live) read(p *proc, stdout io.Reader) {
 		if status == db.StatusBusy {
 			status = db.StatusInterrupted
 		}
+		if pending, ok := l.unsettled[id]; ok {
+			status = pending.status // it finished; only the write is outstanding
+		}
 		children[id] = settlement{status, l.accepted[id]}
 	}
 	l.slots.Broadcast()

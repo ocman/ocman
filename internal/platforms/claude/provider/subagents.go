@@ -131,24 +131,19 @@ func (l *live) openSubagent(p *proc, child, parent, title, workflow string) bool
 	return true
 }
 
+// finishSubagent ends a running child. An end that cannot be written yet is
+// retried until it is, so the child cannot block draining for good. Its first
+// outcome wins over whatever ends the workflow, parent or host meanwhile.
 func (l *live) finishSubagent(child string, status db.SessionStatus) {
 	l.mu.Lock()
 	_, known := l.subagents[child]
 	active := l.status[child].Status == db.StatusBusy
+	if pending, ok := l.unsettled[child]; ok {
+		status = pending.status
+	}
+	gen := l.accepted[child]
 	l.mu.Unlock()
-	if !known || !active {
-		return
-	}
-	var events []providerprotocol.Event
-	if status != db.StatusDone {
-		props, _ := json.Marshal(map[string]any{"sessionID": child, "status": map[string]string{"type": string(status)}})
-		events = append(events, providerprotocol.Event{Type: "session.status", Properties: props})
-	}
-	props, _ := json.Marshal(map[string]any{"sessionID": child})
-	events = append(events, providerprotocol.Event{Type: "session.idle", Properties: props})
-	// Never publish idle after a failed terminal-status write. Parent recovery
-	// retries children whose spool still has an open turn.
-	if _, err := l.sup.PublishIf(func() bool { return true }, func(e providerprotocol.Event) { l.apply(child, "", e) }, events...); err != nil {
-		l.publishFailed(child, err)
+	if known && active {
+		l.settleWithRetry(child, status, gen, true)
 	}
 }

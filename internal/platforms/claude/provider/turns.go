@@ -151,7 +151,7 @@ func (l *live) settleWithRetry(id string, status db.SessionStatus, gen uint64, p
 	if err != nil {
 		testHook("failed", id)
 		if preserveOutcome {
-			log.WithError(err).WithField("sessionID", id).Warn("claude: retrying child settlement after host exit")
+			log.WithError(err).WithField("sessionID", id).Warn("claude: a child session's end could not be spooled; retrying")
 		} else {
 			l.turnFailed(id, err, gen)
 		}
@@ -219,10 +219,11 @@ func (l *live) trySettle(id string, status db.SessionStatus, gen uint64, first b
 		}
 		l.mu.Lock()
 		childStatus := l.status[child].Status
+		_, pending := l.unsettled[child] // its own retry ends it, with its outcome
 		p := l.procs[id]
 		running := p != nil && (p.tasks[strings.TrimPrefix(child, "agent-")] || p.tasks[l.subagents[child].workflow])
 		l.mu.Unlock()
-		if running {
+		if running || pending {
 			continue
 		}
 		if childStatus == db.StatusBusy {
