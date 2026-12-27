@@ -37,14 +37,6 @@ func sessionScopeWhere(dir, machine string) (string, []any) {
 	return clause + `s.instance_id IN (SELECT id FROM instance WHERE owner_id=?)`, append(args, machine)
 }
 
-// GetMaxMessageTime returns the creation time of the newest stored message.
-func (d *DB) GetMaxMessageTime(ctx context.Context) (int64, error) {
-	var maxTime int64
-	err := d.reads().QueryRowContext(ctx, `SELECT COALESCE(MAX(m.time_created), 0)
-		FROM history_fact m JOIN session s ON s.instance_id=m.instance_id AND s.id=m.session_id WHERE m.instance_id NOT IN `+helperInstances).Scan(&maxTime)
-	return maxTime, err
-}
-
 // GetNewHelperUsage returns side question usage stored after cursor. Helpers
 // overlap, so one that started earlier can be stored later: the cursor follows
 // the order rows were stored in, not their times. A row is never updated.

@@ -577,8 +577,8 @@ When telemetry export is enabled, LLM token, cost, and request metrics are colle
 every 30 seconds even when no ocman page is visible. The scanner stays off when
 telemetry export is disabled. Collection counts each assistant message once, when it completes after ocman starts;
 existing message history is not imported into these counters. A reply that ends without
-a finish reason is counted ten minutes later. A message that was already unfinished
-for more than 24 hours when ocman started is not counted.
+a finish reason is counted ten minutes later. A message that is more than 24 hours old
+and still unfinished when ocman first sees it is not counted.
 
 Permission judge evaluations emit these metrics after the safe-command cache gates:
 

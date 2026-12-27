@@ -43,7 +43,7 @@ func TestStoredLLMMetricsRetriesInitialImportAndKeepsCursorOnFailure(t *testing.
 	}
 	want, err := reader.GetLLMMessageCursor(t.Context(), time.Now())
 	release()
-	if err != nil || want.Seen["one"] == 0 || want.Since == 0 {
+	if err != nil || want.Row == 0 || want.Since == 0 {
 		t.Fatalf("cursor: %+v %v", want, err)
 	}
 	_ = f.legacy.Close()
@@ -51,22 +51,22 @@ func TestStoredLLMMetricsRetriesInitialImportAndKeepsCursorOnFailure(t *testing.
 	h.Instances = func() ([]string, bool) { return nil, false }
 	cursor, seeded := db.LLMMessageCursor{}, false
 	f.runStoredLLMMetricsTick(t.Context(), nil, &cursor, &seeded)
-	if seeded || cursor.Seen != nil {
+	if seeded || cursor.Row != 0 {
 		t.Fatal("unavailable initial import advanced cursor")
 	}
 	h.Instances = instances
 	f.runStoredLLMMetricsTick(t.Context(), nil, &cursor, &seeded)
-	if !seeded || cursor.Seen["one"] != want.Seen["one"] {
+	if !seeded || cursor.Row != want.Row {
 		t.Fatalf("recovered import did not seed cursor: %v %+v want %+v", seeded, cursor, want)
 	}
 	cursor = db.LLMMessageCursor{}
 	f.runStoredLLMMetricsTick(t.Context(), nil, &cursor, &seeded)
-	if cursor.Seen["one"] != want.Seen["one"] {
+	if cursor.Row != want.Row {
 		t.Fatalf("statev2 scan failed: %+v want %+v", cursor, want)
 	}
 	h.Instances = func() ([]string, bool) { return nil, false }
 	f.runStoredLLMMetricsTick(t.Context(), nil, &cursor, &seeded)
-	if cursor.Seen["one"] != want.Seen["one"] {
+	if cursor.Row != want.Row {
 		t.Fatal("unavailable import consumed telemetry cursor")
 	}
 	f.deps.HistoryAnalytics = nil

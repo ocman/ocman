@@ -246,3 +246,43 @@ func TestLLMMetricsSkipHistoryOfSourcesThatRegisterLate(t *testing.T) {
 	f.tick()
 	f.want("registered", 2, 607)
 }
+
+// A source can take long to register. What finishes meanwhile still counts,
+// however old the reply is by then.
+func TestLLMMetricsCountRepliesFinishedBeforeTheirSourceRegisters(t *testing.T) {
+	f := newLLMTelemetryFixture(t)
+	if err := f.store.RegisterInstance(t.Context(), statev2.Instance{ID: "two", OwnerID: "owner", SourceKey: "two", Platform: "test"}); err != nil {
+		t.Fatal(err)
+	}
+	f.source = "two"
+	f.put("slow", f.newest-100, 0, 0)
+	f.tick() // seeds without the second source
+
+	f.now = f.now.Add(25 * time.Hour)
+	f.put("slow", f.newest-100, f.now.UnixMilli(), 80)
+	f.expose("two")
+	f.tick()
+	f.tick()
+	f.want("registered", 1, 80)
+}
+
+// The first scan that sees a late source must not make its history count.
+func TestLLMMetricsKeepTheCutoffForSourcesThatRegisterLate(t *testing.T) {
+	f := newLLMTelemetryFixture(t)
+	if err := f.store.RegisterInstance(t.Context(), statev2.Instance{ID: "two", OwnerID: "owner", SourceKey: "two", Platform: "test"}); err != nil {
+		t.Fatal(err)
+	}
+	f.source = "two"
+	f.put("over", f.newest+100, 0, 0)
+	f.put("running", f.newest+200, 0, 0)
+	f.put("newest", f.newest+500, f.newest+600, 1)
+	f.now = f.now.Add(time.Hour)
+	f.tick() // seeds without the second source
+	f.expose("two")
+	f.tick()
+
+	f.put("over", f.newest+100, f.newest+400, 40)
+	f.put("running", f.newest+200, f.now.UnixMilli()+1, 7)
+	f.tick()
+	f.want("final snapshots", 1, 7)
+}
