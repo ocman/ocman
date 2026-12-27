@@ -58,4 +58,28 @@ describe('conversation prompts', () => {
     expect(respondQuestion).toHaveBeenCalledTimes(2);
     expect(respondQuestion).toHaveBeenLastCalledWith('sess_1', 'question-1', [['Small'], ['Keep my answer']]);
   });
+
+  it('starts a replacement question at its first step while the previous reply is in flight', async () => {
+    const user = userEvent.setup();
+    let finishReply!: () => void;    const reply = new Promise<void>((resolve) => { finishReply = resolve; });
+    const respondQuestion = vi.fn().mockReturnValueOnce(reply).mockResolvedValue(undefined);
+    const page = renderSessionPage({ sessionId: 'sess_1', realAssistantThread: true, storeOverrides: { respondQuestion } });
+    await waitFor(() => expect(page.sse()).toBeDefined());
+    const first = prompt('question', 'question-1');
+    if (first.type !== 'prompt.asked' || !first.prompt.question) throw new Error('missing question fixture');
+    first.prompt.question.questions.push({
+      header: 'Details', question: 'What else?', options: [{ label: 'Nothing', description: 'No details' }],
+    });
+    act(() => page.sse()!.emitOce(first));
+    await user.click(await screen.findByRole('radio', { name: /Small/ }));
+    await user.click(await screen.findByRole('radio', { name: /Nothing/ }));
+    expect(respondQuestion).toHaveBeenCalledOnce();
+
+    act(() => page.sse()!.emitOce(prompt('question', 'question-2')));
+    expect(await screen.findByRole('radio', { name: /Small/ })).toBeVisible();
+    await act(async () => { finishReply(); });
+    await user.click(screen.getByRole('radio', { name: /Small/ }));
+    expect(respondQuestion).toHaveBeenCalledTimes(2);
+    expect(respondQuestion).toHaveBeenLastCalledWith('sess_1', 'question-2', [['Small']]);
+  });
 });

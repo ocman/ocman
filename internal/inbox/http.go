@@ -187,7 +187,7 @@ func (m *Module) handleInboxList(w http.ResponseWriter, r *http.Request) {
 
 func (m *Module) itemView(source string, item state.InboxItem, pinned map[state.InboxKey]int64) ItemView {
 	if item.Category == state.InboxFactory && strings.HasPrefix(item.ID, "factory-action-") {
-		if body, _, found := strings.Cut(item.Body, "\n\n[Open Factory actions](/factory/epics/"); found {
+		if body, found := stripFactoryActionFooter(item.Body); found {
 			item.Body = body + "\n\nHistorical Factory action. The external plugin cannot resolve this action."
 			if source != "local" {
 				item.Body = body + "\n\nIf the owning machine still runs the built-in Factory, open Factory there to resolve this action. Otherwise, this message is historical."
@@ -204,6 +204,20 @@ func (m *Module) itemView(source string, item state.InboxItem, pinned map[state.
 	}
 	pinnedAt := pinned[state.InboxKey{RemoteID: source, ItemID: item.ID}]
 	return ItemView{item.ID, item.Title, item.Body, item.CreatedAt, item.ReadAt, item.ArchivedAt, source, item.Category, item.Permission, item.Session, pinnedAt > 0, pinnedAt}
+}
+
+// A generated action link is the final paragraph and contains only an Epic ID.
+func stripFactoryActionFooter(body string) (string, bool) {
+	const prefix = "\n\n[Open Factory actions](/factory/epics/"
+	start := strings.LastIndex(body, prefix)
+	if start < 0 {
+		return body, false
+	}
+	id, closed := strings.CutSuffix(body[start+len(prefix):], ")")
+	if !closed || id == "" || strings.ContainsAny(id, " /()\r\n\t") {
+		return body, false
+	}
+	return body[:start], true
 }
 
 func acquireInboxSlot(ctx context.Context, sem chan struct{}) bool {

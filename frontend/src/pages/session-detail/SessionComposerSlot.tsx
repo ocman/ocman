@@ -36,7 +36,7 @@ export function SessionPromptSlot({ permission, question, questionHidden = false
       {permission ? <PermissionPrompt {...permission} /> : null}
       {question ? (
         <div hidden={hideQuestion}>
-          <QuestionPrompt {...question} hidden={hideQuestion} />
+          <QuestionPrompt key={question.question.requestId} {...question} hidden={hideQuestion} />
         </div>
       ) : null}
     </>

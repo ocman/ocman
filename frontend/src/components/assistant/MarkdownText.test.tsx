@@ -34,6 +34,13 @@ vi.mock('../../lib/api.requests', async (orig) => ({ ...(await orig<typeof impor
 import { MarkdownContent, MarkdownText } from './MarkdownText';
 
 describe('MarkdownText', () => {
+  it('keeps historical Factory link labels readable without linking to the retired page', () => {
+    render(<MemoryRouter><MarkdownContent text="[Old Epic](/factory/epics/old) and [Plugin](/plugins/factory)" /></MemoryRouter>);
+    expect(screen.getByText(/Old Epic/)).toBeVisible();
+    expect(screen.queryByRole('link', { name: 'Old Epic' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Plugin' })).toHaveAttribute('href', '/plugins/factory');
+  });
+
   it('keeps tables in a keyboard-accessible horizontal scroll container', () => {
     render(<MarkdownContent text={'| Path | Details |\n| --- | --- |\n| `internal/very-long-path/file.go` | Content |'} />);
     const region = screen.getByRole('region', { name: 'Scrollable table' });

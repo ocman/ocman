@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { plugins, type PluginAgentTools, type PluginToolConfirmation } from '../lib/plugins';
 import { Button, ButtonGroup } from './Control';
 import { usePluginAgentTools } from '../lib/pluginAgentTools';
+import styles from './PluginToolConfirmation.module.css';
 
 const STATUS: Record<PluginToolConfirmation['status'], string> = {
   pending: 'Waiting for your decision',
@@ -45,7 +46,7 @@ export function PluginToolConfirmationItem({ owner, pluginId, confirmation: c }:
 export function PluginToolConfirmationCard({ owner, pluginId, confirmationId }: { owner: string; pluginId: string; confirmationId: string }) {
   const report = usePluginAgentTools(owner, pluginId);
   const confirmation = report.data?.confirmations.find((c) => c.id === confirmationId);
-  return <div className="oc-epic-card" aria-label="Plugin tool confirmation">
+  return <div className={styles.card} aria-label="Plugin tool confirmation">
     {report.isError && <span role="alert">Could not load this request. Review it in Settings → Plugins.</span>}
     {report.data && !confirmation && <span role="status">This request is no longer available. It expired or ocman restarted.</span>}
     {confirmation && <PluginToolConfirmationItem owner={owner} pluginId={pluginId} confirmation={confirmation} />}

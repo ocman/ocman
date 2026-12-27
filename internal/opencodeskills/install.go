@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 
 	"github.com/ocman/ocman/internal/mcpskills"
+	log "github.com/sirupsen/logrus"
 )
 
 // ErrUserOwned reports a path the user controls that a skill cannot replace.
@@ -17,6 +18,10 @@ var ErrUserOwned = errors.New("user-owned OpenCode path")
 // InstallAt extracts skills into the specified data home and links them into
 // the connection's config directory without replacing user-owned skill paths.
 func InstallAt(dataHome, configDir string, skills map[string][]byte) error {
+	return installAt(dataHome, configDir, skills, (*os.Root).Remove)
+}
+
+func installAt(dataHome, configDir string, skills map[string][]byte, unlink func(*os.Root, string) error) error {
 	if !filepath.IsAbs(dataHome) || !filepath.IsAbs(configDir) {
 		return fmt.Errorf("OpenCode data and config directories must be absolute")
 	}
@@ -42,8 +47,8 @@ func InstallAt(dataHome, configDir string, skills map[string][]byte) error {
 	}
 	defer data.Close()
 	if _, active := skills[mcpskills.RetiredFactorySkill]; !active {
-		if err := unlinkRetiredFactorySkill(config, data, dataHome); err != nil {
-			return err
+		if err := unlinkRetiredFactorySkill(config, data, dataHome, unlink); err != nil {
+			log.WithError(err).WithField("config_dir", configDir).Warn("OpenCode skills: could not unlink retired Factory skill")
 		}
 	}
 	var conflicts error
@@ -81,7 +86,7 @@ func InstallAt(dataHome, configDir string, skills map[string][]byte) error {
 
 // Keep the verified data copy so every config sharing this data home can
 // independently retire its own link during provisioning.
-func unlinkRetiredFactorySkill(config, data *os.Root, dataHome string) error {
+func unlinkRetiredFactorySkill(config, data *os.Root, dataHome string, unlink func(*os.Root, string) error) error {
 	link := filepath.Join("skills", mcpskills.RetiredFactorySkill)
 	skillsDir := filepath.Join("ocman", "opencode", "skills")
 	destination, err := config.Readlink(link)
@@ -93,7 +98,7 @@ func unlinkRetiredFactorySkill(config, data *os.Root, dataHome string) error {
 		return err
 	}
 	defer skill.Close()
-	if err := config.Remove(link); !errors.Is(err, os.ErrNotExist) {
+	if err := unlink(config, link); !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
 	return nil

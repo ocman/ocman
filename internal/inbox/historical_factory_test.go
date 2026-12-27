@@ -27,3 +27,14 @@ func TestHistoricalFactoryActionView(t *testing.T) {
 		t.Fatalf("non-action message changed: %q", got.Body)
 	}
 }
+
+func TestFactoryActionFooterKeepsEarlierLinkAndFollowingProse(t *testing.T) {
+	const earlier = "Read the original notice.\n\n[Open Factory actions](/factory/epics/earlier)\n\nKeep these details."
+	if got, stripped := stripFactoryActionFooter(earlier); stripped || got != earlier {
+		t.Fatalf("historical content changed: %q, stripped %v", got, stripped)
+	}
+	withFooter := earlier + "\n\n[Open Factory actions](/factory/epics/final)"
+	if got, stripped := stripFactoryActionFooter(withFooter); !stripped || got != earlier {
+		t.Fatalf("stripped content = %q, stripped %v", got, stripped)
+	}
+}

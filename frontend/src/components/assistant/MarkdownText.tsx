@@ -187,7 +187,7 @@ function MarkdownLink(props: any) {
   const canonicalSession = isOcmanSessionId(id);
   if (canonicalSession && sessionLinks && routed && referenceId === id) return <SessionReference id={id}>{children}</SessionReference>;
   if (path && routed && !canonicalSession) return <ExploreFileLink {...rest} path={path}>{children}</ExploreFileLink>;
-  if (/^ocman:/i.test(originalHref ?? '')) return <>{children}</>;
+  if (/^ocman:/i.test(originalHref ?? '') || /^\/factory(?:[/?#]|$)/.test(href ?? '')) return <>{children}</>;
   const internal = href?.startsWith('/') && !href.startsWith('//') && !/^\/api(?:\/|$)/.test(href);
   // In-app paths must not reload the page; anchors and externals stay plain.
   if (internal && routed) return <Link {...rest} to={href}>{children}</Link>;

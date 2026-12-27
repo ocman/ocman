@@ -103,3 +103,28 @@ func TestInstallRetiresOnlyUneditedFactoryLinks(t *testing.T) {
 		})
 	}
 }
+
+func TestInstallContinuesWhenRetiredLinkCannotBeRemoved(t *testing.T) {
+	old, err := os.ReadFile("../mcpskills/testdata/retired-factory-skill.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, config := t.TempDir(), t.TempDir()
+	if err := InstallAt(data, config, map[string][]byte{"ocman-factory": old, "ocman-inbox": []byte("Old Inbox")}); err != nil {
+		t.Fatal(err)
+	}
+	attempts := 0
+	if err := installAt(data, config, map[string][]byte{"ocman-inbox": []byte("Inbox")}, func(_ *os.Root, path string) error {
+		attempts++
+		return &os.PathError{Op: "remove", Path: path, Err: os.ErrPermission}
+	}); err != nil {
+		t.Fatalf("retirement blocked provisioning: %v", err)
+	}
+	if attempts != 1 {
+		t.Fatalf("unlink attempts = %d, want 1", attempts)
+	}
+	body, err := os.ReadFile(filepath.Join(config, "skills", "ocman-inbox", "SKILL.md"))
+	if err != nil || string(body) != "Inbox" {
+		t.Fatalf("current skill = %q, %v", body, err)
+	}
+}

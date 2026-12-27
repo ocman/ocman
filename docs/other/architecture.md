@@ -1522,6 +1522,9 @@ flowchart TD
   A conflicting path or redirected `skills/` directory prevents provisioning
   and is reported in Settings. An adopted shared service is left untouched;
   Settings explains where to add the skills manually.
+  Provisioning unlinks verified copies of the retired Factory skill. An unlink
+  failure is logged and active skills still provision. The managed Claude
+  marketplace removes verified copies when refreshing its bundle.
   An already provisioned managed connection does not rewrite its skills when
   restarting its OpenCode server.
 - **internal/state.** Ocman's writable SQLite store: migrations, settings,
