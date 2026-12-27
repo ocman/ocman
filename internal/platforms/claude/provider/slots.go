@@ -9,6 +9,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	log "github.com/sirupsen/logrus"
 )
 
 // The child cap is machine-wide (spike §1, AD-3), while each project has its
@@ -161,6 +163,30 @@ func othersWaiting(dir string) bool {
 	return false
 }
 
+// evictLocked stops one idle child to free its slot. A child holding schedules
+// goes last: stopping it ends them, but never yielding would block every other
+// session once the pool is full of them.
+func (l *live) evictLocked() bool {
+	var scheduled *proc
+	for _, p := range l.procs {
+		switch {
+		case p.busy || len(p.tasks) > 0:
+		case len(p.schedules) > 0:
+			scheduled = p
+		default:
+			l.stopLocked(p)
+			return true
+		}
+	}
+	if scheduled == nil {
+		return false
+	}
+	log.WithFields(log.Fields{"sessionID": scheduled.id, "schedules": len(scheduled.schedules)}).
+		Warn("claude: ending a session's schedules to free a process slot")
+	l.stopLocked(scheduled)
+	return true
+}
+
 // yieldSlots evicts one idle child whenever another supervisor waits for a slot.
 func (l *live) yieldSlots(ctx context.Context) {
 	if l.opts.SlotDir == "" {
@@ -185,12 +211,7 @@ func (l *live) yieldSlots(ctx context.Context) {
 			continue
 		}
 		l.mu.Lock()
-		for _, p := range l.procs {
-			if !p.busy && len(p.tasks) == 0 {
-				l.stopLocked(p)
-				break
-			}
-		}
+		l.evictLocked()
 		l.mu.Unlock()
 	}
 }

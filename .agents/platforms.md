@@ -116,7 +116,9 @@ decided by `provider.Rules`, auto-approval and the user. Without OpenCode use
 `autoapprove.ClaudeJudge`. Terminal sessions use transcript status.
 Session schedules (CronCreate, ScheduleWakeup, `/loop`) live in the child and
 are read from the SDK Stop hook's `session_crons`; the CLI cannot cancel one,
-so `StopNativeWork` ends that session's child only.
+so `StopNativeWork` ends that session's child only. A child with
+reported schedules is never idle-stopped, and gives up its slot only when no
+other idle child can.
 
 The hook plugin checks `OCMAN_MANAGED=1`, so standalone Claude skips it.
 `ocman hook <event>` posts to MCP `/hook`, with the bearer token read from

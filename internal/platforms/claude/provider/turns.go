@@ -113,18 +113,19 @@ func (l *live) resultFor(p *proc, raw []byte, expected *uint64) {
 	}
 }
 
-// Background work keeps its hosting process alive, not its foreground turn.
+// Background work and schedules keep their hosting process alive, not its
+// foreground turn.
 func (l *live) armProcessIdleLocked(p *proc) {
 	if p.idle != nil {
 		p.idle.Stop()
 	}
-	if p.busy || len(p.tasks) > 0 {
+	if p.busy || len(p.tasks) > 0 || len(p.schedules) > 0 {
 		return
 	}
 	p.idle = time.AfterFunc(l.opts.IdleTimeout, func() {
 		l.mu.Lock()
 		defer l.mu.Unlock()
-		if l.procs[p.id] == p && !p.busy && len(p.tasks) == 0 {
+		if l.procs[p.id] == p && !p.busy && len(p.tasks) == 0 && len(p.schedules) == 0 {
 			l.stopLocked(p)
 		}
 	})

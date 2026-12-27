@@ -203,14 +203,7 @@ func (l *live) acquire(ctx context.Context, id, model, effort, input string, w *
 			p.release = release
 			return p, nil
 		}
-		evicted := false
-		for _, p := range l.procs {
-			if !p.busy && len(p.tasks) == 0 && !l.exitingLocked() {
-				l.stopLocked(p)
-				evicted = true
-				break
-			}
-		}
+		evicted := !l.exitingLocked() && l.evictLocked()
 		if !evicted || l.exitingLocked() {
 			if err := l.waitSlotLocked(ctx, &waiter); err != nil { // the evicted child frees its slot when reaped
 				return nil, err
