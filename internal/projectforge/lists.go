@@ -70,7 +70,7 @@ func (m *Module) handleIssues(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	issues, rl, err := f.ListIssues(forgeContext(r), rem.Repo, opts)
+	issues, received, rl, err := f.ListIssues(forgeContext(r), rem.Repo, opts)
 	if err != nil {
 		writeForgeError(w, r, rem, err)
 		return
@@ -78,7 +78,7 @@ func (m *Module) handleIssues(w http.ResponseWriter, r *http.Request) {
 	if writeRateLimit(w, rl) {
 		return
 	}
-	hasMore := !rl.Limited && len(issues) >= effectivePerPage(opts)
+	hasMore := !rl.Limited && received >= effectivePerPage(opts)
 	if opts.Mine != "" {
 		issues = filterIssuesForUser(issues, opts.Mine)
 	}

@@ -73,9 +73,10 @@ func (c *Client) Token() string { return c.token }
 // Implements forge.Forge.ListPRs.
 func (c *Client) ListPRs(ctx context.Context, repo string, opts forge.ListOptions) ([]forge.PR, forge.RateLimit, error) {
 	path := fmt.Sprintf("/api/v1/repos/%s/pulls?%s", repo, listQuery(opts, "sort", "newest"))
-	return forgehttp.List(ctx, c.fetch, path, "pulls", func(r forgehttp.PR) (forge.PR, bool) {
+	prs, _, rl, err := forgehttp.List(ctx, c.fetch, path, "pulls", func(r forgehttp.PR) (forge.PR, bool) {
 		return toPR(r, c.host, repo), true
 	})
+	return prs, rl, err
 }
 
 func (c *Client) LookupPR(ctx context.Context, repo string, number int) (forge.PR, error) {
@@ -140,7 +141,7 @@ func (c *Client) ConvertPRToDraft(ctx context.Context, repo string, number int) 
 // pull_request set are also skipped defensively.
 //
 // Implements forge.Forge.ListIssues.
-func (c *Client) ListIssues(ctx context.Context, repo string, opts forge.ListOptions) ([]forge.Issue, forge.RateLimit, error) {
+func (c *Client) ListIssues(ctx context.Context, repo string, opts forge.ListOptions) ([]forge.Issue, int, forge.RateLimit, error) {
 	path := fmt.Sprintf("/api/v1/repos/%s/issues?%s", repo, listQuery(opts, "type", "issues"))
 	return forgehttp.List(ctx, c.fetch, path, "issues", func(r forgehttp.Issue) (forge.Issue, bool) {
 		return r.ToForge(c.host, repo), r.PullRequest == nil

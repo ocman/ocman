@@ -33,9 +33,10 @@ var _ forge.Forge = (*Client)(nil)
 // Cross-fork detection: head.repo.full_name != base.repo.full_name.
 func (c *Client) ListPRs(ctx context.Context, repo string, opts forge.ListOptions) ([]forge.PR, forge.RateLimit, error) {
 	path := fmt.Sprintf("/repos/%s/pulls?%s", repo, listQuery(opts))
-	return forgehttp.List(ctx, c.fetch, path, "pulls", func(r forgehttp.PR) (forge.PR, bool) {
+	prs, _, rl, err := forgehttp.List(ctx, c.fetch, path, "pulls", func(r forgehttp.PR) (forge.PR, bool) {
 		return toPR(r, repo), true
 	})
+	return prs, rl, err
 }
 
 func (c *Client) LookupPR(ctx context.Context, repo string, number int) (forge.PR, error) {
@@ -112,7 +113,7 @@ func (c *Client) ConvertPRToDraft(ctx context.Context, repo string, number int) 
 // filtered out here (they have a non-null pull_request field).
 //
 // Implements forge.Forge.ListIssues.
-func (c *Client) ListIssues(ctx context.Context, repo string, opts forge.ListOptions) ([]forge.Issue, forge.RateLimit, error) {
+func (c *Client) ListIssues(ctx context.Context, repo string, opts forge.ListOptions) ([]forge.Issue, int, forge.RateLimit, error) {
 	path := fmt.Sprintf("/repos/%s/issues?%s", repo, listQuery(opts))
 	return forgehttp.List(ctx, c.fetch, path, "issues", func(r forgehttp.Issue) (forge.Issue, bool) {
 		return r.ToForge(HostName, repo), r.PullRequest == nil

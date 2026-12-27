@@ -267,7 +267,7 @@ func TestListIssues_ExcludesPullRequestsByType(t *testing.T) {
 	defer srv.Close()
 
 	c := newTestClient(t, srv, "tok")
-	issues, _, err := c.ListIssues(context.Background(), "alice/myproj", forge.ListOptions{})
+	issues, _, _, err := c.ListIssues(context.Background(), "alice/myproj", forge.ListOptions{})
 	if err != nil {
 		t.Fatalf("ListIssues: %v", err)
 	}

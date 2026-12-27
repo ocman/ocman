@@ -38,8 +38,9 @@ func GetJSON[T any](ctx context.Context, fetch Fetch, path, what string, statusE
 }
 
 // List GETs one page of rows and maps them with conv, dropping rows it
-// rejects. A 429 yields no rows and no error so callers can surface rl.
-func List[T, U any](ctx context.Context, fetch Fetch, path, what string, conv func(T) (U, bool)) ([]U, forge.RateLimit, error) {
+// rejects. The count includes dropped rows, so callers can tell a full page.
+// A 429 yields no rows and no error so callers can surface rl.
+func List[T, U any](ctx context.Context, fetch Fetch, path, what string, conv func(T) (U, bool)) ([]U, int, forge.RateLimit, error) {
 	limited := false
 	raw, rl, err := GetJSON[[]T](ctx, fetch, path, what, func(status int, rl forge.RateLimit) error {
 		if status == http.StatusTooManyRequests {
@@ -49,7 +50,7 @@ func List[T, U any](ctx context.Context, fetch Fetch, path, what string, conv fu
 		return UpstreamStatus(status, rl)
 	})
 	if err != nil || limited {
-		return nil, rl, err
+		return nil, 0, rl, err
 	}
 	out := make([]U, 0, len(raw))
 	for _, r := range raw {
@@ -57,7 +58,7 @@ func List[T, U any](ctx context.Context, fetch Fetch, path, what string, conv fu
 			out = append(out, u)
 		}
 	}
-	return out, rl, nil
+	return out, len(raw), rl, nil
 }
 
 // CurrentUser resolves the authenticated login from path. It returns

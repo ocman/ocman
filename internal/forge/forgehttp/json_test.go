@@ -19,16 +19,16 @@ func fakeFetch(body string, status int, err error) Fetch {
 func TestList(t *testing.T) {
 	ctx := context.Background()
 	keepEven := func(n int) (int, bool) { return n * 10, n%2 == 0 }
-	got, _, err := List(ctx, fakeFetch(`[1,2,3,4]`, http.StatusOK, nil), "/x", "x", keepEven)
-	if err != nil || !reflect.DeepEqual(got, []int{20, 40}) {
-		t.Fatalf("got %v, %v", got, err)
+	got, received, _, err := List(ctx, fakeFetch(`[1,2,3,4]`, http.StatusOK, nil), "/x", "x", keepEven)
+	if err != nil || received != 4 || !reflect.DeepEqual(got, []int{20, 40}) {
+		t.Fatalf("got %v of %d, %v", got, received, err)
 	}
-	got, rl, err := List(ctx, fakeFetch(``, http.StatusTooManyRequests, nil), "/x", "x", keepEven)
+	got, _, rl, err := List(ctx, fakeFetch(``, http.StatusTooManyRequests, nil), "/x", "x", keepEven)
 	if err != nil || got != nil || !rl.Limited {
 		t.Fatalf("429: got %v, %+v, %v", got, rl, err)
 	}
 	var re *ResponseError
-	if _, _, err := List(ctx, fakeFetch(``, http.StatusNotFound, nil), "/x", "x", keepEven); !errors.As(err, &re) {
+	if _, _, _, err := List(ctx, fakeFetch(``, http.StatusNotFound, nil), "/x", "x", keepEven); !errors.As(err, &re) {
 		t.Fatalf("404: %v", err)
 	}
 }

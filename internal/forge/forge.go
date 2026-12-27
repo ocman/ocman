@@ -226,8 +226,10 @@ type Forge interface {
 	PRApproval(ctx context.Context, repo string, number int) (bool, error)
 	ConvertPRToDraft(ctx context.Context, repo string, number int) error
 
-	// ListIssues returns one page of issues for the repo.
-	ListIssues(ctx context.Context, repo string, opts ListOptions) ([]Issue, RateLimit, error)
+	// ListIssues returns one page of issues for the repo, and how many
+	// rows the forge sent for it. A forge can mix pull requests into the
+	// page; they are dropped but still count toward a full page.
+	ListIssues(ctx context.Context, repo string, opts ListOptions) ([]Issue, int, RateLimit, error)
 	LookupIssue(ctx context.Context, repo string, number int) (Issue, error)
 
 	// CurrentUser returns the authenticated user's login. Returns
