@@ -21,6 +21,7 @@ func (l *live) syncOwnedLocked() {
 	if l.opts.StatePath == "" {
 		return
 	}
+	testHook("sync-owned", "")
 	data, err := os.ReadFile(l.opts.StatePath)
 	if err != nil {
 		return

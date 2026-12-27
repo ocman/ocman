@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -233,16 +234,14 @@ func (h *handler) list(r *http.Request) ([]db.Session, error) {
 	indexed := map[string]bool{}
 	for _, e := range entries {
 		indexed[e.ID] = true
-		s := e.session(now)
-		h.live.overlay(&s)
-		// Like OpenCode, finished subagents stay out of the list; they
-		// remain reachable through their parent's session tree.
-		if s.ParentID != "" && s.Status != db.StatusBusy {
-			continue
-		}
-		sessions = append(sessions, s)
+		sessions = append(sessions, e.session(now))
 	}
-	return h.live.overlayAndPending(sessions, indexed, r.URL.Query().Get("directory")), nil
+	sessions = h.live.overlayAndPending(sessions, indexed, r.URL.Query().Get("directory"))
+	// Like OpenCode, finished subagents stay out of the list; they
+	// remain reachable through their parent's session tree.
+	return slices.DeleteFunc(sessions, func(s db.Session) bool {
+		return indexed[s.ID] && s.ParentID != "" && s.Status != db.StatusBusy
+	}), nil
 }
 
 func (h *handler) entry(ctx context.Context, id string) (*entry, error) {
