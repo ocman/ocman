@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 
 	"github.com/ocman/ocman/internal/db"
@@ -35,5 +36,21 @@ func TestBrowserNotificationsKeepHealthyCompactRowsWhenRemoteFails(t *testing.T)
 	}
 	if _, err := s.pushSnapshot(t.Context()); err == nil {
 		t.Fatal("push delivery accepted an incomplete owner snapshot")
+	}
+}
+
+func TestPushOwnersFollowConnectedPlatforms(t *testing.T) {
+	s, reg := newSessionsTestServer(t)
+	reg.Register(&fakePlatform{PlatformID: "local"})
+	reg.Register(&fakePlatform{PlatformID: "r-laptop:local"})
+	if owners := s.pushOwners(); !slices.Contains(owners, "local") || !slices.Contains(owners, "r-laptop:local") {
+		t.Fatalf("connected platforms missing: %v", owners)
+	}
+	reg.Unregister("r-laptop:local")
+	if owners := s.pushOwners(); slices.Contains(owners, "r-laptop:local") {
+		t.Fatalf("disconnected platform listed: %v", owners)
+	}
+	if owners := (&Server{}).pushOwners(); owners != nil {
+		t.Fatalf("owners without a registry: %v", owners)
 	}
 }

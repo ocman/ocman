@@ -53,9 +53,18 @@ self.addEventListener('push', (event) => {
       body: message?.body || 'Open the session for details.',
       tag: message?.tag || 'ocman:update',
       icon: '/apple-touch-icon.png', badge: '/favicon-32.png',
-      requireInteraction: !active && message?.kind === 'prompt', data: { url, createdAt: Date.now() },
+      requireInteraction: !active && message?.kind === 'prompt', data: { url, createdAt: Date.now(), sentAt: message?.sentAt },
       ...(active ? { silent: true } : {}),
     });
+    // Close resolved alerts only after showing the new one: Safari revokes
+    // subscriptions whose pushes show nothing. Pushes can arrive out of order,
+    // so an alert sent after this push stays.
+    if (!Array.isArray(message?.resolved)) return;
+    try {
+      for (const shown of await self.registration.getNotifications()) {
+        if (message.resolved.includes(shown.tag) && shown.data?.sentAt < message.sentAt) shown.close();
+      }
+    } catch { /* Cleanup must not fail the push. The app also cleans up when opened. */ }
   })());
 });
 

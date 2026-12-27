@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	webpush "github.com/SherClockHolmes/webpush-go"
@@ -23,6 +24,10 @@ type Notification struct {
 	Kind       string `json:"kind"`
 	BadgeCount int    `json:"badgeCount"` // Deprecated: always zero for older workers.
 	Badge      bool   `json:"badge"`
+	// Set when sending: the device closes alerts with a Resolved tag that were
+	// sent before SentAt, so a late push cannot close a newer alert.
+	SentAt   int64    `json:"sentAt,omitempty"`
+	Resolved []string `json:"resolved,omitempty"`
 }
 
 // Key identifies a prompt request or the final assistant message, not a poll.
@@ -40,6 +45,9 @@ type Deps struct {
 	// Relevant must read current state for the requested event keys. A read
 	// failure must return an error, not an empty result (which drops alerts).
 	Relevant func(context.Context, map[string]bool) (map[string]bool, error)
+	// Owners lists the platform IDs Snapshot currently covers. Snapshot leaves
+	// out a disconnected remote without an error; its alerts are not resolved.
+	Owners func() []string
 }
 
 type Module struct {
@@ -47,6 +55,8 @@ type Module struct {
 	store    store
 	client   *http.Client
 	baseline map[string]bool
+	// observed is read by the delivery worker while a snapshot runs.
+	observed atomic.Pointer[observation]
 	// snapshotMu serializes checks with priming the baseline on subscribe.
 	snapshotMu sync.Mutex
 	// wake holds at most one pending Wake, so a burst of events queues a
@@ -192,11 +202,13 @@ func (m *Module) tick(ctx context.Context) error {
 	if m.baseline == nil {
 		m.forget()
 	}
+	owners := m.owners()
 	candidates, err := m.d.Snapshot(ctx)
 	if err != nil {
 		m.forget() // The owner may have changed while it could not be read.
 		return err
 	}
+	m.observe(candidates, owners)
 	next := make(map[string]bool, len(candidates))
 	for _, c := range candidates {
 		next[c.Key] = true

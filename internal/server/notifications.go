@@ -18,8 +18,22 @@ func (s *Server) notificationsModule() *notifications.Module {
 	return s.notificationsMod.get(func() *notifications.Module {
 		return notifications.New(notifications.Deps{
 			Store: s.stateDB, Snapshot: s.pushSnapshot, Forget: s.pushCompletions.forget, Relevant: s.pushRelevant,
+			Owners: s.pushOwners,
 		})
 	})
+}
+
+// pushOwners lists the registered platforms. A disconnected remote's platforms
+// are unregistered, so its sessions are missing from a snapshot, not resolved.
+func (s *Server) pushOwners() []string {
+	if s.registry == nil {
+		return nil
+	}
+	var owners []string
+	for _, entry := range s.registry.Entries() {
+		owners = append(owners, string(entry.Key))
+	}
+	return owners
 }
 
 // wakeNotifications asks the Web Push snapshot to run soon after session

@@ -7,12 +7,13 @@ import { expect, it, vi } from 'vitest';
 function worker() {
   const listeners: Record<string, (event: unknown) => void> = {};
   const showNotification = vi.fn().mockResolvedValue(undefined);
+  const getNotifications = vi.fn().mockResolvedValue([]);
   const openWindow = vi.fn().mockResolvedValue(undefined);
   const matchAll = vi.fn().mockResolvedValue([]);
   const setAppBadge = vi.fn().mockResolvedValue(undefined);
   const clearAppBadge = vi.fn().mockResolvedValue(undefined);
   runInNewContext(readFileSync(new URL('../../public/sw.js', import.meta.url), 'utf8'), {
-    URL, navigator: { setAppBadge, clearAppBadge }, self: { location: { origin: 'https://ocman.test' }, registration: { showNotification }, clients: { openWindow, matchAll },
+    URL, navigator: { setAppBadge, clearAppBadge }, self: { location: { origin: 'https://ocman.test' }, registration: { showNotification, getNotifications }, clients: { openWindow, matchAll },
       addEventListener: (kind: string, cb: (event: unknown) => void) => { listeners[kind] = cb; } },
   });
   async function emit(kind: string, event: object) {
@@ -20,7 +21,7 @@ function worker() {
     listeners[kind]({ ...event, waitUntil: (promise: Promise<unknown>) => { work = promise; } });
     await work;
   }
-  return { emit, showNotification, openWindow, matchAll, setAppBadge, clearAppBadge };
+  return { emit, showNotification, getNotifications, openWindow, matchAll, setAppBadge, clearAppBadge };
 }
 
 it('displays background push and preserves the owner-qualified target', async () => {
@@ -52,4 +53,28 @@ it('rejects notification clicks targeting other origins', async () => {
   const w = worker();
   await w.emit('notificationclick', { notification: { close: vi.fn(), data: { url: 'https://evil.test/' } } });
   expect(w.matchAll).not.toHaveBeenCalled(); expect(w.openWindow).not.toHaveBeenCalled();
+});
+
+it('closes alerts the server reports as resolved after showing the new one', async () => {
+  const w = worker();
+  const shown = (tag: string, sentAt?: number) => ({ tag, data: { sentAt }, close: vi.fn(() => {
+    // Safari revokes subscriptions whose pushes do not show an alert.
+    expect(w.showNotification).toHaveBeenCalledOnce();
+  }) });
+  const resolved = shown('ocman:a:prompt', 10);
+  const unresolved = shown('ocman:b:prompt', 10);
+  const newer = shown('ocman:a:prompt', 30);
+  const page = shown('ocman:a:prompt');
+  w.getNotifications.mockResolvedValue([resolved, unresolved, newer, page]);
+  await w.emit('push', { data: { json: () => ({ tag: 'ocman:c:prompt', sentAt: 20, resolved: ['ocman:a:prompt'] }) } });
+  expect(w.showNotification.mock.calls[0][1].data).toMatchObject({ sentAt: 20 });
+  expect(resolved.close).toHaveBeenCalledOnce();
+  for (const kept of [unresolved, newer, page]) expect(kept.close).not.toHaveBeenCalled();
+});
+
+it('still shows the alert when displayed notifications cannot be read', async () => {
+  const w = worker();
+  w.getNotifications.mockRejectedValue(new Error('unsupported'));
+  await w.emit('push', { data: { json: () => ({ tag: 'next', sentAt: 20, resolved: ['old'] }) } });
+  expect(w.showNotification).toHaveBeenCalledOnce();
 });

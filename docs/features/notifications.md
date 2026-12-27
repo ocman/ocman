@@ -117,7 +117,11 @@ modes and browser restrictions can delay or prevent delivery.
 When you read a session on another device, a connected ocman app checks its
 alerts and clears ones that no longer need attention, even if its window is
 hidden. On iPadOS, Web Push can't silently wake a suspended or closed web app
-to remove an alert. In that case, ocman checks again the next time you open it.
+to remove an alert. Instead, each new alert also clears the earlier ones on that
+device that were resolved in the meantime, so the stack shows what still needs
+attention. If no new alert follows, resolved ones stay until you open the app.
+Removing alerts needs iOS or iPadOS 18 or later. Alerts from a disconnected
+machine stay, because ocman can't tell whether they were resolved.
 
 Subscribed devices receive session alerts through push instead of also showing
 the page's polling notifications. Browsers without Web Push retain notifications

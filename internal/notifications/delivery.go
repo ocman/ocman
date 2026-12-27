@@ -53,7 +53,11 @@ func (m *Module) deliver(ctx context.Context) error {
 		if !validSubscription(sub) {
 			return m.store.remove(ctx, d.endpoint)
 		}
-		response, sendErr := webpush.SendNotificationWithContext(ctx, []byte(d.payload), &sub, &webpush.Options{
+		payload, err := m.payload(ctx, d)
+		if err != nil {
+			return err
+		}
+		response, sendErr := webpush.SendNotificationWithContext(ctx, payload, &sub, &webpush.Options{
 			HTTPClient: m.client, Subscriber: "https://github.com/NoUseFreak/ocman",
 			VAPIDPrivateKey: private, VAPIDPublicKey: public, TTL: 300, Urgency: webpush.UrgencyHigh,
 		})
