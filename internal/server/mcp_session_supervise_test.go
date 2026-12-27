@@ -512,7 +512,8 @@ func TestMCPWaitRemoteLostMidSnapshot(t *testing.T) {
 			// Return after the first snapshot, so no later read can catch the loss.
 			waitConfirm, waitUnanswered = 0, 0
 			test.setup(p)
-			if got, err := (sessionMCPService{srv}).WaitSession(t.Context(), platform, "target", 10*time.Second); !errors.Is(err, test.want) {
+			got, err := (sessionMCPService{srv}).WaitSession(t.Context(), platform, "target", 10*time.Second)
+			if !errors.Is(err, test.want) || test.want == nil && (got.State != "idle" || got.TimedOut || got.NeedsUser) {
 				t.Fatalf("wait = %#v, %v", got, err)
 			}
 		})
