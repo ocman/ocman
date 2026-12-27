@@ -195,9 +195,15 @@ func (m *Module) processLink(ctx context.Context, l *Link, refreshed bool, reads
 	}
 	readCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	// Earlier links may have taken a while. Read for the row as it is now.
-	if err := m.reload(readCtx, l, refreshed); err != nil {
-		return
+	// Earlier links may have taken a while. Read for the row as it is now. A
+	// refresh has already read the PR for the row it passes in, so that row
+	// must stay the one its result is compared with.
+	if !refreshed {
+		stored, err := m.storedLink(readCtx, *l)
+		if err != nil {
+			return
+		}
+		*l = stored
 	}
 	if err := m.checkOwner(readCtx, *l); err != nil {
 		return
@@ -217,30 +223,22 @@ func (m *Module) processLink(ctx context.Context, l *Link, refreshed bool, reads
 	// a fresh budget, while still honoring worker cancellation.
 	saveCtx, cancelSave := context.WithTimeout(ctx, 30*time.Second)
 	defer cancelSave()
-	if err := m.reload(saveCtx, l, refreshed); err != nil {
+	stored, err := m.storedLink(saveCtx, before)
+	if err != nil {
 		return
 	}
 	// A watch stopped, restarted or advanced during the read keeps that newer
 	// state; applying this read could repeat or resurrect a notice.
-	if due() && sameWatch(before, *l) && !m.applyWatch(saveCtx, l, read) {
+	unchanged := sameWatch(before, stored)
+	stored.Platform = before.Platform
+	if refreshed && unchanged {
+		stored.applyMetadata(before.PR)
+	}
+	*l = stored
+	if due() && unchanged && !m.applyWatch(saveCtx, l, read) {
 		return
 	}
 	m.deliverPending(saveCtx, *l)
-}
-
-// reload replaces l with its stored row. It keeps the platform l was named by
-// and, for a refresh, the metadata that refresh already fetched.
-func (m *Module) reload(ctx context.Context, l *Link, refreshed bool) error {
-	stored, err := m.storedLink(ctx, *l)
-	if err != nil {
-		return err
-	}
-	stored.Platform = l.Platform
-	if refreshed {
-		stored.applyMetadata(l.PR)
-	}
-	*l = stored
-	return nil
 }
 
 func sameWatch(a, b Link) bool {
@@ -299,6 +297,10 @@ func (m *Module) applyWatch(ctx context.Context, l *Link, read *watchRead) bool 
 			var response *forgehttp.ResponseError
 			if errors.As(read.err, &response) && response.RateLimit.ResetAt.After(until) {
 				until = response.RateLimit.ResetAt
+			}
+			// Another read of this host may have learned a later deadline.
+			if paused := m.paused[host]; paused.After(until) {
+				until = paused
 			}
 			m.paused[host] = until
 			l.NextAt, l.LastError = until.UnixMilli(), "Forge rate limited. Watching will resume after the retry deadline."

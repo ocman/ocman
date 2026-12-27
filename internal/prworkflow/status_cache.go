@@ -77,6 +77,16 @@ func (m *Module) cachedPRStatus(ctx context.Context, l Link) (cachedPRStatus, bo
 	return entry, true
 }
 
+// confirmedMerge returns the metadata a new link must start with: l's own,
+// unless a merge was confirmed after it was read. Recording a merge updates
+// only links that already exist. Caller holds m.mu.
+func (m *Module) confirmedMerge(ctx context.Context, l Link) forge.PR {
+	if entry, ok := m.cachedPRStatus(ctx, l); ok && entry.pr.Status == "merged" {
+		return entry.pr
+	}
+	return l.PR
+}
+
 type statusExecer interface {
 	ExecContext(context.Context, string, ...any) (sql.Result, error)
 }

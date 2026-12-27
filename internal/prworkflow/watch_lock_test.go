@@ -2,6 +2,7 @@ package prworkflow
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -24,6 +25,16 @@ func (f *heldForge) LookupPR(ctx context.Context, repo string, number int) (forg
 	f.started <- struct{}{}
 	<-f.release
 	return f.mergeForge.LookupPR(ctx, repo, number)
+}
+
+// entered waits until a lookup is being held.
+func (f *heldForge) entered(t *testing.T) {
+	t.Helper()
+	select {
+	case <-f.started:
+	case <-time.After(10 * time.Second):
+		t.Fatal("no forge read started")
+	}
 }
 
 func newHeldForge() *heldForge {
@@ -107,7 +118,7 @@ func TestSlowForgeReadDoesNotBlockOtherRequests(t *testing.T) {
 			}
 			held := make(chan struct{})
 			go func() { defer close(held); holder.run(x) }()
-			<-slow.started
+			slow.entered(t)
 			for _, req := range []struct {
 				name, path, body string
 				want             int
@@ -176,7 +187,7 @@ func TestChangesDuringWatchReadWin(t *testing.T) {
 			}
 			held := make(chan struct{})
 			go func() { defer close(held); x.m.sweep(context.Background()) }()
-			<-slow.started
+			slow.entered(t)
 			finishes(t, tt.name, func() { tt.act(t, x, slow) })
 			close(slow.release)
 			<-held
@@ -208,6 +219,12 @@ func TestChangesDuringWatchStartWin(t *testing.T) {
 			l := Link{Remote: forge.Remote{Host: "github.com", Repo: "team/repo"}, Number: 42}
 			return x.m.saveMergedLinks(context.Background(), l, forge.PR{Number: 42, Status: "merged"})
 		}, 409},
+		{"stopped", func(x *fixture) error {
+			if code := x.serve("s1", "pull-requests", `{"action":"unwatch",`+prBody); code != 200 {
+				return fmt.Errorf("unwatch = %d", code)
+			}
+			return nil
+		}, 409},
 		{"already watching", func(x *fixture) error {
 			links, err := x.m.links(context.Background(), "s1")
 			if err != nil {
@@ -221,7 +238,7 @@ func TestChangesDuringWatchStartWin(t *testing.T) {
 			x, slow := lockFixture(t)
 			got := make(chan int, 1)
 			go func() { got <- x.serve("s1", "pull-requests", `{"action":"watch",`+prBody) }()
-			<-slow.started
+			slow.entered(t)
 			if err := tt.act(x); err != nil {
 				t.Fatal(err)
 			}
@@ -230,6 +247,99 @@ func TestChangesDuringWatchStartWin(t *testing.T) {
 				t.Fatalf("watch = %d, want %d", code, tt.want)
 			}
 		})
+	}
+}
+
+// A refresh whose PR lookup predates another read must not move the watch back
+// to the older head, or that head's news would be sent and the newer repeated.
+func TestStaleRefreshDoesNotRollBackWatch(t *testing.T) {
+	x, slow := lockFixture(t)
+	l := ownerLink(t, x)
+	l.Watching, l.Snapshot = true, &Snapshot{SHA: "abc", Checks: forge.CIStatePending}
+	if err := x.m.put(t.Context(), l); err != nil {
+		t.Fatal(err)
+	}
+	refreshed := make(chan int, 1)
+	go func() { refreshed <- x.serve("s1", "pull-requests?refresh=true", "") }()
+	slow.entered(t)
+	newer := slow.pr
+	newer.HeadSHA = "def"
+	x.m.d.ResolveForge = func(forge.Remote) (forge.Forge, bool) {
+		return &fakeForge{pr: newer, checks: slow.checks}, true
+	}
+	x.m.sweep(t.Context())
+	close(slow.release)
+	if code := <-refreshed; code != 200 {
+		t.Fatalf("refresh = %d", code)
+	}
+	x.m.sweep(t.Context())
+	if got := ownerLink(t, x); got.Snapshot.SHA != "def" || got.PR.HeadSHA != "def" || len(x.sent) != 1 {
+		t.Fatalf("watch head %q, link head %q, notices %v", got.Snapshot.SHA, got.PR.HeadSHA, x.sent)
+	}
+}
+
+func TestLinkDuringMergeStartsMerged(t *testing.T) {
+	for name, link := range map[string]func(*fixture){
+		"link": func(x *fixture) { x.serve("s3", "pull-requests", `{"action":"link","remote":"origin","number":42}`) },
+		"launch": func(x *fixture) {
+			_ = x.m.LinkCreated(context.Background(), Target{"opencode", "s3", "/repo", "local", ""}, "origin", 42)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			x, slow := lockFixture(t)
+			done := make(chan struct{})
+			go func() { defer close(done); link(x) }()
+			slow.entered(t)
+			if err := x.m.recordMerge(t.Context(), ownerLink(t, x), forge.PR{Number: 42, Status: "merged"}); err != nil {
+				t.Fatal(err)
+			}
+			close(slow.release)
+			<-done
+			links, err := x.m.links(t.Context(), "s3")
+			if err != nil || len(links) != 1 || links[0].PR.Status != "merged" {
+				t.Fatalf("new link missed the confirmed merge: %+v %v", links, err)
+			}
+		})
+	}
+}
+
+// The forge has merged already, so waiting for the mutex must not use up the
+// time to save that.
+func TestRecordMergeOutlastsAHeldMutex(t *testing.T) {
+	x, _ := lockFixture(t)
+	x.m.mu.Lock()
+	saved := make(chan error, 1)
+	l := ownerLink(t, x)
+	go func() { saved <- x.m.recordMerge(context.Background(), l, forge.PR{Number: 42, Status: "merged"}) }()
+	time.Sleep(5200 * time.Millisecond)
+	x.m.mu.Unlock()
+	if err := <-saved; err != nil {
+		t.Fatal(err)
+	}
+	if got := ownerLink(t, x); got.PR.Status != "merged" {
+		t.Fatalf("saved status = %q", got.PR.Status)
+	}
+}
+
+func TestRateLimitKeepsLaterHostDeadline(t *testing.T) {
+	x, slow := lockFixture(t)
+	slow.limited = true
+	l := ownerLink(t, x)
+	l.Watching = true
+	if err := x.m.put(t.Context(), l); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() { defer close(done); x.m.sweep(context.Background()) }()
+	slow.entered(t)
+	later := time.Now().Add(time.Hour).Truncate(time.Millisecond)
+	x.m.mu.Lock()
+	x.m.paused[watchHost(l)] = later
+	x.m.mu.Unlock()
+	close(slow.release)
+	<-done
+	if got := ownerLink(t, x); !x.m.pausedUntil(watchHost(l)).Equal(later) || got.NextAt != later.UnixMilli() {
+		t.Fatalf("host pause shortened: next poll %s, want %s", time.UnixMilli(got.NextAt), later)
 	}
 }
 
@@ -250,7 +360,11 @@ func TestSlowLegacyTransferDoesNotBlockOtherRemoteRequests(t *testing.T) {
 	x.m.d.Remote = func(Target) (platforms.PullRequestWorkflow, error) { return owner, nil }
 	held := make(chan struct{})
 	go func() { defer close(held); x.m.sweep(context.Background()) }()
-	<-owner.started
+	select {
+	case <-owner.started:
+	case <-time.After(10 * time.Second):
+		t.Fatal("no transfer started")
+	}
 	finishes(t, "list of another remote session", func() {
 		if got := x.serve("s2", "pull-requests", ""); got != 200 {
 			t.Errorf("list = %d, want 200", got)

@@ -84,14 +84,27 @@ type Module struct {
 	// mu serializes changes to stored links with watch delivery, and guards
 	// paused. Never hold it across forge or remote owner calls: a slow one
 	// would block every other PR request, and waiting ignores cancellation.
-	mu      sync.Mutex
-	paused  map[string]time.Time
+	mu     sync.Mutex
+	paused map[string]time.Time
+	// stops counts unwatch and unlink requests per link, so a watch start still
+	// reading the forge notices one, even on a link that was not watched yet.
+	stops   map[linkKey]int
 	sidebar *sidebarLookups
 }
 
 func New(d Deps) *Module {
-	return &Module{d: d, paused: make(map[string]time.Time), sidebar: newSidebarLookups()}
+	return &Module{d: d, paused: make(map[string]time.Time), stops: make(map[linkKey]int), sidebar: newSidebarLookups()}
 }
+
+type linkKey struct {
+	sessionID, host, repo string
+	number                int
+}
+
+func keyOf(l Link) linkKey {
+	return linkKey{l.SessionID, l.Remote.Host, l.Remote.Repo, l.Number}
+}
+
 func (*Module) Name() string { return "pr-workflow" }
 func (m *Module) Routes(r module.Router) {
 	r.Local("GET /api/session/{id}/pull-requests", m.list)
@@ -150,6 +163,13 @@ func (m *Module) listLinks(w http.ResponseWriter, r *http.Request, ownerRPC bool
 		}
 	}
 	for i := range links {
+		if refresh && links[i].Watching {
+			// The watch must be compared with its state from before this read.
+			if stored, err := m.storedLink(r.Context(), links[i]); err == nil {
+				stored.Platform = links[i].Platform
+				links[i] = stored
+			}
+		}
 		ctx, cancel := context.WithTimeout(metadataCtx, 10*time.Second)
 		pr, err := m.lookupPRMetadata(ctx, links[i], true)
 		cancel()
@@ -272,6 +292,7 @@ func (m *Module) change(w http.ResponseWriter, r *http.Request) {
 		}
 		switch req.Action {
 		case "unlink":
+			m.stops[keyOf(l)]++
 			if err := m.remove(r.Context(), l); errors.Is(err, errLinkGone) {
 				http.Error(w, "Linked PR changed during the unlink. Retry the unlink.", http.StatusConflict)
 				return
@@ -282,6 +303,7 @@ func (m *Module) change(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusNoContent)
 			return
 		case "unwatch":
+			m.stops[keyOf(l)]++
 			l.Watching = false
 			l.Pending = ""
 			l.LastError = ""
@@ -292,6 +314,7 @@ func (m *Module) change(w http.ResponseWriter, r *http.Request) {
 	}
 	save := m.update
 	if req.Action == "link" {
+		l.PR = m.confirmedMerge(r.Context(), l)
 		save = m.put
 	}
 	writeSaved(w, l, save(r.Context(), l))
@@ -328,6 +351,9 @@ func (m *Module) watch(w http.ResponseWriter, r *http.Request, t Target, req cha
 		http.Error(w, "Session owner unavailable", http.StatusServiceUnavailable)
 		return
 	}
+	m.mu.Lock()
+	stops := m.stops[keyOf(l)]
+	m.mu.Unlock()
 	snapshot, pr, err := m.read(r.Context(), l)
 	if err != nil {
 		http.Error(w, "Could not read PR checks and feedback", http.StatusBadGateway)
@@ -336,6 +362,10 @@ func (m *Module) watch(w http.ResponseWriter, r *http.Request, t Target, req cha
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if l, ok = m.requestedLink(w, r, t, req); !ok {
+		return
+	}
+	if m.stops[keyOf(l)] != stops {
+		http.Error(w, "Watching was stopped before it started", http.StatusConflict)
 		return
 	}
 	if l.Watching {
@@ -418,6 +448,7 @@ func (m *Module) LinkCreated(ctx context.Context, t Target, remote string, numbe
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	l.PR = m.confirmedMerge(ctx, l)
 	return m.put(ctx, l)
 }
 
