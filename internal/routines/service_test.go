@@ -658,6 +658,31 @@ func TestTickSkipsRunThatFailedAfterListing(t *testing.T) {
 	}
 }
 
+func TestTickReportsRunItCannotReadAgain(t *testing.T) {
+	h := newHarness(t)
+	for _, name := range []string{"First", "Second"} {
+		input := validInput()
+		input.Name = name
+		routine, err := h.svc.Create(t.Context(), input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.svc.RunNow(t.Context(), routine.ID); err != nil {
+			t.Fatal(err)
+		}
+		h.now.Add(1)
+	}
+	// The first, busy session is read after both runs were listed.
+	reads := 0
+	h.platform.onSession = func() { reads++; _ = h.db.Close() }
+	if err := h.svc.Tick(t.Context()); err == nil || !strings.Contains(err.Error(), "database is closed") {
+		t.Fatalf("Tick error = %v", err)
+	}
+	if reads != 1 {
+		t.Fatalf("sessions read = %d, want only the first", reads)
+	}
+}
+
 func TestStoreLossDuringTickIsReported(t *testing.T) {
 	h := newHarness(t)
 	routine, _ := h.svc.Create(t.Context(), validInput())
