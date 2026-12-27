@@ -35,7 +35,7 @@ func refreshAnalyticsSummary(ctx context.Context, tx *sql.Tx, key Key, ids []str
 	if err != nil {
 		return err
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT id,time_created,data FROM analytics_message WHERE instance_id=? AND session_id=?`+scope.facts+` ORDER BY time_created,id`, scope.args...)
+	rows, err := tx.QueryContext(ctx, scope.messagesQuery(), scope.args...)
 	if err != nil {
 		return err
 	}
@@ -97,8 +97,7 @@ func refreshAnalyticsSummary(ctx context.Context, tx *sql.Tx, key Key, ids []str
 			return err
 		}
 	}
-	if _, err := tx.ExecContext(ctx, analyticsHourInsert+` WHERE instance_id=? AND session_id=?`+
-		strings.ReplaceAll(scope.hours, "bucket", "(time_created/3600000)*3600000")+analyticsHourGroup, scope.hourArgs...); err != nil {
+	if _, err := tx.ExecContext(ctx, scope.hoursInsert(), scope.hourArgs...); err != nil {
 		return err
 	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO analytics_session
