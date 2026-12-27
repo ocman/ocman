@@ -27,12 +27,12 @@ func TestGetJSONCached_HitsUpstreamOnceAcrossCalls(t *testing.T) {
 	const path = "/test_getjsoncached_unique_1"
 
 	// First call: cold miss, should hit upstream.
-	body, err := getJSONCached(context.Background(), port, path)
+	body, err := legacyHTTP().getJSONCached(context.Background(), port, path)
 	if err != nil || string(body) != `{"ok":true}` {
 		t.Fatalf("first call: err=%v body=%q", err, string(body))
 	}
 	// Second call: warm hit, must not hit upstream.
-	body, err = getJSONCached(context.Background(), port, path)
+	body, err = legacyHTTP().getJSONCached(context.Background(), port, path)
 	if err != nil || string(body) != `{"ok":true}` {
 		t.Fatalf("second call: err=%v body=%q", err, string(body))
 	}
@@ -53,12 +53,12 @@ func TestGetJSONCached_FailureNotCached(t *testing.T) {
 	})
 	const path = "/test_getjsoncached_unique_2"
 
-	if _, err := getJSONCached(context.Background(), port, path); err == nil {
+	if _, err := legacyHTTP().getJSONCached(context.Background(), port, path); err == nil {
 		t.Error("first call: expected an error on 500")
 	} else if !strings.Contains(err.Error(), "500") {
 		t.Errorf("first call: error should name the status, got %v", err)
 	}
-	if _, err := getJSONCached(context.Background(), port, path); err == nil {
+	if _, err := legacyHTTP().getJSONCached(context.Background(), port, path); err == nil {
 		t.Error("second call: expected an error on 500 (failure not cached)")
 	}
 	if got := atomic.LoadInt32(&hits); got != 2 {

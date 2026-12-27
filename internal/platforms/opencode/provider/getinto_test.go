@@ -7,7 +7,7 @@ import (
 
 func TestGetInto_Unreachable(t *testing.T) {
 	var out map[string]interface{}
-	if getInto("1", "/config", &out) { // port 1: nothing listening
+	if legacyHTTP().getInto("1", "/config", &out) { // port 1: nothing listening
 		t.Fatal("getInto succeeded against unreachable port")
 	}
 }
@@ -31,7 +31,7 @@ func TestFetchOpenCodeSmallModel(t *testing.T) {
 				_, _ = w.Write([]byte(tt.body))
 			})
 
-			provider, model, ok := fetchOpenCodeSmallModel(port)
+			provider, model, ok := legacyHTTP().fetchOpenCodeSmallModel(port)
 			if provider != tt.wantProvider || model != tt.wantModel || ok != tt.wantOK {
 				t.Errorf("got (%q, %q, %v), want (%q, %q, %v)",
 					provider, model, ok, tt.wantProvider, tt.wantModel, tt.wantOK)
@@ -45,10 +45,10 @@ func TestFetchOpenCodeMCPAndLSP_FailureReturnsEmpty(t *testing.T) {
 		w.WriteHeader(http.StatusInternalServerError)
 	})
 
-	if mcp := fetchOpenCodeMCP(port); mcp == nil || len(mcp) != 0 {
+	if mcp := legacyHTTP().fetchOpenCodeMCP(port); mcp == nil || len(mcp) != 0 {
 		t.Errorf("fetchOpenCodeMCP on failure = %v, want empty non-nil map", mcp)
 	}
-	if lsp := fetchOpenCodeLSP(port); lsp == nil || len(lsp) != 0 {
+	if lsp := legacyHTTP().fetchOpenCodeLSP(port); lsp == nil || len(lsp) != 0 {
 		t.Errorf("fetchOpenCodeLSP on failure = %v, want empty non-nil slice", lsp)
 	}
 }
@@ -65,10 +65,10 @@ func TestFetchOpenCodeMCPAndLSP_Success(t *testing.T) {
 		}
 	})
 
-	if mcp := fetchOpenCodeMCP(port); len(mcp) != 1 {
+	if mcp := legacyHTTP().fetchOpenCodeMCP(port); len(mcp) != 1 {
 		t.Errorf("fetchOpenCodeMCP = %v, want 1 entry", mcp)
 	}
-	if lsp := fetchOpenCodeLSP(port); len(lsp) != 1 {
+	if lsp := legacyHTTP().fetchOpenCodeLSP(port); len(lsp) != 1 {
 		t.Errorf("fetchOpenCodeLSP = %v, want 1 entry", lsp)
 	}
 }

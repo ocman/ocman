@@ -126,7 +126,7 @@ func setV2Entry(doc map[string]json.RawMessage, url string, disabled bool, token
 	return err
 }
 
-// EnsureEntry keeps an existing ocman entry usable. It moves the entry to
+// RepairLocalEntry keeps an existing ocman entry usable. It moves the entry to
 // the v2 layout with Code Mode off, keeping its URL and enabled state. It
 // adds the bearer-token reference
 // (AuthHeader) when tokenFile is set and the entry lacks it, but only when
@@ -135,12 +135,9 @@ func setV2Entry(doc map[string]json.RawMessage, url string, disabled bool, token
 // It never adds an entry, since installing stays the user's choice, and does
 // nothing when the entry is current. It returns the backup path when it
 // rewrote the file.
-func EnsureEntry(listenerURL, tokenFile string) (string, error) {
-	return RepairLocalEntry(listenerURL, tokenFile, "")
-}
-
-// RepairLocalEntry also moves an existing entry off this instance's web MCP
-// endpoint once its authenticated dedicated listener is available again.
+//
+// It also moves an existing entry off this instance's web MCP endpoint, webURL,
+// once its authenticated dedicated listener is available again.
 func RepairLocalEntry(listenerURL, tokenFile, webURL string) (string, error) {
 	path, err := Path()
 	if err != nil {

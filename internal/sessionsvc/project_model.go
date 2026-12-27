@@ -31,10 +31,6 @@ func (c *cooldowns) clock() time.Time {
 	return time.Now()
 }
 
-func (c *cooldowns) cooled(provider string) bool {
-	return !c.active(provider).IsZero()
-}
-
 // active returns when provider's cooldown expires; zero when it has none.
 func (c *cooldowns) active(provider string) time.Time {
 	c.mu.Lock()

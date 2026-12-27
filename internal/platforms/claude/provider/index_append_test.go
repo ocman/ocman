@@ -68,7 +68,7 @@ func TestIndexAppendResumesAfterRestart(t *testing.T) {
 
 func assertIndexMatchesFull(t *testing.T, x *Index, path string) {
 	t.Helper()
-	want, err := scanFile(path, x.projects)
+	want, _, _, err := scanIndex(path, x.projects, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

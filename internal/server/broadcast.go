@@ -150,17 +150,13 @@ func (h *broadcastHub) broadcast(event string, data []byte) {
 	h.snapshot = subs[:0]
 }
 
-// deliver queues ev on the subscriber's buffer, or parks it when it is a
+// deliverMerged queues ev on the subscriber's buffer, or parks it when it is a
 // coalescing event that doesn't fit. Once a key is parked, later events
 // for it are parked too until the writer takes them: sending one through
 // the buffer could overtake the older parked payload. The whole decision
 // runs under s.mu, and the writer takes buffer and parked events as one
 // batch under the same lock (takeBatch), so each key's events reach the
 // client in publish order. ev.key must already be set for coalescing events.
-func (s *broadcastSub) deliver(ev broadcastEvent) {
-	s.deliverMerged(ev, &sessionChangeMerger{})
-}
-
 func (s *broadcastSub) deliverMerged(ev broadcastEvent, merges *sessionChangeMerger) {
 	coalescing := coalescingEvents[ev.event]
 	key := ev.key

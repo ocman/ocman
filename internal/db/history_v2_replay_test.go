@@ -5,13 +5,12 @@ import (
 	"testing"
 )
 
-func TestArchivedOpenCodeMessageReplaysWithoutSource(t *testing.T) {
-	ext := json.RawMessage(`{"metadata":{"role":"user"},"native":{"Type":"user","Data":{"text":"offline prompt","time":{"created":7}}}}`)
-	message, supported, err := ReplayV2HistoryMessage("session", "message", ext)
+func TestConvertV2HistoryMessage(t *testing.T) {
+	message, supported, err := convertV2HistoryMessage("session", "message", "user", json.RawMessage(`{"text":"offline prompt","time":{"created":7}}`))
 	if err != nil || !supported || len(message.Parts) != 1 || message.Parts[0]["text"] != "offline prompt" {
-		t.Fatalf("unexpected replay: %+v, %t, %v", message, supported, err)
+		t.Fatalf("unexpected message: %+v, %t, %v", message, supported, err)
 	}
-	if _, _, err := ReplayV2HistoryMessage("session", "message", json.RawMessage(`{"native":{"Type":"user"}}`)); err == nil {
-		t.Fatal("expired raw message was treated as replayable")
+	if _, _, err := convertV2HistoryMessage("session", "message", "user", nil); err == nil {
+		t.Fatal("a message without a raw body was converted")
 	}
 }

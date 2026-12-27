@@ -84,12 +84,8 @@ func safeName(name string) string {
 	return b.String()
 }
 
-// Sweep removes expired uploads and prunes empty directories. Best effort:
+// sweep removes expired uploads and prunes empty directories. Best effort:
 // one unreadable directory must not prevent cleanup of the others.
-func Sweep(root string, ttl time.Duration) int {
-	return sweep(context.Background(), root, ttl)
-}
-
 func sweep(ctx context.Context, root string, ttl time.Duration) int {
 	projects, err := os.ReadDir(root)
 	if err != nil {

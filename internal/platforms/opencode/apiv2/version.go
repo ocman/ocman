@@ -95,15 +95,11 @@ var hosts sync.Map // "host:port" -> hostEntry
 // re-probes instead of trusting a previous backend's answers.
 func ResetHostCache() { hosts.Clear() }
 
-// detect reports whether the server at scheme://host speaks v2, using
+// detectWithCache reports whether the server at scheme://host speaks v2, using
 // GET /api/info, which answers JSON with its version. Startup refuses an
 // installed v1, so in production every managed server is v2; a server
 // without the route (a test fake serving the v1-shaped routes directly)
 // gets requests unchanged.
-func detect(ctx context.Context, rt http.RoundTripper, scheme, host string) (bool, error) {
-	return detectWithCache(ctx, rt, scheme, host, &hosts)
-}
-
 func detectWithCache(ctx context.Context, rt http.RoundTripper, scheme, host string, cache *sync.Map) (bool, error) {
 	if v, ok := cache.Load(host); ok {
 		if e := v.(hostEntry); time.Since(e.at) < hostTTL {

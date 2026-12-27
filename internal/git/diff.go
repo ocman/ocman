@@ -339,45 +339,6 @@ func gitOutput(ctx context.Context, dir string, args ...string) (string, error) 
 	return gitexec.Output(ctx, dir, args...)
 }
 
-// parseUnifiedDiff splits a multi-file `git diff` output into per-file
-// records. Production reads stream through streamDiff, which reuses the
-// same section parser incrementally; this whole-string form backs the
-// tests and the fuzz target. Recognises:
-//   - `diff --git a/<old> b/<new>`               start of a file entry
-//   - `new file mode ...` / `deleted file mode` / `rename ...`
-//   - `Binary files ... differ`                   IsBinary=true
-//   - `--- a/<path>` / `+++ b/<path>`             headers (before the first hunk)
-//   - `@@ -A,B +C,D @@ ...` hunk headers
-//   - `+...` / `-...` content lines (counted, bounded by the hunk's B/D)
-//
-// The body for each file is the verbatim unified-diff slice between
-// successive `diff --git` markers, capped at perFileDiffCap.
-func parseUnifiedDiff(s string) []DiffFile {
-	if s == "" {
-		return nil
-	}
-	var files []DiffFile
-	lines := strings.Split(s, "\n")
-	i := 0
-	for i < len(lines) {
-		if !strings.HasPrefix(lines[i], "diff --git ") {
-			i++
-			continue
-		}
-		// Find the end of this file's section: next "diff --git " or EOF.
-		start := i
-		j := i + 1
-		for j < len(lines) && !strings.HasPrefix(lines[j], "diff --git ") {
-			j++
-		}
-		section := lines[start:j]
-		f := parseFileSection(section)
-		files = append(files, f)
-		i = j
-	}
-	return files
-}
-
 // hunkTracker follows the bodies of unified-diff hunks by the line
 // counts in their `@@ -a,b +c,d @@` headers, so content lines are told
 // apart from file headers by position rather than prefix: deleting a

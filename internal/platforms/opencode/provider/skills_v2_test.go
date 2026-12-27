@@ -36,7 +36,7 @@ func TestSkillsListAndRunOnV2(t *testing.T) {
 	a := nativeQueueAdapter(t, sid, dir, f)
 	catalogCache.invalidatePort(f.Port())
 
-	entries := slashCommandsAt(context.Background(), f.Port(), sid, dir)
+	entries, _ := legacyHTTP().readSlashCommands(context.Background(), f.Port(), sid, dir)
 	bySource := map[string]string{}
 	for _, e := range entries {
 		bySource[e.Name] = e.Source
@@ -57,7 +57,7 @@ func TestSkillsListAndRunOnV2(t *testing.T) {
 func TestV2FakeReusedPortForgetsLegacyDialect(t *testing.T) {
 	legacy := newV2Fake(t, false, nil)
 	// A v1-shaped fake populates the process-wide dialect cache with false.
-	_, _ = getJSON(context.Background(), legacy.Port(), "/command")
+	_, _ = legacyHTTP().getJSON(context.Background(), legacy.Port(), "/command")
 	address := legacy.server.Listener.Addr().String()
 	legacy.server.Close()
 	listener, err := net.Listen("tcp", address)
@@ -71,7 +71,7 @@ func TestV2FakeReusedPortForgetsLegacyDialect(t *testing.T) {
 		writeJSONBody(w, `{"data":[{"name":"init","description":"setup"}]}`)
 		return true
 	}, listener)
-	commands := slashCommandsAt(context.Background(), f.Port(), "s1", "/repo")
+	commands, _ := legacyHTTP().readSlashCommands(context.Background(), f.Port(), "s1", "/repo")
 	if len(commands) != 1 || commands[0].Name != "init" {
 		t.Fatalf("commands = %+v, want init after fake port reuse", commands)
 	}

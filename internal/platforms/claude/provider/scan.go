@@ -62,13 +62,6 @@ func sidecarVersion(path string) (string, error) {
 	return fmt.Sprintf("%d:%d", st.ModTime().UnixNano(), st.Size()), nil
 }
 
-// scanFile reads a whole transcript once. A trailing partial line (still
-// being written) is left for the next scan.
-func scanFile(path, projects string) (*entry, error) {
-	e, _, _, err := scanIndex(path, projects, nil)
-	return e, err
-}
-
 // inferStatus reads the transcript tail the way InferSessionStatus reads
 // OpenCode's last message. An open prompt or a tool-calls step is an
 // unfinished turn; SettleSessionStatus decides busy vs interrupted.

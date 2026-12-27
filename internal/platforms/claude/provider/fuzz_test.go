@@ -49,9 +49,9 @@ func FuzzConvertTranscript(f *testing.F) {
 		if err := os.WriteFile(path, data, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		e, err := scanFile(path, filepath.Dir(path))
+		e, _, _, err := scanIndex(path, filepath.Dir(path), nil)
 		if err != nil {
-			t.Fatalf("scanFile: %v", err)
+			t.Fatalf("scanIndex: %v", err)
 		}
 		full := convertRange(t, path, 0, e.End)
 		if len(full.Messages) != len(e.offsets) {

@@ -29,7 +29,7 @@ func TestSweepComposerAttachments(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	removed := Sweep(root, TTL)
+	removed := sweep(t.Context(), root, TTL)
 	if removed != 1 {
 		t.Errorf("removed = %d, want 1", removed)
 	}
@@ -45,13 +45,13 @@ func TestSweepComposerAttachments(t *testing.T) {
 	if err := os.Chtimes(fresh, old, old); err != nil {
 		t.Fatal(err)
 	}
-	Sweep(root, TTL)
+	sweep(t.Context(), root, TTL)
 	if _, err := os.Stat(sessionDir); !os.IsNotExist(err) {
 		t.Errorf("empty session directory survived the sweep: %v", err)
 	}
 
 	// A missing root is not an error.
-	if got := Sweep(filepath.Join(root, "nope"), TTL); got != 0 {
+	if got := sweep(t.Context(), filepath.Join(root, "nope"), TTL); got != 0 {
 		t.Errorf("sweep of a missing root = %d, want 0", got)
 	}
 }

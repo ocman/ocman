@@ -40,7 +40,7 @@ func TestCompositionSchedulesHistoryWithoutPerformingIt(t *testing.T) {
 	t.Cleanup(func() { _ = history.Close() })
 	native := &startupInventoryNative{}
 	registry := platforms.NewRegistry()
-	work, err := composeCanonicalSessionCore(t.Context(), core, history, registry, []platforms.Integration{native}, "owner")
+	work, err := composeConnectionSessionCore(t.Context(), core, history, registry, []platforms.Integration{native}, "owner", nil, nil, nil)
 	if err != nil || work == nil || native.inventories != 0 {
 		t.Fatalf("composition performed historical work: calls=%d scheduled=%v err=%v", native.inventories, work != nil, err)
 	}
@@ -52,7 +52,7 @@ func TestCompositionSchedulesHistoryWithoutPerformingIt(t *testing.T) {
 	}
 	compose := func() func(context.Context) error {
 		t.Helper()
-		work, err := composeCanonicalSessionCore(t.Context(), core, history, platforms.NewRegistry(), []platforms.Integration{native}, "owner")
+		work, err := composeConnectionSessionCore(t.Context(), core, history, platforms.NewRegistry(), []platforms.Integration{native}, "owner", nil, nil, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

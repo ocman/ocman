@@ -60,7 +60,7 @@ func TestCompactSummaryIsNotTheSessionPrompt(t *testing.T) {
 	if err := os.WriteFile(path, []byte(compactedTranscript), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	e, err := scanFile(path, filepath.Dir(path))
+	e, _, _, err := scanIndex(path, filepath.Dir(path), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,7 +73,7 @@ func TestCompactSummaryIsNotTheSessionPrompt(t *testing.T) {
 	if err := os.WriteFile(path, []byte(strings.Join(lines[:4], "\n")+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if e, err = scanFile(path, filepath.Dir(path)); err != nil {
+	if e, _, _, err = scanIndex(path, filepath.Dir(path), nil); err != nil {
 		t.Fatal(err)
 	}
 	if e.LatestID != "s1" || e.LatestRole != "assistant" || e.Inferred != string(inferStatus("user", "", false, false)) {

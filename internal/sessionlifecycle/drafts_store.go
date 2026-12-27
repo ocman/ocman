@@ -133,14 +133,6 @@ func (s draftStore) parent(ctx context.Context, id string) (DraftParent, error) 
 	return parent, err
 }
 
-func (s draftStore) save(ctx context.Context, id string, metadata json.RawMessage) error {
-	now := time.Now().UnixMilli()
-	_, err := s.db.ExecContext(ctx, `INSERT INTO conversation_draft(id,metadata,created_at,updated_at) VALUES(?,?,?,?)
-		ON CONFLICT(id) DO UPDATE SET metadata=excluded.metadata,updated_at=excluded.updated_at WHERE conversation_draft.phase='draft'`,
-		id, string(metadata), now, now)
-	return err
-}
-
 // accept commits the complete first payload and its target, even if autosave never ran.
 // Replays are reads. Neither a lost response nor a peer tab can start it twice.
 func (s draftStore) accept(ctx context.Context, id string, request []byte) (ConversationDraft, bool, error) {

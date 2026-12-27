@@ -101,7 +101,7 @@ func TestCanonicalPreparationCannotCompleteAgainstReadOnlyOwnerState(t *testing.
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = history.Close() })
-	prepare, err := composeCanonicalSessionCore(t.Context(), core, history, platforms.NewRegistry(), []platforms.Integration{&namedCompositionNative{source: "source"}}, "owner")
+	prepare, err := composeConnectionSessionCore(t.Context(), core, history, platforms.NewRegistry(), []platforms.Integration{&namedCompositionNative{source: "source"}}, "owner", nil, nil, nil)
 	if err != nil || prepare == nil {
 		t.Fatal(err)
 	}

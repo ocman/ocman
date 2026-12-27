@@ -174,7 +174,7 @@ func TestDraftVersionRollsBackFailedWritesAndReceipts(t *testing.T) {
 func TestDraftAdmissionReceiptFailureDoesNotCommit(t *testing.T) {
 	db := statetest.Open(t, Schema)
 	store := draftStore{db.SQL()}
-	if err := store.save(t.Context(), draftID, json.RawMessage(`{"directory":"/repo"}`)); err != nil {
+	if _, err := store.saveVersion(t.Context(), draftID, json.RawMessage(`{"directory":"/repo"}`), "", false); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.SQL().Exec(`UPDATE conversation_draft SET steps='invalid' WHERE id=?`, draftID); err != nil {
@@ -212,7 +212,7 @@ func TestDraftAttachmentNormalizesOwnerWithoutRuntime(t *testing.T) {
 				http.Error(w, "disconnected", http.StatusServiceUnavailable)
 				return nil, false
 			}})
-			if err := (draftStore{db.SQL()}).save(t.Context(), draftID, json.RawMessage(tc.meta)); err != nil {
+			if _, err := (draftStore{db.SQL()}).saveVersion(t.Context(), draftID, json.RawMessage(tc.meta), "", false); err != nil {
 				t.Fatal(err)
 			}
 			w := draftCall(m, "POST", "/draft/attachment", "")

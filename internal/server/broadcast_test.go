@@ -202,7 +202,7 @@ func TestBroadcastSubDeliverUsesPrecomputedKey(t *testing.T) {
 	for len(sub.ch) < cap(sub.ch) {
 		h.broadcast("filler", []byte(`{}`))
 	}
-	sub.deliver(broadcastEvent{event: "ocman.queue.updated", data: []byte(`{"sessionID":"s1"}`), key: "precomputed"})
+	sub.deliverMerged(broadcastEvent{event: "ocman.queue.updated", data: []byte(`{"sessionID":"s1"}`), key: "precomputed"}, &sessionChangeMerger{})
 	if _, ok := sub.pending["precomputed"]; !ok || len(sub.pending) != 1 {
 		t.Fatalf("pending keys = %v, want [precomputed]", sub.pending)
 	}

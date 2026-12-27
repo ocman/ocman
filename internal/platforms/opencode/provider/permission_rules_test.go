@@ -19,7 +19,7 @@ func TestPermissionRulesOnPort_DecodesRuleset(t *testing.T) {
 		}
 		_, _ = w.Write([]byte(`{"id":"ses_abc","permission":[{"permission":"edit","pattern":"*","action":"deny"}]}`))
 	})
-	rules, err := permissionRulesOnPort(port, "ses_abc")
+	rules, err := legacyHTTP().permissionRulesOnPort(port, "ses_abc")
 	if err != nil {
 		t.Fatalf("permissionRulesOnPort: %v", err)
 	}
@@ -36,7 +36,7 @@ func TestPermissionRulesOnPort_NullPermissionMeansEmpty(t *testing.T) {
 	port := fakePort(t, func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(`{"id":"ses_abc","permission":null}`))
 	})
-	rules, err := permissionRulesOnPort(port, "ses_abc")
+	rules, err := legacyHTTP().permissionRulesOnPort(port, "ses_abc")
 	if err != nil {
 		t.Fatalf("permissionRulesOnPort: %v", err)
 	}
@@ -51,7 +51,7 @@ func TestPermissionRulesOnPort_UnreachableUpstream(t *testing.T) {
 	port := fakePort(t, func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
 	})
-	_, err := permissionRulesOnPort(port, "ses_abc")
+	_, err := legacyHTTP().permissionRulesOnPort(port, "ses_abc")
 	if !errors.Is(err, platforms.ErrPlatformUnreachable) {
 		t.Errorf("err = %v, want ErrPlatformUnreachable", err)
 	}

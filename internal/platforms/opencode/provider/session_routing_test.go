@@ -87,7 +87,7 @@ func TestSessionPortProbeRequiresExactNativeIdentity(t *testing.T) {
 				w.WriteHeader(tc.status)
 				fmt.Fprint(w, tc.body)
 			})
-			found, err := probeSessionPort(t.Context(), port, "native")
+			found, err := legacyHTTP().probeSessionPort(t.Context(), port, "native")
 			if err != nil || found != tc.found {
 				t.Fatalf("identity probe: found=%v err=%v", found, err)
 			}

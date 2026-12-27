@@ -109,15 +109,6 @@ func queryOne[T any](ctx context.Context, q rowQuerier, scan func(rowScanner) (T
 	return item, true, nil
 }
 
-// queryOnePtr runs a single-row query against q, returning (nil, nil) on sql.ErrNoRows.
-func queryOnePtr[T any](ctx context.Context, q rowQuerier, scan func(rowScanner) (T, error), query string, args ...any) (*T, error) {
-	item, ok, err := queryOne(ctx, q, scan, query, args...)
-	if err != nil || !ok {
-		return nil, err
-	}
-	return &item, nil
-}
-
 // queryExists reports whether query returns at least one row (SELECT 1 ...).
 func queryExists(ctx context.Context, q rowQuerier, query string, args ...any) (bool, error) {
 	_, ok, err := queryOne(ctx, q, scanScalar[int], query, args...)

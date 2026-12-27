@@ -21,7 +21,7 @@ func TestRunShellOnPort_RejectsEmptyCommand(t *testing.T) {
 		called = true
 	})
 	for _, cmd := range []string{"", "   ", "\t\n"} {
-		err := runShellOnPort(context.Background(), port, platforms.RunShellRequest{
+		err := legacyHTTP().runShellOnPort(context.Background(), port, platforms.RunShellRequest{
 			SessionID: "ses_abc",
 			Command:   cmd,
 			Agent:     "build",

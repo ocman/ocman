@@ -684,7 +684,7 @@ func TestSlashCommands_ParsesSource(t *testing.T) {
 
 	port := strings.TrimPrefix(srv.URL, "http://127.0.0.1:")
 	withTestPort(t, dir, port)
-	entries := slashCommandsAt(context.Background(), port, sid, dir)
+	entries, _ := legacyHTTP().readSlashCommands(context.Background(), port, sid, dir)
 	bySource := map[string]string{}
 	for _, e := range entries {
 		bySource[e.Name] = e.Source

@@ -149,7 +149,7 @@ func TestDraftPayloadCommitsBeforeSetupAndKeepsIdentity(t *testing.T) {
 func TestDraftRecoveryNeverReplaysUncertainSetup(t *testing.T) {
 	db := statetest.Open(t, Schema)
 	store := draftStore{db.SQL()}
-	if err := store.save(t.Context(), draftID, json.RawMessage(`{"directory":"/repo"}`)); err != nil {
+	if _, err := store.saveVersion(t.Context(), draftID, json.RawMessage(`{"directory":"/repo"}`), "", false); err != nil {
 		t.Fatal(err)
 	}
 	if _, created, err := store.accept(t.Context(), draftID, []byte(`{"send":{"message":"saved"}}`)); err != nil || !created {

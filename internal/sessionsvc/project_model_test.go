@@ -83,11 +83,11 @@ func TestRecordCooldownClampAndExpiry(t *testing.T) {
 			svc.cooldowns.now = func() time.Time { return now }
 			svc.RecordCooldown(ctx, "a", tc.requested)
 			now = now.Add(tc.lasts - time.Nanosecond)
-			if !svc.cooldowns.cooled("a") {
+			if svc.cooldowns.active("a").IsZero() {
 				t.Fatal("cooldown ended early")
 			}
 			now = now.Add(time.Nanosecond)
-			if svc.cooldowns.cooled("a") {
+			if !svc.cooldowns.active("a").IsZero() {
 				t.Fatal("expired cooldown still applies")
 			}
 		})

@@ -180,7 +180,7 @@ func TestParseUnifiedDiff_BinaryMarker(t *testing.T) {
 index 0000..1111 100644
 Binary files a/img.png and b/img.png differ
 `
-	files := parseUnifiedDiff(in)
+	files := parseDiff(t, in)
 	if len(files) != 1 {
 		t.Fatalf("len(files) = %d, want 1", len(files))
 	}
@@ -198,7 +198,7 @@ similarity index 100%
 rename from old.txt
 rename to new.txt
 `
-	files := parseUnifiedDiff(in)
+	files := parseDiff(t, in)
 	if len(files) != 1 {
 		t.Fatalf("len(files) = %d", len(files))
 	}
@@ -394,7 +394,7 @@ func TestParseUnifiedDiff_HeaderLookalikeContent(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			files := parseUnifiedDiff(tc.in)
+			files := parseDiff(t, tc.in)
 			if len(files) != 1 {
 				t.Fatalf("len(files) = %d, want 1", len(files))
 			}
@@ -405,4 +405,62 @@ func TestParseUnifiedDiff_HeaderLookalikeContent(t *testing.T) {
 			}
 		})
 	}
+}
+
+// parseDiff parses a whole diff through the production line scanner and parser.
+func parseDiff(t *testing.T, s string) []DiffFile {
+	t.Helper()
+	var p diffParser
+	if err := scanBudget(strings.NewReader(s), streamDiffBudget, p.feed); err != nil {
+		t.Fatal(err)
+	}
+	return p.result()
+}
+
+// parseUnifiedDiff splits a multi-file `git diff` output into per-file
+// records, holding the whole output in memory. It is the reference
+// TestStreamDiff compares streamDiff against. Recognises:
+//   - `diff --git a/<old> b/<new>`               start of a file entry
+//   - `new file mode ...` / `deleted file mode` / `rename ...`
+//   - `Binary files ... differ`                   IsBinary=true
+//   - `--- a/<path>` / `+++ b/<path>`             headers (before the first hunk)
+//   - `@@ -A,B +C,D @@ ...` hunk headers
+//   - `+...` / `-...` content lines (counted, bounded by the hunk's B/D)
+//
+// The body for each file is the verbatim unified-diff slice between
+// successive `diff --git` markers, capped at perFileDiffCap.
+func parseUnifiedDiff(s string) []DiffFile {
+	if s == "" {
+		return nil
+	}
+	var files []DiffFile
+	lines := strings.Split(s, "\n")
+	i := 0
+	for i < len(lines) {
+		if !strings.HasPrefix(lines[i], "diff --git ") {
+			i++
+			continue
+		}
+		// Find the end of this file's section: next "diff --git " or EOF.
+		start := i
+		j := i + 1
+		for j < len(lines) && !strings.HasPrefix(lines[j], "diff --git ") {
+			j++
+		}
+		section := lines[start:j]
+		f := parseFileSection(section)
+		files = append(files, f)
+		i = j
+	}
+	return files
+}
+
+// parseFileSection parses one `diff --git ...` block held whole in
+// section, its first line the header.
+func parseFileSection(section []string) DiffFile {
+	p := newSectionParser(section[0])
+	for _, line := range section[1:] {
+		p.feed(line)
+	}
+	return p.result()
 }

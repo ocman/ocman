@@ -42,14 +42,14 @@ func TestSQLHelpers(t *testing.T) {
 		t.Fatalf("withTxResult = (%q, %v), want (v1, nil)", got, err)
 	}
 
-	// queryOne / queryOnePtr / queryExists found and not found
-	ptr, err := queryOnePtr(ctx, db.db, scanScalar[string], `SELECT value FROM setting WHERE key = ?`, "k1")
-	if err != nil || ptr == nil || *ptr != "v1" {
-		t.Fatalf("queryOnePtr found = (%v, %v), want (v1, nil)", ptr, err)
+	// queryOne / queryExists found and not found
+	one, ok, err := queryOne(ctx, db.db, scanScalar[string], `SELECT value FROM setting WHERE key = ?`, "k1")
+	if err != nil || !ok || one != "v1" {
+		t.Fatalf("queryOne found = (%q, %v, %v), want (v1, true, nil)", one, ok, err)
 	}
-	ptr, err = queryOnePtr(ctx, db.db, scanScalar[string], `SELECT value FROM setting WHERE key = ?`, "missing")
-	if err != nil || ptr != nil {
-		t.Fatalf("queryOnePtr missing = (%v, %v), want (nil, nil)", ptr, err)
+	one, ok, err = queryOne(ctx, db.db, scanScalar[string], `SELECT value FROM setting WHERE key = ?`, "missing")
+	if err != nil || ok || one != "" {
+		t.Fatalf("queryOne missing = (%q, %v, %v), want (\"\", false, nil)", one, ok, err)
 	}
 	exists, err = queryExists(ctx, db.db, `SELECT 1 FROM setting WHERE key = ?`, "k1")
 	if err != nil || !exists {

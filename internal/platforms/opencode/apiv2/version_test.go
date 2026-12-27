@@ -157,7 +157,7 @@ func TestDetect(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			host, _, hits := convInfoServer(t, tt.h)
 			for i := 0; i < 2; i++ {
-				got, err := detect(context.Background(), http.DefaultTransport, "http", host)
+				got, err := detectWithCache(context.Background(), http.DefaultTransport, "http", host, &hosts)
 				if err != nil {
 					t.Fatalf("detect: %v", err)
 				}
@@ -169,7 +169,7 @@ func TestDetect(t *testing.T) {
 				t.Errorf("server hit %d times, want 1 (cached)", n)
 			}
 			ForgetHost(host)
-			if _, err := detect(context.Background(), http.DefaultTransport, "http", host); err != nil {
+			if _, err := detectWithCache(context.Background(), http.DefaultTransport, "http", host, &hosts); err != nil {
 				t.Fatalf("detect after forget: %v", err)
 			}
 			if n := hits.Load(); n != 2 {
@@ -184,7 +184,7 @@ func TestDetectTransportError(t *testing.T) {
 	host := srv.Listener.Addr().String()
 	srv.Close()
 	t.Cleanup(func() { ForgetHost(host) })
-	if _, err := detect(context.Background(), http.DefaultTransport, "http", host); err == nil {
+	if _, err := detectWithCache(context.Background(), http.DefaultTransport, "http", host, &hosts); err == nil {
 		t.Error("detect on closed server: err = nil")
 	}
 	if _, cached := hosts.Load(host); cached {

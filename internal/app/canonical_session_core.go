@@ -27,13 +27,9 @@ func canonicalStartupError(ctx context.Context, err error) error {
 	return fmt.Errorf("preparing canonical session core: %w", err)
 }
 
-// composeCanonicalSessionCore does bounded setup only. Registered adapters must
+// composeConnectionSessionCore does bounded setup only. Registered adapters must
 // not have consumers until work completes. A completed cutover needs indexed
 // receipts and pending-proof checks, never full inventories or parent walks.
-func composeCanonicalSessionCore(ctx context.Context, core *state.DB, history *statev2.DB, registry *platforms.Registry, native []platforms.Integration, owner string) (func(context.Context) error, error) {
-	return composeConnectionSessionCore(ctx, core, history, registry, native, owner, nil, nil, nil)
-}
-
 func composeConnectionSessionCore(ctx context.Context, core *state.DB, history *statev2.DB, registry *platforms.Registry, native []platforms.Integration, owner string, keys []platforms.ID, connections *platformconnections.Store, router *platformconnections.Router) (func(context.Context) error, error) {
 	if registry == nil {
 		return nil, sessioncatalog.ErrInvalid

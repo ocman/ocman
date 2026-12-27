@@ -96,7 +96,7 @@ func TestAgentNamesCanceledLeaderPreservesComposerCatalog(t *testing.T) {
 	if result := <-waiter; result.Err != nil {
 		t.Fatalf("Settings cancellation failed the composer's shared fetch: %v", result.Err)
 	}
-	agents := agentCatalogAt(context.Background(), u.Port(), "composer", "/repo")
+	agents := legacyHTTP().agentCatalogAt(context.Background(), u.Port(), "composer", "/repo")
 	if len(agents) != 1 || agents[0].Name != "custom-agent" {
 		t.Fatalf("composer lost its agent catalog: %v", agents)
 	}
@@ -195,7 +195,7 @@ func TestAgentCatalogAdmissionTimeoutDoesNotCacheFailure(t *testing.T) {
 	}()
 	const port = "admission-timeout-test"
 	t.Cleanup(func() { catalogCache.invalidatePort(port) })
-	if _, err := getJSONCached(context.Background(), port, "/agent"); err == nil {
+	if _, err := legacyHTTP().getJSONCached(context.Background(), port, "/agent"); err == nil {
 		t.Fatal("full agent fetch pool did not time out admission")
 	}
 	if _, cached := catalogCache.get(port, "/agent"); cached {
@@ -221,7 +221,7 @@ func TestDirectAgentCatalogCallerHonorsDeadline(t *testing.T) {
 	defer cancel()
 	result := make(chan error, 1)
 	go func() {
-		_, err := getJSONCached(ctx, u.Port(), "/agent")
+		_, err := legacyHTTP().getJSONCached(ctx, u.Port(), "/agent")
 		result <- err
 	}()
 	<-started

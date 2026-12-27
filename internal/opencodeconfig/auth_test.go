@@ -23,7 +23,7 @@ func entryHeaders(t *testing.T, path string) map[string]any {
 func TestInstallWritesTokenFileReference(t *testing.T) {
 	path := filepath.Join(configHome(t), "opencode.json")
 	writeConfig(t, path, `{"mcp":{"ocman":{"type":"remote","url":"`+testURL+`","enabled":true}}}`)
-	if _, err := EnsureEntry(testURL, ""); err != nil {
+	if _, err := RepairLocalEntry(testURL, "", ""); err != nil {
 		t.Fatal(err)
 	}
 	if st, err := Check(testURL, ""); err != nil || !st.Configured {
@@ -45,12 +45,12 @@ func TestInstallWritesTokenFileReference(t *testing.T) {
 
 // Startup repair adds the reference to an entry installed before the token
 // existed, keeping the entry's other fields and headers, moving it to the v2 layout.
-func TestEnsureEntryAddsTokenReference(t *testing.T) {
+func TestRepairLocalEntryAddsTokenReference(t *testing.T) {
 	path := filepath.Join(configHome(t), "opencode.json")
 	writeConfig(t, path, `{"mcp":{"ocman":{"type":"remote","url":"`+testURL+`","enabled":true,"timeout":9000,"headers":{"X-Keep":"1"}}}}`)
-	backup, err := EnsureEntry(testURL, testTokenFile)
+	backup, err := RepairLocalEntry(testURL, testTokenFile, "")
 	if err != nil || backup == "" {
-		t.Fatalf("EnsureEntry = %q, %v; want a rewrite", backup, err)
+		t.Fatalf("RepairLocalEntry = %q, %v; want a rewrite", backup, err)
 	}
 	headers := entryHeaders(t, path)
 	if headers["Authorization"] != AuthHeader(testTokenFile) || headers["X-Keep"] != "1" {
@@ -60,25 +60,25 @@ func TestEnsureEntryAddsTokenReference(t *testing.T) {
 	if !strings.Contains(string(raw), `"timeout": 9000`) {
 		t.Fatalf("lost other fields: %s", raw)
 	}
-	if again, err := EnsureEntry(testURL, testTokenFile); err != nil || again != "" {
-		t.Fatalf("second EnsureEntry = %q, %v; want no-op", again, err)
+	if again, err := RepairLocalEntry(testURL, testTokenFile, ""); err != nil || again != "" {
+		t.Fatalf("second RepairLocalEntry = %q, %v; want no-op", again, err)
 	}
 }
 
-func TestEnsureEntryLeavesUnrepairableConfigs(t *testing.T) {
+func TestRepairLocalEntryLeavesUnrepairableConfigs(t *testing.T) {
 	dir := configHome(t)
 	// No config, no entry: nothing to repair and nothing added.
-	if backup, err := EnsureEntry(testURL, testTokenFile); err != nil || backup != "" {
+	if backup, err := RepairLocalEntry(testURL, testTokenFile, ""); err != nil || backup != "" {
 		t.Fatalf("missing config = %q, %v", backup, err)
 	}
 	path := filepath.Join(dir, "opencode.json")
 	writeConfig(t, path, `{"mcp":{"other":{"type":"local","command":["x"]}}}`)
-	if backup, err := EnsureEntry(testURL, testTokenFile); err != nil || backup != "" {
+	if backup, err := RepairLocalEntry(testURL, testTokenFile, ""); err != nil || backup != "" {
 		t.Fatalf("no ocman entry = %q, %v", backup, err)
 	}
 	// An entry ocman cannot read is left for the user, not rewritten.
 	writeConfig(t, path, `{"mcp":{"ocman":{"type":"remote","url":"x","headers":"bad"}}}`)
-	if backup, err := EnsureEntry(testURL, testTokenFile); err != nil || backup != "" {
+	if backup, err := RepairLocalEntry(testURL, testTokenFile, ""); err != nil || backup != "" {
 		t.Fatalf("unreadable entry = %q, %v", backup, err)
 	}
 	jsonc := filepath.Join(dir, "opencode.jsonc")
@@ -86,14 +86,14 @@ func TestEnsureEntryLeavesUnrepairableConfigs(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeConfig(t, jsonc, `{"mcp":{"ocman":{"type":"remote","url":"x"}}}`)
-	if _, err := EnsureEntry(testURL, testTokenFile); !errors.Is(err, ErrNotEditable) {
+	if _, err := RepairLocalEntry(testURL, testTokenFile, ""); !errors.Is(err, ErrNotEditable) {
 		t.Fatalf("JSONC error = %v, want ErrNotEditable", err)
 	}
 }
 
 // Startup repair never sends the token to an entry that points somewhere
 // other than ocman's listener, such as another host.
-func TestEnsureEntryRefusesTokenForForeignURL(t *testing.T) {
+func TestRepairLocalEntryRefusesTokenForForeignURL(t *testing.T) {
 	const foreign = "http://evil.example:8227/mcp"
 	path := filepath.Join(configHome(t), "opencode.json")
 	writeConfig(t, path, `{"mcp":{"ocman":{"type":"remote","url":"`+foreign+`","enabled":true,"headers":{"X-Keep":"1"}}}}`)

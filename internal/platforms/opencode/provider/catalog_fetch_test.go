@@ -36,10 +36,10 @@ func captureLogs(t *testing.T) *logtest.Hook {
 func TestCatalogDecodeFailuresLogWarn(t *testing.T) {
 	port := catalogServer(t, http.StatusOK, `{not json`)
 	hook := captureLogs(t)
-	if got := agentCatalogAt(context.Background(), port, "s", "/repo"); got != nil {
+	if got := legacyHTTP().agentCatalogAt(context.Background(), port, "s", "/repo"); got != nil {
 		t.Fatalf("agents on decode failure = %+v", got)
 	}
-	if got := slashCommandsAt(context.Background(), port, "s", "/repo"); got != nil {
+	if got, _ := legacyHTTP().readSlashCommands(context.Background(), port, "s", "/repo"); got != nil {
 		t.Fatalf("commands on decode failure = %+v", got)
 	}
 	if !findLog(hook, logrus.WarnLevel, "agent catalog decode failed") || !findLog(hook, logrus.WarnLevel, "slash commands decode failed") {
@@ -56,7 +56,7 @@ func TestAgentCatalogMapsOpenCodeFields(t *testing.T) {
 		{"name":"explore","mode":"subagent","native":true},
 		{"name":"title","mode":"primary","hidden":true,"native":true}
 	]`)
-	entries := agentCatalogAt(context.Background(), port, "s", "/repo")
+	entries := legacyHTTP().agentCatalogAt(context.Background(), port, "s", "/repo")
 	byName := map[string]int{}
 	for i, e := range entries {
 		byName[e.Name] = i

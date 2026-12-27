@@ -32,7 +32,7 @@ func (h *retrySetupHost) CreateWorktreeSession(_ context.Context, req hostsvc.Wo
 func TestDraftSetupRetryPreservesPayloadAndRejectsDuplicates(t *testing.T) {
 	db := statetest.Open(t, Schema)
 	store := draftStore{db.SQL()}
-	if err := store.save(t.Context(), draftID, json.RawMessage(`{"directory":"/repo","platform":"opencode"}`)); err != nil {
+	if _, err := store.saveVersion(t.Context(), draftID, json.RawMessage(`{"directory":"/repo","platform":"opencode"}`), "", false); err != nil {
 		t.Fatal(err)
 	}
 	payload := `{"directory":"/repo","platform":"opencode","remoteId":"local","worktree":true,"prompt":"first","draftId":"` + draftID + `","startId":"` + draftID + `","send":{"message":"first","model":"acme/m","agent":"plan","reasoning":"high","images":[{"url":"data:image/png;base64,a","mime":"image/png"}]},"permissionRules":[]}`
@@ -110,7 +110,7 @@ func TestDraftSetupRetryRejectsUncertainAllocation(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			db := statetest.Open(t, Schema)
 			store := draftStore{db.SQL()}
-			if err := store.save(t.Context(), draftID, json.RawMessage(`{"directory":"/repo"}`)); err != nil {
+			if _, err := store.saveVersion(t.Context(), draftID, json.RawMessage(`{"directory":"/repo"}`), "", false); err != nil {
 				t.Fatal(err)
 			}
 			request := `{"directory":"/repo","platform":"opencode","remoteId":"` + tc.owner + `","worktree":true,"send":{"message":"saved"}}`
@@ -162,7 +162,7 @@ func TestDraftSetupRetryFailuresKeepSavedPayload(t *testing.T) {
 		t.Run(scenario, func(t *testing.T) {
 			db := statetest.Open(t, Schema)
 			store := draftStore{db.SQL()}
-			if err := store.save(t.Context(), draftID, json.RawMessage(`{"directory":"/repo"}`)); err != nil {
+			if _, err := store.saveVersion(t.Context(), draftID, json.RawMessage(`{"directory":"/repo"}`), "", false); err != nil {
 				t.Fatal(err)
 			}
 			payload := `{"directory":"/repo","platform":"opencode","send":{"message":"saved"}}`

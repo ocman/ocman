@@ -90,36 +90,51 @@ const streamDiffBudget = totalDiffCap + perFileDiffCap
 
 // streamDiff runs `git -C <dir> <args...>` and parses its unified-diff
 // stdout incrementally, stopping the process at the byte budget. The
-// per-file parse and caps match parseUnifiedDiff exactly for every
-// section the stream delivered whole; truncated reports the stream cut,
-// in which case the final section may be partial.
+// files are complete for every section the stream delivered whole; truncated
+// reports the stream cut, in which case the final section may be partial.
 func streamDiff(ctx context.Context, dir string, args ...string) (files []DiffFile, truncated bool, err error) {
 	full := append([]string{"-C", dir}, args...)
-	var cur *sectionParser
+	var parser diffParser
 	err = gitexec.Command(ctx, full...).Stream(func(r io.Reader) error {
-		serr := scanBudget(r, streamDiffBudget, func(line string) {
-			if strings.HasPrefix(line, "diff --git ") {
-				if cur != nil {
-					files = append(files, cur.result())
-				}
-				cur = newSectionParser(line)
-			} else if cur != nil {
-				cur.feed(line)
-			}
-		})
+		serr := scanBudget(r, streamDiffBudget, parser.feed)
 		if errors.Is(serr, errOutputBudget) {
 			truncated = true
 			return gitexec.ErrStopStream
 		}
 		return serr
 	})
-	if cur != nil {
-		files = append(files, cur.result())
-	}
 	if err != nil {
 		return nil, truncated, err
 	}
-	return files, truncated, nil
+	return parser.result(), truncated, nil
+}
+
+// diffParser splits unified-diff lines into per-file sections at each
+// `diff --git` header.
+type diffParser struct {
+	files []DiffFile
+	cur   *sectionParser
+}
+
+func (p *diffParser) feed(line string) {
+	if strings.HasPrefix(line, "diff --git ") {
+		p.flush()
+		p.cur = newSectionParser(line)
+	} else if p.cur != nil {
+		p.cur.feed(line)
+	}
+}
+
+func (p *diffParser) flush() {
+	if p.cur != nil {
+		p.files = append(p.files, p.cur.result())
+		p.cur = nil
+	}
+}
+
+func (p *diffParser) result() []DiffFile {
+	p.flush()
+	return p.files
 }
 
 // sectionParser parses one `diff --git ...` block fed line by line, so
@@ -214,14 +229,4 @@ func (p *sectionParser) result() DiffFile {
 		f.Diff = strings.Join(p.body, "\n")
 	}
 	return f
-}
-
-// parseFileSection parses one `diff --git ...` block held whole in
-// section, its first line the header.
-func parseFileSection(section []string) DiffFile {
-	p := newSectionParser(section[0])
-	for _, line := range section[1:] {
-		p.feed(line)
-	}
-	return p.result()
 }

@@ -36,7 +36,7 @@ func TestDraftRoutesRequirePersistence(t *testing.T) {
 func TestRecoveryRecognizesPersistedFirstDeliveryWithoutReplay(t *testing.T) {
 	db := statetest.Open(t, Schema)
 	store := draftStore{db.SQL()}
-	if err := store.save(t.Context(), draftID, json.RawMessage(`{"directory":"/repo"}`)); err != nil {
+	if _, err := store.saveVersion(t.Context(), draftID, json.RawMessage(`{"directory":"/repo"}`), "", false); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := store.accept(t.Context(), draftID, []byte(`{"send":{"message":"first"}}`)); err != nil {
@@ -60,7 +60,7 @@ func TestRecoveryRecognizesPersistedFirstDeliveryWithoutReplay(t *testing.T) {
 func TestDraftWorkerPanicKeepsDurableRecoveryReceipt(t *testing.T) {
 	db := statetest.Open(t, Schema)
 	store := draftStore{db.SQL()}
-	if err := store.save(t.Context(), draftID, json.RawMessage(`{"directory":"/repo"}`)); err != nil {
+	if _, err := store.saveVersion(t.Context(), draftID, json.RawMessage(`{"directory":"/repo"}`), "", false); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := store.accept(t.Context(), draftID, []byte(`{"send":{"message":"saved"}}`)); err != nil {
@@ -170,7 +170,7 @@ func TestExplicitFirstDeliveryRetryNeverRecreatesSession(t *testing.T) {
 	}
 	defer m.Finalize()
 	store := draftStore{db.SQL()}
-	if err := store.save(t.Context(), draftID, json.RawMessage(`{"directory":"/repo"}`)); err != nil {
+	if _, err := store.saveVersion(t.Context(), draftID, json.RawMessage(`{"directory":"/repo"}`), "", false); err != nil {
 		t.Fatal(err)
 	}
 	request := `{"directory":"/repo","platform":"r-box:claudecode","remoteId":"box","send":{"message":"saved first"}}`

@@ -40,7 +40,7 @@ func FuzzParseUnifiedDiffCounts(f *testing.F) {
 		for _, l := range add {
 			b.WriteString("+" + l + "\n")
 		}
-		files := parseUnifiedDiff(b.String())
+		files := parseDiff(t, b.String())
 		if len(files) != 1 {
 			t.Fatalf("%d files from\n%s", len(files), b.String())
 		}

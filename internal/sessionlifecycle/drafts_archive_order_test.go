@@ -14,7 +14,7 @@ import (
 func TestArchiveAcknowledgesExistingFailureButNotLaterIdenticalFailure(t *testing.T) {
 	db := statetest.Open(t, Schema)
 	store := draftStore{db.SQL()}
-	if err := store.save(t.Context(), draftID, json.RawMessage(`{"directory":"/repo"}`)); err != nil {
+	if _, err := store.saveVersion(t.Context(), draftID, json.RawMessage(`{"directory":"/repo"}`), "", false); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := store.accept(t.Context(), draftID, []byte(`{"platform":"opencode","send":{"message":"first"}}`)); err != nil {

@@ -136,11 +136,6 @@ func (h *httpState) readAgentCatalog(ctx context.Context, port, sessionID, direc
 	return entries, nil
 }
 
-func (h *httpState) slashCommandsAt(ctx context.Context, port, sessionID, directory string) []platforms.SlashCommandEntry {
-	entries, _ := h.readSlashCommands(ctx, port, sessionID, directory)
-	return entries
-}
-
 func (h *httpState) readSlashCommands(ctx context.Context, port, sessionID, directory string) ([]platforms.SlashCommandEntry, error) {
 	body, fetchErr := h.getJSONCached(ctx, port, scopedPath(ctx, port, "/command", directory))
 	if fetchErr != nil {
