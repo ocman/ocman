@@ -78,9 +78,6 @@ async function main() {
     return;
   }
   const baseline = JSON.parse(await readFile(path.join(ROOT, BASELINE), 'utf8'));
-  // Not a failure: branches that each remove skips would otherwise break main when both merge.
-  const stale = staleAllowances(results, baseline);
-  if (stale.length) console.warn(`Run "pnpm lint:compiler --update" to lower the baseline:\n${stale.join('\n')}`);
   const failures = regressions(results, baseline);
   // Nothing compiled and nothing skipped means the compiler did not run.
   if (compiled === 0) failures.push('The React Compiler compiled nothing.');
@@ -88,7 +85,12 @@ async function main() {
     console.error(`${failures.join('\n')}\n\nThe React Compiler now skips code it should memoize. Fix the construct it names, or`
       + ` run "pnpm lint:compiler --update" when the skip is accepted.`);
     process.exitCode = 1;
+    return;
   }
+  // Not a failure: branches that each remove skips would otherwise break main when both merge.
+  // Shown only on success, because an update also accepts new skips.
+  const stale = staleAllowances(results, baseline);
+  if (stale.length) console.warn(`Run "pnpm lint:compiler --update" to lower the baseline:\n${stale.join('\n')}`);
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) await main();
