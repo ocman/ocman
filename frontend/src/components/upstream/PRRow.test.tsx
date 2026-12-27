@@ -144,10 +144,10 @@ describe('PRRow CI build-status indicator', () => {
     render(<PRRow pr={makePR({ headSha: 'abc123' })} directory="/repo" remoteId="local" remote="origin" />);
     expect(spy).not.toHaveBeenCalled();
     expect(api.fetchPRMergeability).not.toHaveBeenCalled();
-    expect(screen.getByRole('img', { name: /No CI status/ })).toBeVisible();
+    expect(screen.getByRole('img', { name: 'PR status: Open, Loading checks' })).toHaveAttribute('data-pr-tone', 'unverified');
 
     show(true);
-    expect(await screen.findByRole('img', { name: /All checks passed/ })).toBeVisible();
+    expect(await screen.findByRole('img', { name: /All checks passed/ })).toHaveAttribute('data-pr-tone', 'open');
     expect(spy).toHaveBeenCalledWith(expect.objectContaining({ dir: '/repo', remote: 'origin', sha: 'abc123' }));
     expect(screen.getByRole('button', { expanded: false })).toBeInTheDocument();
     expect(api.fetchPRMergeability).toHaveBeenCalledTimes(1);

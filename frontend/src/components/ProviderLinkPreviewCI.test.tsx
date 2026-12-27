@@ -5,6 +5,7 @@ import { act, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 // @ts-expect-error Vitest runs in Node; application types intentionally exclude Node globals.
 import { readFileSync } from 'node:fs';
+import { InlinePreviewStatus } from './InlinePreviewStatus';
 import { ProviderPreview } from './ProviderLinkPreview';
 import { CI_POLL_MS, cachePRChecks, clearPRChecksCache, getCachedPRChecks, prChecksCacheKey } from '../lib/prChecksCache';
 import * as previews from '../lib/previews';
@@ -23,6 +24,7 @@ const response = (checks: unknown, stale = false) => ({ ok: true, json: async ()
 it.each([
   ['Open', 'pending', false, 'rgb(255, 165, 0)', 'Checks running'],
   ['Open', 'failure', false, 'rgb(255, 0, 0)', 'Some checks failed'],
+  ['Open', 'loading', false, 'rgb(128, 128, 128)', 'Loading checks…'],
   ['Open', 'unknown', false, 'rgb(0, 128, 0)', 'No CI status'],
   ['Open', 'success', true, 'rgb(0, 128, 0)', 'Failed to load checks'],
   ['Merged', 'pending', false, 'rgb(128, 0, 128)', 'Checks running'],
@@ -36,6 +38,7 @@ it.each([
   document.head.append(style);
   const fetch = vi.fn();
   if (error) fetch.mockRejectedValueOnce(new Error('offline'));
+  else if (state === 'loading') fetch.mockReturnValueOnce(new Promise(() => {}));
   else fetch.mockResolvedValueOnce(response({ state, checks: [{ name: 'build', state }] }));
   fetch.mockResolvedValue(response(done));
   vi.stubGlobal('fetch', fetch);
@@ -65,6 +68,19 @@ it.each([
   } finally {
     style.remove();
   }
+});
+
+it.each(['Open', 'Draft'])('keeps the inline %s badge and card badge neutral until checks arrive', async (status) => {
+  let finish!: (value: unknown) => void;
+  vi.stubGlobal('fetch', vi.fn().mockReturnValue(new Promise(resolve => { finish = resolve; })));
+  const current = { ...preview, status };
+  render(<><InlinePreviewStatus preview={current} /><ProviderPreview providers={[]} preview={current} /></>);
+  const loading = screen.getAllByRole('img', { name: `PR status: ${status}, Loading checks` });
+  expect(loading.map(badge => badge.dataset.prTone)).toEqual(['unverified', 'unverified']);
+  await act(async () => {});
+  await act(async () => finish(response({ state: 'failure', checks: [{ name: 'build', state: 'failure' }] })));
+  const failed = await screen.findAllByRole('img', { name: new RegExp(`${status}, Some checks failed`) });
+  expect(failed.map(badge => badge.dataset.prTone)).toEqual(['failure', 'failure']);
 });
 
 it('does not settle rate-limited stale checks and retries errors', async () => {

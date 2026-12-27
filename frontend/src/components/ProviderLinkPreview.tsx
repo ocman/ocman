@@ -48,11 +48,11 @@ const RichCard: FC<{ preview: PreviewResult; badge?: ReactNode; details?: ReactN
 
 function RichPRCard({ preview, onReappear }: { preview: PreviewResult; onReappear?: () => void }) {
   const owner = useContext(PreviewOwnerContext);
-  const { ref, visible, state, label, icon, checks } = usePreviewCI(preview, owner, true, onReappear);
+  const { ref, visible, unresolved, state, label, icon, checks } = usePreviewCI(preview, owner, true, onReappear);
   const { status, mergeable, approved } = usePreviewPRStatus(preview, owner, visible);
   const mergeLabel = status === 'open' || status === 'draft' ? status === 'draft' || mergeable === false ? 'Not mergeable' : mergeable === true ? 'Mergeable' : undefined : undefined;
-  const badge = STATUS_CLASS[preview.status ?? ''] && <PRStatusBadge status={status} ci={state} checks={checks} mergeable={mergeable} approved={approved} />;
-  const details = <span className="gh-preview__meta"><span ref={ref} className="gh-preview__meta" aria-label={label} data-ci-state={state}>
+  const badge = STATUS_CLASS[preview.status ?? ''] && <PRStatusBadge status={status} ci={state} checks={checks} checksPending={unresolved} mergeable={mergeable} approved={approved} />;
+  const details = <span className="gh-preview__meta"><span ref={ref} className="gh-preview__meta" aria-label={label} data-ci-state={unresolved ? 'loading' : state}>
     <i className={`bi ${icon}`} aria-hidden="true" /> {label}
   </span><span className="gh-preview__meta">
     {(mergeLabel || approved === true) && <span aria-hidden="true">·</span>}

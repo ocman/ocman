@@ -55,7 +55,9 @@ as a compact link by default or a fallback-style card when full cards are on.
 
 PR badges are green for open or draft, purple for merged, and grey for closed.
 An open or draft PR's badge turns yellow while CI is running and red if checks
-fail. Drafts keep their pencil icon in every color. GitLab merge request badges
+fail. It stays grey while its first checks load or when its status is only last
+known.
+Drafts keep their pencil icon in every color. GitLab merge request badges
 show lifecycle state without loading CI.
 A diagonal slash means the forge reports that the PR isn't mergeable, for
 example because of a merge conflict. Being a draft or failing a check does not

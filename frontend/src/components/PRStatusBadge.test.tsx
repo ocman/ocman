@@ -35,3 +35,13 @@ it.each([
   const badge = screen.getByRole('img', { name: `PR status: ${label}, Not mergeable` });
   expect(badge.querySelector('[data-slashed]')).toBeInTheDocument();
 });
+
+it.each([
+  ['open', 'unverified'],
+  ['draft', 'unverified'],
+  ['merged', 'merged'],
+  ['closed', 'closed'],
+] as const)('shows a last known %s status with the %s tone', (status, tone) => {
+  render(<PRStatusBadge status={status} verification="status-unverified" />);
+  expect(screen.getByRole('img', { name: /Last known/ })).toHaveAttribute('data-pr-tone', tone);
+});

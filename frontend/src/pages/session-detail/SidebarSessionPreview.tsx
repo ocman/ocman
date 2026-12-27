@@ -92,7 +92,7 @@ function PreviewPRRow({ link, current, pending }: { link: PRLink; current: boole
     {pending && <Skeleton className="session-preview-pr-skeleton" />}
     {!pending && <span className="session-preview-pr-status">
       <PRStatusBadge status={link.pr.status} ci={verification === 'verified' && checks?.loaded ? checks.state : undefined}
-        checks={verification === 'verified' ? checks?.checks : undefined} mergeable={current ? link.pr.mergeable : undefined}
+        checks={verification === 'verified' ? checks?.checks : undefined} checksPending={current && checks?.unresolved} mergeable={current ? link.pr.mergeable : undefined}
         verification={verification} showLabel />
     </span>}
   </li>;

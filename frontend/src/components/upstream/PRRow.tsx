@@ -55,7 +55,8 @@ export function PRRow({ pr: snapshot, directory, checksDirectory = directory ?? 
   const isCurrentBranch =
     !pr.crossFork && !!currentBranch && pr.branch === currentBranch;
 
-  const ci = checks.error && !checks.loaded ? undefined : checks.state;
+  const checksPending = !!sha && !checks.loaded && !checks.error;
+  const ci = checksPending || (checks.error && !checks.loaded) ? undefined : checks.state;
 
   return (
     <ExpandableRow
@@ -78,7 +79,7 @@ export function PRRow({ pr: snapshot, directory, checksDirectory = directory ?? 
       className={isCurrentBranch ? 'current-branch' : undefined}
       summaryDescription={isCurrentBranch ? 'Matches current branch' : undefined}
       onVisibleChange={setVisible}
-      summaryStatus={<PRStatusBadge status={pr.status} ci={ci} checks={checks.checks} checkError={checks.error} mergeable={mergeable} approved={approved} showLabel />}
+      summaryStatus={<PRStatusBadge status={pr.status} ci={ci} checks={checks.checks} checksPending={checksPending} checkError={checks.error} mergeable={mergeable} approved={approved} showLabel />}
       sessionLinks={pr.sessions?.map(session => (
         <Link
           key={`${session.platform}:${session.sessionId}`}

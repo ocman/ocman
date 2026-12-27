@@ -304,8 +304,26 @@ it('shows a stale PR as last known without loading checks until the backend refr
   const row = renderRow();
   act(() => row.focus());
   const card = within(screen.getByTestId('sidebar-session-preview'));
-  expect(await card.findByRole('img', { name: 'PR status: Open, Last known' })).toHaveTextContent('?');
+  const badge = await card.findByRole('img', { name: 'PR status: Open, Last known' });
+  expect(badge).toHaveTextContent('?');
+  expect(badge).toHaveAttribute('data-pr-tone', 'unverified');
   expect(checks).not.toHaveBeenCalled();
+});
+
+it('keeps the popover badge neutral until the first checks arrive', async () => {
+  const link = { ...savedLink, platform: 'opencode', sessionId: 'preview', pr: { ...savedLink.pr, headSha: 'slow-sha' } };
+  let finish!: (value: Awaited<ReturnType<typeof prWorkflowApi.checks>>) => void;
+  vi.spyOn(prWorkflowApi, 'checks').mockReturnValue(new Promise(resolve => { finish = resolve; }));
+  vi.mocked(prWorkflowApi.snapshot).mockResolvedValue({ pullRequests: [link] });
+  vi.mocked(prWorkflowApi.metadata).mockResolvedValue({ pullRequests: [link] });
+
+  const row = renderRow();
+  act(() => row.focus());
+  const card = within(screen.getByTestId('sidebar-session-preview'));
+  expect(await card.findByRole('img', { name: 'PR status: Open, Loading checks' })).toHaveAttribute('data-pr-tone', 'unverified');
+  await waitFor(() => expect(prWorkflowApi.checks).toHaveBeenCalled());
+  await act(async () => finish({ state: 'failure', checks: [] }));
+  expect(await card.findByRole('img', { name: 'PR status: Open, Some checks failed' })).toHaveAttribute('data-pr-tone', 'failure');
 });
 
 it('waits for the current PR head before loading checks and cancels on close', async () => {

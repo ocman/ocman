@@ -59,3 +59,18 @@ it.each([
   render(<LinkedPRStatus link={{ ...link, pr: { ...link.pr, mergeable: true } }} onMerge={vi.fn()} />);
   expect(screen.queryByRole('button', { name: 'Merge' })).not.toBeInTheDocument();
 });
+it.each(['open', 'draft'] as const)('keeps an %s badge neutral until its first checks arrive', (status) => {
+  const checks = { state: 'unknown', checks: [], loaded: false, loading: true, error: false } as const;
+  vi.mocked(usePRChecks).mockReturnValue({ ...checks, checks: [] });
+  const current = { ...link, pr: { ...link.pr, status } };
+  const { rerender } = render(<LinkedPRStatus link={current} />);
+  expect(screen.getByRole('img', { name: /Loading checks/ })).toHaveAttribute('data-pr-tone', 'unverified');
+  vi.mocked(usePRChecks).mockReturnValue({ ...checks, checks: [], state: 'success', loaded: true });
+  rerender(<LinkedPRStatus link={current} />);
+  expect(screen.getByRole('img')).toHaveAttribute('data-pr-tone', status);
+});
+it('does not wait for checks on a PR without a head commit', () => {
+  vi.mocked(usePRChecks).mockReturnValue({ state: 'unknown', checks: [], loaded: false, loading: false, error: false });
+  render(<LinkedPRStatus link={{ ...link, pr: { ...link.pr, headSha: undefined } }} />);
+  expect(screen.getByRole('img')).toHaveAttribute('data-pr-tone', 'open');
+});

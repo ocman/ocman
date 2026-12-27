@@ -31,9 +31,9 @@ export function InlinePreviewStatus({ preview: initial }: { preview: PreviewResu
 }
 
 function ActivePRStatus({ preview, owner }: { preview: PreviewResult; owner: string }) {
-  const { ref, visible, state, checks } = usePreviewCI(preview, owner, true);
+  const { ref, visible, unresolved, state, checks } = usePreviewCI(preview, owner, true);
   const { status, mergeable, approved } = usePreviewPRStatus(preview, owner, visible);
-  return <span ref={ref}><PRStatusBadge inline status={status} ci={state} checks={checks} mergeable={mergeable} approved={approved} /></span>;
+  return <span ref={ref}><PRStatusBadge inline status={status} ci={state} checks={checks} checksPending={unresolved} mergeable={mergeable} approved={approved} /></span>;
 }
 
 function StatusIcon({ label, icon }: { label: string; icon: string }) {
