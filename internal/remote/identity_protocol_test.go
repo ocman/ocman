@@ -29,7 +29,13 @@ func (s *identityProtocolPeer) Hello(context.Context, *pb.HelloReq) (*pb.HelloRe
 
 func startIdentityProtocolPeer(t *testing.T, version int32) (*identityProtocolPeer, *RemoteConn) {
 	t.Helper()
-	peer := &identityProtocolPeer{}
+	return startHookedProtocolPeer(t, version, nil)
+}
+
+// startHookedProtocolPeer runs onHello inside every handshake it answers.
+func startHookedProtocolPeer(t *testing.T, version int32, onHello func()) (*identityProtocolPeer, *RemoteConn) {
+	t.Helper()
+	peer := &identityProtocolPeer{onHello: onHello}
 	peer.version.Store(version)
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

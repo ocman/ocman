@@ -43,6 +43,9 @@ type Manager struct {
 	mu      sync.RWMutex
 	remotes map[int64]*managedRemote // keyed by hub-local id
 
+	// healthMu serializes persistHealth; taken before mu.
+	healthMu sync.Mutex
+
 	// inventory caches each connected remote's project list, keyed by
 	// remote instance ID. Refreshed on connect and on a periodic timer
 	// (AD-8). Used by ResolveProjectTargets and the router's dir resolver.
@@ -204,7 +207,7 @@ func (m *Manager) connectAndRegister(ctx context.Context, mr *managedRemote, loc
 		err := mr.conn.Connect(cctx)
 		cancel()
 		if err != nil {
-			m.persistHealth(ctx, localID, mr.conn)
+			m.persistHealth(ctx, mr)
 			// A bad token won't be fixed by retrying; stop and leave the
 			// health reason visible.
 			health := mr.conn.Health()
@@ -260,11 +263,11 @@ func (m *Manager) connectAndRegister(ctx context.Context, mr *managedRemote, loc
 			// newer dial or a disconnect/removal owns this id now. Record
 			// the connect we did make, drop the transport we just brought
 			// up, and stop supervising.
-			m.persistHealth(ctx, localID, mr.conn)
+			m.persistHealth(ctx, mr)
 			mr.conn.Close()
 			return
 		}
-		m.persistHealth(ctx, localID, mr.conn)
+		m.persistHealth(ctx, mr)
 		m.refreshInventory(ctx, mr)
 		m.pushManagedSettings(ctx, mr)
 
@@ -282,7 +285,7 @@ func (m *Manager) connectAndRegister(ctx context.Context, mr *managedRemote, loc
 		}
 		m.unregisterAdapters(mr)
 		mr.conn.markOffline()
-		m.persistHealth(ctx, localID, mr.conn)
+		m.persistHealth(ctx, mr)
 		log.WithField("remote", localID).Info("remote: disconnected, reconnecting")
 	}
 }
@@ -524,14 +527,25 @@ func (m *Manager) soleInventoryOwner(dir string) string {
 	return owner
 }
 
-// persistHealth writes the connection outcome back to state.db.
-func (m *Manager) persistHealth(ctx context.Context, localID int64, conn *RemoteConn) {
+// persistHealth writes the connection outcome back to state.db, unless a
+// newer dial took over the row. healthMu spans the check and the write, so a
+// replaced dial can never write after its replacement.
+func (m *Manager) persistHealth(ctx context.Context, mr *managedRemote) {
 	if m.store == nil {
 		return
 	}
+	m.healthMu.Lock()
+	defer m.healthMu.Unlock()
+	m.mu.RLock()
+	current, managed := m.remotes[mr.localID]
+	m.mu.RUnlock()
+	if managed && current != mr {
+		return
+	}
+	conn := mr.conn
 	_ = m.store.SetRemoteHealth(
 		context.WithoutCancel(ctx),
-		localID,
+		mr.localID,
 		conn.RemoteID(),
 		string(conn.Health()),
 		conn.Hostname(),
