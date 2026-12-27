@@ -66,14 +66,17 @@ func pruneCut(p *sessionSpool, minimum uint64) int {
 	if p.ack == 0 || p.ack > minimum || len(p.pending) != 0 {
 		return 0
 	}
+	// Every stream prunes after each batch, mostly mid-turn with nothing
+	// acknowledged left. Skip scanning the open turn for late resolutions.
+	if len(p.records) == 0 || p.records[0].Sequence > p.ack {
+		return 0
+	}
 	// A prompt resolved after its turn was acknowledged keeps its ask:
 	// a consumer replaying the resolution needs the asked metadata.
 	late := map[string]bool{}
-	for _, rec := range p.records {
-		if rec.Sequence > p.ack {
-			if id := resolvedID(rec.Event); id != "" {
-				late[id] = true
-			}
+	for _, rec := range p.since(p.ack) {
+		if id := resolvedID(rec.Event); id != "" {
+			late[id] = true
 		}
 	}
 	cut := 0

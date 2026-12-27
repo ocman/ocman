@@ -301,20 +301,14 @@ func (s *Supervisor) events(w http.ResponseWriter, r *http.Request) {
 		var batch []record
 		mark := s.seq
 		if p := s.sessions[scope]; scope != "" && p != nil {
-			for _, rec := range p.records {
-				if rec.Sequence > after {
-					batch = append(batch, rec)
-				}
-			}
+			batch = append(batch, p.since(after)...)
 		} else if scope == "" {
 			for _, p := range s.sessions {
-				for _, rec := range p.records {
-					if rec.Sequence > after {
-						if headless && rec.Sequence <= p.ack && strings.HasPrefix(rec.Event.Type, "session.") {
-							rec.Event.Acknowledged = true // history kept for a late resolution
-						}
-						batch = append(batch, rec)
+				for _, rec := range p.since(after) {
+					if headless && rec.Sequence <= p.ack && strings.HasPrefix(rec.Event.Type, "session.") {
+						rec.Event.Acknowledged = true // history kept for a late resolution
 					}
+					batch = append(batch, rec)
 				}
 			}
 		}

@@ -36,6 +36,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sort"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -53,6 +54,8 @@ type record struct {
 }
 
 type sessionSpool struct {
+	// records is strictly ascending by Sequence: commit appends the next
+	// sequence and pruning only drops the head.
 	records []record
 	ack     uint64
 	active  bool
@@ -60,6 +63,12 @@ type sessionSpool struct {
 	pending map[string]record
 	// suggestion is the current suggested prompt; the next turn drops it.
 	suggestion *providerprotocol.Event
+}
+
+// since returns the records after sequence. The result aliases records.
+func (p *sessionSpool) since(sequence uint64) []record {
+	start := sort.Search(len(p.records), func(i int) bool { return p.records[i].Sequence > sequence })
+	return p.records[start:]
 }
 
 type cursorLease struct {
