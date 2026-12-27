@@ -15,6 +15,9 @@ import (
 	"github.com/ocman/ocman/internal/sessionhandoff"
 	"github.com/ocman/ocman/internal/srvtiming"
 	"github.com/ocman/ocman/internal/state"
+	log "github.com/sirupsen/logrus"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 // --- Sessions aggregation ---
@@ -122,12 +125,15 @@ func (s *Server) handleSessions(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, all)
 }
 
-func (s *Server) writeSessionPlatformError(w http.ResponseWriter, operation string, err error, adapter platforms.Platform, sessionID string) {
-	platformID, ok := s.registry.KeyFor(adapter)
-	if !ok {
-		platformID = adapter.ID()
+func (s *Server) sessionPlatformID(adapter platforms.Platform) platforms.ID {
+	if key, ok := s.registry.KeyFor(adapter); ok {
+		return key
 	}
-	httpx.WriteSessionPlatformError(w, operation, err, platformID, adapter.DisplayName(), sessionID)
+	return adapter.ID()
+}
+
+func (s *Server) writeSessionPlatformError(w http.ResponseWriter, operation string, err error, adapter platforms.Platform, sessionID string) {
+	httpx.WriteSessionPlatformError(w, operation, err, s.sessionPlatformID(adapter), adapter.DisplayName(), sessionID)
 }
 
 // --- Session detail ---
@@ -205,7 +211,20 @@ func (s *Server) handleSession(w http.ResponseWriter, r *http.Request) {
 	}
 	if a := sessionhandoff.Current(r.Context()); a.Root != "" {
 		if err := s.handoffModule().MergeComposed(r.Context(), a, detail, limit, offset, storedTotal); err != nil {
-			httpx.WritePlatformError(w, "reading earlier platforms", err)
+			const op = "reading earlier platforms"
+			var segmentErr *sessionhandoff.SegmentReadError
+			if errors.As(err, &segmentErr) {
+				var name string
+				if earlier, ok := s.registry.Get(segmentErr.Platform); ok {
+					name = earlier.DisplayName()
+				} else {
+					_, kind := platforms.SplitPlatformID(string(segmentErr.Platform))
+					name = platforms.DisplayName(platforms.ID(kind))
+				}
+				httpx.WriteSessionPlatformError(w, op, err, segmentErr.Platform, name, segmentErr.SessionID)
+			} else {
+				httpx.WritePlatformError(w, op, err)
+			}
 			return
 		}
 	} else if err := s.handoffModule().ProjectDetail(r.Context(), detail); err != nil {
@@ -383,11 +402,19 @@ func (s *Server) handleSessionTasks(w http.ResponseWriter, r *http.Request) {
 			var out taskOutcome
 			defer func() { done <- indexedOutcome{idx: item.idx, outcome: out} }()
 
-			detail, err := item.adapter.Session(taskCtxs[item.idx], item.sessionID, limit, 0)
+			ctx := taskCtxs[item.idx]
+			detail, err := item.adapter.Session(ctx, item.sessionID, limit, 0)
 			if err != nil {
-				if errors.Is(err, platforms.ErrHistoryUnavailable) {
+				switch {
+				case errors.Is(err, platforms.ErrHistoryUnavailable):
 					out.historyErr = err
 					out.historyTask = item
+				case ctx.Err() != nil, errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded), status.Code(err) == codes.Canceled,
+					errors.Is(err, platforms.ErrNotFound), errors.Is(err, platforms.ErrUnsupported), errors.Is(err, platforms.ErrPlatformUnreachable):
+				default:
+					log.WithError(err).WithFields(log.Fields{
+						"platform": s.sessionPlatformID(item.adapter), "platform_name": item.adapter.DisplayName(), "session_id": item.sessionID,
+					}).Warn("fetching stored task conversation")
 				}
 				return
 			}
@@ -414,10 +441,7 @@ func (s *Server) handleSessionTasks(w http.ResponseWriter, r *http.Request) {
 			if detail.Session != nil {
 				status = detail.Session.Status
 			}
-			routeKey := item.adapter.ID()
-			if key, ok := s.registry.KeyFor(item.adapter); ok {
-				routeKey = key
-			}
+			routeKey := s.sessionPlatformID(item.adapter)
 			out = taskOutcome{
 				taskID: item.taskID,
 				data:   taskData{Platform: string(routeKey), Status: status, Messages: msgsJSON, Parts: ptsJSON},

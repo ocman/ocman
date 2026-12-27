@@ -13,6 +13,7 @@ import (
 	"github.com/ocman/ocman/internal/convevents"
 	"github.com/ocman/ocman/internal/convstream"
 	"github.com/ocman/ocman/internal/db"
+	"github.com/ocman/ocman/internal/httpx"
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/queuesvc"
 	"github.com/ocman/ocman/internal/sessionhandoff"
@@ -142,6 +143,54 @@ func TestSessionReadMarksHandoffOnFullPageWithLiveReply(t *testing.T) {
 	if got.Messages[0].ID != "0" || !got.Messages[0].Handoff || got.Messages[limit].Handoff {
 		t.Fatal("expected the opening user message, not the live reply, to be marked as a handoff")
 	}
+}
+
+func TestPagedHandoffHistoryErrorIdentifiesEarlierSegment(t *testing.T) {
+	f := newSwitchSendFixture(t)
+	if w := f.post(`{"message":"continue here","switchTo":"test"}`); w.Code != http.StatusNoContent {
+		t.Fatalf("switching send: %d %s", w.Code, w.Body.String())
+	}
+	active, err := f.s.handoffModule().Active(t.Context(), sendSwitchRoot)
+	if err != nil || active.Binding != sendSwitchDest {
+		t.Fatalf("active handoff: %+v (%v)", active, err)
+	}
+	old, _ := f.s.registry.Get("old")
+	source := old.(*fakePlatform)
+	source.Name = "Original platform"
+	dest, _ := f.s.registry.Get("test")
+	dest.(*fakePlatform).SessionFn = func(id string) (*platforms.SessionDetail, error) {
+		return &platforms.SessionDetail{Session: &db.Session{ID: id, Directory: "/repo"}, TotalMessages: 1}, nil
+	}
+
+	checkPageError := func(t *testing.T, code string, err error, name string) {
+		t.Helper()
+		r := httptest.NewRequest(http.MethodGet, "/api/session/"+active.Binding+"?platform=test&limit=1&offset=1", nil)
+		w := httptest.NewRecorder()
+		serveSessionRoute(f.s.handleSession, w, r.WithContext(sessionhandoff.WithSegment(t.Context(), active)))
+		want := fmt.Sprintf(`%s (platform %q, platform ID "old", session ID %q)`, err, name, sendSwitchRoot)
+		if w.Code != http.StatusServiceUnavailable || w.Header().Get(httpx.ConversationErrorHeader) != code || strings.TrimSpace(w.Body.String()) != want {
+			t.Fatalf("paged read: got %d %v %q, want 503 with %q and %q", w.Code, w.Header(), w.Body.String(), code, want)
+		}
+	}
+	for _, tc := range []struct {
+		code string
+		err  error
+	}{
+		{httpx.HistorySyncingCode, platforms.ErrHistorySyncing},
+		{"history-unavailable", platforms.ErrHistoryUnavailable},
+	} {
+		t.Run(tc.code, func(t *testing.T) {
+			source.SessionFn = func(string) (*platforms.SessionDetail, error) { return nil, tc.err }
+			checkPageError(t, tc.code, tc.err, source.Name)
+		})
+	}
+	t.Run("retained", func(t *testing.T) {
+		f.s.registry.Unregister("old")
+		f.s.handoffModule().Retained = func(context.Context, string, string, int, int) (*platforms.SessionDetail, error) {
+			return nil, platforms.ErrHistoryUnavailable
+		}
+		checkPageError(t, "history-unavailable", platforms.ErrHistoryUnavailable, "old")
+	})
 }
 
 func TestLiveStreamMarksHandoffBeforePartArrives(t *testing.T) {

@@ -109,6 +109,16 @@ func RequestText(msg db.Message, text string) string {
 	return text
 }
 
+// SegmentReadError identifies the execution whose history could not be read.
+type SegmentReadError struct {
+	Platform  platforms.ID
+	SessionID string
+	Err       error
+}
+
+func (e *SegmentReadError) Error() string { return e.Err.Error() }
+func (e *SegmentReadError) Unwrap() error { return e.Err }
+
 type segmentReader func(ctx context.Context, id string, limit, offset int) (*platforms.SessionDetail, error)
 
 // reader prefers the live adapter, then retained local history. Remote
@@ -262,7 +272,7 @@ func (m *Module) merge(ctx context.Context, a Segment, d *platforms.SessionDetai
 				continue
 			}
 			if offset != 0 || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-				return err
+				return &SegmentReadError{Platform: platforms.ID(s.Platform), SessionID: s.Binding, Err: err}
 			}
 			// Stop at the first unreadable range. Keep counting older segments
 			// without fetching them or inserting a message that shifts offsets.

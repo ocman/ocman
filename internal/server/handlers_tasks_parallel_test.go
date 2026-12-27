@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
@@ -11,6 +12,10 @@ import (
 
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/platforms"
+	log "github.com/sirupsen/logrus"
+	logtest "github.com/sirupsen/logrus/hooks/test"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 type ctxAwareTaskPlatform struct {
@@ -211,5 +216,54 @@ func TestHandleSessionTasks_ReturnsSettledHistoryErrorBeforeLaterWorkerExits(t *
 	case <-laterExited:
 		t.Fatal("handler waited for unrelated later worker to exit before returning 503")
 	default:
+	}
+}
+
+func TestHandleSessionTasks_LogsUnexpectedReadError(t *testing.T) {
+	s, reg := newSessionsTestServer(t)
+	p := eventConnection(t, reg, "cnx_work", "local", "source")
+	p.Name = "Claude Code"
+	cause := errors.New("internal task read failure")
+	p.SessionFn = func(id string) (*platforms.SessionDetail, error) {
+		switch id {
+		case "failed":
+			return nil, cause
+		case "missing":
+			return nil, platforms.ErrNotFound
+		case "unsupported":
+			return nil, platforms.ErrUnsupported
+		case "offline":
+			return nil, platforms.ErrNotRunning
+		case "canceled":
+			return nil, context.Canceled
+		case "remote-canceled":
+			return nil, status.Error(codes.Canceled, "task canceled")
+		case "timed-out":
+			return nil, context.DeadlineExceeded
+		default:
+			return &platforms.SessionDetail{Session: &db.Session{ID: id}}, nil
+		}
+	}
+	logger := log.StandardLogger()
+	oldHooks := logger.ReplaceHooks(make(log.LevelHooks))
+	t.Cleanup(func() { logger.ReplaceHooks(oldHooks) })
+	hook := logtest.NewGlobal()
+
+	r := httptest.NewRequest(http.MethodGet, "/api/session/root/tasks?platform=cnx_work&ids=failed,missing,unsupported,offline,canceled,remote-canceled,timed-out,readable", nil)
+	w := httptest.NewRecorder()
+	s.handleSessionTasks(w, r)
+	var response struct{ Tasks map[string]json.RawMessage }
+	if err := json.Unmarshal(w.Body.Bytes(), &response); w.Code != http.StatusOK || err != nil || len(response.Tasks) != 1 || response.Tasks["readable"] == nil {
+		t.Fatalf("batch response: %d %s (%v)", w.Code, w.Body.String(), err)
+	}
+	entries := hook.AllEntries()
+	if len(entries) != 1 {
+		t.Fatalf("expected one task error log, got %v", entries)
+	}
+	entry := entries[0]
+	loggedErr, _ := entry.Data[log.ErrorKey].(error)
+	if entry.Message != "fetching stored task conversation" || !errors.Is(loggedErr, cause) ||
+		entry.Data["platform"] != platforms.ID("cnx_work") || entry.Data["platform_name"] != p.Name || entry.Data["session_id"] != "failed" {
+		t.Fatalf("unexpected task error log: %+v", entry)
 	}
 }
