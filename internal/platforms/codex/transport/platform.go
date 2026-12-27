@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"sync/atomic"
 
 	log "github.com/sirupsen/logrus"
 
@@ -40,6 +39,9 @@ type Config struct {
 	Version string // ocman's version, reported to Codex as its client
 	// Connection pins a named account. Nil preserves the legacy machine account.
 	Connection *ConnectionConfig
+	// WaitForMCP holds launches and recovery until the server publishes the
+	// final listener outcome through SetMCPAddr.
+	WaitForMCP bool
 }
 
 // New composes the Codex platform. Nothing is launched here: the supervisor
@@ -98,6 +100,10 @@ func newPlatform(ctx context.Context, cfg Config, l launcher) (*Platform, error)
 		ctx: ctx, stop: stop, cli: l.cli, acpCLI: l.acp, root: paths.root, home: paths.home,
 		history: newHistory(l.cli, cfg.Version, paths.home, paths.named),
 		slot:    provider.SupervisorSlot{Rules: rules, LogPrefix: "codex", ClosedErr: errors.New("codex platform closed")},
+		mcp:     new(provider.MCPGate),
+	}
+	if cfg.WaitForMCP {
+		p.mcp = provider.NewMCPGate()
 	}
 	// Keep sockets short. Their per-instance names include the scoped root hash;
 	// MCP authentication still belongs to this owner, not a named account.
@@ -107,12 +113,10 @@ func newPlatform(ctx context.Context, cfg Config, l launcher) (*Platform, error)
 		if paths.named {
 			args = append(args, "--connection-account")
 		}
-		addr, _ := p.mcpAddr.Load().(string)
-		return append(args, acpexec.OwnerArgs(addr, cfg.DataDir)...)
+		return append(args, acpexec.OwnerArgs(p.mcp.Addr(), cfg.DataDir)...)
 	}
 	runtime.Identity = func() string {
-		addr, _ := p.mcpAddr.Load().(string)
-		return paths.runtimeIdentity(strings.Join([]string{l.cli, l.acp, paths.home, supervisorIdentity, addr}, "\x00"))
+		return paths.runtimeIdentity(strings.Join([]string{l.cli, l.acp, paths.home, supervisorIdentity, p.mcp.Addr()}, "\x00"))
 	}
 	var runtimeState local.ProviderState
 	if cfg.State != nil {
@@ -156,8 +160,8 @@ type Platform struct {
 	home    string
 	mgr     *local.ProviderManager
 	history *history
-	mcpAddr atomic.Value // string: ocman's bound MCP listener
-	mcpMu   sync.Mutex
+	mcp     *provider.MCPGate
+	mcpMu   sync.Mutex // fences SetMCPAddr's recovery against Close
 
 	ensureMu sync.Mutex // one launch at a time
 	slot     provider.SupervisorSlot
@@ -192,11 +196,11 @@ func (p *Platform) SetMCPAddr(addr string) {
 	p.mcpMu.Lock()
 	defer p.mcpMu.Unlock()
 	_, _, _, closed := p.slot.State()
-	if closed || p.mcpAddr.Load() == addr {
+	if closed {
 		return
 	}
-	p.mcpAddr.Store(addr)
-	if p.mgr.State != nil {
+	// The first publication releases the recovery that New started.
+	if p.mcp.Publish(addr) && p.mgr.State != nil {
 		p.slot.Go(p.recover)
 	}
 }
@@ -216,6 +220,9 @@ func (p *Platform) EnsureRuntime(ctx context.Context, dir string) (*hostsvc.Ensu
 }
 
 func (p *Platform) recover() {
+	if p.mcp.Wait(p.ctx, p.ctx) != nil {
+		return
+	}
 	p.ensureMu.Lock()
 	defer p.ensureMu.Unlock()
 	ctx := p.ctx // pending approvals may take longer than a request timeout
@@ -233,6 +240,9 @@ func (p *Platform) recover() {
 
 // ensure launches or re-probes the supervisor and attaches to it.
 func (p *Platform) ensure(ctx context.Context) (*hostsvc.EnsureRuntimeResult, *provider.Adapter, error) {
+	if err := p.mcp.Wait(ctx, p.ctx); err != nil {
+		return nil, nil, err
+	}
 	p.ensureMu.Lock()
 	defer p.ensureMu.Unlock()
 	res, err := p.mgr.Ensure(ctx, p.root)

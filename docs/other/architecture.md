@@ -941,8 +941,9 @@ flowchart TD
   Browsing uses a separate native reader and never starts execution. All paths
   share the captured canonical Codex home; `CODEX_PATH` selects the same CLI.
   Adapter executable, home, CLI, backend identity and MCP listener form the
-  supervisor launch identity. Changing them drains and replaces it while prompt
-  replies and abort remain routed to the old supervisor. ACP offers no raw shell,
+  supervisor launch identity. Startup recovery and launches wait until the server
+  has settled that listener. Changing the identity drains and replaces the
+  supervisor while prompt replies and abort remain routed to the old one. ACP offers no raw shell,
   fork-at-message or native loaded-writer probe. Those capabilities are disabled,
   not implemented through a second native writer. Native execution routes,
   notifications and loaded-writer recovery have been removed. Other owners,

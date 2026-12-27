@@ -26,7 +26,7 @@ var legacyPlatforms = map[string]func(context.Context, *state.DB, ocapi.Auth) pl
 		return claudecode.New(ctx, stateDB, skillCatalog, addr, pricing.Load())
 	},
 	codexprovider.PlatformID: func(ctx context.Context, stateDB *state.DB, _ ocapi.Auth) platforms.Integration {
-		return codextransport.New(ctx, codextransport.Config{State: stateDB, DataDir: state.DefaultDataDir(), Version: version, Skills: skillCatalog})
+		return codextransport.New(ctx, codextransport.Config{State: stateDB, DataDir: state.DefaultDataDir(), Version: version, Skills: skillCatalog, WaitForMCP: true})
 	},
 }
 
