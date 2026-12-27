@@ -87,7 +87,7 @@ export function SessionInfoSidebar({
   // platform is known; the backend returns a compatible unsupported
   // payload when live context data is unavailable.
   const liveEnabled = caps.sessionInfo;
-  const { data, loading, error, refresh } = useSessionInfo(sessionId, {
+  const { data, loading, error, refresh, refreshSoon } = useSessionInfo(sessionId, {
     enabled: !!platformId,
     dirtyTick,
     platformId,
@@ -126,8 +126,8 @@ export function SessionInfoSidebar({
   useSidebarCallbacks({ refresh, loading, onRefresh, onLoadingChange });
 
   useEffect(() => onSessionChanged((changedId) => {
-    if (changedId === sessionId) refresh();
-  }), [sessionId, refresh]);
+    if (changedId === sessionId) refreshSoon();
+  }), [sessionId, refreshSoon]);
 
   // Session section: cross-platform metadata. Renders whenever a
   // session is available, regardless of caps.sessionInfo. Branch is

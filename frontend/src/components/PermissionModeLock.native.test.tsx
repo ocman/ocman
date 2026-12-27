@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, expect, it, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { PermissionModeLock } from './PermissionModeLock';
 
@@ -74,6 +74,26 @@ it('refreshes the effective mode after a session change broadcast', async () => 
   expect(mocks.get).toHaveBeenCalledTimes(1);
   mocks.changed?.('s');
   expect(await screen.findByLabelText('Permission mode: Default')).toBeInTheDocument();
+});
+
+it('reads the rules once for a burst of session changes', async () => {
+  mocks.get.mockResolvedValueOnce({ rules: [], nativeMode: { mode: 'auto' } }).mockResolvedValue({ rules: [], nativeMode: { mode: 'default' } });
+  const { unmount } = render(<PermissionModeLock sessionId="s" />);
+  await screen.findByLabelText('Permission mode: Default + native Auto');
+  vi.useFakeTimers();
+  try {
+    for (let i = 0; i < 3; i++) mocks.changed?.('s');
+    await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+    expect(mocks.get).toHaveBeenCalledTimes(2);
+    expect(screen.getByLabelText('Permission mode: Default')).toBeInTheDocument();
+
+    mocks.changed?.('s');
+    unmount();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(mocks.get).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it('marks saved Auto as pending until a child accepts it', async () => {

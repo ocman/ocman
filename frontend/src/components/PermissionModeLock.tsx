@@ -4,6 +4,7 @@ import { classifyPermissionMode, PERMISSION_MODES, type PermissionMode } from '.
 import { ErrorBoundary } from './ErrorBoundary';
 import { LoadingState } from './LoadingState';
 import { onSessionChanged } from '../lib/useGlobalEvents';
+import { eventRefresh } from '../lib/eventRefresh';
 import './PermissionModeLock.css';
 
 const LazyPermissionModePicker = lazy(() => import('./PermissionModePicker'));
@@ -56,7 +57,7 @@ export function PermissionModeLock({ sessionId }: { sessionId: string }) {
     let revision = 0;
     const load = () => {
       const current = ++revision;
-      void api.getPermissionRules(sessionId)
+      return api.getPermissionRules(sessionId)
         .then((resp) => {
           if (!cancelled && current === revision) {
             setRules(resp.rules);
@@ -69,11 +70,13 @@ export function PermissionModeLock({ sessionId }: { sessionId: string }) {
           if (!cancelled && current === revision) setRules(null);
         });
     };
-    load();
-    const unsubscribe = onSessionChanged((id) => { if (id === sessionId) load(); });
+    void load();
+    const events = eventRefresh(load);
+    const unsubscribe = onSessionChanged((id) => { if (id === sessionId) events.schedule(); });
     window.addEventListener('focus', load);
     return () => {
       cancelled = true;
+      events.dispose();
       unsubscribe();
       window.removeEventListener('focus', load);
     };

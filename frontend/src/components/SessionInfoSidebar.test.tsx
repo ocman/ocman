@@ -7,7 +7,7 @@ import type { Session } from '../lib/api';
 import { __handleSessionChangedForTests } from '../lib/useGlobalEvents';
 
 const useGitInfo = vi.hoisted(() => vi.fn(() => ({ infos: {}, loading: false, error: null })));
-const sessionInfoResult = vi.hoisted(() => ({ data: null as null | Record<string, unknown>, loading: false, error: null as string | null, refresh: vi.fn() }));
+const sessionInfoResult = vi.hoisted(() => ({ data: null as null | Record<string, unknown>, loading: false, error: null as string | null, refresh: vi.fn(), refreshSoon: vi.fn() }));
 const useSessionInfo = vi.hoisted(() => vi.fn(() => sessionInfoResult));
 
 vi.mock('../lib/useCapabilities', () => ({
@@ -145,11 +145,11 @@ describe('SessionInfoSidebar commits', () => {
   });
 
   it('refetches info after a matching persisted-change notification', () => {
-    sessionInfoResult.refresh.mockClear();
+    sessionInfoResult.refreshSoon.mockClear();
     renderSidebar(makeSession());
     __handleSessionChangedForTests(JSON.stringify({ sessionID: 'other' }));
-    expect(sessionInfoResult.refresh).not.toHaveBeenCalled();
+    expect(sessionInfoResult.refreshSoon).not.toHaveBeenCalled();
     __handleSessionChangedForTests(JSON.stringify({ sessionID: 's' }));
-    expect(sessionInfoResult.refresh).toHaveBeenCalledOnce();
+    expect(sessionInfoResult.refreshSoon).toHaveBeenCalledOnce();
   });
 });

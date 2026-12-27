@@ -25,6 +25,8 @@ export interface SessionResourceResult<T> {
   error: string | null;
   /** Refetch immediately. No-op while disabled or hidden. */
   refresh: () => void;
+  /** Refetch for a server event: coalesced, and never aborts a read in flight. */
+  refreshSoon: () => void;
 }
 
 /**
@@ -80,7 +82,7 @@ export function useSessionResourceQuery<T>(
     if (active) refresher.current?.schedule();
   }, [dirtyTick, active]);
 
-  if (!enabled) return { data: emptyValue, loading: false, error: null, refresh: () => {} };
+  if (!enabled) return { data: emptyValue, loading: false, error: null, refresh: () => {}, refreshSoon: () => {} };
   const { error } = query;
   return {
     data: query.data ?? null,
@@ -88,6 +90,9 @@ export function useSessionResourceQuery<T>(
     error: isHistorySyncing(error) ? HISTORY_SYNC_STALLED : error instanceof Error ? error.message : error ? fallbackError : null,
     refresh: () => {
       if (active && visible) void query.refetch();
+    },
+    refreshSoon: () => {
+      if (active) refresher.current?.schedule();
     },
   };
 }
