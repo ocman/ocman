@@ -258,7 +258,8 @@ func (m *Module) LoadProjection(ctx context.Context) (*Projection, error) {
 }
 
 // Apply removes inactive execution rows and rewrites IDs, parent links and any
-// already-attached creator links to the public conversation root.
+// already-attached creator links to the public conversation root. ExecutionID
+// keeps the replaced ID, the only one the row's platform can read.
 func (p *Projection) Apply(rows []db.Session) []db.Session {
 	if p == nil || len(rows) == 0 {
 		return rows
@@ -269,7 +270,7 @@ func (p *Projection) Apply(rows []db.Session) []db.Session {
 			if root == "" {
 				continue
 			}
-			row.ID = root
+			row.ID, row.ExecutionID = root, row.ID
 		}
 		// Children keep the execution that spawned them; show them under the conversation.
 		if t, ok := p.roots[row.ParentID]; ok {

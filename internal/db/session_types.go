@@ -150,6 +150,9 @@ type Session struct {
 	LastErrorAt      int64  `json:"-"`
 	// Non-wire contribution tracked for idempotent hub overlays.
 	ApplicationBackgroundTaskCount int `json:"-"`
+	// ExecutionID is the active platform session behind a switched conversation,
+	// whose ID is public. Empty when ID itself names the execution.
+	ExecutionID string `json:"-"`
 }
 
 // SessionNotice explains transient conditions without exposing platform details.

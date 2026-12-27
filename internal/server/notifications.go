@@ -171,7 +171,7 @@ func (s *Server) readPushCandidates(ctx context.Context, due map[string]bool) (c
 			continue
 		}
 		phase, started = "lifecycle", time.Now()
-		life, err := reader.SessionLifecycle(ctx, entry.ID)
+		life, err := reader.SessionLifecycle(ctx, entry.executionID)
 		if err != nil {
 			return nil, fmt.Errorf("reading notification lifecycle for %s/%s: %w", entry.platform, entry.ID, err)
 		}

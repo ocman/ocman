@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -19,6 +20,7 @@ import (
 // while the snapshot was in flight, including prompts on native children.
 type notifyEntry struct {
 	platform          string
+	executionID       string // what the platform's adapter and per-execution state know
 	terminalEligible  bool
 	push              bool
 	ID                string           `json:"id"`
@@ -120,7 +122,7 @@ func (s *Server) notificationEntriesForSessions(ctx context.Context, all []db.Se
 		}
 		entry := notifyEntry{
 			push:     push,
-			platform: se.Platform, terminalEligible: isUnseenTerminal,
+			platform: se.Platform, executionID: executionID(se), terminalEligible: isUnseenTerminal,
 			ID: se.ID, Platform: se.Platform, Status: se.Status, Seen: se.Seen,
 			PendingPermission: pendingPermission, PendingQuestion: se.PendingQuestion,
 			Title: se.Title, Directory: se.Directory,
@@ -138,6 +140,10 @@ func (s *Server) notificationEntriesForSessions(ctx context.Context, all []db.Se
 		}
 	}
 	return eligible, nil
+}
+
+func executionID(session *db.Session) string {
+	return cmp.Or(session.ExecutionID, session.ID)
 }
 
 // Every owner's identity reads share one bounded budget, in parallel, so a
@@ -182,14 +188,14 @@ func (s *Server) notifyPromptIdentities(ctx context.Context, session *db.Session
 	if cached, ok := adapter.(interface {
 		NotificationPrompts(context.Context, string) ([]platforms.LivePrompt, []platforms.LivePrompt, error)
 	}); ok {
-		permissions, questions, permissionErr = cached.NotificationPrompts(ctx, session.ID)
+		permissions, questions, permissionErr = cached.NotificationPrompts(ctx, entry.executionID)
 		questionErr = permissionErr
 	} else if isRemotePlatformID(session.Platform) {
 		if entry.PendingPermission {
-			permissions, permissionErr = adapter.ListPermissions(ctx, session.ID)
+			permissions, permissionErr = adapter.ListPermissions(ctx, entry.executionID)
 		}
 		if entry.PendingQuestion {
-			questions, questionErr = adapter.ListQuestions(ctx, session.ID)
+			questions, questionErr = adapter.ListQuestions(ctx, entry.executionID)
 		}
 	} else {
 		return platforms.ErrUnsupported
@@ -205,6 +211,10 @@ func (s *Server) notifyPromptIdentities(ctx context.Context, session *db.Session
 				if permission && isRemotePlatformID(session.Platform) && (deferred || (entry.push && !known)) {
 					filtered++
 					continue
+				}
+				// Resolved events name the public conversation.
+				if sid == entry.executionID {
+					sid = session.ID
 				}
 				out = append(out, notifyPrompt{Platform: session.Platform, SessionID: sid, RequestID: id})
 			}
@@ -242,7 +252,7 @@ func (s *Server) deferPermissionNotification(ctx context.Context, session *db.Se
 		return false, platforms.ErrNotFound
 	}
 	if isRemotePlatformID(session.Platform) {
-		prompts, err := adapter.ListPermissions(ctx, session.ID)
+		prompts, err := adapter.ListPermissions(ctx, executionID(session))
 		if err != nil || len(prompts) == 0 {
 			return false, err
 		}
@@ -259,7 +269,7 @@ func (s *Server) deferPermissionNotification(ctx context.Context, session *db.Se
 	}
 	enabled := s.AutoApproveDefault()
 	if s.stateDB != nil {
-		value, exists, err := s.stateDB.GetAutoApprove(ctx, session.Platform, session.ID)
+		value, exists, err := s.stateDB.GetAutoApprove(ctx, session.Platform, executionID(session))
 		if err != nil {
 			return false, err
 		}
@@ -270,7 +280,7 @@ func (s *Server) deferPermissionNotification(ctx context.Context, session *db.Se
 	if !enabled {
 		return false, nil
 	}
-	prompts, err := adapter.ListPermissions(ctx, session.ID)
+	prompts, err := adapter.ListPermissions(ctx, executionID(session))
 	if err != nil || len(prompts) == 0 {
 		return false, err
 	}
