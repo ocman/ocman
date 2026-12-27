@@ -20,7 +20,7 @@ func description() plugin.Description {
 	return plugin.Description{
 		ID: "org.ocman.workspaces", Name: "Workspace example", Version: "1.0.0",
 		Protocol: plugin.Version{Major: 1}, Scope: plugin.ScopeOwner, MaxConcurrency: 2,
-		Capabilities:    []plugin.Capability{plugin.PageContributionCapability},
+		Capabilities:    []plugin.Capability{plugin.PageTableCapability},
 		RequestedGrants: []string{plugin.PageProjectGrant},
 		Pages:           []plugin.PageDescriptor{{ID: "services", Label: "Example services", Validate: true}},
 	}
@@ -122,8 +122,9 @@ func present(doc plugin.PageDocument, itemID string) (plugin.PageDocument, error
 	if err := json.Unmarshal(doc.Values, &values); err != nil {
 		return doc, err
 	}
+	// A summary in the first column links each service to its details by name.
 	collection := &plugin.PageCollection{Title: "Services", Columns: []plugin.PageColumn{
-		{Key: "name", Label: "Name", Display: "text"}, {Key: "replicas", Label: "Replicas", Display: "number"}, {Key: "environment", Label: "Environment", Display: "text"},
+		{Key: "name", Label: "Name", Display: "summary"}, {Key: "replicas", Label: "Replicas", Display: "number"}, {Key: "environment", Label: "Environment", Display: "text"},
 	}, Rows: []plugin.PageRow{}}
 	for _, service := range values.Services {
 		id := fmt.Sprintf("service-%x", sha256.Sum256([]byte(service.Name)))
@@ -134,7 +135,7 @@ func present(doc plugin.PageDocument, itemID string) (plugin.PageDocument, error
 			}}
 			return doc, nil
 		}
-		collection.Rows = append(collection.Rows, plugin.PageRow{ID: id, Values: map[string]any{"name": service.Name, "replicas": service.Replicas, "environment": service.Environment}})
+		collection.Rows = append(collection.Rows, plugin.PageRow{ID: id, Values: map[string]any{"name": plugin.PageSummary{Label: service.Name}, "replicas": service.Replicas, "environment": service.Environment}})
 	}
 	if itemID != "" {
 		return doc, plugin.Failure(plugin.ErrorNotFound)

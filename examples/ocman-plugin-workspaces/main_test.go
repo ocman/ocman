@@ -28,6 +28,10 @@ func TestWorkspaceLifecycle(t *testing.T) {
 	if doc, err = w.handle(t.Context(), "save", req); err != nil || !*doc.Configured || len(doc.Collection.Rows) != 1 {
 		t.Fatalf("save: %+v %v", doc, err)
 	}
+	// A summary in the first column names each row's detail link.
+	if name := doc.Collection.Rows[0].Values["name"]; doc.Collection.Columns[0].Display != "summary" || name != (plugin.PageSummary{Label: "api"}) {
+		t.Fatalf("detail link is not named after its service: %+v", name)
+	}
 	if _, err = w.handle(t.Context(), "save", req); err == nil {
 		t.Fatal("stale save accepted")
 	}
@@ -79,7 +83,7 @@ func TestPageHandlerRejectsUndisplayableNamesBeforeSaving(t *testing.T) {
 			handler := plugin.PageHandler(description(), w.handle)
 			call := func(method string, req plugin.PageRequest) (plugin.PageDocument, error) {
 				params, _ := json.Marshal(req)
-				raw, err := handler(t.Context(), plugin.Call{Capability: "page", Version: plugin.PageContributionCapability.Version, Method: method, Params: params}, nil)
+				raw, err := handler(t.Context(), plugin.Call{Capability: "page", Version: description().PageVersion(), Method: method, Params: params}, nil)
 				var doc plugin.PageDocument
 				if err == nil {
 					err = json.Unmarshal(raw, &doc)

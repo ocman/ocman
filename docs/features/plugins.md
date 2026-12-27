@@ -236,7 +236,7 @@ the directory, builds reproducibly and prints the checksum you are about to
 approve:
 
 ```sh
-make install-plugin PLUGIN=slack      # or PLUGIN=beads / fixture / catalog
+make install-plugin PLUGIN=slack      # or PLUGIN=beads / workspaces / fixture / catalog
 make install-plugin PLUGIN=slack PLUGIN_DIR=/custom/plugins
 ```
 

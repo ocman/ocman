@@ -36,7 +36,8 @@ see [Plugins](../plugins/) for those contracts.
 
 The repository includes `examples/ocman-plugin-workspaces`. It demonstrates a
 repeating service form, numeric inputs, labeled choices, static rules, a
-validation hook, a list and a read-only detail page. It uses no external service.
+validation hook, a list and a read-only detail page. Its summary column needs a
+page 1.4 host. It uses no external service.
 
 From a checkout:
 
@@ -48,11 +49,11 @@ go build -trimpath -o ./ocman-plugin-workspaces ./examples/ocman-plugin-workspac
 Copy the executable to the plugin directory on the machine that owns the
 projects, normally `~/.local/share/ocman/plugins`. In **Settings → Plugins**,
 select that owner, rescan, review the executable checksum and requested grants,
-then approve and enable it. Open **Example services** in navigation, choose
+then approve and enable it. Open **Workspace example** in navigation, choose
 **New configuration** and a project, then add a service and save.
 
 Use `reserved` as a service name to exercise plugin validation. A replica count
-outside 1–20 exercises host static validation. After saving, use **View** in the
+outside 1–20 exercises host static validation. After saving, click a name in the
 service table to open its detail page. Restarting the plugin retains the saved
 configuration. Rebuilding or changing declarations requires rescanning and fresh
 approval.
@@ -302,9 +303,10 @@ Return a collection in a read response:
 Every row needs a unique stable ID and exactly one value per column. The `rows`
 and detail `properties` members must be arrays; use `[]` for empty content,
 not missing or null members. Ocman renders its shared table and adds a **View**
-link. The link preserves the owner,
-plugin, page and project, and sends `itemId` on the next read. Return `not_found`
-when the item no longer exists. Detail links can be bookmarked:
+link, or links the first column's label if it is a page 1.4 `summary`. The link
+preserves the owner, plugin, page and project, and sends `itemId` on the next
+read. Return `not_found` when the item no longer exists. Detail links can be
+bookmarked:
 
 ```text
 /plugins/org.example.services/services?ownerId=local&projectId=project-a&itemId=service-a
