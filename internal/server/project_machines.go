@@ -64,7 +64,8 @@ func remoteProjectMachines(statuses []remote.RemoteStatus, published func(int64)
 		machines = append(machines, machine)
 	}
 	for i := range machines {
-		if !own[i] && owned[machines[i].RemoteID] {
+		// A refused duplicate stays unaddressable after the owner is gone.
+		if statuses[i].Health == string(remote.HealthDuplicateID) || !own[i] && owned[machines[i].RemoteID] {
 			machines[i].RemoteID = ""
 		}
 	}

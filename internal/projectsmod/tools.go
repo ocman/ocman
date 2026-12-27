@@ -165,7 +165,7 @@ func (m *Module) toolList(ctx context.Context, req mcplib.CallToolRequest) *mcpl
 	if err != nil {
 		return lookupFailed(ctx, "machines", err)
 	}
-	projects, err := m.List(ctx)
+	projects, err := m.list(ctx, false)
 	if err != nil {
 		return lookupFailed(ctx, "projects", err)
 	}

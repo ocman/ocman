@@ -42,6 +42,8 @@ func TestRemoteProjectMachinesKeepEveryConfiguredRemote(t *testing.T) {
 		{LocalID: 5, RemoteID: "off", DisplayName: "secret:8231", Address: "grpcs://secret:8231", Hostname: "attic", Health: connected},
 		{LocalID: 6, RemoteID: "old", Hostname: "swapped", Enabled: true, Health: connected},
 		{LocalID: 7, RemoteID: "locked", Hostname: "locked", Enabled: true, Health: string(remote.HealthAuthFailed)},
+		// The machine this one duplicated was removed since.
+		{LocalID: 8, RemoteID: "gone", Hostname: "leftover", Enabled: true, Health: string(remote.HealthDuplicateID)},
 		{LocalID: 9, RemoteID: "sick", Hostname: "sick", Enabled: true, Health: string(remote.HealthOffline)},
 	}, published, func(id string) bool { return id == "box" })
 	want := []projectsmod.Machine{
@@ -52,6 +54,7 @@ func TestRemoteProjectMachinesKeepEveryConfiguredRemote(t *testing.T) {
 		{Name: "attic", RemoteID: "off", Status: "disabled"},
 		{Name: "swapped", RemoteID: "old", Status: "offline"},
 		{Name: "locked", RemoteID: "locked", Status: "auth-failed"},
+		{Name: "leftover", Status: "duplicate-identity"},
 		{Name: "sick", RemoteID: "sick", Status: "offline"},
 	}
 	if !slices.Equal(got, want) {

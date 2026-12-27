@@ -75,8 +75,14 @@ func (m *Module) handleProjects(w http.ResponseWriter, r *http.Request) {
 }
 
 // List returns every project checkout, local and remote, with archive state,
-// worktree folding, upstream keys and saved merges applied, newest first.
+// worktree folding, upstream keys and saved merges applied, newest first. It
+// clears the archive markers of projects with newer activity.
 func (m *Module) List(ctx context.Context) ([]db.ProjectStats, error) {
+	return m.list(ctx, true)
+}
+
+// list is List; without clearMarkers it only reads, with the same result.
+func (m *Module) list(ctx context.Context, clearMarkers bool) ([]db.ProjectStats, error) {
 	// Local projects flow through the host seam and owner-local statev2 history.
 	projects, err := m.d.Local().Projects(ctx)
 	if err != nil {
@@ -92,7 +98,7 @@ func (m *Module) List(ctx context.Context) ([]db.ProjectStats, error) {
 	// honour the archived_project markers too (they otherwise re-appear on
 	// every refresh). Newer activity still auto-unarchives — most recent
 	// timestamp wins.
-	if err := m.applyArchiveState(ctx, projects); err != nil {
+	if err := m.applyArchiveState(ctx, projects, clearMarkers); err != nil {
 		return nil, err
 	}
 	// Fold worktree directories into their repo root and merge duplicate

@@ -134,7 +134,7 @@ func foldWorktreeProjects(projects []db.ProjectStats) []db.ProjectStats {
 
 // applyArchiveState overlays the Archived flag from state.db onto
 // a project slice, folding directories to their project root. A project
-// auto-unarchives (and the marker is deleted) when any of its sessions'
+// auto-unarchives (and clearMarkers deletes the marker) when any of its sessions'
 // activity (LastUsed) is newer than archived_at, mirroring the per-
 // session archive semantics in applySessionState.
 //
@@ -142,7 +142,7 @@ func foldWorktreeProjects(projects []db.ProjectStats) []db.ProjectStats {
 // foldWorktreeProjects: the same path on two machines is two projects, so
 // one host's archive must not hide the other's and activity on one must not
 // unarchive the other.
-func (m *Module) applyArchiveState(ctx context.Context, projects []db.ProjectStats) error {
+func (m *Module) applyArchiveState(ctx context.Context, projects []db.ProjectStats, clearMarkers bool) error {
 	archived, err := m.d.Store.ArchivedProjects(ctx)
 	if err != nil {
 		return err
@@ -161,11 +161,13 @@ func (m *Module) applyArchiveState(ctx context.Context, projects []db.ProjectSta
 	}
 
 	// Auto-unarchive any project with newer activity than its archive
-	// time, persisting the change so it stays unarchived.
+	// time. Persisting the change keeps it unarchived.
 	for key, archivedAt := range archived {
 		if newest[key] > archivedAt {
-			if err := m.d.Store.UnarchiveProject(ctx, key.RemoteID, key.Root); err != nil {
-				return err
+			if clearMarkers {
+				if err := m.d.Store.UnarchiveProject(ctx, key.RemoteID, key.Root); err != nil {
+					return err
+				}
 			}
 			delete(archived, key)
 		}

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mark3labs/mcp-go/mcptest"
 
@@ -132,6 +133,30 @@ func TestProjectsToolArchivedProjects(t *testing.T) {
 	got := f.lookup(t, map[string]any{"include_archived": true})
 	if locations(got.Projects) != "local:/new local:/old local:/same box:/same" || got.Projects[0].Archived || !got.Projects[1].Archived || got.Projects[3].Archived {
 		t.Fatalf("with archived = %+v", got.Projects)
+	}
+}
+
+func TestProjectsToolNeverClearsArchiveMarkers(t *testing.T) {
+	future := time.Now().Add(time.Hour).UnixMilli()
+	f := newLookupFixture(t, []db.ProjectStats{{Directory: "/revived", LastUsed: future}}, nil)
+	if err := f.store.ArchiveProject(t.Context(), "local", "/revived"); err != nil {
+		t.Fatal(err)
+	}
+	markers := func() int {
+		archived, err := f.store.ArchivedProjects(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(archived)
+	}
+	if got := f.lookup(t, map[string]any{}); locations(got.Projects) != "local:/revived" || got.Projects[0].Archived {
+		t.Fatalf("newer activity must win: %+v", got.Projects)
+	}
+	if markers() != 1 {
+		t.Fatal("a read-only lookup deleted the archive marker")
+	}
+	if got := f.list(t); got[0].Archived || markers() != 0 {
+		t.Fatalf("the dashboard list must still clear it: %+v", got)
 	}
 }
 
