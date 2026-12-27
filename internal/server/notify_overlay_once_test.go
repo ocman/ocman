@@ -119,3 +119,74 @@ func TestArchivedProjectSilencesWorktreeSession(t *testing.T) {
 		t.Fatalf("archived project reached the browser: %+v, %v", entries, err)
 	}
 }
+
+// changingRemote runs a change while the hub reads its sessions.
+type changingRemote struct {
+	*watchedRemote
+	change func()
+}
+
+func (p *changingRemote) SidebarSessions(ctx context.Context, q platforms.SidebarQuery) ([]db.Session, error) {
+	p.change()
+	return p.watchedRemote.SidebarSessions(ctx, q)
+}
+
+func TestSwitchDuringNotificationReadKeepsWatchedArchive(t *testing.T) {
+	const root, second, third = "ocm_00000000-0000-4000-8000-000000000001", "ocm_00000000-0000-4000-8000-000000000002", "ocm_00000000-0000-4000-8000-000000000003"
+	s, reg := newSessionsTestServer(t)
+	now := time.Now().UnixMilli()
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := s.stateDB.SQL().Exec(query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`INSERT INTO session_segment(root,seq,binding,platform,start_count,end_count) VALUES(?,0,?,'fake',0,1),(?,1,?,'r-box:test',0,NULL)`, root, root, root, second)
+	reg.Register(&changingRemote{newWatchedRemote([]db.Session{{ID: third, Status: db.StatusWaiting, TimeUpdated: now}}, map[string]int{root: 1}), func() {
+		exec(`UPDATE session_segment SET end_count=1 WHERE root=? AND seq=1`, root)
+		exec(`INSERT INTO session_segment(root,seq,binding,platform,start_count,end_count) VALUES(?,2,?,'r-box:test',1,NULL)`, root, third)
+	}})
+	if err := s.stateDB.ArchiveSession(t.Context(), "fake", root, now-1); err != nil {
+		t.Fatal(err)
+	}
+	if entries, err := s.notificationEntries(t.Context(), 0, 500); err != nil || len(entries) != 0 {
+		t.Errorf("watched archive reached the browser: %+v, %v", entries, err)
+	}
+	if archived, err := s.stateDB.ArchivedSessions(t.Context()); err != nil || len(archived) != 1 {
+		t.Errorf("watched archive was removed: %v, %v", archived, err)
+	}
+}
+
+// goneRemote is a named connection that drops once its page's flag identity
+// has been resolved.
+type goneRemote struct {
+	*disconnectingRemote
+}
+
+func (p *goneRemote) ID() platforms.ID { return "r-box:cnx_work" }
+
+func TestDisconnectAfterSidebarReadKeepsSessionsSilent(t *testing.T) {
+	const route, durable = "r-box:cnx_work", "r-box:test"
+	s, reg := newSessionsTestServer(t)
+	remote := &goneRemote{&disconnectingRemote{sidebarFlagsRemote: newSidebarFlagsRemote(
+		db.Session{ID: "archived", RemoteID: "box", TimeUpdated: 5, Status: db.StatusWaiting},
+		db.Session{ID: "seen", RemoteID: "box", TimeUpdated: 4, Status: db.StatusWaiting},
+	)}}
+	remote.disconnect = func() { reg.Unregister(route) }
+	if err := reg.RegisterConnection(route, remote); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.stateDB.ArchiveSession(t.Context(), durable, "archived", 5); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.stateDB.MarkSessionSeen(t.Context(), durable, "seen", 4); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := s.notificationEntries(t.Context(), 0, 500)
+	if _, connected := reg.Get(route); connected {
+		t.Fatal("remote did not disconnect during the read")
+	}
+	if err != nil || len(entries) != 0 {
+		t.Fatalf("disconnect alerted for read or archived sessions: %+v, %v", entries, err)
+	}
+}

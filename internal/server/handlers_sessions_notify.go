@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"sync"
 
 	"github.com/ocman/ocman/internal/db"
@@ -96,7 +97,17 @@ func (s *Server) notificationSidebarRows(ctx context.Context, q platforms.Sideba
 	if err != nil {
 		return nil, err
 	}
-	return all, s.applyUserFlags(ctx, all, conversations, true)
+	read := slices.Clone(all)
+	if err := s.applyUserFlags(ctx, all, conversations, true); err != nil {
+		return nil, err
+	}
+	// An owner that disconnected since no longer resolves to the key its flags
+	// are stored under. Losing them would alert for a read or archived session.
+	for i := range all {
+		all[i].Seen = all[i].Seen || read[i].Seen
+		all[i].Archived = all[i].Archived || read[i].Archived
+	}
+	return all, nil
 }
 
 // notificationEntriesForSessions expects rows with their user state applied.

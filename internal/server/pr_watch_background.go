@@ -63,15 +63,17 @@ func (s *Server) overlayPRWatchTasks(ctx context.Context, sessions []db.Session,
 	}
 	var watched []int
 	for i := range sessions {
-		public := stateKey(&sessions[i]).SessionID
+		ids := [...]string{sessions[i].ID, sessions[i].ExecutionID, stateKey(&sessions[i]).SessionID}
 		count := 0
 		for _, platform := range []string{sessions[i].Platform, s.sessionStatePlatform(sessions[i].Platform)} {
-			count = max(count, counts[state.Key{Platform: platform, SessionID: sessions[i].ID}], counts[state.Key{Platform: platform, SessionID: public}])
+			for _, id := range ids {
+				count = max(count, counts[state.Key{Platform: platform, SessionID: id}])
+			}
 		}
 		if owner, _ := platforms.SplitPlatformID(sessions[i].Platform); owner != "" {
 			ownerCount := sessions[i].ApplicationBackgroundTaskCount
 			if result := remoteCounts[sessions[i].Platform]; result != nil && result.counts != nil {
-				ownerCount = max(result.counts[sessions[i].ID], result.counts[public])
+				ownerCount = max(result.counts[ids[0]], result.counts[ids[1]], result.counts[ids[2]])
 			}
 			// During the legacy transfer both databases can briefly contain the
 			// same watch. Never double-count it.
