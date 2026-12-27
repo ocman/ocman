@@ -83,8 +83,7 @@ func (s *Server) autoapproveEngineDepsFor(platformID platforms.ID, resolve func(
 			s.broadcastResolved("ocman.question.resolved", "requestId", platform, session, request, reason)
 		},
 		BroadcastSessionIdle: func(platform, session string) {
-			s.onAgentWaitIdle(platform, session)
-			s.onSessionIdle(platform, session)
+			s.sessionEventSink().OnSessionIdle(platform, session)
 		},
 		RecordTurnFailure: s.recordOpenCodeTurnFailure,
 		BroadcastQueueChanged: func(platformID, sessionID string) {

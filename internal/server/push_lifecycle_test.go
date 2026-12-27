@@ -128,12 +128,19 @@ func TestReportedChangeRereadsLaggingRow(t *testing.T) {
 	const platform = "r-owner:fake"
 	for _, tc := range []struct {
 		name string
-		fire func(platforms.SessionEventSink)
+		fire func(*Server, platforms.SessionEventSink)
 	}{
-		{"idle", func(k platforms.SessionEventSink) { k.OnSessionIdle(platform, "s1") }},
-		{"status by kind", func(k platforms.SessionEventSink) { k.OnSessionStatus("fake", "s1", db.StatusWaiting, 0) }},
-		{"background", func(k platforms.SessionEventSink) { k.OnSessionBackgroundChanged(platform, "s1") }},
-		{"execution", func(k platforms.SessionEventSink) { k.OnSessionIdle(platform, "s1-exec") }},
+		{"idle", func(_ *Server, k platforms.SessionEventSink) { k.OnSessionIdle(platform, "s1") }},
+		{"status by kind", func(_ *Server, k platforms.SessionEventSink) { k.OnSessionStatus("fake", "s1", db.StatusWaiting, 0) }},
+		{"background", func(_ *Server, k platforms.SessionEventSink) { k.OnSessionBackgroundChanged(platform, "s1") }},
+		{"execution", func(_ *Server, k platforms.SessionEventSink) { k.OnSessionIdle(platform, "s1-exec") }},
+		// The OpenCode watcher reports these without a status it already saw.
+		{"opencode idle", func(s *Server, _ platforms.SessionEventSink) {
+			s.autoapproveEngineDeps().BroadcastSessionIdle("fake", "s1")
+		}},
+		{"opencode changed", func(s *Server, _ platforms.SessionEventSink) {
+			s.autoapproveEngineDeps().BroadcastSessionChanged("s1")
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s, reg := newSessionsTestServer(t)
@@ -163,7 +170,7 @@ func TestReportedChangeRereadsLaggingRow(t *testing.T) {
 				t.Fatal(err)
 			}
 			answer("next")
-			tc.fire(sink)
+			tc.fire(s, sink)
 			check("next")
 
 			// The change lands while a snapshot is still reading the old answer.
@@ -171,7 +178,7 @@ func TestReportedChangeRereadsLaggingRow(t *testing.T) {
 			p.readLife = func(context.Context, string) (*platforms.SessionLifecycle, error) {
 				old := *p.life
 				answer("last")
-				tc.fire(sink)
+				tc.fire(s, sink)
 				return &old, nil
 			}
 			check("next")

@@ -79,6 +79,7 @@ func TestPromptHooksWakeWebPush(t *testing.T) {
 			s.notifyPermissionInbox(state.InboxPermission{Platform: "platform", SessionID: "ses", PermissionID: "perm"})
 		}},
 		{name: "prompt left for user", fire: func(s *Server) { s.onPromptNeedsUser("platform", "ses", "other", "") }},
+		{name: "opencode idle", fire: func(s *Server) { s.autoapproveEngineDeps().BroadcastSessionIdle("opencode", "ses") }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s, m := wakeTestServer(t)

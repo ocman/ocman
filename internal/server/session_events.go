@@ -54,6 +54,9 @@ func (s *Server) broadcastSessionChanged(platform, sessionID string) {
 	if sessionID == "" {
 		return
 	}
+	// The list row can lag behind this change, so the next push snapshot must
+	// not reuse what it read before.
+	s.pushCompletions.forgetSession(sessionID)
 	payload, err := json.Marshal(map[string]interface{}{"sessionID": sessionID, "platform": platform})
 	if err != nil {
 		return
