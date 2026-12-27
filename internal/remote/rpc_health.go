@@ -2,6 +2,7 @@ package remote
 
 import (
 	"context"
+	"time"
 
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc"
@@ -53,8 +54,19 @@ func ownerReplied(err error) bool {
 // decides everything else.
 func (c *RemoteConn) noteReadError(err error) {
 	if ownerReplied(err) {
-		c.markSeen()
+		c.noteOwnerError()
 		return
 	}
 	c.markOffline()
+}
+
+// noteOwnerError records contact with an owner that answered with an error.
+// Unlike markSeen it never restores health: the reply may predate the ping
+// loop's decision to drop the owner.
+func (c *RemoteConn) noteOwnerError() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.health == HealthConnected {
+		c.lastSeen = time.Now()
+	}
 }

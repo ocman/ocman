@@ -56,14 +56,20 @@ func TestOwnerReadErrorKeepsRemoteConnected(t *testing.T) {
 			}
 			t.Cleanup(conn.Close)
 			p := newRemotePlatform(conn, "opencode", func() string { return "Box" })
+			if _, err := p.checkedSessions([]db.Session{{ID: testSessionID}}, "", 0); err != nil {
+				t.Fatal(err)
+			}
 			reads := map[string]func() error{
 				"session":   func() error { _, err := p.Session(t.Context(), testSessionID, 10, 0); return err },
 				"inventory": func() error { _, err := p.SessionInventory(t.Context(), ""); return err },
 				"sidebar":   func() error { _, err := p.SidebarSessions(t.Context(), platforms.SidebarQuery{}); return err },
 				"count":     func() error { _, err := p.RunningSessionCount(t.Context(), platforms.SidebarQuery{}); return err },
 				"sessions": func() error {
-					// Sessions hides the failure behind its stale fallback.
-					_, _ = p.Sessions(t.Context(), "", 0)
+					// Sessions answers a failure from its last-known rows.
+					rows, err := p.Sessions(t.Context(), "", 0)
+					if err != nil || len(rows) != 1 || rows[0].ID != testSessionID || !rows[0].Stale {
+						t.Errorf("stale fallback = %+v, %v", rows, err)
+					}
 					return ownerErr
 				},
 			}
@@ -115,6 +121,38 @@ func TestTransportLossMarksRemoteOffline(t *testing.T) {
 	conn.noteReadError(errors.New("broken"))
 	if got := conn.Health(); got != HealthOffline {
 		t.Fatalf("health after an unclassified failure = %s", got)
+	}
+}
+
+// The ping loop may drop the owner while a request still holds an earlier
+// reply. Handling that reply must not make the dropped owner available again.
+func TestLateOwnerErrorDoesNotReviveADroppedRemote(t *testing.T) {
+	tagged, err := ownerReplyInterceptor(t.Context(), nil, nil, func(context.Context, any) (any, error) {
+		return nil, status.Error(codes.Unavailable, "agent stopped")
+	})
+	if tagged != nil || !ownerReplied(err) {
+		t.Fatalf("owner reply was not tagged: %v", err)
+	}
+	seen := time.Unix(1, 0)
+	for name, late := range map[string]error{
+		"internal":  status.Error(codes.Internal, "parse failure"),
+		"tagged":    err,
+		"not found": status.Error(codes.NotFound, "purged"),
+		"syncing":   status.Error(codes.Unavailable, platforms.ErrHistorySyncing.Error()),
+		"history":   status.Error(codes.Unavailable, platforms.ErrHistoryUnavailable.Error()),
+	} {
+		conn := &RemoteConn{health: HealthOffline, lastSeen: seen}
+		if conversationReadError(conn, late) == nil {
+			t.Errorf("%s: error was swallowed", name)
+		}
+		if conn.Health() != HealthOffline || !conn.LastSeen().Equal(seen) {
+			t.Errorf("%s: dropped remote became %s", name, conn.Health())
+		}
+		conn.setHealth(HealthConnected)
+		_ = conversationReadError(conn, late)
+		if conn.Health() != HealthConnected || conn.LastSeen().Equal(seen) {
+			t.Errorf("%s: owner reply did not count as contact", name)
+		}
 	}
 }
 

@@ -14,17 +14,17 @@ import (
 // version change, and restores the HTTP 503/history-error mapping on the hub.
 func conversationReadError(conn *RemoteConn, err error) error {
 	if status.Code(err) == codes.NotFound {
-		conn.markSeen()
+		conn.noteOwnerError()
 		return errors.Join(platforms.ErrNotFound, err)
 	}
 	message := status.Convert(err).Message()
 	if historySyncingRPC(err) {
-		conn.markSeen()
+		conn.noteOwnerError()
 		return platforms.ErrHistorySyncing
 	}
 	sentinel := platforms.ErrHistoryUnavailable.Error()
 	if status.Code(err) == codes.Unavailable && (message == sentinel || strings.HasPrefix(message, sentinel+":")) {
-		conn.markSeen()
+		conn.noteOwnerError()
 		return errors.Join(platforms.ErrHistoryUnavailable, err)
 	}
 	conn.noteReadError(err)
