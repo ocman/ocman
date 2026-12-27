@@ -78,3 +78,28 @@ func TestFirstNativeObservationPreservesFreshActivity(t *testing.T) {
 		t.Fatalf("first native observation discarded: %d %v", at, err)
 	}
 }
+
+// A just-created session has a readable header but no imported messages, so its
+// conversation read answers ErrHistorySyncing until ingestion catches up.
+type syncingHistoryPlatform struct{ platforms.Platform }
+
+func (syncingHistoryPlatform) Session(context.Context, string, int, int) (*platforms.SessionDetail, error) {
+	return nil, platforms.ErrHistorySyncing
+}
+
+func (syncingHistoryPlatform) SessionMetadata(_ context.Context, id string) (*db.Session, error) {
+	return &db.Session{ID: id, Directory: testPath}, nil
+}
+
+func TestSessionActivityDoesNotWaitForConversationHistory(t *testing.T) {
+	f := newFixture(t)
+	rememberFixture(t, f)
+	_, release, err := f.m.BeginSession(t.Context(), syncingHistoryPlatform{f.p}, "s1")
+	if err != nil {
+		t.Fatalf("first message blocked on history import: %v", err)
+	}
+	release()
+	if len(f.h.restored) != 1 {
+		t.Fatalf("restored %d checkouts, want the session's own", len(f.h.restored))
+	}
+}

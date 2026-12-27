@@ -31,9 +31,11 @@ func (m *Module) BeginSession(ctx context.Context, p platforms.Platform, id stri
 	if !pending {
 		return ctx, release, nil
 	}
-	detail, err := p.Session(ctx, id, 1, 0)
-	if err == nil && detail != nil && detail.Session != nil {
-		err = m.restore(ctx, owner, detail.Session.Directory)
+	// Only the directory is needed. A conversation read fails while a new
+	// session's history is still importing, which would refuse its first message.
+	session, err := platforms.ReadSessionMetadata(ctx, p, id)
+	if err == nil && session != nil {
+		err = m.restore(ctx, owner, session.Directory)
 	} else if err == nil {
 		err = fmt.Errorf("cannot resolve session checkout for recovery")
 	}
