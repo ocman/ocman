@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/url"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	log "github.com/sirupsen/logrus"
@@ -15,7 +16,8 @@ const (
 	streamRetryMin = 250 * time.Millisecond
 	streamRetryMax = 4 * time.Second
 	// streamStable is how long a stream must stay open to count as working. A
-	// stream that connects only to reject its first event does not.
+	// stream that connects only to reject its first event does not, however
+	// long that event takes to fail.
 	streamStable = 2 * time.Second
 	// streamLogEvery limits how often an unchanged failure is logged again.
 	streamLogEvery = 5 * time.Minute
@@ -41,22 +43,64 @@ type streamHealth struct {
 	cursor   uint64
 }
 
-// watch runs one stream attempt and reports whether it stayed open long
-// enough to count as working.
-func (h *streamHealth) watch(stream func(connected func()) error) (stable bool, err error) {
-	var timer *time.Timer
-	proved := make(chan struct{})
-	err = stream(func() {
-		timer = time.AfterFunc(streamStable, func() { defer close(proved); h.working() })
-	})
-	if timer == nil || timer.Stop() {
-		return false, err
-	}
-	<-proved
-	return true, err
+// streamAttempt follows one stream. Its methods accept nil, for streams whose
+// health nobody tracks, and run on the goroutine that reads the stream.
+type streamAttempt struct {
+	health   *streamHealth
+	opened   time.Time
+	timer    *time.Timer
+	checked  chan struct{}
+	applying atomic.Bool // an event is being applied and can still fail
+	stable   atomic.Bool
 }
 
-// working records that the stream has proved itself, by staying open.
+func (s *streamAttempt) connected() {
+	if s == nil {
+		return
+	}
+	s.opened = time.Now()
+	s.timer = time.AfterFunc(streamStable, func() {
+		defer close(s.checked)
+		if !s.applying.Load() {
+			s.stable.Store(true)
+			s.health.working()
+		}
+	})
+}
+
+func (s *streamAttempt) apply() {
+	if s != nil {
+		s.applying.Store(true)
+	}
+}
+
+// applied ends the outage: the cached state now includes something new. The
+// log and the retry delay still wait for a stream that also stays open.
+func (s *streamAttempt) applied() {
+	if s == nil {
+		return
+	}
+	s.applying.Store(false)
+	if time.Since(s.opened) >= streamStable && s.stable.CompareAndSwap(false, true) {
+		s.health.working()
+	} else if s.health.onWorking != nil {
+		s.health.onWorking()
+	}
+}
+
+// watch runs one stream attempt and reports whether it stayed open long
+// enough to count as working.
+func (h *streamHealth) watch(stream func(*streamAttempt) error) (stable bool, err error) {
+	attempt := &streamAttempt{health: h, checked: make(chan struct{})}
+	err = stream(attempt)
+	if attempt.timer != nil && !attempt.timer.Stop() {
+		<-attempt.checked
+	}
+	return attempt.stable.Load(), err
+}
+
+// working records that the stream has proved itself, by staying open without
+// being stuck on an event.
 func (h *streamHealth) working() {
 	if h.onWorking != nil {
 		h.onWorking()

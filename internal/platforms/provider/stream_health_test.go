@@ -177,29 +177,55 @@ func TestStreamHealthBackoffAndLogLimit(t *testing.T) {
 
 // A stream can reconnect and still fail to deliver: here recording a failed
 // turn keeps failing, so the cursor never moves. Reopening it must not renew the
-// grace that keeps the last cached status on screen.
+// grace that keeps the last cached status on screen, however long each attempt
+// spends on the event before it fails. Applying the event ends the outage.
 func TestBusyStatusEndsWhileReplayKeepsFailing(t *testing.T) {
-	f := newFake(t, allCapabilities())
-	f.frames(
-		`{"type":"session.status","properties":{"sessionID":"s","status":{"type":"busy"}}}`,
-		`{"type":"session.error","properties":{"sessionID":"s","error":{"name":"APIError"}}}`,
-	)
-	a := f.adapter(t)
-	a.SetSessionEventSink(platforms.SessionEventSink{OnTurnFailure: func(context.Context, string, sessionfailure.Failure) error { return errors.New("disk full") }})
-	watch(t, a)
-	stored := func() db.SessionStatus {
-		rows := []db.Session{{ID: "s", Status: db.StatusBusy}}
-		if err := a.EnrichStoredSessions(t.Context(), rows, nil); err != nil {
-			t.Fatal(err)
-		}
-		return rows[0].Status
-	}
-	waitUntil(t, 5*time.Second, "live turn", func() bool { return a.LiveStatus("s") != nil && stored() == db.StatusBusy })
-	waitUntil(t, 12*time.Second, "stale status to clear", func() bool {
-		return stored() == db.StatusInterrupted && len(a.CachedSessionObservations()) == 0
-	})
-	if live := a.LiveStatus("s"); live == nil || live.Status != "busy" {
-		t.Fatalf("cleanup and ownership checks lost the turn: %+v", live)
+	hook := logtest.NewGlobal()
+	t.Cleanup(hook.Reset)
+	for name, delay := range map[string]time.Duration{"at once": 0, "slower than the uptime check": streamStable + 500*time.Millisecond} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newFake(t, allCapabilities())
+			f.frames(
+				`{"type":"session.status","properties":{"sessionID":"s","status":{"type":"busy"}}}`,
+				`{"type":"session.error","properties":{"sessionID":"s","error":{"name":"APIError"}}}`,
+			)
+			a := f.adapter(t)
+			var attempts atomic.Int32
+			var fixed atomic.Bool
+			a.SetSessionEventSink(platforms.SessionEventSink{OnTurnFailure: func(context.Context, string, sessionfailure.Failure) error {
+				if fixed.Load() {
+					return nil
+				}
+				time.Sleep(delay)
+				attempts.Add(1)
+				return errors.New("disk full")
+			}})
+			watch(t, a)
+			shown := func() (stored, sidebar bool) {
+				rows := []db.Session{{ID: "s", Status: db.StatusBusy}}
+				if err := a.EnrichStoredSessions(t.Context(), rows, nil); err != nil {
+					t.Fatal(err)
+				}
+				return rows[0].Status == db.StatusBusy, len(a.CachedSessionObservations()) != 0
+			}
+			waitUntil(t, 5*time.Second, "live turn", func() bool { stored, sidebar := shown(); return stored && sidebar })
+			waitUntil(t, 15*time.Second, "stale status to clear", func() bool { stored, sidebar := shown(); return !stored && !sidebar })
+			for before := attempts.Load(); attempts.Load() < before+2; time.Sleep(10 * time.Millisecond) {
+				if stored, sidebar := shown(); stored || sidebar {
+					t.Fatalf("a retry revived stale status: stored=%v sidebar=%v", stored, sidebar)
+				}
+			}
+			if live := a.LiveStatus("s"); live == nil || live.Status != "busy" {
+				t.Fatalf("cleanup and ownership checks lost the turn: %+v", live)
+			}
+			lines := slices.DeleteFunc(streamLogs(hook), func(e *log.Entry) bool { return e.Data["endpoint"] != f.socket })
+			if len(lines) != 1 {
+				t.Fatalf("%d log lines for one lasting failure", len(lines))
+			}
+			fixed.Store(true)
+			waitUntil(t, 15*time.Second, "status after recovery", func() bool { stored, sidebar := shown(); return stored && sidebar })
+		})
 	}
 }
 

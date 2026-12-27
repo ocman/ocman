@@ -47,8 +47,8 @@ func (a *Adapter) WatchEvents(ctx context.Context) error {
 		// A draining supervisor's acknowledgment route is versioned: it is
 		// replaced, not pruned.
 		path := "/events?consumer=headless&after=" + strconv.FormatUint(after, 10)
-		stable, err := health.watch(func(connected func()) error {
-			return a.streamFrom(ctx, "", after, io.Discard, nil, path, !a.draining, connected)
+		stable, err := health.watch(func(attempt *streamAttempt) error {
+			return a.streamFrom(ctx, "", after, io.Discard, nil, path, !a.draining, attempt)
 		})
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -69,7 +69,8 @@ func (a *Adapter) cursor() uint64 {
 	return a.seq
 }
 
-// headlessWorking ends the outage once a stream has proved itself.
+// headlessWorking ends the outage once a stream has applied an event or stayed
+// open with nothing left to apply.
 func (a *Adapter) headlessWorking() {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -96,8 +97,8 @@ func (a *Adapter) streamURL(ctx context.Context, id string, after uint64, w io.W
 	return a.streamFrom(ctx, id, after, w, flush, path, acknowledge, nil, initialLimited...)
 }
 
-// streamFrom is streamURL calling connected, if any, once the stream is open.
-func (a *Adapter) streamFrom(ctx context.Context, id string, after uint64, w io.Writer, flush func(), path string, acknowledge bool, connected func(), initialLimited ...map[string]bool) error {
+// streamFrom is streamURL reporting its progress to attempt, if any.
+func (a *Adapter) streamFrom(ctx context.Context, id string, after uint64, w io.Writer, flush func(), path string, acknowledge bool, attempt *streamAttempt, initialLimited ...map[string]bool) error {
 	a.mu.RLock()
 	observedAtStart := a.seq
 	a.mu.RUnlock()
@@ -129,9 +130,7 @@ func (a *Adapter) streamFrom(ctx context.Context, id string, after uint64, w io.
 			a.mu.Unlock()
 		}()
 	}
-	if connected != nil {
-		connected()
-	}
+	attempt.connected()
 	scanner := bufio.NewScanner(watchdog.Reader(resp.Body))
 	scanner.Buffer(make([]byte, 4096), providerprotocol.MaxEventBytes)
 	var data strings.Builder
@@ -176,10 +175,12 @@ func (a *Adapter) streamFrom(ctx context.Context, id string, after uint64, w io.
 				if seq <= after {
 					return fmt.Errorf("provider event sequence %d is not after %d", seq, after)
 				}
+				attempt.apply()
 				if event, err = a.exactEvent(event); err != nil {
 					return fmt.Errorf("provider event: %w", err)
 				}
 				if a.draining && !isPrompt(event.Type) { // only prompt shapes are version-independent
+					attempt.applied()
 					after = seq
 					data.Reset()
 					seq = 0
@@ -196,6 +197,7 @@ func (a *Adapter) streamFrom(ctx context.Context, id string, after uint64, w io.
 				if err != nil {
 					return err
 				}
+				attempt.applied()
 				if event.Type == providerprotocol.EventReportedUsage || event.Type == providerprotocol.EventSessionPlan || event.Type == providerprotocol.EventSessionCompaction {
 					after, seq = seq, 0
 					data.Reset()
