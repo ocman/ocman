@@ -2,7 +2,9 @@ package app
 
 import (
 	"context"
+	"crypto/hmac"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
 	"flag"
 	"fmt"
@@ -137,29 +139,41 @@ func buildAuth(ctx context.Context, stateDB *state.DB, flagValue, fileValue stri
 	if flagValue != "" && authPasswordFromEnvironment() == "" && fileValue == "" && flagPresent(flag.CommandLine, os.Args[1:], "auth-password") {
 		log.Warn("-auth-password exposes the password to other local users via ps; " + "prefer " + authPasswordEnv + " or -auth-password-file")
 	}
-	hash, err := server.HashPassword(password)
-	if err != nil {
-		return nil, fmt.Errorf("hashing auth password: %w", err)
-	}
-	// Reuse the persisted HMAC key so cookies survive restarts.
-	key, err := stateDB.AuthSecret(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("loading auth secret: %w", err)
-	}
-	if len(key) == 0 {
-		key, err = server.GenerateHMACKey()
-		if err != nil {
-			return nil, err
-		}
-		if err := stateDB.SetAuthSecret(ctx, key); err != nil {
-			return nil, fmt.Errorf("persisting auth secret: %w", err)
-		}
-	}
 	trustLocalhost := trustLocalhostFlag || parseBoolEnv(os.Getenv(authTrustLocalhostEnv))
+	cfg, err := authConfig(ctx, stateDB, password, ttl, trustLocalhost)
+	if err != nil {
+		return nil, err
+	}
 	if !trustLocalhost && isLoopbackAddr(addr) {
 		log.WithField("addr", addr).Info("auth required for all clients (incl. localhost) and -addr is loopback-only")
 	}
-	return server.NewAuth(server.AuthConfig{PasswordHash: hash, HMACKey: key, CookieTTL: ttl, TrustLocalhost: trustLocalhost})
+	return server.NewAuth(cfg)
+}
+
+func authConfig(ctx context.Context, stateDB *state.DB, password string, ttl time.Duration, trustLocalhost bool) (server.AuthConfig, error) {
+	hash, err := server.HashPassword(password)
+	if err != nil {
+		return server.AuthConfig{}, fmt.Errorf("hashing auth password: %w", err)
+	}
+	// Reuse the persisted secret so cookies survive restarts.
+	secret, err := stateDB.AuthSecret(ctx)
+	if err != nil {
+		return server.AuthConfig{}, fmt.Errorf("loading auth secret: %w", err)
+	}
+	if len(secret) == 0 {
+		secret, err = server.GenerateHMACKey()
+		if err != nil {
+			return server.AuthConfig{}, err
+		}
+		if err := stateDB.SetAuthSecret(ctx, secret); err != nil {
+			return server.AuthConfig{}, fmt.Errorf("persisting auth secret: %w", err)
+		}
+	}
+	// Binding the signing key to the password ends every login when it changes.
+	// The secret itself also encrypts remote tokens, so it is never rotated.
+	mac := hmac.New(sha256.New, secret)
+	mac.Write([]byte("login-cookie\n" + password))
+	return server.AuthConfig{PasswordHash: hash, HMACKey: mac.Sum(nil), CookieTTL: ttl, TrustLocalhost: trustLocalhost}, nil
 }
 
 func parseBoolEnv(v string) bool {

@@ -373,7 +373,8 @@ when a password is configured, because behind a reverse proxy every request arri
 `-insecure-no-auth`.
 
 Ocman bcrypt-hashes the password at startup. Auth cookies are HMAC-signed and stateless, using
-a key persisted in `state.db` so logins survive restarts. Login attempts are rate-limited to
+a key derived from a secret in `state.db` and the password. Logins survive restarts, and changing
+the password ends every existing login. Login attempts are rate-limited to
 5/min per IP, and trusted-localhost clients skip the limiter.
 
 Auth cookies are marked `Secure` when the request arrives over TLS, or when
