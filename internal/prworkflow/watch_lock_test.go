@@ -256,6 +256,9 @@ func TestChangesDuringWatchStartWin(t *testing.T) {
 			if code != tt.want {
 				t.Fatalf("watch = %d, want %d", code, tt.want)
 			}
+			if len(x.m.starts) != 0 {
+				t.Fatalf("%d finished watch starts are still tracked", len(x.m.starts))
+			}
 		})
 	}
 }
