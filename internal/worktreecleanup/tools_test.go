@@ -175,6 +175,10 @@ func TestWorktreesToolListsTheChosenMachine(t *testing.T) {
 	if sessions := f.list(t, "local").Worktrees[1].Sessions; len(sessions) != 1 || sessions[0].ID != "s1" {
 		t.Fatalf("local sessions = %+v", sessions)
 	}
+	queueFor(t, f.fixture, "r-box:fake", "r1")
+	if sessions := f.list(t, "box").Worktrees[1].Sessions; !sessions[0].Queued {
+		t.Fatalf("missed a message held here for a remote session: %+v", sessions)
+	}
 	// An older machine is still listed, without claiming to know its state.
 	f.router.RegisterRemote("box", olderHost{t: t})
 	if linked := f.list(t, "box").Worktrees[1]; linked.State != git.StateUnknown || linked.Managed || linked.Path != testPath {

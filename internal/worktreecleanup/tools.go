@@ -25,9 +25,9 @@ const (
 	maxListedSessions = 20
 	// heldWorkTimeout bounds the checks on this machine before a remote removal.
 	heldWorkTimeout = 30 * time.Second
-	// remoteRemovalTimeout limits how long a remote owner can hold up session
-	// work here. The owner keeps its own lease if it is still deleting by then.
-	remoteRemovalTimeout = time.Minute
+	// remoteRemovalTimeout covers the owner's limits, 30 seconds of checks and
+	// two minutes of deleting, and the round trip.
+	remoteRemovalTimeout = 3 * time.Minute
 )
 
 // worktreeView is one checkout as agents see it.
@@ -145,7 +145,7 @@ func stringArguments(args map[string]any, names []string) (map[string]string, st
 func (m *Module) toolList(ctx context.Context, host hostsvc.Host, dir string) *mcplib.CallToolResult {
 	entries, err := inspectWorktrees(ctx, host, dir)
 	if err != nil {
-		return toolFailed(ctx, "list", host, err)
+		return toolFailed(ctx, "list", host, dir, err)
 	}
 	owner := state.NormalizeRemoteID(host.RemoteID())
 	owners, failed := m.inventoryOf(ctx, owner)
@@ -155,16 +155,17 @@ func (m *Module) toolList(ctx context.Context, host hostsvc.Host, dir string) *m
 		active, queued bool
 	}
 	rows := make([][]listed, len(entries))
+	queued, err := m.d.Store.QueuedMessageCounts(ctx, queueKeys(owners[owner]))
+	if err != nil {
+		return toolFailed(ctx, "list", host, dir, err)
+	}
 	for _, s := range owners[owner] {
 		if s.SourceChild && settled(s.Session) {
 			continue // a finished subagent; its parent is listed
 		}
 		if i := checkoutOf(entries, s.Directory, owner == state.LocalRemoteID); i >= 0 {
-			queued, err := m.hasQueuedWork(ctx, s)
-			if err != nil {
-				return toolFailed(ctx, "list", host, err)
-			}
-			rows[i] = append(rows[i], listed{session: s, active: queued || !settled(s.Session), queued: queued})
+			held := slices.ContainsFunc(queueKeys([]session{s}), func(key state.Key) bool { return queued[key] != 0 })
+			rows[i] = append(rows[i], listed{session: s, active: held || !settled(s.Session), queued: held})
 		}
 	}
 	for i, entry := range entries {
@@ -190,6 +191,15 @@ func (m *Module) toolList(ctx context.Context, host hostsvc.Host, dir string) *m
 		result.Worktrees[i] = view
 	}
 	return internalmcp.ToolResultJSON(result)
+}
+
+// queueKeys returns the keys hasQueuedWork reads, to count them all at once.
+func queueKeys(sessions []session) []state.Key {
+	keys := make([]state.Key, 0, 2*len(sessions))
+	for _, s := range sessions {
+		keys = append(keys, state.Key{Platform: s.key.Platform, SessionID: s.ID}, state.Key{Platform: s.route, SessionID: s.ID})
+	}
+	return keys
 }
 
 // inspectWorktrees still lists an older owner's checkouts, without their state.
@@ -231,7 +241,7 @@ func checkoutOf(entries []hostsvc.WorktreeDetail, dir string, local bool) int {
 func (m *Module) toolRemove(ctx context.Context, req mcplib.CallToolRequest, host hostsvc.Host, dir, path string) *mcplib.CallToolResult {
 	guarded, ok := host.(hostsvc.GuardedWorktrees)
 	if !ok {
-		return toolFailed(ctx, "remove", host, platforms.ErrUnsupported)
+		return toolFailed(ctx, "remove", host, path, platforms.ErrUnsupported)
 	}
 	owner := state.NormalizeRemoteID(host.RemoteID())
 	removal := hostsvc.WorktreeRemovalRequest{Dir: dir, Path: path}
@@ -263,7 +273,7 @@ func (m *Module) toolRemove(ctx context.Context, req mcplib.CallToolRequest, hos
 	if err != nil {
 		var refusal *git.WorktreeRefusal
 		if !errors.As(err, &refusal) {
-			return toolFailed(ctx, "remove", host, err)
+			return toolFailed(ctx, "remove", host, path, err)
 		}
 	}
 	if owner != state.LocalRemoteID && removed != nil && removed.Removed {
@@ -337,7 +347,7 @@ func removalResult(ctx context.Context, owner, path string, removal *hostsvc.Wor
 	return out
 }
 
-func toolFailed(ctx context.Context, action string, host hostsvc.Host, err error) *mcplib.CallToolResult {
+func toolFailed(ctx context.Context, action string, host hostsvc.Host, path string, err error) *mcplib.CallToolResult {
 	switch {
 	case errors.Is(err, git.ErrNotARepo):
 		return mcplib.NewToolResultError("directory is not a git repository on that machine")
@@ -346,7 +356,7 @@ func toolFailed(ctx context.Context, action string, host hostsvc.Host, err error
 	case errors.Is(err, platforms.ErrUnsupported):
 		return mcplib.NewToolResultError("that machine cannot enforce the removal guards, so nothing was removed; ocman must be updated there first")
 	}
-	log.WithContext(ctx).WithError(err).WithFields(log.Fields{"component": "worktreecleanup", "owner": host.RemoteID(), "action": action}).Error("worktrees tool failed")
+	removalLog(host.RemoteID(), path).WithContext(ctx).WithError(err).WithField("action", action).Error("worktrees tool failed")
 	if action == "remove" {
 		return mcplib.NewToolResultError("removal was not confirmed, so the worktree may be gone, intact or partly deleted: " + err.Error() + "; list the worktrees to see the current state")
 	}
