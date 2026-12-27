@@ -142,6 +142,9 @@ func TestReviewerNotificationDoesNotHoldSettingsGate(t *testing.T) {
 			notified = true
 		},
 	})
+	// Join the audit writes before the store closes; a late one logs a warning
+	// that another test could catch.
+	t.Cleanup(s.Shutdown)
 	s.SetJudgeDelayMs(0)
 	if err := store.SetJudgeDelayMs(t.Context(), 0); err != nil {
 		t.Fatal(err)
