@@ -201,7 +201,8 @@ const routineSessionsForSQL = `SELECT w.platform, w.session_id, w.routine_id
 // retained history. The result is the RoutineSessions map restricted to
 // keys: a key is absent exactly when the full map has no entry for it, so
 // callers probing route and folded-native identities per session and parent
-// read identical tag values.
+// read identical tag values. It reads the last committed state; the idle
+// project check relies on that too, since a missing tag only keeps a project.
 func (d *DB) RoutineSessionsFor(ctx context.Context, keys []Key) (map[Key]string, error) {
 	sessions := make(map[Key]string, len(keys))
 	if len(keys) == 0 {

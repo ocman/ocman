@@ -4,6 +4,8 @@ import (
 	"context"
 	"testing"
 	"time"
+
+	"github.com/ocman/ocman/internal/testutil"
 )
 
 // Reconcile, imports and migrations can hold state.db's only writer connection
@@ -39,11 +41,8 @@ func TestLookupsProceedWhileWriteTransactionIsOpen(t *testing.T) {
 		return 1, got.Title, nil
 	}
 	for name, read := range map[string]func(context.Context) (int, string, error){
-		"Get":         func(ctx context.Context) (int, string, error) { return one(s.Get(ctx, row.ID)) },
-		"FindBinding": func(ctx context.Context) (int, string, error) { return one(s.FindBinding(ctx, b)) },
-		"FindLegacyBinding": func(ctx context.Context) (int, string, error) {
-			return one(s.FindLegacyBinding(ctx, b.OwnerID, b.Platform, b.NativeID))
-		},
+		"Get":          func(ctx context.Context) (int, string, error) { return one(s.Get(ctx, row.ID)) },
+		"FindBinding":  func(ctx context.Context) (int, string, error) { return one(s.FindBinding(ctx, b)) },
 		"GetCanonical": func(ctx context.Context) (int, string, error) { return one(s.GetCanonical(ctx, row.ID)) },
 		"GetMany": func(ctx context.Context) (int, string, error) {
 			got, err := s.GetMany(ctx, []string{row.ID})
@@ -89,6 +88,52 @@ func TestLookupsProceedWhileWriteTransactionIsOpen(t *testing.T) {
 			}
 			if n != 1 || title != row.Title {
 				t.Fatalf("got %d rows titled %q; want the committed row %q", n, title, row.Title)
+			}
+		})
+	}
+}
+
+// Missing and unfinished identities are not final while a write is open: the
+// lookup must wait and return what that write commits.
+func TestLookupsConfirmUnpublishedIdentitiesOnTheWriter(t *testing.T) {
+	for name, find := range map[string]func(*Store, context.Context, string) (Session, error){
+		"Get":          (*Store).Get,
+		"GetCanonical": func(s *Store, ctx context.Context, id string) (Session, error) { return s.GetCanonical(ctx, id) },
+		"FindBinding":  func(s *Store, ctx context.Context, _ string) (Session, error) { return s.FindBinding(ctx, binding()) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, db := openStore(t)
+			row, _, err := s.Reserve(t.Context(), reservation())
+			if err != nil {
+				t.Fatal(err)
+			}
+			tx, err := db.SQL().BeginTx(t.Context(), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = tx.Rollback() }()
+			b := binding()
+			if _, err := tx.Exec(`UPDATE session_catalog SET source_key=?,native_id=?,creation_state='ready' WHERE id=?`, b.SourceKey, b.NativeID, row.ID); err != nil {
+				t.Fatal(err)
+			}
+			type result struct {
+				row Session
+				err error
+			}
+			waits := db.SQL().Stats().WaitCount
+			done := make(chan result, 1)
+			go func() {
+				got, err := find(s, t.Context(), row.ID)
+				done <- result{got, err}
+			}()
+			testutil.WaitFor(t, 5*time.Second, "lookup to wait for the open write", func() bool {
+				return len(done) == 1 || db.SQL().Stats().WaitCount > waits
+			})
+			if err := tx.Commit(); err != nil {
+				t.Fatal(err)
+			}
+			if got := <-done; got.err != nil || got.row.ID != row.ID || got.row.CreationState != Ready {
+				t.Fatalf("lookup during publication = %+v, %v; want the published session", got.row, got.err)
 			}
 		})
 	}

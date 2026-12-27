@@ -45,15 +45,27 @@ func findBinding(ctx context.Context, q queryer, b Binding) (Session, error) {
 	return scan(q.QueryRowContext(ctx, bindingQuery, b.OwnerID, b.Platform, b.SourceKey, b.NativeID))
 }
 
+// lookup answers from the last committed state only when that settles the
+// question. A missing or unfinished identity may be about to be published by a
+// write that is still committing, and callers drop events or report a failure
+// on that answer, so it is confirmed on the writer.
+func (s *Store) lookup(find func(queryer) (Session, error)) (Session, error) {
+	row, err := find(s.read)
+	if errors.Is(err, ErrNotFound) || err == nil && row.CreationState != Ready {
+		return find(s.db)
+	}
+	return row, err
+}
+
 func (s *Store) Get(ctx context.Context, id string) (Session, error) {
-	return get(ctx, s.read, id)
+	return s.lookup(func(q queryer) (Session, error) { return get(ctx, q, id) })
 }
 
 func (s *Store) FindBinding(ctx context.Context, b Binding) (Session, error) {
 	if !b.valid() {
 		return Session{}, ErrInvalid
 	}
-	return findBinding(ctx, s.read, b)
+	return s.lookup(func(q queryer) (Session, error) { return findBinding(ctx, q, b) })
 }
 
 func (s *Store) List(ctx context.Context, ownerID string, limit, offset int) ([]Session, error) {

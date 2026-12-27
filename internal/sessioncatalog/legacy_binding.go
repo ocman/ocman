@@ -7,11 +7,12 @@ const legacyBindingQuery = `SELECT ` + columns + ` FROM session_catalog WHERE ow
 // FindLegacyBinding resolves a source-less legacy association only when this
 // owner's complete catalogue has exactly one physical binding. Selecting the
 // currently active source would misattribute state after a source replacement.
+// It reads through the writer: only the complete catalogue proves uniqueness.
 func (s *Store) FindLegacyBinding(ctx context.Context, owner, platform, native string) (Session, error) {
 	if !nonempty(owner) || !nonempty(platform) || !nonempty(native) || IsID(native) {
 		return Session{}, ErrInvalid
 	}
-	rows, err := s.read.QueryContext(ctx, legacyBindingQuery, owner, platform, native)
+	rows, err := s.db.QueryContext(ctx, legacyBindingQuery, owner, platform, native)
 	if err != nil {
 		return Session{}, err
 	}

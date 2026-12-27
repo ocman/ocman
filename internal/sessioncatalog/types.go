@@ -122,7 +122,7 @@ func (b Binding) valid() bool {
 type Store struct {
 	db *sql.DB
 	// read serves lookups outside a transaction from the last committed state,
-	// so they never queue behind a long write such as a reconcile.
+	// so they do not queue behind a long write such as a reconcile.
 	read  *sql.DB
 	state *state.DB
 }

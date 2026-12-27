@@ -37,7 +37,7 @@ func canonicalMetadata(ctx context.Context, q queryer, id string) (Session, erro
 // GetCanonical reads owner metadata without requiring a remote execution
 // binding on this machine. Remote metadata never stores native session IDs.
 func (s *Store) GetCanonical(ctx context.Context, id string) (Session, error) {
-	return canonicalMetadata(ctx, s.read, id)
+	return s.lookup(func(q queryer) (Session, error) { return canonicalMetadata(ctx, q, id) })
 }
 
 // MirrorCanonical accepts only an already allocated identity from an

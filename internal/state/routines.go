@@ -108,11 +108,15 @@ func (d *DB) GetRoutine(ctx context.Context, id string) (Routine, error) {
 }
 
 func (d *DB) ListRoutines(ctx context.Context, includeDeleted bool) ([]Routine, error) {
+	return listRoutines(ctx, d.reader(), includeDeleted)
+}
+
+func listRoutines(ctx context.Context, q rowsQuerier, includeDeleted bool) ([]Routine, error) {
 	query := `SELECT ` + routineColumns + ` FROM routine`
 	if !includeDeleted {
 		query += ` WHERE deleted = 0`
 	}
-	routines, err := queryAll(ctx, d.reader(), scanRoutine, query+` ORDER BY deleted, name COLLATE NOCASE, id`)
+	routines, err := queryAll(ctx, q, scanRoutine, query+` ORDER BY deleted, name COLLATE NOCASE, id`)
 	if err != nil {
 		return nil, fmt.Errorf("listing routines: %w", err)
 	}

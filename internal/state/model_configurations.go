@@ -18,7 +18,8 @@ type ModelConfiguration struct {
 }
 
 func (d *DB) ModelConfigurations(ctx context.Context) ([]ModelConfiguration, error) {
-	routines, err := d.ListRoutines(ctx, false)
+	// Startup repair updates what it reads here, so read through the writer.
+	routines, err := listRoutines(ctx, d.db, false)
 	if err != nil {
 		return nil, err
 	}
