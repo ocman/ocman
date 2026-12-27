@@ -6,9 +6,9 @@ import type { SubscriptionHistoryGroup } from '../lib/subscriptionHistorySeries'
 import type { SubscriptionChartRange } from './SubscriptionBurndown';
 import { SubscriptionChartData } from './SubscriptionChartData';
 
-// Lines of one account share its color, so several budgets differ by dash.
+// Budgets of one account share its color, and so do accounts beyond the palette.
 const DASHES = [[], [6, 3], [2, 3], [10, 3, 2, 3]];
-const dash = (line: number) => DASHES[line % DASHES.length];
+const dash = (style: number) => DASHES[style] ?? [4 * style, 4];
 
 /** One graph per quota window, with a line for every account that has it. */
 export function SubscriptionComparison({ groups, colors, range }: {
@@ -17,7 +17,7 @@ export function SubscriptionComparison({ groups, colors, range }: {
   range: SubscriptionChartRange;
 }) {
   const { days, min, now } = range;
-  const { panels, unused } = comparisonPanels(groups, min);
+  const { panels, unused } = comparisonPanels(groups, min, colors);
   return <div className="subscription-stack">
     {panels.map(({ title, lines }) => {
       const name = `${title} usage by account`;
@@ -27,7 +27,7 @@ export function SubscriptionComparison({ groups, colors, range }: {
           <ul className="subscription-legend" aria-label={`${title} accounts`}>
             {lines.map(line => <li key={line.key}>
               <svg width="22" height="12" aria-hidden="true">
-                <line x1="0" x2="22" y1="6" y2="6" stroke={colors.get(line.accountId)} strokeWidth="3" strokeDasharray={dash(line.accountLine).join(' ') || undefined} />
+                <line x1="0" x2="22" y1="6" y2="6" stroke={line.color} strokeWidth="3" strokeDasharray={dash(line.style).join(' ') || undefined} />
               </svg>
               {line.label}<strong>{line.latest === null ? 'No reading' : `${Math.round(line.latest)}% used`}</strong>
             </li>)}
@@ -36,7 +36,7 @@ export function SubscriptionComparison({ groups, colors, range }: {
         <div className="subscription-comparison-chart">
           <Line role="img" aria-label={name} data={{
             datasets: lines.map(line => ({
-              label: line.label, data: line.data, borderColor: colors.get(line.accountId), borderDash: dash(line.accountLine), borderWidth: 2, pointRadius: 0, spanGaps: false,
+              label: line.label, data: line.data, borderColor: line.color, borderDash: dash(line.style), borderWidth: 2, pointRadius: 0, spanGaps: false,
             })),
           }} options={subscriptionChartOptions(min, now, 'used')} />
         </div>

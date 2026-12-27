@@ -96,27 +96,38 @@ describe('comparisonPanels', () => {
       group('a', 'Work', [quota('7 days', 20), quota('5 hours', 10), quota('7 days · Fable', 0)], 'Claude Code'),
       group('b', 'Work', [quota('Rolling', 1), quota('7 days', 30)], 'Codex'),
       group('c', 'Zen', [quota('Monthly', 7, { key: 'budget:m' }), quota('5 hours', 3, { at: 0 })]),
-    ], now - DAY);
+    ], now - DAY, new Map());
     expect(panels.map(panel => [panel.title, panel.lines.map(line => `${line.label}=${line.latest}`)])).toEqual([
       ['5 hours', ['Work (Claude Code)=10']],
       ['7 days', ['Work (Claude Code)=20', 'Work (Codex)=30']],
       ['Rolling', ['Work (Codex)=1']],
       ['Budgets', ['Zen · Monthly=7']],
     ]);
-    expect(unused).toEqual(['7 days · Fable']);
+    expect(unused).toEqual(['Work (Claude Code) · 7 days · Fable']);
   });
 
-  it('only names windows when no account used any', () => {
-    expect(comparisonPanels([group('a', 'Work', [quota('7 days', 0)])], 0)).toEqual({ panels: [], unused: ['7 days'] });
+  it('names every idle quota with its account and never plots it', () => {
+    const idle = comparisonPanels([group('a', 'Work', [quota('7 days', 0)]), group('b', 'Zen', [
+      quota('Monthly', 0, { key: 'budget:1' }), quota('Team', 0, { key: 'budget:2' }),
+    ])], 0, new Map());
+    expect(idle).toEqual({ panels: [], unused: ['Work · 7 days', 'Zen · Monthly', 'Zen · Team'] });
+    const mixed = comparisonPanels([
+      group('a', 'Work', [quota('7 days', 5)]),
+      group('b', 'Zen', [quota('7 days', 0), quota('Monthly', 0, { key: 'budget:1' }), quota('Monthly', 9, { key: 'budget:2' }), quota('Rolling', 4, { at: -1 })]),
+    ], 0, new Map());
+    expect(mixed.panels.map(panel => panel.lines.map(line => line.label))).toEqual([['Work'], ['Zen · Monthly (2)']]);
+    expect(mixed.unused).toEqual(['Zen · 7 days', 'Zen · Monthly']);
   });
 
-  it('tells several budgets of one account apart, even with the same name', () => {
-    const { panels: [{ lines }] } = comparisonPanels([
-      group('a', 'Zen', [quota('Monthly', 7, { key: 'budget:1' }), quota('Monthly', 9, { key: 'budget:2' }), quota('Team', 3, { key: 'budget:3' })]),
-      group('b', 'Work', [quota('Monthly', 5, { key: 'budget:1' })]),
-    ], 0);
-    expect(lines.map(line => line.label)).toEqual(['Zen · Monthly', 'Zen · Monthly (2)', 'Zen · Team', 'Work · Monthly']);
-    expect(lines.map(line => line.accountLine)).toEqual([0, 1, 2, 0]);
+  it('tells lines with the same color apart, whether one account or several share it', () => {
+    const colors = new Map([['a', 'blue'], ['b', 'gray'], ['c', 'gray']]);
+    const { panels: [window, budgets] } = comparisonPanels([
+      group('a', 'Zen', [quota('7 days', 1), quota('Monthly', 7, { key: 'budget:1' }), quota('Monthly', 9, { key: 'budget:2' })]),
+      group('b', 'Work', [quota('7 days', 2), quota('Monthly', 5, { key: 'budget:1' })]),
+      group('c', 'Home', [quota('7 days', 3)]),
+    ], 0, colors);
+    expect(window.lines.map(line => [line.label, line.color, line.style])).toEqual([['Zen', 'blue', 0], ['Work', 'gray', 0], ['Home', 'gray', 1]]);
+    expect(budgets.lines.map(line => [line.label, line.style])).toEqual([['Zen · Monthly', 0], ['Zen · Monthly (2)', 1], ['Work · Monthly', 0]]);
   });
 });
 

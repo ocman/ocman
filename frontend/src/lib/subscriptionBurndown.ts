@@ -124,45 +124,49 @@ export function accountColorSlots(ids: string[]): Map<string, number> {
 
 export interface ComparisonLine {
   key: string;
-  accountId: string;
-  /** Label before numbering duplicates. */
-  name: string;
   label: string;
-  /** Position among the lines of this account in the same panel. */
-  accountLine: number;
+  color: string | undefined;
+  /** Tells apart the lines of a panel that share a color; 0 for the first. */
+  style: number;
   data: SubscriptionHistorySeries['data'];
   /** The newest sample, or null when it had no reading. */
   latest: number | null;
 }
 
-/** Groups the same quota window of every account, shortest first; budgets share the last panel. */
-export function comparisonPanels(groups: SubscriptionHistoryGroup[], min: number) {
+/**
+ * Groups the same quota window of every account, shortest first; budgets share
+ * the last panel. Quotas an account did not use in the range are only named.
+ */
+export function comparisonPanels(groups: SubscriptionHistoryGroup[], min: number, colors: Map<string, string>) {
   const names = groups.map(group => group.name);
-  const byTitle = new Map<string, { title: string; duration: number; used: boolean; lines: ComparisonLine[] }>();
+  const byTitle = new Map<string, { title: string; duration: number; lines: ComparisonLine[] }>();
+  const unused: string[] = [];
   for (const group of groups) {
     const source = [group.platformName, group.machineName].filter(Boolean).join(' · ');
     const isShared = names.indexOf(group.name) !== names.lastIndexOf(group.name);
     const account = isShared && source ? `${group.name} (${source})` : group.name;
+    const color = colors.get(group.id);
+    const labelCounts = new Map<string, number>();
     for (const series of group.series) {
       if (!hasReading(series, min)) continue;
+      const count = (labelCounts.get(series.label) ?? 0) + 1;
+      labelCounts.set(series.label, count);
+      const quota = `${account} · ${series.label}${count > 1 ? ` (${count})` : ''}`;
+      if (!wasUsed(series, min)) {
+        unused.push(quota);
+        continue;
+      }
       const isBudget = series.key.startsWith('budget:');
       const title = isBudget ? 'Budgets' : series.label;
-      const panel = byTitle.get(title) ?? { title, duration: isBudget ? Infinity : periodMilliseconds(title) ?? Number.MAX_VALUE, used: false, lines: [] };
-      panel.used ||= wasUsed(series, min);
-      const label = isBudget ? `${account} · ${series.label}` : account;
-      const own = panel.lines.filter(line => line.accountId === group.id);
-      const sameName = own.filter(line => line.name === label).length;
+      const panel = byTitle.get(title) ?? { title, duration: isBudget ? Infinity : periodMilliseconds(title) ?? Number.MAX_VALUE, lines: [] };
       panel.lines.push({
-        key: `${group.id}:${series.key}`, accountId: group.id, data: series.data,
-        name: label, label: sameName ? `${label} (${sameName + 1})` : label, accountLine: own.length,
+        key: `${group.id}:${series.key}`, label: isBudget ? quota : account, color, data: series.data,
+        style: panel.lines.filter(line => line.color === color).length,
         latest: series.data.at(-1)?.y ?? null,
       });
       byTitle.set(title, panel);
     }
   }
-  const all = [...byTitle.values()].sort((a, b) => a.duration === b.duration ? 0 : a.duration - b.duration);
-  return {
-    panels: all.filter(panel => panel.used),
-    unused: all.filter(panel => !panel.used).map(panel => panel.title),
-  };
+  const panels = [...byTitle.values()].sort((a, b) => a.duration === b.duration ? 0 : a.duration - b.duration);
+  return { panels, unused };
 }
