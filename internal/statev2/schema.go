@@ -114,6 +114,8 @@ CREATE INDEX analytics_part_message ON analytics_part(instance_id,message_id);
 	retryIndexSchema,
 	// v35 keys session observations by Ocman session ID.
 	sessionObservationKeySchema,
+	// v36 indexes text with an early NUL.
+	searchIndexNULSchema,
 }
 
 // A sparse covering index keeps analytics independent of part text and extensions.

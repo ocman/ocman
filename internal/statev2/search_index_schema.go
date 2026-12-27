@@ -62,3 +62,18 @@ WHEN (old.role IN ('user','assistant') AND old.source_deleted=0 AND old.conversa
     WHERE (instance_id,session_id,message_id)=(new.instance_id,new.session_id,new.id);
 END;
 `
+
+// searchIndexNULSchema indexes text with a NUL in its first three characters,
+// where length() stops. octet_length() counts all bytes; the few extra short
+// texts it admits produce no trigrams. The background backfill walks existing
+// history again and skips parts that are already indexed.
+const searchIndexNULSchema = `
+DROP VIEW IF EXISTS session_search_eligible;
+CREATE VIEW session_search_eligible AS
+  SELECT p.instance_id,p.session_id,p.message_id,p.id,p.text FROM part p
+  JOIN message m ON (m.instance_id,m.session_id,m.id)=(p.instance_id,p.session_id,p.message_id)
+  WHERE p.kind='text' AND p.source_deleted=0 AND octet_length(p.text)>=3
+    AND m.source_deleted=0 AND m.conversation_visible=1 AND m.role IN ('user','assistant');
+UPDATE session_search_progress SET cursor_instance='',cursor_session='',cursor_message='',cursor_part='',
+  done=NOT EXISTS(SELECT 1 FROM part);
+`

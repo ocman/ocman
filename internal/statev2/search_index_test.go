@@ -85,6 +85,58 @@ func TestSearchBackfillResumesAndKeepsLiveChanges(t *testing.T) {
 	}
 }
 
+func TestSearchIndexUpgradeAddsTextWithEarlyNUL(t *testing.T) {
+	d := openTestDB(t)
+	// Model a store whose finished index left the part out.
+	removeSessionSearchSchema(t, d)
+	if _, err := d.db.Exec(searchIndexSchema); err != nil {
+		t.Fatal(err)
+	}
+	commit(t, d, Batch{
+		Session:  Session{Key: Key{"first", "s"}},
+		Messages: []Message{{ID: "m", Role: "user", ConversationVisible: true}},
+		Parts: []Part{
+			{ID: "early", MessageID: "m", Kind: "text", Text: "a\x00early terminator"},
+			{ID: "plain", MessageID: "m", Kind: "text", Text: "plain fixture"},
+		},
+	})
+	var plain int64
+	if err := d.db.QueryRow(`SELECT doc_id FROM session_search_doc`).Scan(&plain); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.db.Exec(fmt.Sprintf(`UPDATE session_search_progress SET cursor_instance='first',cursor_session='s',cursor_message='m',cursor_part='plain',done=1;
+		PRAGMA user_version=%d`, migrationIndex(t, searchIndexNULSchema))); err != nil {
+		t.Fatal(err)
+	}
+	path := d.FilePath()
+	if err := d.Close(); err != nil {
+		t.Fatal(err)
+	}
+	d, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = d.Close() })
+	if ready, err := d.SessionSearchIndexReady(t.Context()); err != nil || ready {
+		t.Fatalf("index ready before the repair: %t %v", ready, err)
+	}
+	if done, err := d.BackfillSessionSearch(t.Context()); err != nil || !done {
+		t.Fatalf("backfill: %t %v", done, err)
+	}
+	for _, query := range []string{"terminator", "plain fixture"} {
+		if got, err := d.SearchSessionText(t.Context(), "owner", query); err != nil || len(got) != 1 {
+			t.Errorf("dashboard %q: got %+v, %v", query, got, err)
+		}
+		if got, err := d.SearchText(t.Context(), "owner", query, "", 0, 10, nil); err != nil || len(got) != 1 || !usesTextIndex(t, d, query) {
+			t.Errorf("MCP %q: got %+v, %v", query, got, err)
+		}
+	}
+	var kept bool
+	if err := d.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM session_search_doc WHERE part_id='plain' AND doc_id=?)`, plain).Scan(&kept); err != nil || !kept {
+		t.Errorf("indexed text was indexed again: %v", err)
+	}
+}
+
 func removeSessionSearchSchema(t *testing.T, d *DB) {
 	t.Helper()
 	if _, err := d.db.Exec(`DROP TRIGGER session_search_part_insert;

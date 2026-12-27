@@ -57,6 +57,7 @@ func TestSearchTextIndexAndScanAgree(t *testing.T) {
 				{ID: "p6", MessageID: "deleted", Kind: "text", CreatedAt: 1, Text: "needle deleted message"},
 				{ID: "p7", MessageID: "hidden", Kind: "text", CreatedAt: 1, Text: "needle hidden message"},
 				{ID: "p8", MessageID: "m2", Kind: "text", CreatedAt: 3, Text: "50% of_needle \uFFFD \\ 'x'"},
+				{ID: "p9", MessageID: "m2", Kind: "text", CreatedAt: 4, Text: "a\x00early terminator"},
 			},
 		}
 		b.Messages[3].SourceDeleted = true
@@ -95,6 +96,7 @@ func TestSearchTextIndexAndScanAgree(t *testing.T) {
 		{name: "replacement character", query: "\uFFFD \\", want: p8},
 		{name: "noncharacter is not a replacement character", query: "\uFFFE \\"},
 		{name: "text after NUL", query: "after", want: p2},
+		{name: "text after an early NUL", query: "terminator", want: []string{"a/p9", "b/p9", "c/p9"}},
 		{name: "NUL", query: "a\x00a", scanOnly: true, want: p2},
 		{name: "longer than the index lookup", query: "needle in \"a quoted\" phrase, needle* or (near)", want: p1},
 		{name: "differs after the index lookup", query: "needle in \"a quoted\" phrase, needle* or (far)"},
