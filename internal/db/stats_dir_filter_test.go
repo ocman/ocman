@@ -1,6 +1,7 @@
 package db
 
 import (
+	"slices"
 	"testing"
 	"time"
 )
@@ -127,6 +128,44 @@ func TestGetMetricsDashboard_DirFilter(t *testing.T) {
 	})
 }
 
+// A path is not a LIKE pattern: "_" and "%" match only themselves, and case
+// distinguishes directories.
+func TestDirFilterMatchesPathLiterally(t *testing.T) {
+	native := openTestDB(t)
+	now := time.Now().UnixMilli()
+	for i, dir := range []string{
+		"/repo/foo_bar", "/repo/foo_bar/sub", "/repo/foo-bar/sub", "/repo/FOO_BAR/sub",
+		"/repo/a%b/sub", "/repo/a/x/b/sub", "/repo/caf\u00e9/sub",
+	} {
+		insertSession(t, native, dir, dir, dir, now, now)
+		insertMessage(t, native, "m"+dir, dir, now, map[string]interface{}{
+			"role": "assistant", "providerID": "p", "modelID": "m", "finish": "stop",
+			"tokens": map[string]interface{}{"input": 1 << i},
+		})
+	}
+	stored := storedFixture(t, native)
+	for _, tc := range []struct {
+		dir  string
+		want int64
+	}{
+		{"/repo/foo_bar", 1<<0 | 1<<1},
+		{"/repo/a%b", 1 << 4},
+		{"/repo/caf\u00e9", 1 << 6},
+	} {
+		usage, err := stored.GetModelUsage(t.Context(), 0, tc.dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got int64
+		for _, model := range usage {
+			got += model.TokensIn
+		}
+		if got != tc.want {
+			t.Errorf("GetModelUsage(%q) input tokens = %07b, want %07b", tc.dir, got, tc.want)
+		}
+	}
+}
+
 // --- GetDailyActivity ---
 
 // --- GetModelUsage ---
@@ -142,7 +181,7 @@ func TestDirectoryWhere(t *testing.T) {
 		want string
 	}{
 		{"empty dir produces empty fragment", "", ""},
-		{"non-empty dir produces two-predicate fragment", "/repo/foo", "(s.directory = ? OR s.directory LIKE ?)"},
+		{"non-empty dir produces two-predicate fragment", "/repo/foo", "(s.directory = ? OR substr(s.directory, 1, length(?)) = ?)"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -156,14 +195,8 @@ func TestDirectoryWhere(t *testing.T) {
 				}
 				return
 			}
-			if len(args) != 2 {
-				t.Fatalf("args len = %d, want 2", len(args))
-			}
-			if args[0] != tc.dir {
-				t.Errorf("args[0] = %v, want %q", args[0], tc.dir)
-			}
-			if args[1] != tc.dir+"/%" {
-				t.Errorf("args[1] = %v, want %q", args[1], tc.dir+"/%")
+			if want := []interface{}{tc.dir, tc.dir + "/", tc.dir + "/"}; !slices.Equal(args, want) {
+				t.Errorf("args = %v, want %v", args, want)
 			}
 		})
 	}

@@ -21,7 +21,8 @@ func directoryWhere(dir string) (string, []interface{}) {
 	if dir == "" {
 		return "", nil
 	}
-	return "(s.directory = ? OR s.directory LIKE ?)", []interface{}{dir, dir + "/%"}
+	// Not LIKE: a path may contain its wildcards, and it ignores case.
+	return "(s.directory = ? OR substr(s.directory, 1, length(?)) = ?)", []interface{}{dir, dir + "/", dir + "/"}
 }
 
 // sessionScopeWhere narrows session alias `s` to a directory prefix and to
