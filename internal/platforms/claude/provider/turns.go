@@ -44,6 +44,9 @@ func (l *live) resultFor(p *proc, raw []byte, expected *uint64) {
 	aborted := p.aborted || strings.HasPrefix(r.TerminalReason, "aborted")
 	failed := !aborted && (r.IsError || (r.Subtype != "" && r.Subtype != "success"))
 	reason := or(strings.Join(r.Errors, "; "), or(r.Result, or(r.TerminalReason, r.Subtype)))
+	if p.refused != nil { // its child is being killed, so even an abort failed
+		aborted, startErr = false, p.refused
+	}
 	if startErr != nil && !aborted {
 		if !failed {
 			reason = ""
@@ -67,25 +70,38 @@ func (l *live) resultFor(p *proc, raw []byte, expected *uint64) {
 			p.deferredGen = l.accepted[p.id]
 		}
 		l.mu.Unlock()
+		var err error
 		if failed {
-			l.errorMessage(p.id, reason)
+			err = l.errorMessage(p.id, reason)
 		} else if resultOnly {
-			l.resultMessage(p.id, r.Result)
+			err = l.resultMessage(p.id, r.Result)
+		}
+		if err != nil {
+			l.publishFailed(p.id, err)
 		}
 		return
 	}
 	p.deferredResult = nil
 	l.stopRunCeilingLocked(p)
 	p.busy, p.aborted = false, false
-	l.armProcessIdleLocked(p)
+	if p.refused != nil {
+		l.stopLocked(p) // the next turn must not join a dying child
+	} else {
+		l.armProcessIdleLocked(p)
+	}
 	gen := l.accepted[p.id]
 	l.slots.Broadcast()
 	l.mu.Unlock()
+	testHook("result", p.id)
 	if err := l.flushTitle(context.Background(), p.id); err != nil {
 		log.WithError(err).Warn("writing claude session title")
 	}
 	if resultOnly {
-		l.resultMessage(p.id, r.Result)
+		// The turn is over: a refusal is its outcome, not that of a turn
+		// accepted meanwhile (settle checks gen).
+		if err := l.resultMessage(p.id, r.Result); err != nil {
+			failed, reason = true, "claude's reply could not be published: "+err.Error()
+		}
 	}
 	switch {
 	case failed:
@@ -119,16 +135,10 @@ func (l *live) armProcessIdleLocked(p *proc) {
 // flight and no child is busy: otherwise that work owns the idle edge and a
 // stale one would let the queue drain or a routine complete with work
 // outstanding.
-//
-// A turn that had an event refused was already failed (publishFailed), so it
-// never ends as done.
 func (l *live) settle(id string, status db.SessionStatus, gen uint64) {
 	// Settle orphaned children, but preserve independently running tasks when
 	// only the parent's foreground turn has ended.
 	l.mu.Lock()
-	if status == db.StatusDone && l.accepted[id] == gen && l.status[id].Status == db.StatusError {
-		status = db.StatusError
-	}
 	children := slices.Clone(l.subs[id])
 	l.mu.Unlock()
 	events := make([]providerprotocol.Event, 0, len(children)+2)
@@ -188,31 +198,41 @@ func (l *live) settle(id string, status db.SessionStatus, gen uint64) {
 		l.apply(p.SessionID, "", e)
 	}, events...)
 	if err != nil { // these events are small and valid: only an exhausted sequence refuses them
-		l.publishFailed(id, err)
+		log.WithError(err).WithField("sessionID", id).Error("claude: a turn's end was refused")
+		l.mu.Lock()
+		if l.accepted[id] == gen {
+			l.status[id] = db.Session{Status: db.StatusError}
+		}
+		l.mu.Unlock()
 	}
 }
 
-func (l *live) errorMessage(id, text string) {
+func (l *live) errorMessage(id, text string) error {
 	ts := now()
 	info := map[string]any{"id": "msg_err_" + uuid.NewString(), "sessionID": id, "role": "assistant",
 		"time":  map[string]any{"created": ts, "completed": ts},
 		"error": map[string]any{"name": "UnknownError", "data": map[string]any{"message": text}}}
-	l.emit(id, "m:"+info["id"].(string), "message.updated", map[string]any{"info": info})
+	return l.tryEmit(id, "m:"+info["id"].(string), "message.updated", map[string]any{"info": info})
 }
 
 // resultMessage shows a successful turn's result text when the CLI sent no
 // assistant message for it. ponytail: like errorMessage it lives in the
 // turn's view only; the transcript is authoritative once re-read.
-func (l *live) resultMessage(id, text string) {
+func (l *live) resultMessage(id, text string) error {
 	ts, msg := now(), "msg_res_"+uuid.NewString()
 	info := map[string]any{"id": msg, "sessionID": id, "role": "assistant", "time": map[string]any{"created": ts, "completed": ts}}
-	l.publish(id, info, []map[string]any{{"id": "prt_res_" + uuid.NewString(), "messageID": msg, "sessionID": id,
-		"type": "text", "text": text, "time": map[string]any{"start": ts, "end": ts}}})
+	if err := l.tryEmit(id, "m:"+msg, "message.updated", map[string]any{"info": info}); err != nil {
+		return err
+	}
+	return l.tryPublishPart(id, map[string]any{"id": "prt_res_" + uuid.NewString(), "messageID": msg, "sessionID": id,
+		"type": "text", "text": text, "time": map[string]any{"start": ts, "end": ts}})
 }
 
 // fail ends a turn with a visible error message and the error status.
 func (l *live) fail(id string, err error, gen uint64) {
-	l.errorMessage(id, err.Error())
+	if err := l.errorMessage(id, err.Error()); err != nil { // the turn still ends as failed
+		log.WithError(err).WithField("sessionID", id).Error("claude: a turn's failure message was refused")
+	}
 	l.settle(id, db.StatusError, gen)
 }
 

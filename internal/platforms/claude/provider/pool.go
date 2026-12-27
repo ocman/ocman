@@ -38,8 +38,10 @@ type proc struct {
 	replied bool // the CLI sent assistant output since the last result
 	// startErr latches a failed ownership update at the replay echo.
 	startErr error
-	idle     *time.Timer // started when a turn completes
-	conv     *Converter  // touched only by the reader goroutine
+	// refused latches an event of its open turn that no consumer will see.
+	refused error
+	idle    *time.Timer // started when a turn completes
+	conv    *Converter  // touched only by the reader goroutine
 	// children maps a spawning Task/Agent call id to its subagent's
 	// converter (reader goroutine only).
 	children map[string]*Converter

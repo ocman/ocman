@@ -928,8 +928,9 @@ flowchart TD
   stored turn and rollout accounting before idle. Approvals and scoped form
   questions use Ocman's prompt lifecycle; their resolution is published before
   the ACP callback returns. Steering opts into `promptRequired`, preventing an
-  idle steer from starting an untracked turn. An
-  event the supervisor refuses fails the turn, which still ends with one idle edge.
+  idle steer from starting an untracked turn. A
+  message or tool event the supervisor refuses fails the turn, which still ends
+  with one idle edge; a refused prompt suggestion is only dropped.
   `codex/transport` still
   registers the opt-in `codex` platform, launches its machine-wide supervisor
   through `ocruntime.BackendRuntime` and reattaches after dashboard restarts.

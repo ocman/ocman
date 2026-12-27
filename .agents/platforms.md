@@ -70,8 +70,10 @@ and capabilities, and OpenCode v1 event shapes plus `limited` with `resetsAt`.
   `BeginTurn`, `PublishIf` and replays check and publish under that same lock.
   Nothing is written to disk: the spool serves dashboard restarts and
   reconnects, not a restarted supervisor. A publish fails only for an invalid
-  or oversized event, so never retry one: fail the turn and still publish its
-  status and idle edge. See the package doc before changing the commit order.
+  or oversized event, so never retry one. When turn content is refused, fail that
+  turn and still publish its status and idle edge. A prompt answer is checked
+  before delivery and stays answerable; advisory events (prompt suggestions) are
+  dropped. See the package doc before changing the commit order.
   Reconnect uses `/events?after=<seq>`. Truncate only
   after the headless watcher acknowledges completion; browser snapshots lease
   cursors until SSE attaches. `/drain` stops new turns before replacement.

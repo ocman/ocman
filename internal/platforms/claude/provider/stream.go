@@ -123,9 +123,16 @@ func (l *live) publish(id string, info map[string]any, parts []map[string]any) {
 // added to the published version while it streams. The view always keeps the
 // whole part.
 func (l *live) publishPart(id string, part map[string]any) {
+	if err := l.tryPublishPart(id, part); err != nil {
+		l.publishFailed(id, err)
+	}
+}
+
+// tryPublishPart is publishPart for a caller that handles a refusal itself.
+func (l *live) tryPublishPart(id string, part map[string]any) error {
 	data, err := json.Marshal(map[string]any{"part": part})
 	if err != nil {
-		return
+		return err
 	}
 	entry := viewEntry{key: "p:" + part["id"].(string), part: providersupervisor.StreamedPart(part),
 		event: providerprotocol.Event{Type: "message.part.updated", Properties: data}}
@@ -134,9 +141,7 @@ func (l *live) publishPart(id string, part map[string]any) {
 		defer l.mu.Unlock()
 		return l.viewPartLocked(id, entry.key)
 	}
-	if err := l.sup.PublishPart(entry.event, part, published, func(delta bool) { l.applyPart(id, entry, delta) }); err != nil {
-		l.publishFailed(id, err)
-	}
+	return l.sup.PublishPart(entry.event, part, published, func(delta bool) { l.applyPart(id, entry, delta) })
 }
 
 func (l *live) viewPartLocked(id, key string) map[string]any {
@@ -245,7 +250,9 @@ func (l *live) started(p *proc, input string) {
 	}
 	l.mu.Unlock()
 	if err != nil {
-		l.errorMessage(p.id, err.Error())
+		if err := l.errorMessage(p.id, err.Error()); err != nil {
+			l.publishFailed(p.id, err)
+		}
 	}
 }
 

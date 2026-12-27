@@ -4,7 +4,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -31,7 +33,8 @@ func TestTurnSettlesOnceWhateverItsOutcome(t *testing.T) {
 		{name: "error", want: db.StatusError,
 			rows: `{"direction":"stdout","message":{"type":"result","subtype":"success","is_error":true,"result":"API Error: 529 overloaded"}}`},
 		{name: "cancel", want: db.StatusDone, abort: true, // a user abort is not a failure
-			rows: `{"direction":"stdin","message":{"type":"control_request","request":{"subtype":"interrupt"}}}
+			rows: `{"direction":"stdout","message":{"type":"assistant","message":{"id":"msg_1","model":"haiku","content":[{"type":"text","text":"working"}]}}}
+{"direction":"stdin","message":{"type":"control_request","request":{"subtype":"interrupt"}}}
 {"direction":"stdout","message":{"type":"result","is_error":true,"subtype":"error_during_execution"}}`},
 		{name: "oversized reply", want: db.StatusError,
 			rows: fmt.Sprintf(`{"direction":"stdout","message":{"type":"assistant","message":{"id":"msg_1","model":"haiku","content":[{"type":"text","text":%q}]}}}
@@ -46,7 +49,10 @@ func TestTurnSettlesOnceWhateverItsOutcome(t *testing.T) {
 			id := h.create(t)
 			h.send(t, id, "go")
 			if tc.abort {
-				waitFor(t, "child running", func() bool { return h.procs() == 1 })
+				// Only a reply proves that Claude read the input before the interrupt.
+				waitFor(t, "reply", func() bool {
+					return slices.ContainsFunc(h.live.snapshot(id), func(e providerprotocol.Event) bool { return strings.Contains(string(e.Properties), "working") })
+				})
 				if err := h.adapter.Abort(t.Context(), platforms.AbortRequest{SessionID: id}); err != nil {
 					t.Fatal(err)
 				}
@@ -64,6 +70,43 @@ func TestTurnSettlesOnceWhateverItsOutcome(t *testing.T) {
 				t.Fatal("the supervisor cannot drain")
 			}
 		})
+	}
+}
+
+// A refused result belongs to the turn it ended: a turn accepted before the
+// refusal keeps its child and its own outcome.
+func TestRefusedResultLeavesTheNextTurnAlone(t *testing.T) {
+	h := startLive(t, writeFixture(t, fmt.Sprintf(`{"direction":"stdin","message":{"type":"user"}}
+{"direction":"stdout","message":{"type":"result","subtype":"success","is_error":false,"result":%q}}
+{"direction":"stdin","message":{"type":"user"}}
+{"direction":"stdout","message":{"type":"result","subtype":"success","is_error":false,"result":"second"}}
+`, strings.Repeat("a", providerprotocol.MaxEventBytes))), nil)
+	id := h.create(t)
+	written := make(chan struct{}, 2)
+	var once sync.Once
+	setHook(t, func(point, _ string) {
+		switch point {
+		case "written":
+			written <- struct{}{}
+		case "result": // the first turn is over, its result not yet published
+			once.Do(func() {
+				<-written
+				if err := h.adapter.SendMessage(t.Context(), platforms.SendMessageRequest{SessionID: id, Message: "second"}); err != nil {
+					t.Error(err)
+				}
+				<-written
+			})
+		}
+	})
+	h.send(t, id, "first")
+	waitFor(t, "idle edge", func() bool { _, _, n := h.events.get(id); return n > 0 })
+	waitFor(t, "supervisor released", func() bool { return !h.supervisorActive(id) })
+	time.Sleep(100 * time.Millisecond) // a second edge would follow at once
+	if status, _, idles := h.events.get(id); status != db.StatusDone || idles != 1 {
+		t.Fatalf("status = %s with %d idle edges, want the second turn done and 1", status, idles)
+	}
+	if h.procs() != 1 {
+		t.Fatal("the refusal killed the next turn's child")
 	}
 }
 

@@ -81,6 +81,46 @@ func TestTurnSettlesOnceWhateverItsOutcome(t *testing.T) {
 	}
 }
 
+// A refused content event is not sent again: the turn fails, and its end is
+// still published once. Codex items are truncated to fit, so the test makes the
+// turn's events invalid instead.
+func TestRefusedContentFailsTheTurnOnce(t *testing.T) {
+	h, path := acpHarness(t)
+	if _, _, err := h.b.conn(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	h.fake().Handle(codexappserver.MethodThreadItems, func(json.RawMessage) (any, error) {
+		h.b.acp.mu.Lock()
+		turn := h.b.acp.turns["thr"]
+		h.b.acp.mu.Unlock()
+		if turn != nil {
+			turn.mu.Lock()
+			turn.conv.SessionID = "" // the supervisor refuses an event without one
+			turn.mu.Unlock()
+		}
+		return map[string]any{"data": acptest.ReadState(path).Items}, nil
+	})
+	createACP(t, h)
+	sendACP(t, h, platforms.SendMessageRequest{Message: "hi"})
+	h.next("session.status", func(p map[string]any) bool { return p["status"].(map[string]any)["type"] == "error" })
+	h.next("session.idle", nil)
+	time.Sleep(200 * time.Millisecond) // a retry or a second edge would follow at once
+	if len(h.events) > 0 {
+		t.Fatalf("%s after the turn ended", (<-h.events).Type)
+	}
+	for _, e := range h.b.snapshot("thr") {
+		if strings.HasPrefix(e.Type, "message.") && !strings.Contains(string(e.Properties), `"UnknownError"`) {
+			t.Fatalf("a refused event reached the view: %s", e.Properties)
+		}
+	}
+	h.b.mu.Lock()
+	running := h.b.sessions["thr"].running
+	h.b.mu.Unlock()
+	if running || h.b.sup.Active("thr") {
+		t.Fatal("the failed turn still holds its session")
+	}
+}
+
 // An answer too large to publish is refused before Codex sees it, so the
 // question can still be answered.
 func TestOversizedAnswerIsRefusedBeforeDelivery(t *testing.T) {

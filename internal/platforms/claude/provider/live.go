@@ -130,20 +130,26 @@ func newLive(idx *Index, opts Options, version string) *live {
 // emit publishes one v1 event and records it in the session's view. key
 // identifies the upsert (message or part id); empty keys are not retained.
 func (l *live) emit(id, key, typ string, props any) {
-	data, err := json.Marshal(props)
-	if err != nil {
-		return
-	}
-	event := providerprotocol.Event{Type: typ, Properties: data}
-	if err := l.sup.Publish(event, func() { l.apply(id, key, event) }); err != nil {
+	if err := l.tryEmit(id, key, typ, props); err != nil {
 		l.publishFailed(id, err)
 	}
 }
 
+// tryEmit is emit for a caller that handles a refusal itself.
+func (l *live) tryEmit(id, key, typ string, props any) error {
+	data, err := json.Marshal(props)
+	if err != nil {
+		return err
+	}
+	event := providerprotocol.Event{Type: typ, Properties: data}
+	return l.sup.Publish(event, func() { l.apply(id, key, event) })
+}
+
 // publishFailed handles an event the supervisor refused: no consumer will ever
-// see it, so the session's turn cannot go on (a prompt nobody sees would wait
-// forever). The session reads as failed and a running child is killed, which
-// cancels its prompts and ends the turn as failed (settle).
+// see it, so the turn it belongs to cannot go on (a prompt nobody sees would
+// wait forever). Its child is killed, which cancels its prompts, and latched so
+// the turn ends as failed even if its result still arrives. The latch is the
+// child's, not the session's: a turn admitted meanwhile gets its own child.
 func (l *live) publishFailed(id string, err error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -154,8 +160,8 @@ func (l *live) publishFailed(id string, err error) {
 		}
 	}
 	log.WithError(err).WithField("sessionID", root).Error("claude: an event was refused; failing the turn")
-	l.status[root] = db.Session{Status: db.StatusError}
 	if p := l.procs[root]; p != nil && p.busy {
+		p.refused = err
 		_ = p.cmd.Process.Kill()
 	}
 }
