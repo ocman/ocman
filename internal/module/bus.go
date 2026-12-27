@@ -2,6 +2,7 @@ package module
 
 import (
 	"context"
+	"fmt"
 	"runtime/debug"
 	"sync"
 
@@ -77,7 +78,8 @@ func (b *Bus) PublishFirstPromptAdded(ctx context.Context, e FirstPromptAdded) {
 func deliver(f func()) {
 	defer func() {
 		if r := recover(); r != nil {
-			log.WithFields(log.Fields{"panic": r, "stack": string(debug.Stack())}).Error("event subscriber panicked")
+			// Never the value: it can hold user input.
+			log.WithFields(log.Fields{"type": fmt.Sprintf("%T", r), "stack": string(debug.Stack())}).Error("event subscriber panicked")
 		}
 	}()
 	f()

@@ -13,7 +13,10 @@ import (
 	"time"
 
 	"filippo.io/age"
+	log "github.com/sirupsen/logrus"
+	logtest "github.com/sirupsen/logrus/hooks/test"
 
+	"github.com/ocman/ocman/internal/module"
 	"github.com/ocman/ocman/internal/module/moduletest"
 	"github.com/ocman/ocman/internal/state"
 	"github.com/ocman/ocman/internal/state/statetest"
@@ -308,4 +311,25 @@ func mustIdentity(t *testing.T) string {
 		t.Fatal(err)
 	}
 	return id.String()
+}
+
+type errorReporter struct{ err error }
+
+func (*errorReporter) Report(module.Progress) error { return nil }
+func (r *errorReporter) Fail(err error)             { r.err = err }
+
+// A panic still marks the job as failed, without logging a value that can hold
+// webhook content.
+func TestWebhookHistoryCleanupPanicIsReportedNotLogged(t *testing.T) {
+	hook := logtest.NewGlobal()
+	defer log.StandardLogger().ReplaceHooks(log.LevelHooks{})
+	reporter := &errorReporter{}
+	(&Module{}).cleanHistory(module.WithProgressReporter(t.Context(), reporter)) // nil store panics
+	entry := hook.LastEntry()
+	if entry == nil || entry.Data["panic"] != nil || entry.Data["type"] == nil || entry.Data["stack"] == nil {
+		t.Fatalf("entry = %+v", entry)
+	}
+	if reporter.err == nil {
+		t.Fatal("panic was not reported to the job receipt")
+	}
 }

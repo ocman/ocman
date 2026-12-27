@@ -2,6 +2,7 @@ package autoapprove
 
 import (
 	"context"
+	"fmt"
 	"runtime/debug"
 	"time"
 
@@ -66,7 +67,8 @@ func (s *Service) judgePermission(ctx context.Context, platformID platforms.ID, 
 func evaluateJudge(call func() JudgeResult) (result JudgeResult) {
 	defer func() {
 		if r := recover(); r != nil {
-			log.WithFields(log.Fields{"panic": r, "stack": string(debug.Stack())}).Error("auto-approve judge panicked")
+			// Never the value: it can hold the judged command.
+			log.WithFields(log.Fields{"type": fmt.Sprintf("%T", r), "stack": string(debug.Stack())}).Error("auto-approve judge panicked")
 			result = JudgeResult{Verdict: verdictUnsafe, EvaluationFailed: true, Reasoning: "The auto-approve judge failed; please review this permission."}
 		}
 	}()

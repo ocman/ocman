@@ -11,6 +11,9 @@ import (
 	"testing"
 	"time"
 
+	log "github.com/sirupsen/logrus"
+	logtest "github.com/sirupsen/logrus/hooks/test"
+
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/state"
 	"github.com/ocman/ocman/internal/state/statetest"
@@ -176,6 +179,18 @@ func TestSafeCommandCachePrecedesBackendSelection(t *testing.T) {
 	s.backgroundAutoApprove(t.Context(), "other", adapter, "session", "different", asked)
 	if selections != 2 || backend.calls != 2 || replies != 3 {
 		t.Fatalf("selections=%d, backend calls=%d, replies=%d", selections, backend.calls, replies)
+	}
+}
+
+func TestJudgePanicValueIsNotLogged(t *testing.T) {
+	hook := logtest.NewGlobal()
+	defer log.StandardLogger().ReplaceHooks(log.LevelHooks{})
+	if result := evaluateJudge(func() JudgeResult { panic("a user's command") }); !result.EvaluationFailed {
+		t.Fatalf("result = %+v", result)
+	}
+	entry := hook.LastEntry()
+	if entry == nil || entry.Data["panic"] != nil || entry.Data["type"] != "string" || entry.Data["stack"] == nil {
+		t.Fatalf("entry = %+v", entry)
 	}
 }
 

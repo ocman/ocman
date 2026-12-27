@@ -3,6 +3,7 @@ package webhook
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"runtime/debug"
 	"sync"
@@ -146,7 +147,8 @@ func (m *Module) cleanHistory(ctx context.Context) {
 	defer func() {
 		if r := recover(); r != nil {
 			module.ReportError(ctx, errors.New("webhook history cleanup panicked"))
-			log.WithFields(log.Fields{"panic": r, "stack": string(debug.Stack())}).Error("webhook history cleanup panicked, continuing on next tick")
+			// Never the value: it can hold webhook content.
+			log.WithFields(log.Fields{"type": fmt.Sprintf("%T", r), "stack": string(debug.Stack())}).Error("webhook history cleanup panicked, continuing on next tick")
 		}
 	}()
 	if err := m.store.CleanupWebhookHistory(ctx, time.Now().Add(-state.WebhookHistoryRetention).UnixMilli()); err != nil {

@@ -3,7 +3,6 @@ package routines
 import (
 	"context"
 	"net/http"
-	"runtime/debug"
 	"time"
 
 	mcpserver "github.com/mark3labs/mcp-go/server"
@@ -57,13 +56,7 @@ func (m *Module) Run(ctx context.Context) {
 	module.Every(ctx, "routines", tickInterval, m.tick)
 }
 
-// tick keeps one bad routine from killing the scheduler for the process.
 func (m *Module) tick(ctx context.Context) {
-	defer func() {
-		if r := recover(); r != nil {
-			log.WithFields(log.Fields{"panic": r, "stack": string(debug.Stack())}).Error("routines: tick panicked, continuing on next tick")
-		}
-	}()
 	if err := m.svc.Tick(ctx); err != nil {
 		log.WithError(err).Warn("routines: tick")
 	}

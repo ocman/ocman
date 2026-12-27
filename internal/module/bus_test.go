@@ -3,6 +3,9 @@ package module
 import (
 	"context"
 	"testing"
+
+	log "github.com/sirupsen/logrus"
+	"github.com/sirupsen/logrus/hooks/test"
 )
 
 func TestBusDeliversInOrderAndSurvivesPanics(t *testing.T) {
@@ -14,5 +17,17 @@ func TestBusDeliversInOrderAndSurvivesPanics(t *testing.T) {
 	b.PublishSessionIdle(t.Context(), SessionIdle{Platform: "opencode", SessionID: "s1"})
 	if len(got) != 2 || got[0] != "first:s1" || got[1] != "last:opencode" {
 		t.Fatalf("delivered %v", got)
+	}
+}
+
+func TestBusDoesNotLogPanicValues(t *testing.T) {
+	hook := test.NewGlobal()
+	defer log.StandardLogger().ReplaceHooks(log.LevelHooks{})
+	var b Bus
+	b.OnFirstPromptAdded(func(_ context.Context, e FirstPromptAdded) { panic(e.Prompt) })
+	b.PublishFirstPromptAdded(t.Context(), FirstPromptAdded{Prompt: "a user's prompt"})
+	entry := hook.LastEntry()
+	if entry == nil || entry.Data["panic"] != nil || entry.Data["type"] != "string" || entry.Data["stack"] == nil {
+		t.Fatalf("entry = %+v", entry)
 	}
 }
