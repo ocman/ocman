@@ -257,8 +257,23 @@ func TestMCPQueueFollowsSwitchedConversation(t *testing.T) {
 	if rows, err := srv.stateDB.ListQueuedMessages(t.Context(), "cnx_work", binding); err != nil || len(rows) != 2 {
 		t.Fatalf("active execution holds %+v, %v", rows, err)
 	}
+	// Archive state lives under the conversation's original identity.
+	archived := func() bool {
+		t.Helper()
+		keys, err := srv.stateDB.ArchivedSessions(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(keys) != 0
+	}
+	if err := srv.stateDB.ArchiveSession(t.Context(), "old", root, 1); err != nil || !archived() {
+		t.Fatal(err)
+	}
+	if _, err := svc.QueueSessionMessage(t.Context(), nil, "", root, "again"); err != nil || archived() {
+		t.Fatalf("queued to an archived conversation: %v, still archived %v", err, archived())
+	}
 	list, err := svc.HeldSessionMessages(t.Context(), nil, "", root)
-	if err != nil || list.SessionID != root || len(list.Messages) != 2 {
+	if err != nil || list.SessionID != root || len(list.Messages) != 3 {
 		t.Fatalf("list = %+v, %v", list, err)
 	}
 	if _, err := svc.HeldSessionMessages(t.Context(), nil, "", binding); !errors.Is(err, platforms.ErrNotFound) {

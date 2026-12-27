@@ -447,14 +447,15 @@ instead of interrupting it:
 ```
 
 The response is `{platform, session_id, sent, queued, message_id?}`. An idle
-recipient normally gets the prompt right away (`sent: true`). Otherwise ocman holds it in
-the same queue as the dashboard's follow-ups (`queued: true`) and delivers one
+recipient normally gets the prompt right away (`sent: true`). Otherwise ocman
+holds it in the same queue as the dashboard's follow-ups (`queued: true`) and delivers one
 held message each time a turn ends. Held prompts keep the agent-message envelope,
 survive a restart and are retried by ocman, so never send them again. After
 repeated failures ocman sets a message aside: `queued` then shows it as `blocked`
 with the reason in `error`. An idle recipient that already holds messages, or
-whose last message has no reply yet, can take about a minute to receive the
-prompt. Queuing resurfaces an archived recipient. A recipient that just switched
+whose last message has no reply yet, waits for a recovery check that runs about
+once a minute. Each check delivers only the oldest message, so later ones also
+wait for the turns before them. Queuing resurfaces an archived recipient. A recipient that just switched
 platforms must receive a direct message first.
 
 `queued` lists what a session holds, in delivery order, including the user's
@@ -465,7 +466,11 @@ not be read. Follow-ups held by a remote machine's own ocman are not listed.
 `cancel_queued` takes `session_id` and `message_id`. It drops only messages that
 the same calling session queued through this tool. Messages from the user, from
 ocman or from another session are refused. Clients without caller context cannot
-be told apart, so any caller can cancel messages they queued. Once a message has
+be told apart, so any caller can cancel messages they queued. Caller context
+identifies a session but does not authenticate it: every MCP client on the
+machine shares one installation token. The rule stops agents from cancelling the
+wrong message by mistake, not a client that poses as another session. Messages
+the user queued are never cancellable, whatever the caller claims. Once a message has
 been handed to the recipient's platform, it can no longer be cancelled.
 
 For a remote recipient, the ocman you call holds the message and delivers it

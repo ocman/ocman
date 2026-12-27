@@ -136,3 +136,16 @@ func TestQueuedWithProvenanceNeedsAnOwner(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+// An owner that disconnects during the listing leaves its queue unread.
+func TestQueuedWithProvenanceReadsTheOwnerItResolved(t *testing.T) {
+	lookups := 0
+	adapter := nativeQueueFake{Fake: &platformtest.Fake{}, held: []platforms.NativeQueuedMessage{{ID: "msg_1"}}}
+	m := NewModule(Deps{Store: statetest.Open(t), Adapter: func(context.Context, string, string) (platforms.Platform, bool) {
+		lookups++
+		return adapter, lookups == 1
+	}})
+	if rows, complete, err := m.QueuedWithProvenance(t.Context(), "r-1:opencode", "s1"); err != nil || !complete || len(rows) != 1 {
+		t.Fatalf("rows = %+v, complete %v, %v", rows, complete, err)
+	}
+}

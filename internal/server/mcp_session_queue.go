@@ -150,7 +150,9 @@ func (s sessionMCPService) mutableTarget(ctx context.Context, platform, id strin
 	return ctx, platform, id, cmp.Or(public, id), release, nil
 }
 
-// queueProvenance names the caller in the queue. A caller that identifies
+// queueProvenance names the caller in the queue. It is correlation, like all MCP
+// caller context, not authentication; the user's messages stay safe because they
+// carry no provenance at all. A caller that identifies
 // itself must resolve: recording it as anonymous would let any agent cancel
 // its messages.
 func (s sessionMCPService) queueProvenance(ctx context.Context, caller *internalmcp.SessionCaller) (string, error) {

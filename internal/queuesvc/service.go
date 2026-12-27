@@ -119,7 +119,7 @@ type drainGuard struct {
 }
 
 type sessionLock struct {
-	mu   sync.Mutex
+	held chan struct{} // holds one token while locked
 	refs int
 }
 
@@ -174,18 +174,23 @@ func (s *Service) clearDrainedSinceIdle(key sessionKey) {
 }
 
 func (s *Service) lockFor(key sessionKey) func() {
+	unlock, _ := s.lockForContext(context.Background(), key)
+	return unlock
+}
+
+// lockForContext is lockFor for callers that may give up while a delivery
+// holds the lock. An error means the lock was not taken.
+func (s *Service) lockForContext(ctx context.Context, key sessionKey) (func(), error) {
 	s.mu.Lock()
 	m, ok := s.locks[key]
 	if !ok {
-		m = &sessionLock{}
+		m = &sessionLock{held: make(chan struct{}, 1)}
 		s.locks[key] = m
 	}
 	m.refs++
 	s.mu.Unlock()
 
-	m.mu.Lock()
-	return func() {
-		m.mu.Unlock()
+	release := func() {
 		s.mu.Lock()
 		m.refs--
 		if m.refs == 0 && s.locks[key] == m {
@@ -193,6 +198,16 @@ func (s *Service) lockFor(key sessionKey) func() {
 		}
 		s.mu.Unlock()
 	}
+	select {
+	case m.held <- struct{}{}:
+	case <-ctx.Done():
+		release()
+		return nil, ctx.Err()
+	}
+	return func() {
+		<-m.held
+		release()
+	}, nil
 }
 
 // ErrEmptyMessage is returned by Enqueue when a message has neither text

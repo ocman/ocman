@@ -17,14 +17,15 @@ type HeldMessage struct {
 // unreadable platform queue for an empty one: complete is false when only
 // ocman's own messages could be listed.
 func (s *Module) QueuedWithProvenance(ctx context.Context, platform, sessionID string) (messages []HeldMessage, complete bool, err error) {
-	if _, ok := s.d.Adapter(ctx, platform, sessionID); !ok {
+	adapter, ok := s.d.Adapter(ctx, platform, sessionID)
+	if !ok {
 		return nil, false, platforms.ErrPlatformUnreachable
 	}
 	rows, err := s.queue.List(ctx, platform, sessionID)
 	if err != nil {
 		return nil, false, err
 	}
-	native, nativeErr := s.nativeQueued(ctx, platform, sessionID)
+	native, nativeErr := readNativeQueue(ctx, adapter, sessionID)
 	for _, view := range native {
 		messages = append(messages, HeldMessage{MessageView: view})
 	}

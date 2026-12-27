@@ -176,8 +176,17 @@ func (s *Module) nativeQueuedViews(ctx context.Context, platformID, sessionID st
 
 // nativeQueued fails when the platform keeps a queue that could not be read.
 func (s *Module) nativeQueued(ctx context.Context, platformID, sessionID string) ([]queuedMessageView, error) {
-	nq := s.nativeQueue(ctx, platformID, sessionID)
-	if nq == nil {
+	adapter, ok := s.d.Adapter(ctx, platformID, sessionID)
+	if !ok {
+		return nil, nil
+	}
+	return readNativeQueue(ctx, adapter, sessionID)
+}
+
+// readNativeQueue lists what an already resolved owner holds itself.
+func readNativeQueue(ctx context.Context, adapter platforms.Platform, sessionID string) ([]queuedMessageView, error) {
+	nq, ok := adapter.(platforms.NativeQueue)
+	if !ok {
 		return nil, nil
 	}
 	// Runs inside queue notifications, under the session's queue lock.

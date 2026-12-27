@@ -58,7 +58,7 @@ func TestSessionQueueActions(t *testing.T) {
 		}
 	}
 	// Without the flag, or with it false, send still delivers immediately.
-	for i, args := range []map[string]any{{}, {"queue": false}, {"queue": nil}} {
+	for i, args := range []map[string]any{{}, {"queue": false}} {
 		args["action"], args["session_id"], args["prompt"] = "send", "x", "go"
 		if text, isErr := call(args); isErr || svc.got != "" || svc.calls != i+1 || strings.Contains(text, "queued") {
 			t.Fatalf("%v: queued %q, calls %d, result %q", args, svc.got, svc.calls, text)
@@ -69,6 +69,7 @@ func TestSessionQueueActions(t *testing.T) {
 		want string
 	}{
 		{map[string]any{"action": "send", "session_id": "x", "prompt": "go", "queue": "true"}, "queue must be a boolean"},
+		{map[string]any{"action": "send", "session_id": "x", "prompt": "go", "queue": nil}, "queue must be a boolean"},
 		{map[string]any{"action": "queued"}, "session_id is required"},
 		{map[string]any{"action": "queued", "session_id": " "}, "session_id is required"},
 		{map[string]any{"action": "queued", "session_id": "x", "platform": 1}, "platform must be a string"},

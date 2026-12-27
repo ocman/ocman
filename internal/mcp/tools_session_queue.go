@@ -74,8 +74,8 @@ var (
 
 	queueRules = []string{
 		"send with queue: sent true means the recipient's platform accepted the prompt; queued true means ocman holds it under message_id and delivers it when the current turn ends. Never send a queued prompt again: ocman retries it, then sets it aside as blocked after repeated failures (see queued)",
-		"send with queue: an idle recipient that already holds messages, or whose last message has no reply yet, can take about a minute to receive the prompt",
-		"queued is read-only; cancel_queued changes state and only drops messages queued by the same calling session. Messages from callers without session context can be cancelled by any caller of this tool",
+		"send with queue: an idle recipient that already holds messages, or whose last message has no reply yet, waits for the recovery sweep, which checks about once a minute and delivers one message per turn",
+		"queued is read-only; cancel_queued changes state and only drops messages queued by the same calling session. Messages from callers without session context can be cancelled by any caller of this tool. Session context identifies the caller but does not authenticate it",
 		"queued lists what this ocman and the platform hold, not follow-ups held by another machine's own ocman; incomplete true means the platform's own queue could not be read, so messages the user queued there may be missing",
 	}
 	queueErrors = func() []string {
@@ -97,7 +97,7 @@ type sessionQueuer interface {
 // the turn the caller meant to wait for.
 func queueRequested(req mcplib.CallToolRequest) (bool, error) {
 	value, present := req.GetArguments()["queue"]
-	if !present || value == nil {
+	if !present {
 		return false, nil
 	}
 	queue, ok := value.(bool)

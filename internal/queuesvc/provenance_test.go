@@ -108,3 +108,36 @@ func TestRemoveIfDeleteFailures(t *testing.T) {
 		t.Fatalf("delivered message = %v", err)
 	}
 }
+
+// An abandoned cancel must not keep waiting, and holding the caller's
+// conversation lock, until a slow delivery ends.
+func TestRemoveIfStopsWaitingWhenCancelled(t *testing.T) {
+	sending, finish := make(chan struct{}), make(chan struct{})
+	svc := New(&memStore{}, &recSender{onSend: func() { close(sending); <-finish }}, statusStub{ok: true}, nil)
+	held, err := svc.EnqueueFrom(t.Context(), "mcp", "p", true, platforms.SendMessageRequest{SessionID: "s", Message: "go"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	flushed := make(chan struct{})
+	go func() { svc.Flush(t.Context(), "p", "s"); close(flushed) }()
+	<-sending
+	ctx, cancel := context.WithCancel(t.Context())
+	result := make(chan error, 1)
+	go func() { result <- svc.RemoveIf(ctx, "p", "s", held.ID, anyone) }()
+	cancel()
+	select {
+	case err := <-result:
+		if !errors.Is(err, context.Canceled) {
+			t.Errorf("abandoned cancel = %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Error("abandoned cancel still waits for the delivery")
+	}
+	close(finish)
+	<-flushed
+	svc.mu.Lock()
+	defer svc.mu.Unlock()
+	if len(svc.locks) != 0 {
+		t.Fatalf("abandoned cancel leaked %d locks", len(svc.locks))
+	}
+}

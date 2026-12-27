@@ -20,11 +20,14 @@ var (
 )
 
 // RemoveIf deletes a held message when allowed accepts its provenance. Unlike
-// Remove it waits for a running delivery of the same session, so success means
-// the message was not sent and never will be.
+// Remove it waits for a running delivery of the same session, until ctx ends, so
+// success means the message was not sent and never will be.
 func (s *Service) RemoveIf(ctx context.Context, platformID, sessionID, id string, allowed func(queuedBy string) bool) error {
 	key := sessionKey{Platform: platformID, SessionID: sessionID}
-	unlock := s.lockFor(key)
+	unlock, err := s.lockForContext(ctx, key)
+	if err != nil {
+		return err
+	}
 	defer unlock()
 	rows, err := s.store.ListQueuedMessages(ctx, platformID, sessionID)
 	if err != nil {
