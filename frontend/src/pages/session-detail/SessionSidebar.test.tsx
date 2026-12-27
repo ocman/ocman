@@ -13,6 +13,7 @@ import { useBackendConversationDrafts } from '../../lib/backendConversationDraft
 import { fetchJSON, postJSON } from '../../lib/api.requests';
 import { KEYBINDINGS_QUERY_KEY } from '../../lib/keybindings';
 import { queryClient } from '../../lib/queryClient';
+import { countRender } from '../../lib/perfMonitor';
 
 vi.mock('../../lib/api.requests', async (original) => ({ ...await original<typeof import('../../lib/api.requests')>(), fetchJSON: vi.fn(async () => []), postJSON: vi.fn(async () => undefined) }));
 import { cloneElement } from 'react';
@@ -97,6 +98,21 @@ function renderSidebar(
 }
 
 describe('SessionSidebar', () => {
+  // Relies on the React Compiler, which vitest.config.ts enables for this file.
+  it('keeps its rows and published order when an unrelated prop changes', () => {
+    const rows = [session(), session({ id: 'other' })];
+    const view = renderSidebar({ directory: '/repo', sessions: rows }, {});
+    const published = visibleSidebarSessions.current;
+    expect(published).toHaveLength(2);
+    vi.mocked(countRender).mockClear();
+
+    view.update({ sidebarWidth: 340 });
+
+    expect(screen.getByTestId('session-sidebar')).toHaveStyle({ width: '340px' });
+    expect(visibleSidebarSessions.current).toBe(published);
+    expect(countRender).not.toHaveBeenCalledWith('SidebarSessionRow');
+  });
+
   it('offers the same new session action as the toolbar and shows the configured shortcut', () => {
     queryClient.setQueryData(KEYBINDINGS_QUERY_KEY, { 'site.project-palette': [{ code: 'KeyZ', alt: true }] });
     const onNewSession = vi.fn();

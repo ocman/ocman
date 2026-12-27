@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { GitInfo, Session } from '../../lib/api';
 import { checkoutKey } from '../../lib/projectIdentity';
 import { hiddenSessionOrigins } from '../../lib/sessionListFilters';
@@ -73,7 +73,8 @@ export function runningSidebarDrawers(sessions: Session[], query: string, infos:
 }
 
 export function useSidebarDrawers(sessions: Session[], query: string, infos: Record<string, GitInfo>, activeId?: string, activePlatform?: string, alwaysShowPrompts = true) {
-  const drawers = runningSidebarDrawers(sessions, query, infos, activeId, activePlatform, alwaysShowPrompts);
+  const drawers = useMemo(() => runningSidebarDrawers(sessions, query, infos, activeId, activePlatform, alwaysShowPrompts),
+    [sessions, query, infos, activeId, activePlatform, alwaysShowPrompts]);
   const activeDrawer = drawers.find(drawer => drawer.active)?.id;
   const selection = JSON.stringify([activePlatform, activeId]);
   const awaitingRow = !!activeId && !sessions.some(row => row.id === activeId && (!activePlatform || row.platform === activePlatform));

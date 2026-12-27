@@ -76,7 +76,6 @@
   "src/pages/session-detail/NewConversation.tsx": 1,
   "src/pages/session-detail/RenameModal.tsx": 1,
   "src/pages/session-detail/SessionModelComposer.tsx": 1,
-  "src/pages/session-detail/SessionSidebar.tsx": 1,
   "src/pages/session-detail/SidebarConversationDrafts.tsx": 1,
   "src/pages/session-detail/SidebarRestoreButton.tsx": 1,
   "src/pages/session-detail/useMessageBookmarks.ts": 1,

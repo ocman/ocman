@@ -1,5 +1,5 @@
 import type React from 'react';
-import { memo, useCallback, useRef, useEffect, useState, useMemo } from 'react';
+import { memo, useRef, useEffect, useState, useMemo } from 'react';
 import type { Session } from '../../lib/api';
 import { runningSidebarDrawers, useSidebarDrawers } from './useSidebarDrawers';
 import { SidebarDrawers } from './SidebarDrawers';
@@ -29,6 +29,7 @@ import { useNavigate } from 'react-router-dom';
 import type { ConversationDraft } from '../../lib/newConversationDrafts';
 import { useSidebarDraftGroups } from './useSidebarDraftGroups';
 import { useIsPhone } from '../../lib/useIsPhone';
+import { useSyncRef } from '../../lib/useSyncRef';
 import { InlineAlert } from '../../components/InlineAlert';
 import { sessionAttentionKey } from '../../lib/sessionAttention';
 import { sidebarMainSections } from './sidebarMainSections';
@@ -113,7 +114,10 @@ export const SessionSidebar = memo(function SessionSidebar({
   const stableDrafts = useStableDraftSidebar(allRecentSessions, allProjectGroups, navigate, activeId, showArchivedRecent);
   const { groups: draftGroups, hasDrafts } = useSidebarDraftGroups(stableDrafts.groups, searchQuery);
   const { alwaysShowPrompts, setAlwaysShowPrompts, showChildren, setShowChildren } = useSessionListFilters();
-  const listFilters = { ...SESSION_FILTER_DEFAULTS, alwaysShowPrompts, showArchived: showArchivedRecent, showChildren };
+  // The lists below are memoized by hand: the compiler cannot memoize a value
+  // that is passed to more functions after another hook has run.
+  const listFilters = useMemo(() => ({ ...SESSION_FILTER_DEFAULTS, alwaysShowPrompts, showArchived: showArchivedRecent, showChildren }),
+    [alwaysShowPrompts, showArchivedRecent, showChildren]);
   const { recentSessions, sidebarProjectGroups, projects, projectFilter, setProjectFilter } = useSidebarProjectFilter(stableDrafts.recent, draftGroups, alwaysShowPrompts);
   const preparedDrafts = sidebarProjectGroups.flatMap((group) => group.drafts ?? []);
   const sidebarListRef = useRef<HTMLDivElement>(null);
@@ -123,9 +127,9 @@ export const SessionSidebar = memo(function SessionSidebar({
   const sessionDepths = new Map(nestSessions([...stableDrafts.recent, ...stableDrafts.groups.flatMap(group => group.sessions)])
     .map(({ session, depth }) => [sessionAttentionKey(session), depth]));
   // Sessions hidden by the Factory/routine/plugin filters, including descendants.
-  const hiddenSessions = hiddenSessionOrigins(
+  const hiddenSessions = useMemo(() => hiddenSessionOrigins(
     [...recentSessions, ...sidebarProjectGroups.flatMap((group) => group.sessions)], listFilters,
-  );
+  ), [recentSessions, sidebarProjectGroups, listFilters]);
   // Reveal the selection on navigation or initial load. Live activity must
   // not repeatedly pull the user away from a manually scrolled position.
   useEffect(() => {
@@ -146,15 +150,16 @@ export const SessionSidebar = memo(function SessionSidebar({
     return () => cancelAnimationFrame(raf);
   }, [activeId, activePlatform, loadingRecentSessions]);
   // Keep refs so row callbacks stay stable across 300ms sidebar updates and
-  // session switches, preserving React.memo on SidebarSessionRow.
-  const allRecentSessionsRef = useRef(allRecentSessions);
-  allRecentSessionsRef.current = allRecentSessions;
-  const activeIdRef = useRef(activeId);
-  activeIdRef.current = activeId;
-  const debugModeRef = useRef(debugMode);
-  debugModeRef.current = debugMode;
+  // session switches, preserving React.memo on SidebarSessionRow. Assigning them
+  // during render would stop the React Compiler from compiling this component.
+  const allRecentSessionsRef = useSyncRef(allRecentSessions);
+  const activeIdRef = useSyncRef(activeId);
+  const debugModeRef = useSyncRef(debugMode);
+  // Destructured so callbacks depend on these, not on the whole object, which
+  // changes with every sidebar update.
+  const { open: openDraft, discard: discardDraft, ids: draftIds } = stableDrafts;
   // Share live status, archive and navigation across every session view.
-  const navigateRow = useCallback((id: string, platform?: string) => {
+  const navigateRow = (id: string, platform?: string) => {
     if (debugModeRef.current) {
       remoteLog.info('[ocman:nav] sidebar navigate', {
         from: activeIdRef.current,
@@ -162,18 +167,18 @@ export const SessionSidebar = memo(function SessionSidebar({
         at: performance.now(),
       });
     }
-    if (stableDrafts.open(id)) return;
+    if (openDraft(id)) return;
     if (allRecentSessionsRef.current.some((row) => row.id === id && row.platform !== platform)) onNavigateToSession(id, platform);
     else onNavigateToSession(id);
-  }, [stableDrafts.open, onNavigateToSession]);
-  const archiveRow = useCallback((event: React.MouseEvent, session: Session) => {
+  };
+  const archiveRow = (event: React.MouseEvent, session: Session) => {
     event.stopPropagation();
-    if (!stableDrafts.discard(session.id)) onArchiveSession(event, session);
-  }, [stableDrafts.discard, onArchiveSession]);
-  const pinRow = useCallback((event: React.MouseEvent, session: Session) => {
+    if (!discardDraft(session.id)) onArchiveSession(event, session);
+  };
+  const pinRow = (event: React.MouseEvent, session: Session) => {
     event.stopPropagation();
-    if (!stableDrafts.ids.has(session.id)) onPinSession(event, session);
-  }, [stableDrafts.ids, onPinSession]);
+    if (!draftIds.has(session.id)) onPinSession(event, session);
+  };
   const renderRow = (sib: Session, depth: number) => phone && archivingSessionIds.has(sib.id) ? null : (
     <SidebarSessionRow
       key={sib.id}
@@ -196,11 +201,11 @@ export const SessionSidebar = memo(function SessionSidebar({
     [...recentSessions, ...sidebarProjectGroups.flatMap((group) => group.sessions)],
     query, siblingGitInfos, activeId, activePlatform, alwaysShowPrompts,
   );
-  const mainListOptions = {
+  const mainListOptions = useMemo(() => ({
     recent: recentSessions, query, gitInfos: siblingGitInfos,
     filters: listFilters, hidden: hiddenSessions, drawerKeys: runningDrawers.keys, activeId, activePlatform,
-  };
-  const { pinned: filteredPinnedSessions, flat: flatUnpinned } = sidebarMainSections(mainListOptions);
+  }), [recentSessions, query, siblingGitInfos, listFilters, hiddenSessions, runningDrawers.keys, activeId, activePlatform]);
+  const { pinned: filteredPinnedSessions, flat: flatUnpinned } = useMemo(() => sidebarMainSections(mainListOptions), [mainListOptions]);
   let showEmptyState = !loadingRecentSessions && !hasDrafts && filteredPinnedSessions.length === 0 && flatUnpinned.length === 0;
   // Search and project scope can hide rows, but shouldn't turn matching nothing into a first-use state.
   if (showEmptyState && (query || projectFilter)) {
