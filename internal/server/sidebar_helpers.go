@@ -94,14 +94,19 @@ func applyRemoteSidebarFlags(rows []db.Session, flags state.SidebarFlags, durabl
 		if len(durablePlatform) > 0 {
 			key.Platform = durablePlatform[0]
 		}
-		seen, known := flags.Seen[key]
-		row.SeenTimeUpdated = seen.TimeUpdated
-		row.PinnedAt = flags.Pinned[key]
-		row.SnoozedUntil = flags.Snoozed[key]
-		at, archived := flags.Archived[key]
-		sidebar.ApplyFlags(row, sidebar.Flags{Seen: known, SeenInterrupted: seen.Interrupted, Archived: archived, ArchivedAt: at, Mode: flags.Mode,
-			ProjectArchivedAt: flags.Projects[projectsmod.ArchiveKey(row.RemoteID, row.Directory)]})
+		applyStoredFlags(row, key, flags)
 	}
+}
+
+// applyStoredFlags replaces a row's display state with the flags stored under key.
+func applyStoredFlags(row *db.Session, key state.Key, flags state.SidebarFlags) {
+	seen, known := flags.Seen[key]
+	row.SeenTimeUpdated = seen.TimeUpdated
+	row.PinnedAt = flags.Pinned[key]
+	row.SnoozedUntil = flags.Snoozed[key]
+	at, archived := flags.Archived[key]
+	sidebar.ApplyFlags(row, sidebar.Flags{Seen: known, SeenInterrupted: seen.Interrupted, Archived: archived, ArchivedAt: at, Mode: flags.Mode,
+		ProjectArchivedAt: flags.Projects[projectsmod.ArchiveKey(row.RemoteID, row.Directory)]})
 }
 
 // applyConversationFlags replaces a switched conversation's execution flags

@@ -10,7 +10,6 @@ import (
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/httpx"
 	"github.com/ocman/ocman/internal/platforms"
-	"github.com/ocman/ocman/internal/projectsmod"
 	"github.com/ocman/ocman/internal/state"
 )
 
@@ -211,82 +210,17 @@ func (s *Server) handlePinSession(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, map[string]bool{"ok": true})
 }
 
-// applySingleSessionState overlays user state for one session using indexed
-// point lookups instead of scanning full state tables.
+// applySingleSessionState overlays user state for one session.
 func (s *Server) applySingleSessionState(ctx context.Context, session *db.Session) error {
 	key, err := s.stateKeyFor(ctx, session.Platform, session.ID)
 	if err != nil {
 		return err
 	}
 	row := []db.Session{*session}
-	if err := s.overlayPRWatchTasks(ctx, row, map[string]state.Key{session.ID: key}); err != nil {
+	if err := s.applySessionStateFor(ctx, row, map[string]state.Key{session.ID: key}, true); err != nil {
 		return err
 	}
 	*session = row[0]
-	session.UnreadCount = 0
-	if session.RemoteID == "" {
-		session.RemoteID = "local"
-		session.RemoteName = "This machine"
-	}
-
-	mode, err := s.archiveResurfaceMode(ctx)
-	if err != nil {
-		return err
-	}
-	projKey := projectsmod.ArchiveKey(session.RemoteID, session.Directory)
-	st, err := s.stateDB.SessionStateFor(ctx, key.Platform, key.SessionID, projKey)
-	if err != nil {
-		return err
-	}
-	if err := s.sessions.WaitForRoutineCreation(ctx); err != nil {
-		return err
-	}
-	overlayKeys := s.sessionOverlayKeys([]db.Session{*session})
-	routineSessions, err := s.stateDB.RoutineSessionsFor(ctx, overlayKeys)
-	if err != nil {
-		return err
-	}
-	factorySessions, err := s.stateDB.FactorySessionsFor(ctx, overlayKeys)
-	if err != nil {
-		return err
-	}
-
-	if st.HasSeen {
-		session.SeenTimeUpdated = st.Seen.TimeUpdated
-		if st.Seen.TimeUpdated >= session.TimeUpdated && (session.Status != db.StatusInterrupted || st.Seen.Interrupted) {
-			session.Seen = true
-		}
-	}
-	if st.Pinned {
-		session.Pinned = true
-		session.PinnedAt = st.PinnedAt
-	}
-	routineID := s.sessionAssociationID(routineSessions, session.Platform, session.ID)
-	if !isRemotePlatformID(session.Platform) || routineID != "" {
-		session.RoutineID = routineID
-	}
-	if session.RoutineID == "" && session.ParentID != "" {
-		session.RoutineID = s.sessionAssociationID(routineSessions, session.Platform, session.ParentID)
-	}
-	session.SnoozedUntil = st.SnoozedUntil
-	session.FactoryAttemptID = s.sessionAssociationID(factorySessions, session.Platform, session.ID)
-	if session.FactoryAttemptID == "" && session.ParentID != "" {
-		session.FactoryAttemptID = s.sessionAssociationID(factorySessions, session.Platform, session.ParentID)
-	}
-
-	if st.Archived {
-		if s.shouldResurfaceSession(ctx, *session, st.ArchivedAtUpdate, mode) {
-			if err := s.stateDB.UnarchiveSession(ctx, key.Platform, key.SessionID); err != nil {
-				return err
-			}
-		} else {
-			session.Archived = true
-			return nil
-		}
-	}
-	if st.ProjectArchived && session.TimeUpdated <= st.ProjectArchivedAt {
-		session.Archived = true
-	}
 	return nil
 }
 
@@ -306,39 +240,11 @@ func (s *Server) applySessionStateWithWrites(ctx context.Context, sessions []db.
 	if err != nil {
 		return err
 	}
+	return s.applySessionStateFor(ctx, sessions, conversations, write)
+}
+
+func (s *Server) applySessionStateFor(ctx context.Context, sessions []db.Session, conversations map[string]state.Key, write bool) error {
 	if err := s.overlayPRWatchTasks(ctx, sessions, conversations); err != nil {
-		return err
-	}
-	snoozed, err := s.stateDB.SnoozedSessions(ctx)
-	if err != nil {
-		return err
-	}
-	mode, err := s.archiveResurfaceMode(ctx)
-	if err != nil {
-		return err
-	}
-	archived, err := s.stateDB.ArchivedSessions(ctx)
-	if err != nil {
-		return err
-	}
-	// Archived projects: a session inside an archived project is treated as
-	// archived too (keyed by the folded project root), unless the session has
-	// activity newer than the project's archived_at — mirroring the project
-	// auto-unarchive rule in applyProjectArchiveState. This keeps the redirect
-	// target and the sidebar consistent: an archived project's sessions never
-	// surface as "active". We only set the display flag here; the project
-	// marker is left for handleProjects to auto-unarchive against the full
-	// project view.
-	archivedProjects, err := s.stateDB.ArchivedProjects(ctx)
-	if err != nil {
-		return err
-	}
-	seen, err := s.stateDB.SeenSessionStates(ctx)
-	if err != nil {
-		return err
-	}
-	pinned, err := s.stateDB.PinnedSessions(ctx)
-	if err != nil {
 		return err
 	}
 	if err := s.sessions.WaitForRoutineCreation(ctx); err != nil {
@@ -354,84 +260,36 @@ func (s *Server) applySessionStateWithWrites(ctx context.Context, sessions []db.
 		return err
 	}
 	for i := range sessions {
-		sessions[i].UnreadCount = 0 // Deprecated wire field, including older peers.
+		session := &sessions[i]
 		// Stamp local host identity when an adapter didn't set it
 		// (remote adapters stamp their own RemoteID/RemoteName). This
 		// gives every local session a host badge of "This machine"
 		// while keeping its bare platform key (AD-3/AD-7).
-		if sessions[i].RemoteID == "" {
-			sessions[i].RemoteID = "local"
-			sessions[i].RemoteName = "This machine"
+		if session.RemoteID == "" {
+			session.RemoteID = "local"
+			session.RemoteName = "This machine"
 		}
-
-		key := state.Key{Platform: s.sessionStatePlatform(sessions[i].Platform), SessionID: sessions[i].ID}
-		if conversation, ok := conversations[key.SessionID]; ok {
-			key = conversation
+		routineID := s.sessionAssociationID(routineSessions, session.Platform, session.ID)
+		if !isRemotePlatformID(session.Platform) || routineID != "" {
+			session.RoutineID = routineID
 		}
-
-		seenState, ok := seen[key]
-		seenAtUpdate := seenState.TimeUpdated
-		if ok {
-			sessions[i].SeenTimeUpdated = seenAtUpdate
-			if seenAtUpdate >= sessions[i].TimeUpdated && (sessions[i].Status != db.StatusInterrupted || seenState.Interrupted) {
-				sessions[i].Seen = true
-			}
-		}
-
-		if pinnedAt, ok := pinned[key]; ok {
-			sessions[i].Pinned = true
-			sessions[i].PinnedAt = pinnedAt
-		}
-		routineID := s.sessionAssociationID(routineSessions, sessions[i].Platform, sessions[i].ID)
-		if !isRemotePlatformID(sessions[i].Platform) || routineID != "" {
-			sessions[i].RoutineID = routineID
-		}
-		if sessions[i].RoutineID == "" && sessions[i].ParentID != "" {
+		if session.RoutineID == "" && session.ParentID != "" {
 			// A subagent of a routine run belongs to the routine too, like
 			// factory attempts below.
-			sessions[i].RoutineID = s.sessionAssociationID(routineSessions, sessions[i].Platform, sessions[i].ParentID)
+			session.RoutineID = s.sessionAssociationID(routineSessions, session.Platform, session.ParentID)
 		}
-		sessions[i].SnoozedUntil = snoozed[key]
-		sessions[i].FactoryAttemptID = s.sessionAssociationID(factorySessions, sessions[i].Platform, sessions[i].ID)
-		if sessions[i].FactoryAttemptID == "" && sessions[i].ParentID != "" {
+		session.FactoryAttemptID = s.sessionAssociationID(factorySessions, session.Platform, session.ID)
+		if session.FactoryAttemptID == "" && session.ParentID != "" {
 			// A subagent of an attempt session belongs to the attempt too, even
 			// when its parent row is outside this list.
-			sessions[i].FactoryAttemptID = s.sessionAssociationID(factorySessions, sessions[i].Platform, sessions[i].ParentID)
-		}
-
-		archivedAtUpdate, ok := archived[key]
-		if ok {
-			if s.shouldResurfaceSession(ctx, sessions[i], archivedAtUpdate, mode) {
-				if write {
-					if err := s.stateDB.UnarchiveSession(ctx, key.Platform, key.SessionID); err != nil {
-						return err
-					}
-				}
-			} else {
-				sessions[i].Archived = true
-				continue
-			}
-		}
-
-		// Fall back to the session's project archive state. A session in an
-		// archived project is archived unless it's been touched since the
-		// project was archived (in which case handleProjects will
-		// auto-unarchive the whole project on the next projects fetch).
-		if len(archivedProjects) > 0 {
-			// Per owning host: an archived /repo on another machine says
-			// nothing about this session's project.
-			key := projectsmod.ArchiveKey(sessions[i].RemoteID, sessions[i].Directory)
-			if projectArchivedAt, ok := archivedProjects[key]; ok && sessions[i].TimeUpdated <= projectArchivedAt {
-				sessions[i].Archived = true
-			}
+			session.FactoryAttemptID = s.sessionAssociationID(factorySessions, session.Platform, session.ParentID)
 		}
 	}
-
-	return nil
+	return s.applyUserFlags(ctx, sessions, conversations, write)
 }
 
-// applyNotifySessionState overlays seen and archive state without the full
-// list's pin, routine or Factory lookups.
+// applyNotifySessionState overlays user state without the full list's routine
+// or Factory lookups.
 func (s *Server) applyNotifySessionState(ctx context.Context, sessions []db.Session) error {
 	conversations, err := s.conversationStateKeys(ctx)
 	if err != nil {
@@ -440,15 +298,22 @@ func (s *Server) applyNotifySessionState(ctx context.Context, sessions []db.Sess
 	if err := s.overlayPRWatchTasks(ctx, sessions, conversations); err != nil {
 		return err
 	}
-	return s.applyNotifyFlags(ctx, sessions, conversations)
+	return s.applyUserFlags(ctx, sessions, conversations, true)
 }
 
-// applyNotifyFlags is the only step on the notification path that persists a
-// resurfaced archive. Sidebar rows need it too: their read never writes, and a
-// local one matches project archives without folding worktrees to their project.
-func (s *Server) applyNotifyFlags(ctx context.Context, sessions []db.Session, conversations map[string]state.Key) error {
-	// This runs for nearly every session event: read the flags of the listed
-	// sessions only, not of every session ever seen or archived.
+// applyUserFlags sets each row's seen, pin, snooze and archive state from the
+// flags stored for it, by the rules of sidebar.ApplyFlags. With write, it is
+// the one place a read removes the archive of a session that resurfaced.
+//
+// It only sets the display flag for an archived project: the marker is left
+// for handleProjects to auto-unarchive against the full project view.
+//
+// Notifications apply it to sidebar rows too: that read never writes, and for
+// a local row it matches project archives without folding worktrees to their
+// project.
+func (s *Server) applyUserFlags(ctx context.Context, sessions []db.Session, conversations map[string]state.Key, write bool) error {
+	// Notifications run this for nearly every session event: read the flags of
+	// the listed sessions only, not of every session ever seen or archived.
 	listed := newSidebarFlagKeys(conversations)
 	for _, row := range sessions {
 		key, ok := conversations[row.ID]
@@ -459,31 +324,21 @@ func (s *Server) applyNotifyFlags(ctx context.Context, sessions []db.Session, co
 	}
 	flags, err := s.sidebarFlags(ctx, listed)
 	if err != nil {
-		return fmt.Errorf("reading notification session flags: %w", err)
+		return fmt.Errorf("reading session flags: %w", err)
 	}
 	for i, key := range listed.sessions {
-		if seenState, ok := flags.Seen[key]; ok {
-			seenAtUpdate := seenState.TimeUpdated
-			sessions[i].SeenTimeUpdated = seenAtUpdate
-			if seenAtUpdate >= sessions[i].TimeUpdated && (sessions[i].Status != db.StatusInterrupted || seenState.Interrupted) {
-				sessions[i].Seen = true
-			}
+		row := &sessions[i]
+		applyStoredFlags(row, key, flags)
+		archivedAt, archived := flags.Archived[key]
+		if !archived {
+			continue
 		}
-
-		// Use the same resurfacing policy as the full list: notify polls
-		// must not unarchive busy sessions behind the sidebar's back.
-		if archivedAtUpdate, ok := flags.Archived[key]; ok {
-			if s.shouldResurfaceSession(ctx, sessions[i], archivedAtUpdate, flags.Mode) {
-				if err := s.stateDB.UnarchiveSession(ctx, key.Platform, key.SessionID); err != nil {
-					return err
-				}
-			} else {
-				sessions[i].Archived = true
+		if !s.shouldResurfaceSession(ctx, *row, archivedAt, flags.Mode) {
+			row.Archived = true // Setup may hold a row its activity would resurface.
+		} else if write {
+			if err := s.stateDB.UnarchiveSession(ctx, key.Platform, key.SessionID); err != nil {
+				return err
 			}
-		}
-		projectKey := projectsmod.ArchiveKey(sessions[i].RemoteID, sessions[i].Directory)
-		if archivedAt, ok := flags.Projects[projectKey]; ok && sessions[i].TimeUpdated <= archivedAt {
-			sessions[i].Archived = true
 		}
 	}
 	return nil

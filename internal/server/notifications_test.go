@@ -228,11 +228,15 @@ func TestNotificationText(t *testing.T) {
 
 func TestPushBadgeCountsInterruptedAttentionSessions(t *testing.T) {
 	s := testServer(t)
+	now := time.Now().UnixMilli()
+	if err := s.stateDB.MarkSessionSeen(t.Context(), "fake", "read", now); err != nil {
+		t.Fatal(err)
+	}
 	p := &pushTestPlatform{fakePlatform: &fakePlatform{PlatformID: "fake", SessionList: []db.Session{
-		{ID: "interrupted", Platform: "fake", Status: db.StatusInterrupted, TimeUpdated: time.Now().UnixMilli()},
-		{ID: "finished", Platform: "fake", Status: db.StatusWaiting, TimeUpdated: time.Now().UnixMilli()},
-		{ID: "shell", Platform: "fake", Status: db.StatusDone, TimeUpdated: time.Now().UnixMilli()},
-		{ID: "read", Platform: "fake", Status: db.StatusWaiting, Seen: true, TimeUpdated: time.Now().UnixMilli()},
+		{ID: "interrupted", Platform: "fake", Status: db.StatusInterrupted, TimeUpdated: now},
+		{ID: "finished", Platform: "fake", Status: db.StatusWaiting, TimeUpdated: now},
+		{ID: "shell", Platform: "fake", Status: db.StatusDone, TimeUpdated: now},
+		{ID: "read", Platform: "fake", Status: db.StatusWaiting, TimeUpdated: now},
 	}}, life: &platforms.SessionLifecycle{Status: db.StatusWaiting, LatestMessageRole: "assistant", LatestMessageID: "message"}}
 	s.registry.Register(p)
 	rows, err := s.pushSnapshot(t.Context())

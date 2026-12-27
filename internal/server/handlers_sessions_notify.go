@@ -96,7 +96,7 @@ func (s *Server) notificationSidebarRows(ctx context.Context, q platforms.Sideba
 	if err != nil {
 		return nil, err
 	}
-	return all, s.applyNotifyFlags(ctx, all, conversations)
+	return all, s.applyUserFlags(ctx, all, conversations, true)
 }
 
 // notificationEntriesForSessions expects rows with their user state applied.

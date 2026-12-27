@@ -142,7 +142,7 @@ func TestNotifyStateDecoratesListedSessions(t *testing.T) {
 // sessions the user already read or archived.
 func TestPushSnapshotFailsWhenNotifyStateIsUnreadable(t *testing.T) {
 	// The error names the failed read, so the snapshot log can be acted on.
-	const flags = "reading notification session flags: "
+	const flags = "reading session flags: "
 	for table, operation := range map[string]string{"seen_session": flags, "archived_session": flags, "archived_project": flags, "session_segment": ""} {
 		t.Run(table, func(t *testing.T) {
 			s := testServer(t)
