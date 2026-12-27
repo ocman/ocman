@@ -3,6 +3,7 @@ package statev2
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 )
 
@@ -56,13 +57,29 @@ func refreshSidebarAttention(ctx context.Context, tx *sql.Tx, key Key) error {
 }
 
 // attentionFold is one message set's aggregate contribution at a point in
-// time; the stream commit captures it before and after the batch's upsert.
+// time; commits capture it before and after the batch's upsert.
 type attentionFold struct{ turn, prompt int64 }
 
 func attentionContributions(ctx context.Context, tx *sql.Tx, key Key, ids string) (attentionFold, error) {
 	var f attentionFold
 	err := tx.QueryRowContext(ctx, sidebarAttentionContributions, ids, key.InstanceID, key.SessionID).Scan(&f.turn, &f.prompt)
 	return f, err
+}
+
+// captureAttention reads what the messages contribute before they are written.
+// It returns their identities for foldSidebarAttention. Attention depends only
+// on message rows, so parts never add an identity.
+func captureAttention(ctx context.Context, tx *sql.Tx, key Key, messages []Message) (string, attentionFold, error) {
+	ids := make([]string, len(messages))
+	for i, m := range messages {
+		ids[i] = m.ID
+	}
+	raw, err := json.Marshal(ids)
+	if err != nil {
+		return "", attentionFold{}, err
+	}
+	before, err := attentionContributions(ctx, tx, key, string(raw))
+	return string(raw), before, err
 }
 
 // foldSidebarAttention maintains attention from the commit batch alone. The

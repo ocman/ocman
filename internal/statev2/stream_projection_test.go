@@ -122,10 +122,10 @@ func TestStreamProjectionWriteFailuresRemainAtomic(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				err = refreshSidebar(t.Context(), tx, b.Session.Key)
+				err = refreshSidebarRow(t.Context(), tx, b.Session.Key)
 				_ = tx.Rollback()
 				if err == nil {
-					t.Fatal("full sidebar refresh swallowed a row write failure")
+					t.Fatal("sidebar row refresh swallowed a row write failure")
 				}
 			}
 			b.Session.Title = "must roll back"

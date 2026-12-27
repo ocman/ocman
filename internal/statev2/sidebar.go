@@ -7,13 +7,6 @@ import (
 	"fmt"
 )
 
-func refreshSidebar(ctx context.Context, tx *sql.Tx, key Key) error {
-	if err := refreshSidebarRow(ctx, tx, key); err != nil {
-		return err
-	}
-	return refreshSidebarAttention(ctx, tx, key)
-}
-
 func refreshSidebarRow(ctx context.Context, tx *sql.Tx, key Key) error {
 	_, err := tx.ExecContext(ctx, `INSERT INTO session_sidebar `+sidebarSelect+`
 	 WHERE s.instance_id=? AND s.id=? ON CONFLICT(instance_id,id) DO UPDATE SET

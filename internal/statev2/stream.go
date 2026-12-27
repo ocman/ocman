@@ -3,7 +3,6 @@ package statev2
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -125,16 +124,7 @@ func (d *DB) applyStreamBatch(ctx context.Context, tx *sql.Tx, b StreamBatch) (i
 	var attentionIDs string
 	var before attentionFold
 	if changes.attention && len(b.Messages) > 0 && len(b.RemovedMessages) == 0 {
-		ids := make([]string, len(b.Messages))
-		for i, m := range b.Messages {
-			ids[i] = m.ID
-		}
-		raw, err := json.Marshal(ids)
-		if err != nil {
-			return 0, err
-		}
-		attentionIDs = string(raw)
-		if before, err = attentionContributions(ctx, tx, key, attentionIDs); err != nil {
+		if attentionIDs, before, err = captureAttention(ctx, tx, key, b.Messages); err != nil {
 			return 0, err
 		}
 	}

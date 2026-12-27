@@ -46,10 +46,16 @@ func (d *DB) Commit(ctx context.Context, batch Batch) (CommitResult, error) {
 		return CommitResult{}, err
 	}
 	batch.Messages = expireRawMessages(batch.Messages, rawHistoryCutoff(time.Now()))
+	// Only a complete snapshot removes messages it does not list, so a partial
+	// batch can fold its own messages into the stored attention.
+	var attentionIDs string
+	var before attentionFold
 	if batch.Complete {
 		if err := markSnapshotContent(ctx, tx, batch); err != nil {
 			return CommitResult{}, err
 		}
+	} else if attentionIDs, before, err = captureAttention(ctx, tx, s.Key, batch.Messages); err != nil {
+		return CommitResult{}, err
 	}
 	if err := applyContent(ctx, tx, batch); err != nil {
 		return CommitResult{}, err
@@ -57,7 +63,15 @@ func (d *DB) Commit(ctx context.Context, batch Batch) (CommitResult, error) {
 	if err := d.saveRawReplay(ctx, tx, s.Key, batch.RawReplay); err != nil {
 		return CommitResult{}, err
 	}
-	if err := refreshSidebar(ctx, tx, s.Key); err != nil {
+	if err := refreshSidebarRow(ctx, tx, s.Key); err != nil {
+		return CommitResult{}, err
+	}
+	if batch.Complete {
+		err = refreshSidebarAttention(ctx, tx, s.Key)
+	} else {
+		err = foldSidebarAttention(ctx, tx, s.Key, attentionIDs, before)
+	}
+	if err != nil {
 		return CommitResult{}, err
 	}
 	if err := projectAnalytics(ctx, tx, batch); err != nil {
