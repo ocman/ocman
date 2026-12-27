@@ -17,6 +17,10 @@ func (s *Server) sessionStatePlatform(route string) string {
 	if !ok {
 		return route
 	}
+	return adapterStatePlatform(route, p)
+}
+
+func adapterStatePlatform(route string, p platforms.Platform) string {
 	kind := eventNativeKind(p)
 	owner, _ := platforms.SplitPlatformID(route)
 	if owner != "" {

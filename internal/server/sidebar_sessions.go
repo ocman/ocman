@@ -62,7 +62,17 @@ func (s *Server) sidebarSessionRows(ctx context.Context, q platforms.SidebarQuer
 func (s *Server) sidebarSessionRowsFor(ctx context.Context, q platforms.SidebarQuery, strict bool, conversations map[string]state.Key) ([]db.Session, map[string]string, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	adapters := s.registry.Platforms()
+	// Resolve every identity from one registry read: an owner may disconnect
+	// at any point after this, but its rows still belong to the same keys.
+	entries := s.registry.Entries()
+	adapters := make([]platforms.Platform, len(entries))
+	remotePlatforms := map[string]string{}
+	for i, entry := range entries {
+		adapters[i] = entry.Platform
+		if !isLocalAdapter(entry.Platform) {
+			remotePlatforms[string(entry.Key)] = adapterStatePlatform(string(entry.Key), entry.Platform)
+		}
+	}
 	var err error
 	// Owners need the pinned and snoozed identities before they read a page.
 	// The flags themselves are read afterwards, for the returned rows only.
@@ -183,22 +193,17 @@ func (s *Server) sidebarSessionRowsFor(ctx context.Context, q platforms.SidebarQ
 	wg.Wait()
 	shown := newSidebarFlagKeys(conversations)
 	shown.addConversations(localRows)
-	// Resolved once per page: an owner may disconnect before its rows are decorated.
-	statePlatforms := make([]string, len(results))
-	remotePlatforms := map[string]string{}
 	remoteRows := 0
 	for i, rows := range results {
 		if failures[i] != nil {
 			continue
 		}
-		key, _ := s.registry.KeyFor(adapters[i])
+		key := entries[i].Key
 		for j := range rows {
 			rows[j].Platform = string(key)
 		}
 		s.registry.RememberSessions(key, rows)
-		statePlatforms[i] = s.sessionStatePlatform(string(key))
-		remotePlatforms[string(key)] = statePlatforms[i]
-		shown.addRemote(rows, statePlatforms[i])
+		shown.addRemote(rows, remotePlatforms[string(key)])
 		remoteRows += len(rows)
 	}
 	flags, err := s.sidebarFlags(ctx, shown)
@@ -212,7 +217,7 @@ func (s *Server) sidebarSessionRowsFor(ctx context.Context, q platforms.SidebarQ
 			continue
 		}
 		if s.stateDB != nil {
-			applyRemoteSidebarFlags(rows, flags, statePlatforms[i])
+			applyRemoteSidebarFlags(rows, flags, remotePlatforms[string(entries[i].Key)])
 		}
 		applyConversationFlags(rows, conversations, flags)
 		if q.Since > 0 {

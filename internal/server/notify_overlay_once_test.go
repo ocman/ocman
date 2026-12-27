@@ -165,37 +165,48 @@ func TestSwitchDuringNotificationReadKeepsWatchedArchive(t *testing.T) {
 	}
 }
 
-// goneRemote is a named connection that drops once its page's flag identity
-// has been resolved.
+// goneRemote is a named connection that drops at one point of a sidebar read.
 type goneRemote struct {
 	*disconnectingRemote
+	early bool // as it answers, instead of once its rows are being decorated
 }
 
 func (p *goneRemote) ID() platforms.ID { return "r-box:cnx_work" }
 
-func TestDisconnectAfterSidebarReadKeepsSessionsSilent(t *testing.T) {
+func (p *goneRemote) SidebarSessions(ctx context.Context, q platforms.SidebarQuery) ([]db.Session, error) {
+	if p.early {
+		p.disconnect()
+	}
+	return p.disconnectingRemote.SidebarSessions(ctx, q)
+}
+
+func TestDisconnectDuringNotificationReadKeepsSessionsSilent(t *testing.T) {
 	const route, durable = "r-box:cnx_work", "r-box:test"
-	s, reg := newSessionsTestServer(t)
-	remote := &goneRemote{&disconnectingRemote{sidebarFlagsRemote: newSidebarFlagsRemote(
-		db.Session{ID: "archived", RemoteID: "box", TimeUpdated: 5, Status: db.StatusWaiting},
-		db.Session{ID: "seen", RemoteID: "box", TimeUpdated: 4, Status: db.StatusWaiting},
-	)}}
-	remote.disconnect = func() { reg.Unregister(route) }
-	if err := reg.RegisterConnection(route, remote); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.stateDB.ArchiveSession(t.Context(), durable, "archived", 5); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.stateDB.MarkSessionSeen(t.Context(), durable, "seen", 4); err != nil {
-		t.Fatal(err)
-	}
-	entries, err := s.notificationEntries(t.Context(), 0, 500)
-	if _, connected := reg.Get(route); connected {
-		t.Fatal("remote did not disconnect during the read")
-	}
-	if err != nil || len(entries) != 0 {
-		t.Fatalf("disconnect alerted for read or archived sessions: %+v, %v", entries, err)
+	for name, early := range map[string]bool{"before decoration": true, "after decoration": false} {
+		t.Run(name, func(t *testing.T) {
+			s, reg := newSessionsTestServer(t)
+			remote := &goneRemote{early: early, disconnectingRemote: &disconnectingRemote{sidebarFlagsRemote: newSidebarFlagsRemote(
+				db.Session{ID: "archived", RemoteID: "box", TimeUpdated: 5, Status: db.StatusWaiting},
+				db.Session{ID: "seen", RemoteID: "box", TimeUpdated: 4, Status: db.StatusWaiting},
+			)}}
+			remote.disconnect = func() { reg.Unregister(route) }
+			if err := reg.RegisterConnection(route, remote); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.stateDB.ArchiveSession(t.Context(), durable, "archived", 5); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.stateDB.MarkSessionSeen(t.Context(), durable, "seen", 4); err != nil {
+				t.Fatal(err)
+			}
+			entries, err := s.notificationEntries(t.Context(), 0, 500)
+			if _, connected := reg.Get(route); connected {
+				t.Fatal("remote did not disconnect during the read")
+			}
+			if err != nil || len(entries) != 0 {
+				t.Fatalf("disconnect alerted for read or archived sessions: %+v, %v", entries, err)
+			}
+		})
 	}
 }
 
