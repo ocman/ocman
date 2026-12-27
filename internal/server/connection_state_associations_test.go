@@ -4,9 +4,11 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/ocman/ocman/internal/db"
+	"github.com/ocman/ocman/internal/httpx"
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/state"
 )
@@ -79,5 +81,40 @@ func TestConnectionWorkflowTagsRetainMigratedAndExplicitAssociations(t *testing.
 		if got := s.sessionAssociationID(tags, "cnx_work", id); got != want {
 			t.Fatalf("%s: got %s want %s", id, got, want)
 		}
+	}
+}
+
+func TestSessionHistoryErrorsIdentifyPlatformAndSession(t *testing.T) {
+	s, reg := newSessionsTestServer(t)
+	p := eventConnection(t, reg, "cnx_work", "local", "source")
+	p.Name = "Claude Code"
+	const id = "test-session"
+
+	for _, tc := range []struct {
+		code string
+		err  error
+	}{
+		{httpx.HistorySyncingCode, platforms.ErrHistorySyncing},
+		{"history-unavailable", platforms.ErrHistoryUnavailable},
+	} {
+		t.Run(tc.code, func(t *testing.T) {
+			p.SessionFn = func(string) (*platforms.SessionDetail, error) { return nil, tc.err }
+			for _, route := range []struct {
+				path   string
+				handle http.HandlerFunc
+			}{
+				{"/api/session/" + id + "?platform=cnx_work&peek=1", s.handleSession},
+				{"/api/session/root/tasks?platform=cnx_work&ids=" + id, s.handleSessionTasks},
+			} {
+				r := httptest.NewRequest(http.MethodGet, route.path, nil)
+				r.SetPathValue("id", id)
+				w := httptest.NewRecorder()
+				route.handle(w, r)
+				want := tc.err.Error() + ` (platform "Claude Code", platform ID "cnx_work", session ID "` + id + `")`
+				if w.Code != http.StatusServiceUnavailable || w.Header().Get(httpx.ConversationErrorHeader) != tc.code || strings.TrimSpace(w.Body.String()) != want {
+					t.Errorf("%s: got %d %v %q, want 503 with %q and %q", route.path, w.Code, w.Header(), w.Body.String(), tc.code, want)
+				}
+			}
+		})
 	}
 }

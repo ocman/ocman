@@ -122,6 +122,14 @@ func (s *Server) handleSessions(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, all)
 }
 
+func (s *Server) writeSessionPlatformError(w http.ResponseWriter, operation string, err error, adapter platforms.Platform, sessionID string) {
+	platformID, ok := s.registry.KeyFor(adapter)
+	if !ok {
+		platformID = adapter.ID()
+	}
+	httpx.WriteSessionPlatformError(w, operation, err, platformID, adapter.DisplayName(), sessionID)
+}
+
 // --- Session detail ---
 
 func (s *Server) handleSession(w http.ResponseWriter, r *http.Request) {
@@ -144,7 +152,7 @@ func (s *Server) handleSession(w http.ResponseWriter, r *http.Request) {
 	defer read.End()
 	detail, err := adapter.Session(r.Context(), sessionID, limit, offset)
 	if err != nil {
-		httpx.WritePlatformError(w, "fetching session", err)
+		s.writeSessionPlatformError(w, "fetching session", err, adapter, sessionID)
 		return
 	}
 	remote := isRemotePlatformID(string(adapter.ID()))
@@ -292,18 +300,19 @@ func (s *Server) handleSessionTasks(w http.ResponseWriter, r *http.Request) {
 		Messages json.RawMessage  `json:"messages"`
 		Parts    json.RawMessage  `json:"parts"`
 	}
+	type taskWork struct {
+		idx       int
+		taskID    string
+		sessionID string
+		adapter   platforms.Platform
+	}
 	type taskOutcome struct {
 		taskID      string
 		data        taskData
 		ok          bool
 		identityErr error
 		historyErr  error
-	}
-	type taskWork struct {
-		idx       int
-		taskID    string
-		sessionID string
-		adapter   platforms.Platform
+		historyTask taskWork
 	}
 	queryPlatform := r.URL.Query().Get("platform")
 	outcomes := make([]taskOutcome, len(ids))
@@ -378,6 +387,7 @@ func (s *Server) handleSessionTasks(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				if errors.Is(err, platforms.ErrHistoryUnavailable) {
 					out.historyErr = err
+					out.historyTask = item
 				}
 				return
 			}
@@ -426,7 +436,7 @@ func (s *Server) handleSessionTasks(w http.ResponseWriter, r *http.Request) {
 				return true
 			}
 			if out.historyErr != nil {
-				httpx.WritePlatformError(w, "fetching stored task conversation", out.historyErr)
+				s.writeSessionPlatformError(w, "fetching stored task conversation", out.historyErr, out.historyTask.adapter, out.historyTask.sessionID)
 				return true
 			}
 		}

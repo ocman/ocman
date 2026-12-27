@@ -2,6 +2,7 @@ package httpx
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 
 	log "github.com/sirupsen/logrus"
@@ -16,6 +17,17 @@ const (
 
 // WritePlatformError maps a Platform error to an appropriate HTTP response.
 func WritePlatformError(w http.ResponseWriter, msg string, err error) {
+	writePlatformError(w, msg, err, "", log.NewEntry(log.StandardLogger()))
+}
+
+// WriteSessionPlatformError adds the resolved connection and session to diagnostics.
+func WriteSessionPlatformError(w http.ResponseWriter, msg string, err error, platformID platforms.ID, platformName, sessionID string) {
+	suffix := fmt.Sprintf(" (platform %q, platform ID %q, session ID %q)", platformName, platformID, sessionID)
+	entry := log.WithFields(log.Fields{"platform": platformID, "platform_name": platformName, "session_id": sessionID})
+	writePlatformError(w, msg, err, suffix, entry)
+}
+
+func writePlatformError(w http.ResponseWriter, msg string, err error, historyContext string, entry *log.Entry) {
 	if WriteCancellation(w, msg, err) {
 		return
 	}
@@ -33,12 +45,12 @@ func WritePlatformError(w http.ResponseWriter, msg string, err error) {
 	}
 	if errors.Is(err, platforms.ErrHistorySyncing) {
 		w.Header().Set(ConversationErrorHeader, HistorySyncingCode)
-		http.Error(w, platforms.ErrHistorySyncing.Error(), http.StatusServiceUnavailable)
+		http.Error(w, platforms.ErrHistorySyncing.Error()+historyContext, http.StatusServiceUnavailable)
 		return
 	}
 	if errors.Is(err, platforms.ErrHistoryUnavailable) {
 		w.Header().Set(ConversationErrorHeader, "history-unavailable")
-		http.Error(w, err.Error(), http.StatusServiceUnavailable)
+		http.Error(w, err.Error()+historyContext, http.StatusServiceUnavailable)
 		return
 	}
 	if errors.Is(err, platforms.ErrBusy) {
@@ -55,12 +67,12 @@ func WritePlatformError(w http.ResponseWriter, msg string, err error) {
 		return
 	}
 	if errors.Is(err, platforms.ErrPlatformUnauthenticated) {
-		log.WithError(err).Error(msg)
+		entry.WithError(err).Error(msg)
 		http.Error(w, "platform authentication failed; check its configured credentials", http.StatusBadGateway)
 		return
 	}
 	if errors.Is(err, platforms.ErrUpstreamRejected) {
-		log.WithError(err).Warn(msg)
+		entry.WithError(err).Warn(msg)
 		var ue *platforms.UpstreamError
 		body := "the platform rejected the request"
 		if errors.As(err, &ue) && ue.Message != "" {
@@ -69,6 +81,6 @@ func WritePlatformError(w http.ResponseWriter, msg string, err error) {
 		http.Error(w, body, http.StatusUnprocessableEntity)
 		return
 	}
-	log.WithError(err).Error(msg)
+	entry.WithError(err).Error(msg)
 	http.Error(w, "failed to reach platform instance", http.StatusBadGateway)
 }
