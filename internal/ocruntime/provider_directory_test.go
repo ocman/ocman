@@ -28,7 +28,7 @@ func staleInstance(t *testing.T, directory, name string) string {
 
 func age(t *testing.T, path string) {
 	t.Helper()
-	old := time.Now().Add(-2 * instanceGrace)
+	old := time.Now().Add(-2 * InstanceGrace)
 	if err := os.Chtimes(path, old, old); err != nil {
 		t.Fatal(err)
 	}
@@ -121,6 +121,26 @@ func TestSweepRemovesOnlyDeadUnmanagedInstances(t *testing.T) {
 	}
 	if _, err := SweepInstances(t.Context(), filepath.Join(parent, "outside"), nil); err == nil {
 		t.Fatal("unreadable runtime directory ignored")
+	}
+}
+
+// A launching supervisor has neither a session nor a socket yet.
+func TestRecentInstanceIsNeverConfirmedGone(t *testing.T) {
+	bin := t.TempDir()
+	testutil.WriteScript(t, filepath.Join(bin, "tmux"), "#!/bin/sh\nexit 1\n") // no session exists
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	directory := testutil.ShortTempDir(t, "gn-")
+	const name = "claudecode-0123456789ab-abcdef-000000000001"
+	dir := staleInstance(t, directory, name)
+	if gone, err := InstanceGone(t.Context(), directory, name); err != nil || gone {
+		t.Fatalf("launching supervisor: gone=%v %v", gone, err)
+	}
+	age(t, dir)
+	if gone, err := InstanceGone(t.Context(), directory, name); err != nil || !gone {
+		t.Fatalf("stopped supervisor: gone=%v %v", gone, err)
+	}
+	if gone, err := InstanceGone(t.Context(), directory, "missing"); err == nil || gone {
+		t.Fatalf("missing instance: gone=%v %v", gone, err)
 	}
 }
 

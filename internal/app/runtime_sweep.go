@@ -13,7 +13,8 @@ import (
 
 // sweepRuntimeLeftovers removes what stopped supervisors left behind: runtime
 // directories with spooled conversation content and Claude configs with the
-// MCP bearer token.
+// MCP bearer token. A failed runtime sweep, such as an unreadable inventory,
+// leaves the configs for the next start too.
 func sweepRuntimeLeftovers(ctx context.Context, connections *platformconnections.Store, dataDir string) {
 	runtimes := filepath.Join(dataDir, "p")
 	removed, err := local.SweepProviderRuntimes(ctx, connections, runtimes)
@@ -22,6 +23,9 @@ func sweepRuntimeLeftovers(ctx context.Context, connections *platformconnections
 	}
 	if err != nil && ctx.Err() == nil {
 		log.WithError(err).Warn("removing leftover supervisor directories")
+	}
+	if err != nil {
+		return
 	}
 	if err := claudeprovider.SweepMCPConfigs(ctx, dataDir, runtimes); err != nil && ctx.Err() == nil {
 		log.WithError(err).Warn("removing leftover Claude MCP configs")

@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/ocman/ocman/internal/ocruntime"
 )
@@ -25,12 +26,27 @@ func MCPConfigDir(spool string) string { return filepath.Join(filepath.Dir(spool
 
 // SweepMCPConfigs removes the token-bearing configs earlier versions left in
 // dataDir. Such a supervisor may replace any of them at any moment for a new
-// child, so nothing is removed until all of them are confirmed gone.
+// child, so nothing is removed until all of them are confirmed gone. The files
+// are chosen before that check, and recent ones are kept, so a supervisor that
+// only becomes visible later cannot lose the config it just wrote.
 func SweepMCPConfigs(ctx context.Context, dataDir, runtimes string) error {
 	return sweepMCPConfigs(ctx, dataDir, runtimes, ocruntime.InstanceGone)
 }
 
 func sweepMCPConfigs(ctx context.Context, dataDir, runtimes string, gone func(context.Context, string, string) (bool, error)) error {
+	entries, err := os.ReadDir(dataDir)
+	if err != nil {
+		return err
+	}
+	var stale []string
+	for _, entry := range entries {
+		if !entry.Type().IsRegular() || !sharedMCPConfig.MatchString(entry.Name()) {
+			continue
+		}
+		if info, err := entry.Info(); err == nil && time.Since(info.ModTime()) > ocruntime.InstanceGrace {
+			stale = append(stale, filepath.Join(dataDir, entry.Name()))
+		}
+	}
 	instances, err := os.ReadDir(runtimes)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
@@ -46,15 +62,9 @@ func sweepMCPConfigs(ctx context.Context, dataDir, runtimes string, gone func(co
 			return err
 		}
 	}
-	entries, err := os.ReadDir(dataDir)
-	if err != nil {
-		return err
-	}
 	var failed error
-	for _, entry := range entries {
-		if entry.Type().IsRegular() && sharedMCPConfig.MatchString(entry.Name()) {
-			failed = errors.Join(failed, os.Remove(filepath.Join(dataDir, entry.Name())))
-		}
+	for _, path := range stale {
+		failed = errors.Join(failed, os.Remove(path))
 	}
 	return failed
 }

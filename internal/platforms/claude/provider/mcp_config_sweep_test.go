@@ -6,13 +6,16 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
+
+	"github.com/ocman/ocman/internal/ocruntime"
 )
 
 // Earlier versions kept every session's config beside the token file, and a
 // supervisor that outlived the upgrade can still replace any of them.
 func TestSweepMCPConfigsWaitsForEarlierSupervisors(t *testing.T) {
 	leftovers := []string{"claude-mcp-00000000000a.json", "claude-mcp-00000000000b.json.tmp123"}
-	others := []string{"mcp-token", "claude-mcp-notes.json", "claude-mcp-00000000000d.json.bak", "claude-mcp-00000000000d.json.tmp"}
+	others := []string{"claude-mcp-00000000000c.json", "mcp-token", "claude-mcp-notes.json", "claude-mcp-00000000000d.json.bak", "claude-mcp-00000000000d.json.tmp"}
 	probe := func(_ context.Context, _, name string) (bool, error) {
 		if name == "claudecode-unsure" {
 			return false, errors.New("tmux unavailable")
@@ -41,6 +44,13 @@ func TestSweepMCPConfigsWaitsForEarlierSupervisors(t *testing.T) {
 			}
 			for _, file := range append(leftovers, others...) {
 				if err := os.WriteFile(filepath.Join(data, file), nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+				if file == "claude-mcp-00000000000c.json" {
+					continue // just written
+				}
+				old := time.Now().Add(-2 * ocruntime.InstanceGrace)
+				if err := os.Chtimes(filepath.Join(data, file), old, old); err != nil {
 					t.Fatal(err)
 				}
 			}

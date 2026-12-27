@@ -81,7 +81,7 @@ func TestRuntimeSweepKeepsEveryManagedSupervisor(t *testing.T) {
 		t.Fatal(err)
 	}
 	sweepRuntimeLeftovers(t.Context(), store, dataDir)
-	if !exists(filepath.Join(runtimes, leftover)) {
+	if !exists(filepath.Join(runtimes, leftover)) || !exists(filepath.Join(dataDir, "claude-mcp-0123456789ab.json")) {
 		t.Fatal("swept without a readable inventory")
 	}
 }

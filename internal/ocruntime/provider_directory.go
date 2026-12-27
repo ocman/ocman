@@ -21,9 +21,9 @@ import (
 var instanceName = regexp.MustCompile(`^[a-zA-Z0-9_-]+-[0-9a-f]{12}-(?:0|[0-9a-f]{6})-[0-9a-f]{12}$`)
 
 const (
-	// instanceGrace keeps a directory whose supervisor is still launching: it
-	// exists before its tmux session and its managed row.
-	instanceGrace = time.Hour
+	// InstanceGrace protects a supervisor that is still launching: its directory
+	// exists before its tmux session, its socket and its managed row.
+	InstanceGrace = time.Hour
 	discardWait   = time.Second
 )
 
@@ -76,7 +76,7 @@ func sweepInstances(ctx context.Context, directory string, managed map[string]bo
 			continue
 		}
 		info, err := entry.Info()
-		if err != nil || time.Since(info.ModTime()) < instanceGrace {
+		if err != nil || time.Since(info.ModTime()) < InstanceGrace {
 			continue
 		}
 		ok, err := removeInstance(ctx, directory, entry.Name(), alive)
@@ -116,8 +116,13 @@ func removeInstance(ctx context.Context, directory, name string, alive func(cont
 	return err == nil, err
 }
 
-// InstanceGone reports a supervisor confirmed stopped.
+// InstanceGone reports a supervisor confirmed stopped. One launched recently
+// may not be visible yet, so it never counts as gone.
 func InstanceGone(ctx context.Context, directory, name string) (bool, error) {
+	info, err := os.Lstat(filepath.Join(directory, name))
+	if err != nil || time.Since(info.ModTime()) < InstanceGrace {
+		return false, err
+	}
 	return instanceGone(ctx, directory, name, tmux.HasManagedSession)
 }
 
