@@ -49,10 +49,7 @@ func TestStreamedPartIsACopy(t *testing.T) {
 // A part that no longer fits one frame is refused instead of growing through
 // deltas into a snapshot no browser could read.
 func TestPublishPartRefusesAPartNoSnapshotCanDeliver(t *testing.T) {
-	s, err := New(t.TempDir(), Backend{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := New(Backend{})
 	version := func(size int) map[string]any {
 		return map[string]any{"id": "p", "messageID": "m", "sessionID": "s", "type": "text", "text": strings.Repeat("x", size)}
 	}

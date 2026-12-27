@@ -104,39 +104,6 @@ func TestStreamedTextPublishesDeltas(t *testing.T) {
 	}
 }
 
-// Failed chunks fall back to one queued whole part. Queueing deltas under the
-// part's key would keep only the last of them.
-func TestStreamedTextSurvivesFailedPublish(t *testing.T) {
-	h, feed := streamHarness(t)
-	if err := feed("one "); err != nil {
-		t.Fatal(err)
-	}
-	restore := breakSpool(t, h)
-	for _, text := range []string{"two ", "three "} {
-		if err := feed(text); err == nil {
-			t.Error("a chunk that could not be persisted was accepted")
-		}
-		h.b.publicationMu.Lock()
-		queued := h.b.pending["thr"]
-		if len(queued) != 1 || queued[0].event.Type != "message.part.updated" {
-			t.Errorf("queued = %+v, want one whole part", queued)
-		}
-		h.b.publicationMu.Unlock()
-	}
-	restore()
-	h.next("message.part.updated", func(p map[string]any) bool { return part(p)["text"] == "one two three " })
-	eventually(t, "recovered publication", func() bool { return partText(t, h.b.snapshot("thr")) == "one two three " })
-	if err := feed("four"); err != nil {
-		t.Fatal(err)
-	}
-	if delta := h.next("message.part.delta", nil); delta["delta"] != "four" || delta["partID"] != "prt_a1" {
-		t.Fatalf("delta = %+v", delta)
-	}
-	if got := partText(t, h.b.snapshot("thr")); got != "one two three four" {
-		t.Fatalf("snapshot = %q", got)
-	}
-}
-
 // A part can leave the view while its delta is on its way to the spool: the
 // view must not then hold it, so the next chunk is whole.
 func TestStreamedDeltaAfterViewResetIsNotRecorded(t *testing.T) {

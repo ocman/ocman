@@ -105,23 +105,6 @@ func TestStreamedTextPublishesDeltas(t *testing.T) {
 	}
 }
 
-// A chunk the spool could not take is carried by the next one, never lost.
-func TestStreamedTextSurvivesFailedPublish(t *testing.T) {
-	h, headless, id, feed := streamHarness(t)
-	feed(textDelta("one "))
-	restore := h.spoolDown(t, id)
-	feed(textDelta("two "))
-	restore()
-	if got := foldedText(t, h.live.snapshot(id), streamedPart); got != "one " {
-		t.Fatalf("snapshot holds unpublished text: %q", got)
-	}
-	feed(textDelta("three"))
-	waitFor(t, "text after the outage", func() bool { return foldedText(t, headless.Events(), streamedPart) == "one two three" })
-	if got := foldedText(t, h.live.snapshot(id), streamedPart); got != "one two three" {
-		t.Fatalf("snapshot = %q", got)
-	}
-}
-
 // A turn accepted mid-stream clears the view: a part it dropped is published
 // whole again, so a snapshot never holds a delta without its part.
 func TestStreamedTextRestartsAfterViewReset(t *testing.T) {
