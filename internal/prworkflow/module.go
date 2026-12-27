@@ -80,7 +80,10 @@ type Deps struct {
 	MetadataUpdated func([]Link)
 }
 type Module struct {
-	d       Deps
+	d Deps
+	// mu serializes changes to stored links with watch delivery, and guards
+	// paused. Never hold it across forge or remote owner calls: a slow one
+	// would block every other PR request, and waiting ignores cancellation.
 	mu      sync.Mutex
 	paused  map[string]time.Time
 	sidebar *sidebarLookups
@@ -117,17 +120,12 @@ func (m *Module) listLinks(w http.ResponseWriter, r *http.Request, ownerRPC bool
 	if m.forward(w, r, t, "list") {
 		return
 	}
-	// Passive reads use durable state without waiting for the workflow mutex
-	// or contacting a forge.
+	// Passive reads use durable state without contacting a forge.
 	if savedLinksRequested(q) {
 		m.writeSavedLinks(w, r, t)
 		return
 	}
 	refresh := refreshRequested(q)
-	if q.Get("sidebar") != "1" || refresh {
-		m.mu.Lock()
-		defer m.mu.Unlock()
-	}
 	links, err := m.targetLinks(r.Context(), t, false)
 	if err != nil {
 		http.Error(w, "Could not load linked PRs", http.StatusInternalServerError)
@@ -225,10 +223,18 @@ func (m *Module) change(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
 	if m.d.DB == nil {
 		http.Error(w, "PR storage unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	switch req.Action {
+	case "watch":
+		m.watch(w, r, t, req)
+		return
+	case "merge":
+		if l, ok := m.requestedLink(w, r, t, req); ok {
+			m.merge(w, r, l, req.HeadSHA)
+		}
 		return
 	}
 	var l Link
@@ -243,6 +249,8 @@ func (m *Module) change(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Could not link PR. Check its number, repository, forge configuration and owner connection.", http.StatusBadGateway)
 			return
 		}
+		m.mu.Lock()
+		defer m.mu.Unlock()
 		// Linking twice must not reset an existing watch.
 		links, err := m.targetLinks(r.Context(), t, true)
 		if err != nil {
@@ -256,27 +264,13 @@ func (m *Module) change(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	} else {
-		links, err := m.targetLinks(r.Context(), t, true)
-		if err != nil {
-			http.Error(w, "PR storage unavailable", http.StatusInternalServerError)
-			return
-		}
-		found := false
-		for _, existing := range links {
-			if existing.Remote.Host == req.Host && existing.Remote.Repo == req.Repo && existing.Number == req.Number {
-				l = existing
-				found = true
-				break
-			}
-		}
-		if !found {
-			http.Error(w, "Linked PR not found", http.StatusNotFound)
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		var ok bool
+		if l, ok = m.requestedLink(w, r, t, req); !ok {
 			return
 		}
 		switch req.Action {
-		case "merge":
-			m.merge(w, r, l, req.HeadSHA)
-			return
 		case "unlink":
 			if err := m.remove(r.Context(), l); errors.Is(err, errLinkGone) {
 				http.Error(w, "Linked PR changed during the unlink. Retry the unlink.", http.StatusConflict)
@@ -291,25 +285,6 @@ func (m *Module) change(w http.ResponseWriter, r *http.Request) {
 			l.Watching = false
 			l.Pending = ""
 			l.LastError = ""
-		case "watch":
-			if l.Watching {
-				httpx.WriteJSON(w, l)
-				return
-			}
-			if err := m.checkOwner(r.Context(), l); err != nil {
-				http.Error(w, "Session owner unavailable", http.StatusServiceUnavailable)
-				return
-			}
-			snapshot, pr, err := m.read(r.Context(), l)
-			if err != nil {
-				http.Error(w, "Could not read PR checks and feedback", http.StatusBadGateway)
-				return
-			}
-			if pr.Status != "open" && pr.Status != "draft" {
-				http.Error(w, "Only open PRs can be watched", http.StatusConflict)
-				return
-			}
-			l.Snapshot, l.PR, l.Watching, l.Failures, l.CommentWakes, l.NextAt, l.LastError = snapshot, pr, true, 0, 0, 0, ""
 		default:
 			http.Error(w, "Unknown PR action", http.StatusBadRequest)
 			return
@@ -319,7 +294,65 @@ func (m *Module) change(w http.ResponseWriter, r *http.Request) {
 	if req.Action == "link" {
 		save = m.put
 	}
-	if err := save(r.Context(), l); errors.Is(err, errLinkGone) {
+	writeSaved(w, l, save(r.Context(), l))
+}
+
+// requestedLink loads t's link that req names, or answers the request.
+func (m *Module) requestedLink(w http.ResponseWriter, r *http.Request, t Target, req changeRequest) (Link, bool) {
+	links, err := m.targetLinks(r.Context(), t, true)
+	if err != nil {
+		http.Error(w, "PR storage unavailable", http.StatusInternalServerError)
+		return Link{}, false
+	}
+	for _, l := range links {
+		if l.Remote.Host == req.Host && l.Remote.Repo == req.Repo && l.Number == req.Number {
+			return l, true
+		}
+	}
+	http.Error(w, "Linked PR not found", http.StatusNotFound)
+	return Link{}, false
+}
+
+// watch reads the PR's starting state without m.mu, then applies it to the
+// link as it is stored by then.
+func (m *Module) watch(w http.ResponseWriter, r *http.Request, t Target, req changeRequest) {
+	l, ok := m.requestedLink(w, r, t, req)
+	if !ok {
+		return
+	}
+	if l.Watching {
+		httpx.WriteJSON(w, l)
+		return
+	}
+	if err := m.checkOwner(r.Context(), l); err != nil {
+		http.Error(w, "Session owner unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	snapshot, pr, err := m.read(r.Context(), l)
+	if err != nil {
+		http.Error(w, "Could not read PR checks and feedback", http.StatusBadGateway)
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if l, ok = m.requestedLink(w, r, t, req); !ok {
+		return
+	}
+	if l.Watching {
+		httpx.WriteJSON(w, l)
+		return
+	}
+	// A merge confirmed meanwhile outranks the earlier read.
+	if (pr.Status != "open" && pr.Status != "draft") || l.PR.Status == "merged" {
+		http.Error(w, "Only open PRs can be watched", http.StatusConflict)
+		return
+	}
+	l.Snapshot, l.PR, l.Watching, l.Failures, l.CommentWakes, l.NextAt, l.LastError = snapshot, pr, true, 0, 0, 0, ""
+	writeSaved(w, l, m.update(r.Context(), l))
+}
+
+func writeSaved(w http.ResponseWriter, l Link, err error) {
+	if errors.Is(err, errLinkGone) {
 		http.Error(w, "Linked PR not found", http.StatusNotFound)
 		return
 	} else if err != nil {
@@ -366,8 +399,6 @@ func (m *Module) newLink(ctx context.Context, t Target, remote string, number in
 
 // LinkCreated is called after an explicit PR launch. Errors never undo the launch.
 func (m *Module) LinkCreated(ctx context.Context, t Target, remote string, number int, known ...*forge.PR) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
 	if owner, err := m.remote(t); err != nil {
 		return err
 	} else if owner != nil {
@@ -385,6 +416,8 @@ func (m *Module) LinkCreated(ctx context.Context, t Target, remote string, numbe
 	if err != nil {
 		return err
 	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	return m.put(ctx, l)
 }
 

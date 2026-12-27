@@ -26,9 +26,7 @@ func (m *Module) feedback(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Choose feedback, checks or conflicts", http.StatusBadRequest)
 		return
 	}
-	m.mu.Lock()
 	links, err := m.targetLinks(r.Context(), t, false)
-	m.mu.Unlock()
 	if err != nil {
 		http.Error(w, "Could not load linked PRs", http.StatusInternalServerError)
 		return

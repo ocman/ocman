@@ -42,9 +42,7 @@ func (m *Module) checks(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	} else {
-		m.mu.Lock()
 		links, err = m.targetLinks(r.Context(), t, false)
-		m.mu.Unlock()
 		if err != nil {
 			http.Error(w, "Could not load linked PRs", http.StatusInternalServerError)
 			return

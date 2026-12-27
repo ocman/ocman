@@ -224,6 +224,21 @@ func (m *Module) links(ctx context.Context, id string) ([]Link, error) {
 	return m.queryLinksOn(ctx, m.d.DB.SQL(), "")
 }
 
+// storedLink re-reads the row a link was loaded from, or errLinkGone.
+func (m *Module) storedLink(ctx context.Context, l Link) (Link, error) {
+	if m.d.DB == nil {
+		return Link{}, sql.ErrConnDone
+	}
+	links, err := m.queryLinksOn(ctx, m.d.DB.SQL(), " WHERE session_id=? AND host=? AND repo=? AND number=?", l.SessionID, l.Remote.Host, l.Remote.Repo, l.Number)
+	if err != nil {
+		return Link{}, err
+	}
+	if len(links) == 0 {
+		return Link{}, errLinkGone
+	}
+	return links[0], nil
+}
+
 func (m *Module) readLinks(ctx context.Context, id string) ([]Link, error) {
 	if m.d.DB == nil {
 		return []Link{}, nil

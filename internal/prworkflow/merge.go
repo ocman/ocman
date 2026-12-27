@@ -12,6 +12,7 @@ import (
 	log "github.com/sirupsen/logrus"
 )
 
+// merge runs without m.mu: the forge refuses a second merge of the same PR.
 func (m *Module) merge(w http.ResponseWriter, r *http.Request, l Link, expectedHead string) {
 	if err := m.checkOwner(r.Context(), l); err != nil {
 		http.Error(w, "Session owner unavailable", http.StatusServiceUnavailable)
@@ -56,7 +57,11 @@ func (m *Module) merge(w http.ResponseWriter, r *http.Request, l Link, expectedH
 	// canceled or the forge call used up its deadline.
 	saveCtx, saveCancel := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Second)
 	defer saveCancel()
-	if err := m.saveMergedLinks(saveCtx, l, pr); err != nil {
+	// A watch read being applied must not write back over the merge.
+	m.mu.Lock()
+	err = m.saveMergedLinks(saveCtx, l, pr)
+	m.mu.Unlock()
+	if err != nil {
 		log.WithError(err).WithFields(log.Fields{"host": l.Remote.Host, "repo": l.Remote.Repo, "number": l.Number}).Error("save merged PR links")
 		http.Error(w, "PR merged, but its linked status could not be saved. Refresh the linked PRs.", http.StatusInternalServerError)
 		return

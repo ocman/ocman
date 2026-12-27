@@ -63,10 +63,7 @@ func (m *Module) forward(w http.ResponseWriter, r *http.Request, t Target, opera
 		http.Error(w, "Invalid PR request", http.StatusBadRequest)
 		return true
 	}
-	m.mu.Lock()
-	err = m.migrate(r.Context(), t, owner)
-	m.mu.Unlock()
-	if err != nil {
+	if err := m.migrate(r.Context(), t, owner); err != nil {
 		http.Error(w, "Could not transfer PR state to its owner", http.StatusServiceUnavailable)
 		return true
 	}
@@ -127,8 +124,9 @@ func (m *Module) forward(w http.ResponseWriter, r *http.Request, t Target, opera
 
 // migrate transfers legacy hub-owned links before any new operation. The owner
 // inserts only absent rows, so retrying after a lost acknowledgement cannot
-// reset a watch or overwrite changes made directly on the owner.
-// Caller holds m.mu; no forge reads or message delivery happen on the hub.
+// reset a watch or overwrite changes made directly on the owner. That also
+// makes concurrent transfers safe, so it runs without m.mu: a slow owner must
+// not hold up requests for others. The hub reads no forge and delivers nothing.
 func (m *Module) migrate(ctx context.Context, t Target, owner platforms.PullRequestWorkflow) error {
 	links, err := m.links(ctx, t.SessionID)
 	if err != nil {
