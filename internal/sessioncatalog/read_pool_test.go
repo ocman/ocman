@@ -25,6 +25,16 @@ func TestLookupsProceedWhileWriteTransactionIsOpen(t *testing.T) {
 	}
 	source := Source{OwnerID: b.OwnerID, Platform: b.Platform, SourceKey: b.SourceKey}
 
+	req := reservation()
+	req.RequestKey, req.OwnerID = "failed", "machine-2"
+	failed, _, err := s.Reserve(t.Context(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Fail(t.Context(), failed.ID, "launch failed"); err != nil {
+		t.Fatal(err)
+	}
+
 	tx, err := db.SQL().BeginTx(t.Context(), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -42,6 +52,7 @@ func TestLookupsProceedWhileWriteTransactionIsOpen(t *testing.T) {
 	}
 	for name, read := range map[string]func(context.Context) (int, string, error){
 		"Get":          func(ctx context.Context) (int, string, error) { return one(s.Get(ctx, row.ID)) },
+		"Get failed":   func(ctx context.Context) (int, string, error) { return one(s.Get(ctx, failed.ID)) },
 		"FindBinding":  func(ctx context.Context) (int, string, error) { return one(s.FindBinding(ctx, b)) },
 		"GetCanonical": func(ctx context.Context) (int, string, error) { return one(s.GetCanonical(ctx, row.ID)) },
 		"GetMany": func(ctx context.Context) (int, string, error) {
