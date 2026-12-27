@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/url"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 
@@ -60,7 +61,7 @@ func OpenHistoryAnalytics(path string, instances []string) (*DB, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &DB{db: conn, historyScope: &historyScopeValidation{}}, nil
+	return &DB{db: conn, historyScope: &historyScopeValidation{}, instances: slices.Clone(instances)}, nil
 }
 
 // ScopedHistoryReader fails closed when legacy-shaped session IDs would collide.
@@ -85,7 +86,7 @@ func (d *DB) ScopedHistoryReader(ctx context.Context) (*DB, func(), error) {
 		_ = tx.Rollback()
 		return nil, nil, err
 	}
-	return &DB{db: d.db, historyScope: d.historyScope, snapshot: tx, revision: revision, revisionKnown: true}, func() { _ = tx.Rollback() }, nil
+	return &DB{db: d.db, historyScope: d.historyScope, instances: d.instances, snapshot: tx, revision: revision, revisionKnown: true}, func() { _ = tx.Rollback() }, nil
 }
 
 func (d *DB) validateHistoryScope(ctx context.Context, tx *sql.Tx) (int64, error) {

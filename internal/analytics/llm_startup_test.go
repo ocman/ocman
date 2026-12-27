@@ -43,10 +43,10 @@ func TestStoredLLMMetricsStartupLogging(t *testing.T) {
 			if tc.canceled {
 				cancel()
 			}
-			cursor, seeded := db.LLMMessageCursor{RowID: 42}, false
+			cursor, seeded := db.LLMMessageCursor{Since: 42}, false
 			hook.Reset()
 			f.runStoredLLMMetricsTick(ctx, nil, &cursor, &seeded)
-			if cursor.RowID != 42 || seeded {
+			if cursor.Since != 42 || seeded {
 				t.Fatalf("failed initialization changed scanner state: cursor=%+v seeded=%v", cursor, seeded)
 			}
 			entries := hook.AllEntries()
@@ -59,7 +59,7 @@ func TestStoredLLMMetricsStartupLogging(t *testing.T) {
 			if tc.warming {
 				f.seedHistory.Instances = func() ([]string, bool) { return []string{"fixture"}, true }
 				f.runStoredLLMMetricsTick(ctx, nil, &cursor, &seeded)
-				if !seeded || cursor.RowID != 0 {
+				if !seeded || cursor.Since != 0 {
 					t.Fatalf("retry did not seed empty history: cursor=%+v seeded=%v", cursor, seeded)
 				}
 				f.runStoredLLMMetricsTick(ctx, nil, &cursor, &seeded)

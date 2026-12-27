@@ -58,6 +58,7 @@ type Module struct {
 	helperCursor            int64 // side question usage already counted; used only by the LLM metrics loop
 	getNewAssistantMessages func(context.Context, db.LLMMessageCursor) ([]db.LLMMessageRow, db.LLMMessageCursor, error)
 	getStats                func(context.Context) (*db.Stats, error)
+	now                     func() time.Time // clock of the LLM metrics loop
 	statsRefreshEvery       time.Duration
 	subscriptionSampleEvery time.Duration
 
@@ -70,7 +71,7 @@ func NewModule(deps Deps) *Module {
 	if deps.Version == nil {
 		deps.Version = func() string { return "" }
 	}
-	return &Module{deps: deps}
+	return &Module{deps: deps, now: time.Now}
 }
 
 func (m *Module) Name() string { return "analytics" }

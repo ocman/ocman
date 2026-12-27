@@ -24,6 +24,8 @@ import (
 type DB struct {
 	db           *sql.DB
 	historyScope *historyScopeValidation
+	// instances are the sources a history reader covers.
+	instances []string
 	// snapshot binds a history reader's queries to one read transaction.
 	snapshot *sql.Tx
 	// revision is the change_outbox high-water mark of snapshot, when

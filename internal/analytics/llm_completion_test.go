@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"testing"
+	"time"
 
 	"go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
@@ -19,6 +20,11 @@ type llmTelemetryFixture struct {
 	store *statev2.DB
 	// newest is the creation time of the newest message stored at the start.
 	newest int64
+	// source is the instance that put stores messages for.
+	source string
+	// expose makes another source visible to the scanner.
+	expose func(id string)
+	now    time.Time
 	tick   func()
 	total  func() (requests, output int64)
 }
@@ -47,8 +53,9 @@ func newLLMTelemetryFixture(t *testing.T) *llmTelemetryFixture {
 		}
 		return total
 	}
-	return &llmTelemetryFixture{t: t, store: h.Store, newest: now.UnixMilli(),
-		tick: func() { f.runStoredLLMMetricsTick(t.Context(), metrics, &cursor, &seeded) },
+	fixture := &llmTelemetryFixture{t: t, store: h.Store, newest: now.UnixMilli(), source: "one", now: now,
+		expose: func(id string) { h.Instances = func() ([]string, bool) { return []string{"one", id}, true } },
+		tick:   func() { f.runStoredLLMMetricsTick(t.Context(), metrics, &cursor, &seeded) },
 		total: func() (int64, int64) {
 			var rm metricdata.ResourceMetrics
 			if err := reader.Collect(context.Background(), &rm); err != nil {
@@ -56,6 +63,8 @@ func newLLMTelemetryFixture(t *testing.T) *llmTelemetryFixture {
 			}
 			return sum(rm, "ocman.llm.requests"), sum(rm, "ocman.llm.tokens.output")
 		}}
+	f.now = func() time.Time { return fixture.now }
+	return fixture
 }
 
 // put stores one assistant message; completed 0 means it is still running.
@@ -70,7 +79,7 @@ func (f *llmTelemetryFixture) put(id string, created, completed, output int64) {
 
 func (f *llmTelemetryFixture) putFinish(id, finish string, created, completed, output int64) {
 	f.t.Helper()
-	key := statev2.Key{InstanceID: "one", SessionID: "root"}
+	key := statev2.Key{InstanceID: f.source, SessionID: f.source + "-root"}
 	state, err := f.store.SessionState(f.t.Context(), key)
 	if err != nil {
 		f.t.Fatal(err)
@@ -116,7 +125,10 @@ func TestLLMMetricsWaitForCompletion(t *testing.T) {
 	f.tick()
 	f.putFinish("unnamed", "", now+200, now+990, 30)
 	f.tick()
-	f.want("completed without a finish reason", 3, 5100)
+	f.want("completed without a finish reason", 2, 5070)
+	f.now = f.now.Add(11 * time.Minute)
+	f.tick()
+	f.want("no finish reason after the grace", 3, 5100)
 }
 
 func TestLLMMetricsCountMessagesStoredLate(t *testing.T) {
@@ -134,4 +146,54 @@ func TestLLMMetricsCountMessagesStoredLate(t *testing.T) {
 	f.put("history", now-9000, now-8000, 40)
 	f.tick()
 	f.want("imported history", 2, 9100)
+}
+
+// A Claude record carries the time of its last line, so an open reply already
+// has a completion time. Only its final version may be counted.
+func TestLLMMetricsWaitForTheFinalReply(t *testing.T) {
+	f := newLLMTelemetryFixture(t)
+	f.tick() // seeds
+
+	f.putFinish("reply", "", f.newest+100, f.newest+200, 10)
+	f.tick()
+	f.want("open", 0, 0)
+	f.put("reply", f.newest+100, f.newest+900, 5000)
+	f.tick()
+	f.want("final", 1, 5000)
+}
+
+func TestLLMMetricsSkipHistoryThatCompletesLate(t *testing.T) {
+	f := newLLMTelemetryFixture(t)
+	f.put("history", f.newest-500, 0, 0)
+	f.put("live", f.newest-400, 0, 0)
+	f.tick() // seeds
+
+	f.put("history", f.newest-500, f.newest-100, 40)
+	f.put("live", f.newest-400, f.newest+100, 5)
+	f.tick()
+	f.want("completed on each side of the start", 1, 5)
+}
+
+// Sources register one by one at startup, and their stored rows can precede
+// those the scanner has already passed.
+func TestLLMMetricsWatchSourcesThatRegisterLate(t *testing.T) {
+	f := newLLMTelemetryFixture(t)
+	if err := f.store.RegisterInstance(t.Context(), statev2.Instance{ID: "two", OwnerID: "owner", SourceKey: "two", Platform: "test"}); err != nil {
+		t.Fatal(err)
+	}
+	f.source = "two"
+	f.put("running", f.newest-50, 0, 0)
+	f.put("history", f.newest-900, f.newest-800, 40)
+	f.source = "one"
+	f.put("newer", f.newest-10, f.newest-5, 1)
+	f.tick() // seeds without the second source
+
+	f.expose("two")
+	f.tick()
+	f.want("registered", 0, 0)
+	f.source = "two"
+	f.put("running", f.newest-50, f.newest+100, 700)
+	f.tick()
+	f.tick()
+	f.want("completed", 1, 700)
 }

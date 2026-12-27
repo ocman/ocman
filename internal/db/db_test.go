@@ -741,14 +741,14 @@ func TestGetNewAssistantMessages(t *testing.T) {
 
 	// Query all messages since before the first one.
 	stored := storedFixture(t, db)
-	rows, cursor, err := stored.GetNewAssistantMessages(t.Context(), LLMMessageCursor{Since: now - 5000})
+	rows, cursor, err := stored.GetNewAssistantMessages(t.Context(), LLMMessageCursor{Since: now - 5000}, time.Now())
 	if err != nil {
 		t.Fatalf("GetNewAssistantMessages: %v", err)
 	}
 	if len(rows) != 2 {
 		t.Fatalf("expected 2 rows, got %d", len(rows))
 	}
-	if cursor.RowID == 0 || len(cursor.Pending) != 0 {
+	if cursor.Seen["fixture"] == 0 || len(cursor.Pending) != 0 {
 		t.Errorf("cursor = %+v, want a stored row and nothing pending", cursor)
 	}
 
@@ -777,14 +777,14 @@ func TestGetNewAssistantMessages(t *testing.T) {
 	}
 
 	// Second query with the returned cursor should return nothing.
-	rows2, cursor2, err := stored.GetNewAssistantMessages(t.Context(), cursor)
+	rows2, cursor2, err := stored.GetNewAssistantMessages(t.Context(), cursor, time.Now())
 	if err != nil {
 		t.Fatalf("GetNewAssistantMessages (second call): %v", err)
 	}
 	if len(rows2) != 0 {
 		t.Errorf("expected 0 rows on second call, got %d", len(rows2))
 	}
-	if cursor2.RowID != cursor.RowID {
+	if cursor2.Seen["fixture"] != cursor.Seen["fixture"] {
 		t.Errorf("cursor changed: %+v -> %+v", cursor, cursor2)
 	}
 }
@@ -794,7 +794,7 @@ func TestNewAssistantMessagesSeekByRowID(t *testing.T) {
 	native := openTestDB(t)
 	defer native.Close()
 	insertSession(t, native, "s1", "Session", "/project", 1, 1)
-	rows, err := storedFixture(t, native).reads().QueryContext(t.Context(), `EXPLAIN QUERY PLAN `+newAssistantMessagesQuery, 1, "[1]")
+	rows, err := storedFixture(t, native).reads().QueryContext(t.Context(), `EXPLAIN QUERY PLAN `+newAssistantMessagesQuery, 1, "[1]", `["fixture"]`, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -809,9 +809,25 @@ func TestNewAssistantMessagesSeekByRowID(t *testing.T) {
 		if strings.Contains(step, "main.message USING INTEGER PRIMARY KEY") {
 			seeks++
 		}
+		if strings.Contains(step, "main.message") && !strings.Contains(step, "SEARCH") {
+			t.Errorf("walks every message: %s", step)
+		}
 	}
 	if err := rows.Err(); err != nil || seeks != 2 {
 		t.Fatalf("rowid seeks = %d, want 2 (%v)", seeks, err)
+	}
+}
+
+// Rows that are never exported must not be read again on every poll.
+func TestNewAssistantMessagesPassFilteredTail(t *testing.T) {
+	native := openTestDB(t)
+	defer native.Close()
+	insertSession(t, native, "s1", "Session", "/project", 1, 1)
+	insertMessage(t, native, "u1", "s1", 1, map[string]interface{}{"role": "user"})
+	insertMessage(t, native, "u2", "s1", 2, map[string]interface{}{"role": "user"})
+	rows, cursor, err := storedFixture(t, native).GetNewAssistantMessages(t.Context(), LLMMessageCursor{}, time.Now())
+	if err != nil || len(rows) != 0 || cursor.Seen["fixture"] != 2 {
+		t.Fatalf("rows = %v, cursor = %+v, %v; want none and 2 seen", rows, cursor, err)
 	}
 }
 

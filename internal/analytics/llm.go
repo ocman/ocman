@@ -140,7 +140,7 @@ func (m *Module) runStoredLLMMetricsTick(ctx context.Context, metrics *llmMetric
 	var next db.LLMMessageCursor
 	var helpers int64
 	err := m.withStoredAnalytics(ctx, func(reader *db.DB) (err error) {
-		if next, err = reader.GetLLMMessageCursor(ctx); err == nil {
+		if next, err = reader.GetLLMMessageCursor(ctx, m.now()); err == nil {
 			helpers, err = reader.GetHelperUsageCursor(ctx)
 		}
 		return err
@@ -169,7 +169,7 @@ func (m *Module) runLLMMetricsTick(ctx context.Context, metrics *llmMetrics, cur
 		getMessages = func(ctx context.Context, since db.LLMMessageCursor) (rows []db.LLMMessageRow, next db.LLMMessageCursor, err error) {
 			err = m.withStoredAnalytics(ctx, func(reader *db.DB) error {
 				var helpers []db.LLMMessageRow
-				if rows, next, err = reader.GetNewAssistantMessages(ctx, since); err != nil {
+				if rows, next, err = reader.GetNewAssistantMessages(ctx, since, m.now()); err != nil {
 					return err
 				}
 				helpers, helperCursor, err = reader.GetNewHelperUsage(ctx, helperCursor)
