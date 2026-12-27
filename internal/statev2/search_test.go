@@ -68,7 +68,7 @@ func TestSearchTextUsesOwnerLocalRetainedProse(t *testing.T) {
 		{"first", "deleted", "user", "text", true},
 		{"foreign", "foreign", "user", "text", false},
 	} {
-		commit(t, d, Batch{Session: Session{Key: Key{InstanceID: row.instance, SessionID: row.id}, Directory: "/repo", UpdatedAt: 100, SourceDeleted: row.deleted}, Messages: []Message{{ID: "m", Role: row.role}}, Parts: []Part{{ID: "p", MessageID: "m", Kind: row.kind, Text: "UTF-8 café SEARCH prose"}}})
+		commit(t, d, Batch{Session: Session{Key: Key{InstanceID: row.instance, SessionID: row.id}, Directory: "/repo", UpdatedAt: 100, SourceDeleted: row.deleted}, Messages: []Message{{ID: "m", Role: row.role, ConversationVisible: true}}, Parts: []Part{{ID: "p", MessageID: "m", Kind: row.kind, Text: "UTF-8 café SEARCH prose"}}})
 	}
 	for _, tc := range []struct {
 		query, dir  string
@@ -120,8 +120,8 @@ func TestSnippetAndASCIIOnlyCaseFolding(t *testing.T) {
 func TestSearchTextRestrictsMatchCapToEligibleSessions(t *testing.T) {
 	d := openTestDB(t)
 	// The newer excluded session alone fills the cap of two matches.
-	commit(t, d, Batch{Session: Session{Key: Key{InstanceID: "first", SessionID: "excluded"}, Directory: "/repo", UpdatedAt: 200}, Messages: []Message{{ID: "m", Role: "user"}}, Parts: []Part{{ID: "p1", MessageID: "m", Kind: "text", Text: "needle one"}, {ID: "p2", MessageID: "m", Kind: "text", Text: "needle two"}, {ID: "p3", MessageID: "m", Kind: "text", Text: "needle three"}}})
-	commit(t, d, Batch{Session: Session{Key: Key{InstanceID: "first", SessionID: "eligible"}, Directory: "/repo", UpdatedAt: 100}, Messages: []Message{{ID: "m", Role: "user"}}, Parts: []Part{{ID: "p1", MessageID: "m", Kind: "text", Text: "needle eligible"}}})
+	commit(t, d, Batch{Session: Session{Key: Key{InstanceID: "first", SessionID: "excluded"}, Directory: "/repo", UpdatedAt: 200}, Messages: []Message{{ID: "m", Role: "user", ConversationVisible: true}}, Parts: []Part{{ID: "p1", MessageID: "m", Kind: "text", Text: "needle one"}, {ID: "p2", MessageID: "m", Kind: "text", Text: "needle two"}, {ID: "p3", MessageID: "m", Kind: "text", Text: "needle three"}}})
+	commit(t, d, Batch{Session: Session{Key: Key{InstanceID: "first", SessionID: "eligible"}, Directory: "/repo", UpdatedAt: 100}, Messages: []Message{{ID: "m", Role: "user", ConversationVisible: true}}, Parts: []Part{{ID: "p1", MessageID: "m", Kind: "text", Text: "needle eligible"}}})
 	eligible := []SessionRef{{Platform: "opencode", SessionID: "eligible"}}
 	matches, err := d.SearchText(t.Context(), "owner", "needle", "", 0, 2, eligible)
 	if err != nil || len(matches) != 1 || matches[0].SessionID != "eligible" {

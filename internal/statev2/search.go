@@ -2,6 +2,7 @@ package statev2
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -49,9 +50,7 @@ func (d *DB) SearchSessionText(ctx context.Context, owner, query string, exclude
 		}
 		excluded = string(raw)
 	}
-	// Quote for FTS's query grammar as well as binding for SQL. "OR", quotes
-	// and punctuation in user input are literal, not FTS operators.
-	phrase := `"` + strings.ReplaceAll(needle, `"`, `""`) + `"`
+	phrase := searchPhrase(needle)
 	var broad bool
 	if err := d.reader().QueryRowContext(ctx, `SELECT EXISTS(SELECT rowid FROM session_search_fts WHERE text MATCH ? LIMIT 1 OFFSET 256)`, phrase).Scan(&broad); err != nil {
 		return nil, err
@@ -72,6 +71,12 @@ func (d *DB) SearchSessionText(ctx context.Context, owner, query string, exclude
 		}
 	}
 	return d.readSessionSearch(ctx, needle, indexedSessionSearchSQL, phrase, owner, excluded)
+}
+
+// searchPhrase quotes for FTS's query grammar as well as binding for SQL. "OR",
+// quotes and punctuation in user input are literal, not FTS operators.
+func searchPhrase(needle string) string {
+	return `"` + strings.ReplaceAll(needle, `"`, `""`) + `"`
 }
 
 const searchVisible = `p.source_deleted=0 AND p.kind='text' AND m.source_deleted=0
@@ -137,8 +142,41 @@ type SessionRef struct {
 	SessionID string `json:"session_id"`
 }
 
-// SearchText searches owner-local retained user/assistant prose, never native
-// databases, tool payloads, deleted records or another owner's history.
+// textSearchCandidates is the most index hits SearchText looks up one by one.
+// Beyond it, reading the parts in session order is cheaper.
+const textSearchCandidates = 2000
+
+// textSearchPrefix bounds the runes looked up in the index: every trigram costs
+// a posting list. The full needle is still compared with each candidate's text.
+const textSearchPrefix = 32
+
+const textMatchColumns = `SELECT i.id,i.platform,s.id,p.id,p.message_id,m.role,p.text `
+
+// CROSS JOIN fixes the join order: sessions outside the scope are dropped
+// before any of their text is read, and messages are only read for matches.
+const scannedTextSearchSQL = textMatchColumns + `
+	FROM instance i CROSS JOIN session s ON s.instance_id=i.id
+	CROSS JOIN part p ON (p.instance_id,p.session_id)=(s.instance_id,s.id)
+	CROSS JOIN message m ON (m.instance_id,m.session_id,m.id)=(p.instance_id,p.session_id,p.message_id)
+	WHERE ` + textMatchFilter
+
+const indexedTextSearchSQL = textMatchColumns + `
+	FROM json_each(?) c CROSS JOIN session_search_doc d ON d.doc_id=c.value
+	JOIN instance i ON i.id=d.instance_id
+	JOIN session s ON (s.instance_id,s.id)=(d.instance_id,d.session_id)
+	` + searchPartJoins + `
+	WHERE ` + textMatchFilter
+
+// textMatchFilter decides the result on both paths: index candidates are
+// checked against the authoritative rows and text like scanned ones.
+const textMatchFilter = `i.owner_id=? AND s.source_deleted=0 AND ` + searchVisible + `
+	AND s.updated_at>=? AND (?='' OR s.directory=?) AND instr(lower(p.text),?)>0
+	AND (?=0 OR (i.platform, s.id) IN (SELECT r.value->>'platform', r.value->>'session_id' FROM json_each(?) r))
+	ORDER BY s.updated_at DESC,p.created_at,i.id,s.id,m.position,p.position,p.id,m.id LIMIT ?`
+
+// SearchText searches owner-local retained user/assistant prose shown in the
+// conversation, never native databases, tool payloads, hidden or deleted
+// records or another owner's history.
 // A non-nil within restricts matches to those sessions before limit applies,
 // so ineligible sessions cannot use up the cap; nil searches every session.
 func (d *DB) SearchText(ctx context.Context, owner, query, directory string, since int64, limit int, within []SessionRef) ([]TextMatch, error) {
@@ -157,15 +195,21 @@ func (d *DB) SearchText(ctx context.Context, owner, query, directory string, sin
 		}
 		restrict, refs = 1, string(raw)
 	}
-	rows, err := d.reader().QueryContext(ctx, `SELECT i.id,i.platform,s.id,p.id,p.message_id,m.role,p.text
-		FROM instance i JOIN session s ON s.instance_id=i.id
-		JOIN message m ON m.instance_id=s.instance_id AND m.session_id=s.id
-		JOIN part p ON p.instance_id=m.instance_id AND p.session_id=m.session_id AND p.message_id=m.id
-		WHERE i.owner_id=? AND s.source_deleted=0 AND m.source_deleted=0 AND p.source_deleted=0
-		AND m.role IN ('user','assistant') AND p.kind='text'
-		AND s.updated_at>=? AND (?='' OR s.directory=?) AND instr(lower(p.text),?)>0
-		AND (?=0 OR (i.platform, s.id) IN (SELECT r.value->>'platform', r.value->>'session_id' FROM json_each(?) r))
-		ORDER BY s.updated_at DESC,p.created_at,i.id,s.id,m.position,p.position,p.id LIMIT ?`, owner, since, directory, directory, needle, restrict, refs, limit)
+	// One snapshot: a commit between the two reads may move text to a new doc_id.
+	tx, err := d.reader().BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	candidates, indexed, err := textSearchHits(ctx, tx, needle)
+	if err != nil {
+		return nil, err
+	}
+	statement, args := scannedTextSearchSQL, []any{owner, since, directory, directory, needle, restrict, refs, limit}
+	if indexed {
+		statement, args = indexedTextSearchSQL, append([]any{candidates}, args...)
+	}
+	rows, err := tx.QueryContext(ctx, statement, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -181,6 +225,26 @@ func (d *DB) SearchText(ctx context.Context, owner, query, directory string, sin
 		out = append(out, match)
 	}
 	return out, rows.Err()
+}
+
+// textSearchHits returns the index entries that can contain needle as a JSON array.
+// It reports false when the index cannot answer (an unfinished backfill, a
+// needle shorter than a trigram or containing NUL) or matches too broadly to help.
+func textSearchHits(ctx context.Context, tx *sql.Tx, needle string) (hits string, ok bool, err error) {
+	if utf8.RuneCountInString(needle) < 3 || strings.ContainsRune(needle, 0) {
+		return "", false, nil
+	}
+	var ready bool
+	if err := tx.QueryRowContext(ctx, `SELECT done FROM session_search_progress WHERE id=1`).Scan(&ready); err != nil || !ready {
+		return "", false, err
+	}
+	if runes := []rune(needle); len(runes) > textSearchPrefix {
+		needle = string(runes[:textSearchPrefix])
+	}
+	var n int
+	err = tx.QueryRowContext(ctx, `SELECT count(*),json_group_array(rowid) FROM (SELECT rowid FROM session_search_fts WHERE text MATCH ? LIMIT ?)`,
+		searchPhrase(needle), textSearchCandidates+1).Scan(&n, &hits)
+	return hits, err == nil && n <= textSearchCandidates, err
 }
 
 // asciiLower mirrors SQLite lower: ASCII only, preserving byte offsets.

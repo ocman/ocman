@@ -28,7 +28,7 @@ func TestMCPSearchFindsSessionsOutsideRecent500(t *testing.T) {
 	history := storedProjectFixture(t, srv)
 	_, err := history.Commit(t.Context(), statev2.Batch{
 		Session:  statev2.Session{Key: statev2.Key{InstanceID: "fixture", SessionID: "old-bundles"}, Title: sessions[501].Title, Directory: "/repo", CreatedAt: 1, UpdatedAt: sessions[501].TimeUpdated},
-		Messages: []statev2.Message{{ID: "m1", Role: "user"}},
+		Messages: []statev2.Message{{ID: "m1", Role: "user", ConversationVisible: true}},
 		Parts:    []statev2.Part{{ID: "p1", MessageID: "m1", Kind: "text", Text: "restrict anonymous access"}},
 	})
 	if err != nil {

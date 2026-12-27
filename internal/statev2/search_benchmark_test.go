@@ -27,6 +27,23 @@ func BenchmarkSessionSearch(b *testing.B) {
 	}
 }
 
+func BenchmarkTextSearch(b *testing.B) {
+	d := benchmarkSearchFixture(b)
+	for _, tc := range []struct {
+		name, query string
+		count       int
+	}{{"rare", "needle with spaces", 10}, {"no-match", "unknown phrase", 0}, {"common", "application", 500}} {
+		b.Run(tc.name, func(b *testing.B) {
+			benchmarkSearchLatency(b, func() {
+				got, err := d.SearchText(b.Context(), "owner", tc.query, "", 0, 500, nil)
+				if err != nil || len(got) != tc.count {
+					b.Fatalf("got %d results, %v; want %d", len(got), err, tc.count)
+				}
+			})
+		})
+	}
+}
+
 func searchIndexAllocationMiB(b *testing.B, d *DB) float64 {
 	b.Helper()
 	tx, err := d.db.Begin()

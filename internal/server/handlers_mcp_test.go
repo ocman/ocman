@@ -117,7 +117,7 @@ func TestSessionMCPListDoesNotUnarchiveSessions(t *testing.T) {
 func TestSessionMCPSearchSessionTextTagsLocalPlatform(t *testing.T) {
 	srv, _ := newSessionsTestServer(t)
 	history := storedProjectFixture(t, srv)
-	if _, err := history.Commit(t.Context(), statev2.Batch{Session: statev2.Session{Key: statev2.Key{InstanceID: "fixture", SessionID: "s1"}, Title: "t", Directory: "/work", CreatedAt: 1, UpdatedAt: 500}, Messages: []statev2.Message{{ID: "m1", Role: "assistant"}}, Parts: []statev2.Part{{ID: "p1", MessageID: "m1", Kind: "text", Text: "used weave-cli"}}}); err != nil {
+	if _, err := history.Commit(t.Context(), statev2.Batch{Session: statev2.Session{Key: statev2.Key{InstanceID: "fixture", SessionID: "s1"}, Title: "t", Directory: "/work", CreatedAt: 1, UpdatedAt: 500}, Messages: []statev2.Message{{ID: "m1", Role: "assistant", ConversationVisible: true}}, Parts: []statev2.Part{{ID: "p1", MessageID: "m1", Kind: "text", Text: "used weave-cli"}}}); err != nil {
 		t.Fatal(err)
 	}
 	eligible := []db.Session{{ID: "s1", Platform: "test"}}

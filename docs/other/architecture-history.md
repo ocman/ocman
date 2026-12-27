@@ -275,9 +275,12 @@ flowchart LR
 - Project totals aggregate stored sessions across local platform instances and
   exclude helpers only from visible session counts. Plugin directory grants
   require ingested project-root evidence; conflicting roots fail closed. Local
-  text search reads retained user/assistant text blocks, excluding tool payloads
-  and other owners, matching literally with ASCII-only case folding and
-  returning UTF-8-safe snippets.
+  text search, used by the MCP session content search, reads retained
+  user/assistant text blocks shown in the conversation, excluding hidden
+  messages, tool payloads and other owners, matching literally with ASCII-only
+  case folding and returning UTF-8-safe snippets. It takes candidates from the
+  session search index. Queries under three characters, very common phrases and
+  an unfinished index backfill scan the stored text instead, with the same results.
   Project refreshes use committed history while ingestion catches up and use the owner's
   durable history-change watermark to invalidate cached statistics after stored
   commits, even when no native event reaches the application.
