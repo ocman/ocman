@@ -635,6 +635,8 @@ The response is `{platform, session_id, state, needs_user, pending?, timed_out}`
 - `state` is `idle`, `busy`, `limited` (paused by a provider quota), `error` or
   `interrupted`. An outcome must hold for a moment before `wait` returns it, so
   a call right after `create` or `send` does not report the previous turn.
+  `idle` does not mean the queue is empty: a held message can still start
+  another turn, so check `queued` after sending with `queue: true`.
 - `needs_user: true` means a permission or question blocks the session.
   `pending` lists up to ten, with the permission and its patterns or the
   questions and their options. `session_id` on an entry names the subagent that
