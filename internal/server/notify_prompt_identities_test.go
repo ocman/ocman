@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -15,10 +16,12 @@ import (
 
 type cachedNotifyPlatform struct{ fakePlatform }
 
-type emptyCachedNotifyPlatform struct{ fakePlatform }
+// resolvedQuestionPlatform still has a permission, but its question is answered.
+type resolvedQuestionPlatform struct{ fakePlatform }
 
-func (p *emptyCachedNotifyPlatform) NotificationPrompts(context.Context, string) ([]platforms.LivePrompt, []platforms.LivePrompt, error) {
-	return nil, nil, nil
+func (p *resolvedQuestionPlatform) NotificationPrompts(ctx context.Context, id string) ([]platforms.LivePrompt, []platforms.LivePrompt, error) {
+	permissions, err := p.ListPermissions(ctx, id)
+	return permissions, nil, err
 }
 
 func (p *cachedNotifyPlatform) NotificationPrompts(context.Context, string) ([]platforms.LivePrompt, []platforms.LivePrompt, error) {
@@ -35,12 +38,35 @@ func (p *failedCachedNotifyPlatform) NotificationPrompts(context.Context, string
 func TestNotifyCachedLookupFailurePreservesFlags(t *testing.T) {
 	s := testServer(t)
 	s.registry.Register(&failedCachedNotifyPlatform{fakePlatform{PlatformID: "fake"}})
-	entry := notifyEntry{ID: "parent", PendingPermission: true, PendingQuestion: true}
-	if err := s.notifyPromptIdentities(t.Context(), &db.Session{ID: "parent", Platform: "fake"}, &entry); err == nil {
+	rows := []db.Session{{ID: "parent", Platform: "fake", PendingPermission: true, PendingQuestion: true}}
+	if _, err := s.notificationEntriesForSessions(t.Context(), rows, true, false); err == nil {
 		t.Fatal("lookup failure was not reported")
 	}
+	entries, err := s.notificationEntriesForSessions(t.Context(), rows, false, false)
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("browser entries = %+v, %v", entries, err)
+	}
+	entry := entries[0]
 	if !entry.PendingPermission || !entry.PendingQuestion || entry.Permissions != nil || entry.Questions != nil {
 		t.Fatalf("lookup failure hid pending child prompts: %+v", entry)
+	}
+}
+
+// A prompt without an identity fails push but leaves the browser the others.
+func TestNotifyKeepsIdentifiedPromptsBesideMalformedOne(t *testing.T) {
+	s := testServer(t)
+	s.registry.Register(&cachedNotifyPlatform{fakePlatform{PlatformID: "fake"}})
+	rows := []db.Session{{ID: "parent", Platform: "fake", PendingPermission: true, PendingQuestion: true}}
+	if _, err := s.notificationEntriesForSessions(t.Context(), rows, true, false); err == nil {
+		t.Fatal("malformed prompt was not reported")
+	}
+	entries, err := s.notificationEntriesForSessions(t.Context(), rows, false, false)
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("browser entries = %+v, %v", entries, err)
+	}
+	permissions, questions := entries[0].Permissions, entries[0].Questions
+	if permissions == nil || len(*permissions) != 1 || (*permissions)[0].RequestID != "p1" || questions == nil || len(*questions) != 1 || (*questions)[0].RequestID != "q1" {
+		t.Fatalf("identified prompts = %+v, %+v", permissions, questions)
 	}
 }
 
@@ -49,7 +75,7 @@ func TestNotifyDeferredPermissionDoesNotTurnResolvedQuestionIntoCompletion(t *te
 	s.autoapproveMod.set(s.newAutoapproveModule(autoapprove.Deps{
 		DefaultEnabled: true, SessionDir: func(string) (string, error) { return "/repo", nil },
 	}))
-	adapter := &emptyCachedNotifyPlatform{fakePlatform{
+	adapter := &resolvedQuestionPlatform{fakePlatform{
 		PlatformID: "fake", Caps: platforms.Capabilities{AutoApprove: true},
 		SessionList: []db.Session{{ID: "parent", Platform: "fake", Status: db.StatusWaiting, PendingPermission: true, PendingQuestion: true}},
 		ListPermissionsFn: func(string) ([]platforms.LivePrompt, error) {
@@ -67,49 +93,91 @@ func TestNotifyDeferredPermissionDoesNotTurnResolvedQuestionIntoCompletion(t *te
 	}
 }
 
+// remoteNotifyPlatform answers its session list, then stalls on permissions,
+// like an owner whose agent runtime is stuck.
 type remoteNotifyPlatform struct {
-	fakePlatform
-	stall bool
+	*remoteCompactTestPlatform
+	stall                      bool
+	permissions                []platforms.LivePrompt
+	permissionReads, questions atomic.Int64
 }
 
 func (p *remoteNotifyPlatform) ListPermissions(ctx context.Context, _ string) ([]platforms.LivePrompt, error) {
+	p.permissionReads.Add(1)
 	if p.stall {
 		<-ctx.Done()
 		return nil, ctx.Err()
 	}
-	return []platforms.LivePrompt{}, nil
+	return p.permissions, nil
 }
 
-func (p *remoteNotifyPlatform) ListQuestions(ctx context.Context, _ string) ([]platforms.LivePrompt, error) {
+func (p *remoteNotifyPlatform) ListQuestions(context.Context, string) ([]platforms.LivePrompt, error) {
+	p.questions.Add(1)
 	if p.stall {
 		return nil, errors.New("offline")
 	}
-	return []platforms.LivePrompt{}, nil
+	return []platforms.LivePrompt{{"id": "q1", "sessionID": "child"}}, nil
 }
 
-func TestNotifyIdentitiesStalledRemoteDoesNotBlockHealthyOwner(t *testing.T) {
-	s := testServer(t)
-	s.registry.Register(&remoteNotifyPlatform{fakePlatform: fakePlatform{PlatformID: "r-box:opencode"}, stall: true})
-	s.registry.Register(&cachedNotifyPlatform{fakePlatform{PlatformID: "local"}})
-	rows := []db.Session{{ID: "same", Platform: "r-box:opencode"}, {ID: "same", Platform: "local"}}
-	entries := []notifyEntry{
-		{ID: "same", platform: "r-box:opencode", PendingPermission: true, PendingQuestion: true},
-		{ID: "same", platform: "local", PendingPermission: true},
+func newRemoteNotifyPlatform(id string, rows ...db.Session) *remoteNotifyPlatform {
+	return &remoteNotifyPlatform{remoteCompactTestPlatform: &remoteCompactTestPlatform{fakePlatform: &fakePlatform{PlatformID: id}, rows: rows},
+		permissions: []platforms.LivePrompt{{"id": "p1", "sessionID": "child", platforms.NotificationDeferredField: false}}}
+}
+
+func pendingRow(id string, permission, question bool) db.Session {
+	return db.Session{ID: id, Status: db.StatusWaiting, PendingPermission: permission, PendingQuestion: question, TimeUpdated: time.Now().UnixMilli()}
+}
+
+func TestNotifyStalledRemoteDoesNotBlockHealthyOwner(t *testing.T) {
+	s, reg := newSessionsTestServer(t)
+	stalled := newRemoteNotifyPlatform("r-box:opencode", pendingRow("same", true, true))
+	stalled.stall = true
+	healthy := newRemoteNotifyPlatform("r-other:opencode", pendingRow("same", true, false))
+	reg.Register(stalled)
+	reg.Register(healthy)
+	// The request has no deadline of its own; this one only ends a broken run.
+	ctx, cancel := context.WithTimeout(t.Context(), 2*remoteFanoutTimeout)
+	defer cancel()
+	entries, err := s.notificationEntries(ctx, 0, 500)
+	if ctx.Err() != nil {
+		t.Fatal("stalled remote escaped the notify prompt budget")
 	}
-	start := time.Now()
-	done := make(chan struct{})
-	go func() {
-		if err := s.enrichNotifyPrompts(t.Context(), rows, entries); err == nil {
-			t.Error("partial enrichment was not reported")
+	if err != nil || len(entries) != 2 {
+		t.Fatalf("entries = %+v, %v", entries, err)
+	}
+	for _, entry := range entries {
+		if entry.Platform == string(stalled.ID()) {
+			if !entry.PendingPermission || !entry.PendingQuestion || entry.Permissions != nil || entry.Questions != nil {
+				t.Errorf("unread prompts were hidden: %+v", entry)
+			}
+		} else if entry.Permissions == nil || len(*entry.Permissions) != 1 {
+			t.Errorf("healthy owner lost its prompt: %+v", entry)
 		}
-		close(done)
-	}()
-	select {
-	case <-done:
-	case <-time.After(remoteFanoutTimeout + time.Second):
-		t.Fatal("stalled remote escaped the notify identity budget")
 	}
-	if time.Since(start) > remoteFanoutTimeout+time.Second || entries[0].Permissions != nil || !entries[0].PendingPermission || entries[1].Permissions == nil {
-		t.Fatalf("unbounded or cross-owner enrichment: %+v", entries)
+}
+
+func TestNotifyReadsEachPendingRowOnce(t *testing.T) {
+	s, reg := newSessionsTestServer(t)
+	p := newRemoteNotifyPlatform("r-box:opencode",
+		pendingRow("permission", true, false), pendingRow("both", true, true), pendingRow("question", false, true), pendingRow("finished", false, false))
+	reg.Register(p)
+	for name, read := range map[string]func() (int, error){
+		"browser": func() (int, error) {
+			entries, err := s.notificationEntries(t.Context(), 0, 500)
+			return len(entries), err
+		},
+		"push": func() (int, error) {
+			rows, err := s.pushSnapshot(t.Context())
+			return len(rows), err
+		},
+	} {
+		p.permissionReads.Store(0)
+		p.questions.Store(0)
+		if n, err := read(); err != nil || n != 4 {
+			t.Fatalf("%s = %d entries, %v", name, n, err)
+		}
+		if permissions, questions := p.permissionReads.Load(), p.questions.Load(); permissions != 2 || questions != 2 {
+			t.Errorf("%s read permissions %d and questions %d times, want 2 pending rows of each once", name, permissions, questions)
+		}
 	}
 }

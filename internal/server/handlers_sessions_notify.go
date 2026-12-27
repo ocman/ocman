@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"sync"
 
 	"github.com/ocman/ocman/internal/db"
@@ -22,7 +23,6 @@ type notifyEntry struct {
 	platform          string
 	executionID       string // what the platform's adapter and per-execution state know
 	terminalEligible  bool
-	push              bool
 	ID                string           `json:"id"`
 	Platform          string           `json:"platform,omitempty"`
 	Status            db.SessionStatus `json:"status"`
@@ -100,176 +100,186 @@ func (s *Server) notificationEntriesForSessions(ctx context.Context, all []db.Se
 	if err != nil {
 		return nil, err
 	}
-	out := make([]notifyEntry, 0, len(all))
+	shown := make([]*db.Session, 0, len(all))
 	for i := range all {
 		se := &all[i]
 		if se.Archived || se.Origin == string(sessioncatalog.Plugin) || se.RoutineID != "" || routines[state.Key{Platform: se.Platform, SessionID: se.ID}] != "" {
 			continue
 		}
-		deferredPermission := false
-		if se.PendingPermission {
-			var err error
-			deferredPermission, err = s.deferPermissionNotification(ctx, se, push)
-			if push && err != nil {
-				return nil, err
-			}
+		shown = append(shown, se)
+	}
+	reads := s.readNotifyPrompts(ctx, shown, push)
+	out := make([]notifyEntry, 0, len(shown))
+	for i, se := range shown {
+		read := reads[i]
+		if push && read.err != nil {
+			return nil, fmt.Errorf("reading notification prompts for %s/%s: %w", se.Platform, se.ID, read.err)
 		}
-		pendingPermission := se.PendingPermission && !deferredPermission
+		pendingPermission := se.PendingPermission && !read.deferred
 		hasPrompt := pendingPermission || se.PendingQuestion
-		isUnseenTerminal := (se.Status == db.StatusError || se.Status == db.StatusInterrupted || (se.Status == db.StatusWaiting && !deferredPermission) || (includeDone && se.Status == db.StatusDone)) && !se.Seen
+		isUnseenTerminal := (se.Status == db.StatusError || se.Status == db.StatusInterrupted || (se.Status == db.StatusWaiting && !read.deferred) || (includeDone && se.Status == db.StatusDone)) && !se.Seen
 		if !hasPrompt && !isUnseenTerminal {
 			continue
 		}
 		entry := notifyEntry{
-			push:     push,
 			platform: se.Platform, executionID: executionID(se), terminalEligible: isUnseenTerminal,
 			ID: se.ID, Platform: se.Platform, Status: se.Status, Seen: se.Seen,
 			PendingPermission: pendingPermission, PendingQuestion: se.PendingQuestion,
 			Title: se.Title, Directory: se.Directory,
-			SuppressTerminal: deferredPermission && se.Status == db.StatusWaiting,
+			SuppressTerminal: read.deferred && se.Status == db.StatusWaiting,
 		}
-		out = append(out, entry)
-	}
-	if err := s.enrichNotifyPrompts(ctx, all, out); push && err != nil {
-		return nil, err
-	}
-	eligible := out[:0]
-	for _, entry := range out {
+		// A failed read keeps the row's flags, so its prompts still alert.
+		if pendingPermission && read.permissions != nil {
+			entry.Permissions, entry.PendingPermission = &read.permissions, len(read.permissions) > 0
+		}
+		if se.PendingQuestion && read.questions != nil {
+			entry.Questions, entry.PendingQuestion = &read.questions, len(read.questions) > 0
+		}
 		if entry.PendingPermission || entry.PendingQuestion || entry.terminalEligible {
-			eligible = append(eligible, entry)
+			out = append(out, entry)
 		}
 	}
-	return eligible, nil
+	return out, nil
 }
 
 func executionID(session *db.Session) string {
 	return cmp.Or(session.ExecutionID, session.ID)
 }
 
-// Every owner's identity reads share one bounded budget, in parallel, so a
-// stalled remote cannot hold healthy owners behind a serial question scan.
-func (s *Server) enrichNotifyPrompts(ctx context.Context, sessions []db.Session, entries []notifyEntry) error {
+// notifyPromptRead is one row's prompts. A nil slice means that kind was not
+// pending or could not be read.
+type notifyPromptRead struct {
+	permissions, questions []notifyPrompt
+	deferred               bool // auto-approve still handles every pending permission
+	err                    error
+}
+
+// readNotifyPrompts reads each pending row's prompts once. Every owner's reads
+// share one bounded budget, in parallel, so a stalled remote cannot hold
+// healthy owners behind a serial scan.
+func (s *Server) readNotifyPrompts(ctx context.Context, rows []*db.Session, push bool) []notifyPromptRead {
+	reads := make([]notifyPromptRead, len(rows))
+	if s.registry == nil {
+		return reads
+	}
 	ctx, cancel := context.WithTimeout(ctx, remoteFanoutTimeout)
 	defer cancel()
-	// Entry ordering matches the filtered session ordering.
 	var wg sync.WaitGroup
-	errorsByEntry := make([]error, len(entries))
-	index := 0
-	for i := range sessions {
-		if index >= len(entries) {
-			break
-		}
-		if entries[index].ID != sessions[i].ID || entries[index].platform != sessions[i].Platform {
+	for i, row := range rows {
+		if !row.PendingPermission && !row.PendingQuestion {
 			continue
 		}
-		entry, row := &entries[index], &sessions[i]
-		entryIndex := index
-		index++
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			errorsByEntry[entryIndex] = s.notifyPromptIdentities(ctx, row, entry)
+			reads[i] = s.readRowPrompts(ctx, row, push)
 		}()
 	}
 	wg.Wait()
-	return errors.Join(errorsByEntry...)
+	return reads
 }
 
-func (s *Server) notifyPromptIdentities(ctx context.Context, session *db.Session, entry *notifyEntry) error {
-	if s.registry == nil || (!entry.PendingPermission && !entry.PendingQuestion) {
-		return nil
-	}
-	adapter, ok := s.registry.Get(platforms.ID(session.Platform))
+func (s *Server) readRowPrompts(ctx context.Context, row *db.Session, push bool) (read notifyPromptRead) {
+	adapter, ok := s.registry.Get(platforms.ID(row.Platform))
 	if !ok {
-		return fmt.Errorf("notification platform %s disappeared", session.Platform)
+		read.err = platforms.ErrNotFound
+		return read
 	}
+	remote := isRemotePlatformID(row.Platform)
 	var permissions, questions []platforms.LivePrompt
 	var permissionErr, questionErr error
 	if cached, ok := adapter.(interface {
 		NotificationPrompts(context.Context, string) ([]platforms.LivePrompt, []platforms.LivePrompt, error)
 	}); ok {
-		permissions, questions, permissionErr = cached.NotificationPrompts(ctx, entry.executionID)
+		permissions, questions, permissionErr = cached.NotificationPrompts(ctx, executionID(row))
 		questionErr = permissionErr
-	} else if isRemotePlatformID(session.Platform) {
-		if entry.PendingPermission {
-			permissions, permissionErr = adapter.ListPermissions(ctx, entry.executionID)
+	} else if remote {
+		if row.PendingPermission {
+			permissions, permissionErr = adapter.ListPermissions(ctx, executionID(row))
 		}
-		if entry.PendingQuestion {
-			questions, questionErr = adapter.ListQuestions(ctx, entry.executionID)
+		if row.PendingQuestion {
+			questions, questionErr = adapter.ListQuestions(ctx, executionID(row))
 		}
 	} else {
-		return platforms.ErrUnsupported
-	}
-	refs := func(prompts []platforms.LivePrompt, permission bool) ([]notifyPrompt, int) {
-		out := []notifyPrompt{}
-		filtered := 0
-		for _, prompt := range prompts {
-			id, _ := prompt["id"].(string)
-			sid, _ := prompt["sessionID"].(string)
-			if id != "" && sid != "" {
-				deferred, known := prompt[platforms.NotificationDeferredField].(bool)
-				if permission && isRemotePlatformID(session.Platform) && (deferred || (entry.push && !known)) {
-					filtered++
-					continue
-				}
-				// Resolved events name the public conversation.
-				if sid == entry.executionID {
-					sid = session.ID
-				}
-				out = append(out, notifyPrompt{Platform: session.Platform, SessionID: sid, RequestID: id})
+		// Without identities the row's flags stay, unless auto-approve has them.
+		if row.PendingPermission {
+			if permissions, permissionErr = adapter.ListPermissions(ctx, executionID(row)); permissionErr == nil {
+				read.deferred, permissionErr = s.permissionsDeferred(ctx, adapter, row, permissions, push)
 			}
 		}
-		return out, filtered
+		read.err = errors.Join(platforms.ErrUnsupported, permissionErr)
+		return read
 	}
-	if entry.PendingPermission && permissionErr == nil {
-		identities, filtered := refs(permissions, true)
-		if len(identities)+filtered != len(permissions) {
-			permissionErr = errors.New("permission prompt missing identity")
+	if row.PendingPermission && permissionErr == nil {
+		read.deferred, permissionErr = s.permissionsDeferred(ctx, adapter, row, permissions, push)
+		if !read.deferred {
+			if remote {
+				permissions = slices.DeleteFunc(slices.Clone(permissions), func(prompt platforms.LivePrompt) bool {
+					return ownerDefersPrompt(prompt, push)
+				})
+			}
+			read.permissions = notifyPromptIdentities(row, permissions)
+			if len(read.permissions) != len(permissions) {
+				permissionErr = errors.Join(permissionErr, errors.New("permission prompt missing identity"))
+			}
 		}
-		entry.Permissions = &identities
-		entry.PendingPermission = len(identities) > 0
 	}
-	if entry.PendingQuestion && questionErr == nil {
-		identities, filtered := refs(questions, false)
-		if len(identities)+filtered != len(questions) {
+	if row.PendingQuestion && questionErr == nil {
+		read.questions = notifyPromptIdentities(row, questions)
+		if len(read.questions) != len(questions) {
 			questionErr = errors.New("question prompt missing identity")
 		}
-		entry.Questions = &identities
-		entry.PendingQuestion = len(identities) > 0
 	}
-	if err := errors.Join(permissionErr, questionErr); err != nil {
-		return fmt.Errorf("reading notification prompts for %s/%s: %w", session.Platform, session.ID, err)
-	}
-	return nil
+	read.err = errors.Join(permissionErr, questionErr)
+	return read
 }
 
-func (s *Server) deferPermissionNotification(ctx context.Context, session *db.Session, push bool) (bool, error) {
-	if s.registry == nil {
+func hasPromptIdentity(prompt platforms.LivePrompt) bool {
+	id, _ := prompt["id"].(string)
+	sid, _ := prompt["sessionID"].(string)
+	return id != "" && sid != ""
+}
+
+// notifyPromptIdentities returns a non-nil list of the prompts with an identity.
+func notifyPromptIdentities(row *db.Session, prompts []platforms.LivePrompt) []notifyPrompt {
+	out := []notifyPrompt{}
+	for _, prompt := range prompts {
+		if !hasPromptIdentity(prompt) {
+			continue
+		}
+		id, sid := prompt["id"].(string), prompt["sessionID"].(string)
+		// Resolved events name the public conversation.
+		if sid == executionID(row) {
+			sid = row.ID
+		}
+		out = append(out, notifyPrompt{Platform: row.Platform, SessionID: sid, RequestID: id})
+	}
+	return out
+}
+
+// ownerDefersPrompt reads a remote owner's judge decision. Push treats a
+// prompt without one as deferred. A malformed prompt is never deferred, so it
+// is reported instead of hidden.
+func ownerDefersPrompt(prompt platforms.LivePrompt, push bool) bool {
+	deferred, known := prompt[platforms.NotificationDeferredField].(bool)
+	return hasPromptIdentity(prompt) && (deferred || (push && !known))
+}
+
+// permissionsDeferred reports whether auto-approve still handles every one of
+// the row's pending permissions.
+func (s *Server) permissionsDeferred(ctx context.Context, adapter platforms.Platform, row *db.Session, prompts []platforms.LivePrompt, push bool) (bool, error) {
+	if len(prompts) == 0 {
 		return false, nil
 	}
-	adapter, ok := s.registry.Get(platforms.ID(session.Platform))
-	if !ok {
-		return false, platforms.ErrNotFound
-	}
-	if isRemotePlatformID(session.Platform) {
-		prompts, err := adapter.ListPermissions(ctx, executionID(session))
-		if err != nil || len(prompts) == 0 {
-			return false, err
-		}
-		for _, prompt := range prompts {
-			deferred, known := prompt[platforms.NotificationDeferredField].(bool)
-			if !deferred && (!push || known) {
-				return false, nil
-			}
-		}
-		return true, nil
+	if isRemotePlatformID(row.Platform) {
+		return !slices.ContainsFunc(prompts, func(prompt platforms.LivePrompt) bool { return !ownerDefersPrompt(prompt, push) }), nil
 	}
 	if !adapter.Capabilities().AutoApprove {
 		return false, nil
 	}
 	enabled := s.AutoApproveDefault()
 	if s.stateDB != nil {
-		value, exists, err := s.stateDB.GetAutoApprove(ctx, session.Platform, executionID(session))
+		value, exists, err := s.stateDB.GetAutoApprove(ctx, row.Platform, executionID(row))
 		if err != nil {
 			return false, err
 		}
@@ -279,10 +289,6 @@ func (s *Server) deferPermissionNotification(ctx context.Context, session *db.Se
 	}
 	if !enabled {
 		return false, nil
-	}
-	prompts, err := adapter.ListPermissions(ctx, executionID(session))
-	if err != nil || len(prompts) == 0 {
-		return false, err
 	}
 	for _, prompt := range prompts {
 		permissionID, _ := prompt["id"].(string)
