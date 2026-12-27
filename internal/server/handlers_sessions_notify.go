@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"slices"
 	"sync"
 
 	"github.com/ocman/ocman/internal/db"
@@ -214,9 +213,7 @@ func (s *Server) readRowPrompts(ctx context.Context, row *db.Session, push bool)
 		read.deferred, permissionErr = s.permissionsDeferred(ctx, adapter, row, permissions, push)
 		if !read.deferred {
 			if remote {
-				permissions = slices.DeleteFunc(slices.Clone(permissions), func(prompt platforms.LivePrompt) bool {
-					return ownerDefersPrompt(prompt, push)
-				})
+				permissions = withoutDeferred(permissions, push)
 			}
 			read.permissions = notifyPromptIdentities(row, permissions)
 			if len(read.permissions) != len(permissions) {
@@ -265,6 +262,17 @@ func ownerDefersPrompt(prompt platforms.LivePrompt, push bool) bool {
 	return hasPromptIdentity(prompt) && (deferred || (push && !known))
 }
 
+// withoutDeferred returns the prompts their remote owner does not defer.
+func withoutDeferred(prompts []platforms.LivePrompt, push bool) []platforms.LivePrompt {
+	var out []platforms.LivePrompt
+	for _, prompt := range prompts {
+		if !ownerDefersPrompt(prompt, push) {
+			out = append(out, prompt)
+		}
+	}
+	return out
+}
+
 // permissionsDeferred reports whether auto-approve still handles every one of
 // the row's pending permissions.
 func (s *Server) permissionsDeferred(ctx context.Context, adapter platforms.Platform, row *db.Session, prompts []platforms.LivePrompt, push bool) (bool, error) {
@@ -272,7 +280,7 @@ func (s *Server) permissionsDeferred(ctx context.Context, adapter platforms.Plat
 		return false, nil
 	}
 	if isRemotePlatformID(row.Platform) {
-		return !slices.ContainsFunc(prompts, func(prompt platforms.LivePrompt) bool { return !ownerDefersPrompt(prompt, push) }), nil
+		return len(withoutDeferred(prompts, push)) == 0, nil
 	}
 	if !adapter.Capabilities().AutoApprove {
 		return false, nil
