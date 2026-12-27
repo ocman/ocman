@@ -98,6 +98,7 @@ func TestNotifyDeferredPermissionDoesNotTurnResolvedQuestionIntoCompletion(t *te
 type remoteNotifyPlatform struct {
 	*remoteCompactTestPlatform
 	stall                      bool
+	reading                    chan struct{} // closed once the stalled read runs
 	permissions                []platforms.LivePrompt
 	permissionReads, questions atomic.Int64
 }
@@ -105,10 +106,17 @@ type remoteNotifyPlatform struct {
 func (p *remoteNotifyPlatform) ListPermissions(ctx context.Context, _ string) ([]platforms.LivePrompt, error) {
 	p.permissionReads.Add(1)
 	if p.stall {
+		close(p.reading)
 		<-ctx.Done()
 		return nil, ctx.Err()
 	}
-	return p.permissions, nil
+	if p.reading != nil {
+		select {
+		case <-p.reading:
+		case <-ctx.Done():
+		}
+	}
+	return p.permissions, ctx.Err()
 }
 
 func (p *remoteNotifyPlatform) ListQuestions(context.Context, string) ([]platforms.LivePrompt, error) {
@@ -131,8 +139,9 @@ func pendingRow(id string, permission, question bool) db.Session {
 func TestNotifyStalledRemoteDoesNotBlockHealthyOwner(t *testing.T) {
 	s, reg := newSessionsTestServer(t)
 	stalled := newRemoteNotifyPlatform("r-box:opencode", pendingRow("same", true, true))
-	stalled.stall = true
+	stalled.stall, stalled.reading = true, make(chan struct{})
 	healthy := newRemoteNotifyPlatform("r-other:opencode", pendingRow("same", true, false))
+	healthy.reading = stalled.reading // Only overlapping reads can both answer.
 	reg.Register(stalled)
 	reg.Register(healthy)
 	// The request has no deadline of its own; this one only ends a broken run.
