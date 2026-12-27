@@ -57,7 +57,7 @@ func (m *Mapper) permissionReplied(r *Result, p obj) {
 
 func (m *Mapper) questionAsked(r *Result, p obj) {
 	id := p.first("id", "requestID", "requestId")
-	questions := questionItems(p["questions"])
+	questions := QuestionItems(p["questions"])
 	if id == "" || len(questions) == 0 {
 		return
 	}
@@ -65,9 +65,9 @@ func (m *Mapper) questionAsked(r *Result, p obj) {
 		SessionID: m.asker(p), AskedAt: m.opts.Now(), Question: &convevents.QuestionRequest{Questions: questions}}})
 }
 
-// questionItems accepts an array, a {questions} wrapper or either as a JSON
+// QuestionItems accepts an array, a {questions} wrapper or either as a JSON
 // string, and keeps items with a string question and an options array.
-func questionItems(raw json.RawMessage) []convevents.QuestionItem {
+func QuestionItems(raw json.RawMessage) []convevents.QuestionItem {
 	var s string
 	if json.Unmarshal(raw, &s) == nil {
 		raw = json.RawMessage(s)

@@ -1,0 +1,378 @@
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/ocman/ocman/internal/db"
+	internalmcp "github.com/ocman/ocman/internal/mcp"
+	"github.com/ocman/ocman/internal/platforms"
+	"github.com/ocman/ocman/internal/state"
+)
+
+// supervisedPlatform serves a lifecycle and prompts a test changes mid-wait.
+type supervisedPlatform struct {
+	*fakePlatform
+	mu          sync.Mutex
+	lifecycle   platforms.SessionLifecycle
+	err         error
+	refreshErr  error
+	permissions []platforms.LivePrompt
+	observed    []platforms.LivePrompt
+	reads       chan struct{}
+}
+
+func (p *supervisedPlatform) SessionLifecycle(_ context.Context, id string) (*platforms.SessionLifecycle, error) {
+	select {
+	case p.reads <- struct{}{}:
+	default:
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if id != "target" {
+		return nil, platforms.ErrNotFound
+	}
+	lifecycle := p.lifecycle
+	return &lifecycle, p.err
+}
+
+func (p *supervisedPlatform) RefreshPermissions(context.Context, string) ([]platforms.LivePrompt, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.permissions, p.refreshErr
+}
+
+func (p *supervisedPlatform) ListPermissions(context.Context, string) ([]platforms.LivePrompt, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.observed, nil
+}
+
+func (p *supervisedPlatform) set(change func(*supervisedPlatform)) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	change(p)
+}
+
+func superviseFixture(t *testing.T, platform string, status db.SessionStatus) (*Server, *supervisedPlatform) {
+	t.Helper()
+	confirm, unanswered, backstop, gap := waitConfirm, waitUnanswered, waitBackstop, waitMinReadGap
+	t.Cleanup(func() {
+		waitConfirm, waitUnanswered, waitBackstop, waitMinReadGap = confirm, unanswered, backstop, gap
+	})
+	// The backstop is out of reach, so only events can end a wait early.
+	waitConfirm, waitUnanswered, waitBackstop, waitMinReadGap = 20*time.Millisecond, 300*time.Millisecond, time.Hour, time.Millisecond
+	srv, reg := newSessionsTestServer(t)
+	p := &supervisedPlatform{fakePlatform: &fakePlatform{PlatformID: platform}, reads: make(chan struct{}, 100)}
+	p.lifecycle = platforms.SessionLifecycle{Status: status, LatestMessageRole: "assistant"}
+	reg.Register(p)
+	return srv, p
+}
+
+func TestMCPWaitSettledStates(t *testing.T) {
+	for status, want := range map[db.SessionStatus]string{
+		db.StatusWaiting: "idle", db.StatusDone: "idle", db.StatusError: "error", db.StatusInterrupted: "interrupted",
+	} {
+		srv, _ := superviseFixture(t, "opencode", status)
+		got, err := (sessionMCPService{srv}).WaitSession(t.Context(), "opencode", "target", 10*time.Second)
+		if err != nil || got.State != want || got.TimedOut || got.NeedsUser || got.SessionID != "target" || got.Platform != "opencode" {
+			t.Fatalf("%s: %#v, %v", status, got, err)
+		}
+	}
+}
+
+// Both owners' lifecycle edges end a wait without the backstop.
+func TestMCPWaitReturnsOnIdleEvent(t *testing.T) {
+	for _, platform := range []string{"opencode", "r-machine:opencode"} {
+		t.Run(platform, func(t *testing.T) {
+			srv, p := superviseFixture(t, platform, db.StatusBusy)
+			go func() {
+				<-p.reads
+				p.set(func(p *supervisedPlatform) { p.lifecycle.Status = db.StatusDone })
+				srv.broadcastSessionPatch(platform, "other", nil)
+				srv.broadcastSessionPatch(platform, "target", nil)
+			}()
+			got, err := (sessionMCPService{srv}).WaitSession(t.Context(), platform, "target", 10*time.Second)
+			if err != nil || got.State != "idle" || got.TimedOut {
+				t.Fatalf("wait = %#v, %v", got, err)
+			}
+			if srv.broadcastHub.hasSubscribers() || srv.sessionWaits.Load() != 0 {
+				t.Fatal("wait left its subscription behind")
+			}
+		})
+	}
+}
+
+func TestMCPWaitTimesOutWhileRunning(t *testing.T) {
+	for _, status := range []db.SessionStatus{db.StatusBusy, db.StatusLimited} {
+		srv, _ := superviseFixture(t, "opencode", status)
+		got, err := (sessionMCPService{srv}).WaitSession(t.Context(), "opencode", "target", 50*time.Millisecond)
+		if err != nil || !got.TimedOut || got.State != string(status) {
+			t.Fatalf("%s: %#v, %v", status, got, err)
+		}
+	}
+}
+
+// A prompt accepted a moment ago still reads as the previous settled turn.
+func TestMCPWaitIgnoresTurnThatHasNotStarted(t *testing.T) {
+	srv, p := superviseFixture(t, "opencode", db.StatusDone)
+	p.lifecycle.LatestMessageRole = "user"
+	go func() {
+		<-p.reads
+		time.Sleep(3 * waitConfirm)
+		p.set(func(p *supervisedPlatform) { p.lifecycle.Status = db.StatusBusy })
+		srv.broadcastSessionPatch("opencode", "target", nil)
+	}()
+	got, err := (sessionMCPService{srv}).WaitSession(t.Context(), "opencode", "target", 600*time.Millisecond)
+	if err != nil || !got.TimedOut || got.State != "busy" {
+		t.Fatalf("wait = %#v, %v", got, err)
+	}
+}
+
+func TestMCPWaitReportsPendingPrompts(t *testing.T) {
+	srv, p := superviseFixture(t, "opencode", db.StatusBusy)
+	long := strings.Repeat("é", maxPendingText+1)
+	p.permissions = []platforms.LivePrompt{{"id": "per_1", "sessionID": "child", "permission": "bash", "patterns": []any{"rm -rf build", long}}}
+	p.ListQuestionsFn = func(string) ([]platforms.LivePrompt, error) {
+		return []platforms.LivePrompt{{"id": "que_1", "sessionID": "target", "questions": []any{
+			map[string]any{"header": "DB", "question": "Which database?", "multiple": true, "options": []any{map[string]any{"label": "SQLite"}, map[string]any{"label": "Postgres"}}},
+		}}}, nil
+	}
+	svc := sessionMCPService{srv}
+	got, err := svc.WaitSession(t.Context(), "", "target", 10*time.Second)
+	if err == nil {
+		t.Fatalf("a fake without Session cannot be found without platform: %#v", got)
+	}
+	got, err = svc.WaitSession(t.Context(), "opencode", "target", 10*time.Second)
+	if err != nil || !got.NeedsUser || got.TimedOut || got.State != "busy" || len(got.Pending) != 2 {
+		t.Fatalf("wait = %#v, %v", got, err)
+	}
+	text, err := json.Marshal(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `"pending":[{"kind":"permission","session_id":"child","permission":"bash","patterns":["rm -rf build","` + strings.Repeat("é", maxPendingText) + `…"]},` +
+		`{"kind":"question","questions":[{"header":"DB","question":"Which database?","options":["SQLite","Postgres"],"multiple":true}]}]`
+	if !strings.Contains(string(text), want) {
+		t.Fatalf("pending = %s", text)
+	}
+	if prompts, err := svc.SessionPrompts(t.Context(), "opencode", "target"); err != nil || !prompts.NeedsUser || len(prompts.Pending) != 2 {
+		t.Fatalf("get prompts = %#v, %v", prompts, err)
+	}
+	for i := range maxPendingPrompts {
+		p.permissions = append(p.permissions, platforms.LivePrompt{"id": fmt.Sprint(i), "sessionID": "target", "permission": "bash"})
+	}
+	if prompts, err := svc.SessionPrompts(t.Context(), "opencode", "target"); err != nil || len(prompts.Pending) != maxPendingPrompts || !prompts.PendingTruncated {
+		t.Fatalf("capped prompts = %#v, %v", prompts, err)
+	}
+}
+
+// The remote owner's judge decision only travels with its observed list.
+func TestMCPWaitLeavesAutoReviewedPermissionToTheJudge(t *testing.T) {
+	const platform = "r-machine:opencode"
+	srv, p := superviseFixture(t, platform, db.StatusBusy)
+	p.permissions = []platforms.LivePrompt{{"id": "per_1", "sessionID": "target", "permission": "bash"}}
+	p.observed = []platforms.LivePrompt{{"id": "per_1", "sessionID": "target", platforms.NotificationDeferredField: true}}
+	svc := sessionMCPService{srv}
+	got, err := svc.WaitSession(t.Context(), platform, "target", 80*time.Millisecond)
+	if err != nil || !got.TimedOut || got.NeedsUser || len(got.Pending) != 1 || !got.Pending[0].AutoReview {
+		t.Fatalf("judged permission = %#v, %v", got, err)
+	}
+	p.observed[0] = platforms.LivePrompt{"id": "per_1", "sessionID": "target", platforms.NotificationDeferredField: false}
+	got, err = svc.WaitSession(t.Context(), platform, "target", 10*time.Second)
+	if err != nil || got.TimedOut || !got.NeedsUser || got.Pending[0].AutoReview {
+		t.Fatalf("flagged permission = %#v, %v", got, err)
+	}
+}
+
+func TestMCPWaitUnreadablePrompts(t *testing.T) {
+	srv, p := superviseFixture(t, "opencode", db.StatusBusy)
+	svc := sessionMCPService{srv}
+	p.refreshErr = platforms.ErrPlatformUnreachable
+	got, err := svc.WaitSession(t.Context(), "opencode", "target", 50*time.Millisecond)
+	if err != nil || !got.TimedOut || !got.PendingUnknown {
+		t.Fatalf("running = %#v, %v", got, err)
+	}
+	// Nothing waits in a settled session whose process is gone.
+	p.lifecycle.Status, p.refreshErr = db.StatusDone, platforms.ErrNotRunning
+	got, err = svc.WaitSession(t.Context(), "opencode", "target", 10*time.Second)
+	if err != nil || got.State != "idle" || got.PendingUnknown || got.TimedOut {
+		t.Fatalf("settled = %#v, %v", got, err)
+	}
+	// A platform without the authoritative read serves observed prompts.
+	p.lifecycle.Status, p.refreshErr = db.StatusBusy, platforms.ErrUnsupported
+	p.observed = []platforms.LivePrompt{{"id": "per_1", "sessionID": "target", "permission": "edit"}}
+	got, err = svc.WaitSession(t.Context(), "opencode", "target", 10*time.Second)
+	if err != nil || !got.NeedsUser || got.PendingUnknown {
+		t.Fatalf("observed = %#v, %v", got, err)
+	}
+}
+
+func TestMCPWaitFailsClosedAndHonorsCancellation(t *testing.T) {
+	srv, p := superviseFixture(t, "r-machine:opencode", db.StatusBusy)
+	svc := sessionMCPService{srv}
+	if _, err := svc.WaitSession(t.Context(), "r-gone:opencode", "target", time.Second); !errors.Is(err, platforms.ErrRemoteOffline) {
+		t.Fatalf("disconnected owner = %v", err)
+	}
+	if _, err := svc.WaitSession(t.Context(), "unknown", "target", time.Second); !errors.Is(err, platforms.ErrNotFound) {
+		t.Fatalf("unknown platform = %v", err)
+	}
+	if _, err := svc.WaitSession(t.Context(), "r-machine:opencode", "missing", time.Second); !errors.Is(err, platforms.ErrNotFound) {
+		t.Fatalf("missing session = %v", err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	for len(p.reads) > 0 {
+		<-p.reads
+	}
+	go func() { <-p.reads; cancel() }()
+	if _, err := svc.WaitSession(ctx, "r-machine:opencode", "target", time.Minute); !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled wait = %v", err)
+	}
+	// Losing the machine mid-wait is an error, never a settled session.
+	p.set(func(p *supervisedPlatform) { p.err = platforms.ErrRemoteOffline })
+	if _, err := svc.WaitSession(t.Context(), "r-machine:opencode", "target", time.Minute); !errors.Is(err, platforms.ErrRemoteOffline) {
+		t.Fatalf("offline owner = %v", err)
+	}
+}
+
+func TestMCPWaitWithoutSubscriptionUsesBackstop(t *testing.T) {
+	srv, p := superviseFixture(t, "opencode", db.StatusBusy)
+	waitBackstop = 10 * time.Millisecond
+	srv.sessionWaits.Store(maxWaitSubscribers)
+	go func() {
+		<-p.reads
+		if srv.broadcastHub.hasSubscribers() {
+			t.Error("wait past the cap subscribed")
+		}
+		p.set(func(p *supervisedPlatform) { p.lifecycle.Status = db.StatusError })
+	}()
+	got, err := (sessionMCPService{srv}).WaitSession(t.Context(), "opencode", "target", 10*time.Second)
+	if err != nil || got.State != "error" || srv.sessionWaits.Load() != maxWaitSubscribers {
+		t.Fatalf("wait = %#v, %v", got, err)
+	}
+}
+
+func TestMCPSnapshotFallsBackToSessionRow(t *testing.T) {
+	srv, reg := newSessionsTestServer(t)
+	reg.Register(&fakePlatform{PlatformID: "opencode", SessionFn: func(id string) (*platforms.SessionDetail, error) {
+		return &platforms.SessionDetail{Session: &db.Session{ID: id, Status: db.StatusBusy}}, nil
+	}})
+	svc := sessionMCPService{srv}
+	target, err := svc.superviseTarget(t.Context(), "", "target")
+	if err != nil || target.platform != "opencode" {
+		t.Fatalf("target = %#v, %v", target, err)
+	}
+	if snapshot, err := svc.sessionSnapshot(t.Context(), target); err != nil || snapshot.state() != "busy" {
+		t.Fatalf("snapshot = %#v, %v", snapshot, err)
+	}
+}
+
+func TestMCPStopSessionOnlyByVerifiedCreator(t *testing.T) {
+	s, caller, _, _ := provenanceFixture(t)
+	var aborted []string
+	for _, platform := range []string{"claudecode", "r-machine:claudecode"} {
+		s.registry.Register(&fakePlatform{PlatformID: platform, AbortFn: func(req platforms.AbortRequest) error {
+			aborted = append(aborted, platform+"/"+req.SessionID)
+			return nil
+		}})
+	}
+	for _, link := range []state.SessionCreator{
+		{Platform: "claudecode", SessionID: "child", CreatorPlatform: "cnx_caller", CreatorSessionID: caller},
+		{Platform: "r-machine:claudecode", SessionID: "child", CreatorPlatform: "cnx_caller", CreatorSessionID: caller},
+		{Platform: "claudecode", SessionID: "sibling", CreatorPlatform: "cnx_caller", CreatorSessionID: "ocm_other"},
+		{Platform: "claudecode", SessionID: "foreign", CreatorPlatform: "r-machine:opencode", CreatorSessionID: caller},
+	} {
+		if err := s.stateDB.RecordSessionCreator(t.Context(), link); err != nil {
+			t.Fatal(err)
+		}
+	}
+	svc := sessionMCPService{s}
+	verified := &internalmcp.SessionCaller{Kind: "opencode", SessionID: "native-caller"}
+	for _, test := range []struct {
+		name, platform, id string
+		caller             *internalmcp.SessionCaller
+		want               error
+	}{
+		{"no caller", "claudecode", "child", nil, internalmcp.ErrStopUnverifiedCaller},
+		{"unknown caller", "claudecode", "child", &internalmcp.SessionCaller{Kind: "opencode", SessionID: "forged"}, internalmcp.ErrStopUnverifiedCaller},
+		{"caller of another platform", "claudecode", "child", &internalmcp.SessionCaller{Kind: "claudecode", SessionID: "native-caller"}, internalmcp.ErrStopUnverifiedCaller},
+		{"another creator", "claudecode", "sibling", verified, internalmcp.ErrStopNotCreator},
+		{"creator on another machine", "claudecode", "foreign", verified, internalmcp.ErrStopNotCreator},
+		{"no creator", "claudecode", "unlinked", verified, internalmcp.ErrStopNotCreator},
+		{"disconnected owner", "r-gone:claudecode", "child", verified, platforms.ErrRemoteOffline},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if _, err := svc.StopSession(t.Context(), test.platform, test.id, test.caller); !errors.Is(err, test.want) || len(aborted) != 0 {
+				t.Fatalf("stop = %v, aborted = %v", err, aborted)
+			}
+		})
+	}
+	for _, platform := range []string{"claudecode", "r-machine:claudecode"} {
+		aborted = nil
+		got, err := svc.StopSession(t.Context(), platform, "child", verified)
+		if err != nil || got != (internalmcp.StoppedSession{Platform: platform, SessionID: "child", Stopped: true}) || len(aborted) != 1 || aborted[0] != platform+"/child" {
+			t.Fatalf("stop = %#v, %v, aborted = %v", got, err, aborted)
+		}
+	}
+}
+
+// Session arguments must not stand in for the transport's caller identity.
+func TestMCPStopSessionThroughTransport(t *testing.T) {
+	s, caller, _, _ := provenanceFixture(t)
+	aborts := 0
+	s.registry.Register(&fakePlatform{PlatformID: "claudecode", AbortFn: func(platforms.AbortRequest) error { aborts++; return nil }})
+	if err := s.stateDB.RecordSessionCreator(t.Context(), state.SessionCreator{Platform: "claudecode", SessionID: "child", CreatorPlatform: "cnx_caller", CreatorSessionID: caller}); err != nil {
+		t.Fatal(err)
+	}
+	args := map[string]any{"action": "stop", "platform": "claudecode", "session_id": "child"}
+	refused := callProvenanceCreate(t, s, nil, args)
+	if !strings.Contains(refused.Body.String(), "verified calling session") || aborts != 0 {
+		t.Fatalf("unidentified stop = %s, aborts = %d", refused.Body, aborts)
+	}
+	stopped := callProvenanceCreate(t, s, map[string]any{"ai.opencode/sessionID": "native-caller"}, args)
+	if !strings.Contains(stopped.Body.String(), "stopped") || aborts != 1 {
+		t.Fatalf("creator stop = %s, aborts = %d", stopped.Body, aborts)
+	}
+}
+
+// After platform switches the creator link still names the original connection
+// and public ID, while reads and the abort use the active execution.
+func TestMCPSuperviseSwitchedConversation(t *testing.T) {
+	s, execution, _, _ := provenanceFixture(t)
+	const root = "ocm_00000000-0000-4000-8000-000000000001"
+	const callerRoot = "ocm_00000000-0000-4000-8000-000000000003"
+	const callerNow = "ocm_00000000-0000-4000-8000-000000000004"
+	for _, segment := range [][2]string{{root, execution}, {callerRoot, callerNow}} {
+		if _, err := s.stateDB.SQL().Exec(`INSERT INTO session_segment(root,seq,binding,platform,start_count,end_count) VALUES(?,0,?,'old',0,1),(?,1,?,'cnx_caller',0,NULL)`, segment[0], segment[0], segment[0], segment[1]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.stateDB.RecordSessionCreator(t.Context(), state.SessionCreator{Platform: "old", SessionID: root, CreatorPlatform: "old", CreatorSessionID: callerRoot}); err != nil {
+		t.Fatal(err)
+	}
+	svc := sessionMCPService{s}
+	target, err := svc.superviseTarget(t.Context(), "", root)
+	if err != nil || target.platform != "cnx_caller" || target.id != execution || target.public != root {
+		t.Fatalf("target = %#v, %v", target, err)
+	}
+	for caller, want := range map[string]bool{callerNow: true, callerRoot: true, "ocm_other": false} {
+		if got, err := svc.createdBy(t.Context(), target, caller); err != nil || got != want {
+			t.Fatalf("created by %s = %v, %v", caller, got, err)
+		}
+	}
+	verified := &internalmcp.SessionCaller{Kind: "opencode", SessionID: "native-caller"}
+	unlock, _ := s.handoffModule().Lock(root)
+	if _, err := svc.StopSession(t.Context(), "", root, verified); !errors.Is(err, internalmcp.ErrSessionChanging) {
+		t.Fatalf("stop during a switch = %v", err)
+	}
+	unlock()
+	if _, err := svc.StopSession(t.Context(), "", root, verified); !errors.Is(err, internalmcp.ErrStopNotCreator) {
+		t.Fatalf("stop by another session = %v", err)
+	}
+}

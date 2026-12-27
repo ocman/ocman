@@ -1513,8 +1513,8 @@ flowchart TD
   cannot be converted losslessly to one routine prompt, so recovery is a
   manual read-only SQLite export.
 - **internal/mcp.** The MCP server exposes read-only session inspection,
-  session creation, existing-session messaging and `embed_file`, plus the tools
-  modules contribute:
+  session creation, existing-session messaging, bounded waiting, creator-only
+  stopping and `embed_file`, plus the tools modules contribute:
   `inbox`, `webhooks`, `routines` and `artifacts`. File embedding uses signed tokens
   whose key is persisted in `state.db`; `internal/filesystem` mints and serves
   them. Session messaging resolves the recipient's canonical identity or

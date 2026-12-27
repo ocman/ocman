@@ -65,31 +65,31 @@ type sessionAction struct {
 	output                     string
 }
 
-var sessionActions = []sessionAction{
+var sessionActions = append([]sessionAction{
 	{name: "help", description: "Describes every available session action.", example: `{"action":"help"}`, output: "Session action documentation"},
 	{name: "list", description: "Lists recent sessions, newest first, optionally scoped to one directory. since_days keeps sessions updated in the last N days (1-365). origin selects and exclude_origin drops comma-separated creation origins such as user, routine, plugin and external. Plugin sessions are hidden unless origin names plugin; for example exclude_origin \"routine\" still hides plugin sessions, while origin \"plugin\" shows only them. Filters apply before limit. Rows are compact by default; detail true returns full Session metadata including costs and read state.", example: `{"action":"list","since_days":2,"exclude_origin":"plugin,routine","limit":50}`, optional: []string{"directory", "limit", "since_days", "origin", "exclude_origin", "detail"}, output: "{id, platform, url, title, directory, branch?, status, origin, routineId?, parentId?, timeCreated, timeUpdated, archived, remoteId?}[], or (Session & {url})[] with detail"},
 	{name: "search", description: "Searches all available session IDs, titles, directories, platforms, and host names before applying the result limit, including older and archived sessions. Accepts origin and exclude_origin with the same defaults as list, so plugin sessions are hidden unless origin names plugin. With content true, also searches user and assistant message text shown in the conversation (not tool output or hidden messages) of sessions updated in the last since_days; queries under 3 characters and very common phrases are slower.", example: `{"action":"search","query":"weave-cli","content":true,"since_days":7}`, required: []string{"query"}, optional: []string{"directory", "limit", "content", "since_days", "origin", "exclude_origin"}, output: "(Session & {url, matches?: {partId, messageId, role, snippet}[]})[]"},
-	{name: "get", description: "Gets one session with its latest messages and parts, plus an optional creator reference (platform, sessionId, createdAt) identifying the launching session. Creator provenance is separate from native parentId and sessionTree. Without platform, every platform is searched.", example: `{"action":"get","session_id":"ocm_1","message_limit":20}`, required: []string{"session_id"}, optional: []string{"platform", "message_limit"}, output: "SessionDetail & {url}"},
+	{name: "get", description: "Gets one session with its latest messages and parts, plus an optional creator reference (platform, sessionId, createdAt) identifying the launching session. Creator provenance is separate from native parentId and sessionTree. needs_user and pending report a permission or question the session is waiting on, as in wait. Without platform, every platform is searched.", example: `{"action":"get","session_id":"ocm_1","message_limit":20}`, required: []string{"session_id"}, optional: []string{"platform", "message_limit"}, output: "SessionDetail & {url, needs_user, pending?, pending_truncated?, pending_unknown?}"},
 	{name: "send", description: "Sends prompt to an existing session immediately, including mid-turn, without waiting for its reply. session_id identifies the recipient, not the caller, by its Ocman session ID (ocm_…). Omit platform only when the recipient is unambiguous. Uses normal project/session model selection and the recipient's permissions; does not create a session or modify its held queue. With queue true, a recipient whose turn is running receives it when that turn ends instead, after messages already held; an idle recipient normally receives it right away.", example: `{"action":"send","session_id":"ocm_recipient","platform":"opencode","prompt":"The tests passed; continue with the review."}`, required: []string{"session_id", "prompt"}, optional: []string{"platform", "queue"}, output: "{platform, session_id, sent: true}, or {platform, session_id, sent, queued, message_id?} with queue"},
 	queuedAction,
 	cancelQueuedAction,
 	{name: "archive", description: "Archives a session, hiding it from the sidebar, for example after its pull request merged. session_id identifies the target, which may be the calling session. An idle session is archived immediately. A busy session on this machine is archived when its current turn finishes (deferred: true), because activity after the archive time resurfaces it; this covers a session archiving itself. A deferred archive is held in memory and dropped if ocman restarts first. A busy session on a remote machine is rejected; retry after its turn finishes. Later activity, such as a new prompt, resurfaces an archived session.", example: `{"action":"archive","session_id":"ocm_1"}`, required: []string{"session_id"}, optional: []string{"platform"}, output: "{platform, session_id, archived, deferred?}"},
 	{name: "unarchive", description: "Unarchives a session and cancels any pending deferred archive for it.", example: `{"action":"unarchive","session_id":"ocm_1"}`, required: []string{"session_id"}, optional: []string{"platform"}, output: "{platform, session_id, archived: false}"},
 	{name: "create", description: "Starts a new top-level session and sends it prompt. Render the returned url as a clickable Markdown link for the user. OpenCode request metadata and managed Claude/Codex MCP configuration supply caller context automatically. Other clients supply their own platform and session_id, or explicit platform, model and absolute directory. When model is omitted, the caller's current model is inherited only if the catalog for the target platform and directory confirms it is available; otherwise project and platform defaults apply. An omitted directory uses the caller's project root. Explicit destination fields never remove the creator link. Omitted agent uses the configured default. Omitted worktree creates a fresh worktree when eligible, otherwise uses the current checkout; set worktree false to use the given directory.", example: `{"action":"create","prompt":"Review the open PR"}`, required: []string{"prompt"}, optional: []string{"model", "agent", "worktree", "title", "directory", "platform", "session_id"}, output: "{platform, session_id, directory, url}"},
-}
+}, superviseActions...)
 
 func sessionServerTools(tools *sessionTools) []server.ServerTool {
 	if tools == nil || tools.svc == nil {
 		return nil
 	}
 	return []server.ServerTool{{Tool: mcplib.NewTool("sessions",
-		mcplib.WithDescription("Inspect, search, create, message, and archive sessions (actions: help, list, search, get, create, send, queued, cancel_queued, archive, unarchive). When presenting sessions from list, search, get, or create, use the returned url as a clickable Markdown link for the user. Use action help for schemas and examples."),
+		mcplib.WithDescription("Inspect, search, create, message, wait for, stop, and archive sessions (actions: help, list, search, get, create, send, queued, cancel_queued, wait, stop, archive, unarchive). When presenting sessions from list, search, get, or create, use the returned url as a clickable Markdown link for the user. Use action help for schemas and examples."),
 		mcplib.WithString("action", mcplib.Required()), mcplib.WithString("session_id"), mcplib.WithString("platform"),
 		mcplib.WithString("directory"), mcplib.WithString("query"), mcplib.WithNumber("limit"), mcplib.WithNumber("message_limit"),
 		mcplib.WithString("prompt"), mcplib.WithString("model", mcplib.Description("provider/model")), mcplib.WithString("agent"), mcplib.WithString("title"),
 		mcplib.WithBoolean("worktree", mcplib.Description("Override automatic worktree selection; false uses the current checkout.")),
 		queueArgument, messageIDArgument,
-		mcplib.WithBoolean("content"), mcplib.WithNumber("since_days"),
+		mcplib.WithBoolean("content"), mcplib.WithNumber("since_days"), mcplib.WithNumber("timeout_seconds", mcplib.Description("wait: seconds to wait, 5-50 (default 25).")),
 		mcplib.WithString("origin", mcplib.Description("list and search: comma-separated origins to include, e.g. user, routine, plugin or external. Naming plugin here is the only way to see plugin sessions.")),
 		mcplib.WithString("exclude_origin", mcplib.Description("list and search: comma-separated origins to exclude, e.g. routine. Plugin sessions are always excluded unless origin is set.")),
 		mcplib.WithBoolean("detail", mcplib.Description("list: return full session metadata instead of compact rows."))), Handler: tools.handle}}
@@ -190,8 +190,9 @@ func (t *sessionTools) handle(ctx context.Context, req mcplib.CallToolRequest) (
 		}
 		return toolResultJSON(struct {
 			*platforms.SessionDetail
+			*PendingPrompts
 			URL string `json:"url"`
-		}{detail, t.sessionDashboardURL(detail.Session.ID, detail.Session.Platform)}), nil
+		}{detail, t.prompts(ctx, detail.Session.Platform, detail.Session.ID), t.sessionDashboardURL(detail.Session.ID, detail.Session.Platform)}), nil
 	case "create":
 		return t.create(ctx, req), nil
 	case "send":
@@ -200,6 +201,10 @@ func (t *sessionTools) handle(ctx context.Context, req mcplib.CallToolRequest) (
 		return t.queued(ctx, req), nil
 	case "cancel_queued":
 		return t.cancelQueued(ctx, req), nil
+	case "wait":
+		return t.wait(ctx, req), nil
+	case "stop":
+		return t.stop(ctx, req), nil
 	case "archive", "unarchive":
 		return t.archive(ctx, req, action == "archive"), nil
 	}
@@ -237,6 +242,8 @@ func sessionHelp() map[string]any {
 	help["errors"] = append(help["errors"].([]string), ErrArchiveBusyRemote.Error(), "session archiving is unavailable")
 	help["rules"] = append(help["rules"].([]string), queueRules...)
 	help["errors"] = append(help["errors"].([]string), queueErrors...)
+	help["rules"] = append(help["rules"].([]string), superviseRules...)
+	help["errors"] = append(help["errors"].([]string), superviseErrors...)
 	return help
 }
 

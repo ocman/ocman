@@ -150,7 +150,7 @@ in `tools.ocman` calls; variables and computed values are not evaluated for disp
 | `routines` | Create, inspect, update, run, and soft-delete routines. Use `action: "help"` for current inputs, examples, output schemas, and domain errors. |
 | `webhooks` | Create and inspect owner-local webhook inboxes, subscribe or unsubscribe routines, inspect recent deliveries, and redeliver a stored delivery by ID to the current subscribers. Actions `help`, `list`, `get`, `create`, `subscribe`, `unsubscribe`, `deliveries`, `redeliver`. Uses the saved relay settings. Ingestion URLs are credentials; shared secrets and relay management credentials are omitted. |
 | `pull_requests` | Browse project PRs, checks and mergeability; launch PR sessions or worktrees; link/unlink PRs to sessions; start/stop persistent watches; prepare unsent feedback, checks and conflict task prompts. Use `action: "help"` for required inputs and examples. Project actions require an absolute `directory` and explicit `remote_id`; session actions accept `session_id` and `platform`, or an absolute `directory` for automatic unique-session lookup. Optional `platform` and `remote_id` narrow lookup; ambiguity returns candidates without performing the action. `checks` also accepts a linked PR's `host`, `repo` and `number` and reads its head commit; `linked` is compact by default and filters by `number`. Does not create or merge PRs, change credentials, or approve cross-fork fetches. See [Pull requests](../pull-requests/#mcp-tool). |
-| `sessions` | Session listing, search, detail inspection, creation, messaging, and archiving. Use `action: "help"` for schemas and examples. `list`, `search`, and `get` are read-only; search matches all available session IDs, titles, directories, platforms, and host names, and hides plugin sessions unless `origin` names `plugin`. With `content: true` it also searches user and assistant message text shown in the conversation (not tool output or hidden messages) in sessions updated in the last `since_days` (default 7). Each hit returns up to five `{partId, messageId, role, snippet}` matches. Content search reads this machine's retained conversation history across platforms and never covers remote owners. Results depend on history ingestion progress. `get` and `send` need the recipient's `session_id`; pass `platform` when that ID is ambiguous. `create` starts a new session. `send` delivers `prompt` to an existing session, or holds it until the current turn ends with `queue: true`; `queued` lists held messages and `cancel_queued` drops one the caller queued. `archive` and `unarchive` take a `session_id` and optional `platform` and resolve the session's update time on the server. An idle session is archived immediately. A busy session on this machine, including one archiving itself, returns `deferred: true` and is archived when its current turn finishes, because activity after the archive time would resurface it; a restart before then drops the deferred archive. A busy remote session is rejected. The tool cannot cancel sessions. |
+| `sessions` | Session listing, search, detail inspection, creation, messaging, waiting, stopping, and archiving. Use `action: "help"` for schemas and examples. `list`, `search`, `get`, and `wait` are read-only; search matches all available session IDs, titles, directories, platforms, and host names, and hides plugin sessions unless `origin` names `plugin`. With `content: true` it also searches user and assistant message text shown in the conversation (not tool output or hidden messages) in sessions updated in the last `since_days` (default 7). Each hit returns up to five `{partId, messageId, role, snippet}` matches. Content search reads this machine's retained conversation history across platforms and never covers remote owners. Results depend on history ingestion progress. `get` and `send` need the recipient's `session_id`; pass `platform` when that ID is ambiguous. `create` starts a new session. `send` delivers `prompt` to an existing session, or holds it until the current turn ends with `queue: true`; `queued` lists held messages and `cancel_queued` drops one the caller queued. `archive` and `unarchive` take a `session_id` and optional `platform` and resolve the session's update time on the server. An idle session is archived immediately. A busy session on this machine, including one archiving itself, returns `deferred: true` and is archived when its current turn finishes, because activity after the archive time would resurface it; a restart before then drops the deferred archive. A busy remote session is rejected. `wait` returns when a session settles, needs the user or a timeout passes, and `stop` ends the current turn of a session the caller created; see [Wait for and stop sessions](#wait-for-and-stop-sessions). |
 | `investigate_link` | Prepare an [Investigate this link](#investigate-this-links). Requires `problem`, `project` (an absolute project directory), and `parent_session_id`. Optional `platform`, `model`, and `remote_id`. Returns `url` and `markdown`. |
 | `projects` | Find projects and machines, and the identifiers other tools take. Read-only. `list` returns each project's `name`, `project_id`, `directory`, `remote_id`, `machine` and `last_activity`, newest first, with optional `query`, `remote_id`, `include_archived` and `limit` (default 50, maximum 500). `machines` returns this machine (`local`) and every configured remote with its connection `status` and exact `platform` IDs. Unreachable machines are reported, never skipped. See [Find projects and machines](#find-projects-and-machines). |
 | `models` | Read the model catalog for an absolute `directory`, with optional `platform`. Pass the target's compound platform ID for a remote machine; omit it only when one platform is available. Returns `platform`, `models`, defaults, `hasProviders`, and `liveConnection`. Each model includes `provider`, `model`, `isAvailable`, and any reasoning variants. Use `provider/model` with `sessions` creation. Reads an existing instance without launching one; historical entries remain visible when live provider data is unavailable. |
@@ -619,6 +619,44 @@ delegation. A configured
 subagent model overrides the caller's model; otherwise the subagent inherits
 the invoking primary agent's model. The installed `ocman-sessions` skill also
 documents one-off Task model selection.
+
+### Wait for and stop sessions
+
+`wait` blocks until a session settles or needs the user, for up to
+`timeout_seconds` (5 to 50, default 25). The limit stays below common MCP client
+timeouts; call it again to keep waiting.
+
+```json
+{"action":"wait","session_id":"ocm_child","timeout_seconds":25,"intent":"Wait for the review session to finish"}
+```
+
+The response is `{platform, session_id, state, needs_user, pending?, timed_out}`:
+
+- `state` is `idle`, `busy`, `limited` (paused by a provider quota), `error` or
+  `interrupted`. An outcome must hold for a moment before `wait` returns it, so
+  a call right after `create` or `send` does not report the previous turn.
+- `needs_user: true` means a permission or question blocks the session.
+  `pending` lists up to ten, with the permission and its patterns or the
+  questions and their options. `session_id` on an entry names the subagent that
+  asked. `pending_truncated: true` means there are more.
+- A permission that auto-approve is still deciding has `auto_review: true` and
+  does not set `needs_user`.
+- `pending_unknown: true` means prompts could not be read, so one may be hidden.
+- `timed_out: true` means the session was still working or not yet confirmed
+  settled.
+
+`get` returns the same `needs_user` and `pending` fields. Neither action can
+answer, approve or reject a prompt; only the user can, in ocman.
+
+`wait` follows session events, with a slow fallback read, and works for sessions
+on connected remote machines. A disconnected machine is an error, not a settled
+session. Cancelling the MCP request ends the wait.
+
+`stop` ends a session's current turn, like the Stop button. It is allowed only
+when the target's saved creator is the calling session, as identified by its
+transport context. Arguments cannot supply that identity, so clients without
+transport context cannot stop sessions. The history stays and `send` can continue
+the session. Queued follow-ups are kept and can start the next turn.
 
 ## Investigate this links
 

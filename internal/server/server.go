@@ -139,6 +139,7 @@ type Server struct {
 	broadcastHub     *broadcastHub
 	sessionUpdatesV  lazy[*sessionupdates.Module]
 	sessionRevision  atomic.Uint64
+	sessionWaits     atomic.Int32 // MCP waits running; see mcp_session_supervise.go
 	sessionSnapshots httpSnapshots
 	activity         *clientActivityPolicy
 	// activityGate coalesces token-level ocman.session.activity broadcasts,
