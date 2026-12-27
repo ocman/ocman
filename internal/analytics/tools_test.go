@@ -198,6 +198,7 @@ func TestUsageToolRejectsBadInput(t *testing.T) {
 		"use either days":          {"action": "summary", "days": 1.0, "from": "2026-01-01", "to": "2026-01-02"},
 		"both be dates":            {"action": "summary", "from": "2026-01-01"},
 		"with from first":          {"action": "summary", "from": "2026-01-02", "to": "2026-01-01"},
+		"from must be after 1970":  {"action": "summary", "from": "1970-01-01", "to": "1970-01-02"},
 		"must span 1 to 366":       {"action": "summary", "from": "2024-01-01", "to": "2026-01-01"},
 	} {
 		if text := callUsage(t, m, args, nil); !strings.Contains(text, want) {

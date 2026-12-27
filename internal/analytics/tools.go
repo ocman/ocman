@@ -148,7 +148,10 @@ func parseUsageQuery(args map[string]any, now time.Time) (usageQuery, error) {
 	if fromErr != nil || toErr != nil {
 		return q, fmt.Errorf("from and to must both be dates such as 2026-01-31")
 	}
-	if to.Before(from) || !to.Before(from.AddDate(0, 0, usageMaxDays)) || from.Year() <= 1970 {
+	if from.Year() <= 1970 {
+		return q, fmt.Errorf("from must be after 1970")
+	}
+	if to.Before(from) || !to.Before(from.AddDate(0, 0, usageMaxDays)) {
 		return q, fmt.Errorf("from and to must span 1 to %d days, with from first", usageMaxDays)
 	}
 	q.since = startOfDay(from.Date())
@@ -156,8 +159,9 @@ func parseUsageQuery(args map[string]any, now time.Time) (usageQuery, error) {
 	return q, nil
 }
 
-// startOfDay returns the first instant of a local date. Where daylight saving
-// starts at midnight, time.Date can name an hour of the day before instead.
+// startOfDay returns midnight of a local date, or the first instant after it
+// where daylight saving skips midnight. time.Date can name an hour of the day
+// before instead.
 func startOfDay(year int, month time.Month, day int) time.Time {
 	at := time.Date(year, month, day, 0, 0, 0, 0, time.Local)
 	if at.Hour() > 12 {
@@ -399,7 +403,7 @@ func usageHelp() map[string]any {
 			"null means unknown or nothing recorded, never a measured zero; when unknown is present, the real tokens or cost are higher than shown",
 			"cost_usd.reported comes from the platform; cost_usd.estimated is tokens at public API prices for requests without a reported cost, not what a subscription charges; a zero in either means that source covers none of the total",
 			"unpriced_tokens have no known price and are missing from cost_usd",
-			"days are calendar days in this machine's time zone; from is inclusive and to exclusive",
+			"days are calendar days in this machine's time zone; the from and to inputs are both inclusive dates, while the returned to is the exclusive end time",
 			"directory includes subdirectories and managed worktrees; passing a worktree's own path covers only that worktree",
 			"sessions counts sessions with a model request in the period, subagent sessions included; a session can appear in several rows, so do not add rows up",
 			"side questions add tokens and cost but no session or request; hosted permission reviews are not included",

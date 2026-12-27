@@ -23,7 +23,8 @@ SQLite uses pure-Go `modernc.org/sqlite`, without CGo. Read
   cache; never return tokens to the browser.
 - The `usage` MCP tool shares that cache and the stored-history readers. Keep it
   free of writes: do not resolve public session IDs there, which can add
-  catalogue rows. Return unknown usage as null and never return emails or tokens.
+  catalogue rows. Return unknown usage as null, and keep emails, account IDs and
+  tokens out of quota results.
 
 Optional OpenTelemetry uses `--otel` or `OTEL_EXPORTER_OTLP_ENDPOINT`; empty is a
 no-op. `internal/telemetry` instruments HTTP clients/server, SQLite, archive/index

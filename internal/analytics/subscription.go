@@ -55,8 +55,8 @@ func (m *Module) handleSubscriptionUsage(w http.ResponseWriter, r *http.Request)
 }
 
 // readSubscriptionUsage returns cached account readings and refreshes expired
-// ones. Every caller shares the cache, so more readers never mean more
-// provider requests.
+// ones. Callers share each refresh, so more readers do not raise the maximum
+// refresh rate.
 func (m *Module) readSubscriptionUsage(ctx context.Context, typeSafe subscriptionRefresh) (subscriptionUsageResponse, error) {
 	ctx, cancel := context.WithTimeout(ctx, subscriptionResponseBudget)
 	defer cancel()
