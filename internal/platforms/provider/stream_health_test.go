@@ -211,11 +211,13 @@ func TestBusyStatusEndsWhileReplayKeepsFailing(t *testing.T) {
 			}
 			waitUntil(t, 5*time.Second, "live turn", func() bool { stored, sidebar := shown(); return stored && sidebar })
 			waitUntil(t, 15*time.Second, "stale status to clear", func() bool { stored, sidebar := shown(); return !stored && !sidebar })
-			for before := attempts.Load(); attempts.Load() < before+2; time.Sleep(10 * time.Millisecond) {
+			before := attempts.Load()
+			waitUntil(t, 20*time.Second, "two more retries", func() bool {
 				if stored, sidebar := shown(); stored || sidebar {
 					t.Fatalf("a retry revived stale status: stored=%v sidebar=%v", stored, sidebar)
 				}
-			}
+				return attempts.Load() >= before+2
+			})
 			if live := a.LiveStatus("s"); live == nil || live.Status != "busy" {
 				t.Fatalf("cleanup and ownership checks lost the turn: %+v", live)
 			}
