@@ -928,7 +928,7 @@ flowchart TD
   ACP chunks
   preserve native item IDs, seed the native reply group and reconcile the final
   stored turn and rollout accounting before idle. Approvals and scoped form
-  questions use Ocman's prompt lifecycle; their resolution is spooled before
+  questions use Ocman's prompt lifecycle; their resolution is published before
   the ACP callback returns. Steering opts into `promptRequired`, preventing an
   idle steer from starting an untracked turn. Failed events and terminal writes
   retain admission until durable publication recovers. `codex/transport` still
@@ -1280,9 +1280,10 @@ flowchart TD
   tmux, one per repository root, persisted in `managed_provider` and re-probed
   with `/hello` on recovery, so turns and prompts survive an ocman restart.
   Out-of-range versions stop new turns through `/drain` and are replaced only
-  after all sessions settle. Each outbound event is appended and synced to its
-  session spool before publication. The headless watcher acknowledges completed
-  turns; browser snapshots pin replay cursors until their stream attaches, so
+  after all sessions settle. The supervisor sequences each outbound event and
+  retains it in a per-session in-memory spool, which a restarted dashboard
+  replays; it does not outlive the supervisor. The headless watcher
+  acknowledges completed turns; browser snapshots pin replay cursors until their stream attaches, so
   truncation cannot erase the REST-to-SSE gap.
 - **platforms/claude/provider.** The `claudecode` platform's backend. The in-process
   browsing supervisor indexes `<CLAUDE_CONFIG_DIR or ~/.claude>/projects`

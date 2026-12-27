@@ -152,14 +152,11 @@ fail visibly, and process shutdown allows stdin EOF, then SIGTERM, then SIGKILL.
 - **Saving state.** If ocman cannot save a permission rule, an "Allow always"
   reply or which sessions it started, the action fails with an error instead of
   pretending to succeed, and an unanswered "Allow always" prompt stays open. If
-  the supervisor cannot record a turn's events, the turn ends as `error`; once
-  it can write again, it records the turn's end, so queued messages, routines
-  and supervisor replacement continue. If Claude already received your answer
-  but ocman could not record it, the reply fails; repeating the same answer
-  records it, and a different answer is refused because Claude's decision
-  stands. An auto-approval Claude received is still recorded as the judge's,
-  and an "Allow always" whose outcome ocman could not save is applied once it
-  can save again, also after a restart.
+  the supervisor refuses one of a turn's events because it is too large, the
+  turn ends as `error`. If Claude already received your answer but ocman could
+  not record it, the reply fails, and a different answer is refused because
+  Claude's decision stands. An "Allow always" whose outcome ocman could not
+  save is applied once it can save again, also after a restart.
 - **Usage limits.** Session status follows the turn's outcome: `error` if the
   turn failed, `done` if it completed. A usage limit does not keep a finished
   session running until the quota resets. Usage windows remain available in

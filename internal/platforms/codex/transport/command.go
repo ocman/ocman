@@ -31,7 +31,7 @@ func parseSupervisorArgs(args []string) (supervisorArgs, error) {
 	flags := flag.NewFlagSet("provider codex", flag.ContinueOnError)
 	var a supervisorArgs
 	flags.StringVar(&a.Socket, "socket", "", "private unix socket path")
-	flags.StringVar(&a.Spool, "spool", "", "per-session spool directory")
+	flags.StringVar(&a.Spool, "spool", "", "unused; accepted because the launcher passes it")
 	flags.StringVar(&a.Repo, "repo", "", "supervisor root directory")
 	flags.StringVar(&a.CLI, "codex-cli", "codex", "the dashboard's codex executable")
 	flags.StringVar(&a.ACPCLI, "codex-acp-cli", "codex-acp", "installed Codex ACP adapter executable")

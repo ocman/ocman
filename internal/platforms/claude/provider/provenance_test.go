@@ -8,42 +8,23 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/ocman/ocman/internal/autoapprove"
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/platforms/claude/provider/claudetest"
-	"github.com/ocman/ocman/internal/platforms/platformtest"
-	"github.com/ocman/ocman/internal/platforms/provider"
 	"github.com/ocman/ocman/internal/providerprotocol"
 	"github.com/ocman/ocman/internal/state"
 )
 
-// spoolDownOnReply takes the spool down just before the pipeline's reply
-// reaches claude, once armed: claude receives it, the supervisor cannot
-// record it.
-type spoolDownOnReply struct {
-	*provider.Adapter
-	platformtest.NoBrowsing
-	down func()
-}
-
-func (s spoolDownOnReply) RespondPermission(ctx context.Context, req platforms.RespondPermissionRequest) error {
-	s.down()
-	return s.Adapter.RespondPermission(ctx, req)
-}
-
-// The judge (or the safe-command cache) approves; claude receives the
-// approval but its event is recorded only later. The approval stays the
-// AI's: the delayed permission.replied, and its replay to a restarted
-// pipeline, never turn it into a user "once" (which children would not
-// inherit) nor drop its audit row.
-func TestDelayedAIApprovalKeepsProvenance(t *testing.T) {
+// The judge (or the safe-command cache) approves. The approval stays the AI's:
+// its permission.replied, and the replay to a restarted pipeline, never turn
+// it into a user "once" (which children would not inherit) nor drop its audit
+// row.
+func TestAIApprovalKeepsProvenance(t *testing.T) {
 	for _, path := range []string{"judge", "cache"} {
 		t.Run(path, func(t *testing.T) {
-			fastRetries(t)
 			st, err := state.Open(filepath.Join(t.TempDir(), "state.db"))
 			if err != nil {
 				t.Fatal(err)
@@ -57,22 +38,14 @@ func TestDelayedAIApprovalKeepsProvenance(t *testing.T) {
 			// parallel load, which used to blow the harness' waits.
 			t.Setenv("FAKE_CLAUDE_PRINT", `{"verdict":"safe","reasoning":"Builds."}`)
 			cli := claudetest.Binary(t)
-			var id atomic.Value
-			var armed atomic.Bool
-			restores := make(chan func(), 1)
 			var h *liveHarness
 			aa := autoapprove.NewService(autoapprove.Deps{Store: st, OpenCodeDisabled: true, DefaultEnabled: true,
 				FallbackJudge: autoapprove.ClaudeJudge{CLI: cli},
 				SessionDir:    func(string) (string, error) { return h.dir, nil }})
 			h, got := promptHarness(t, writeFixture(t, askMake), func(h *liveHarness, e providerprotocol.Event) {
-				aa.HandleProviderEvent(t.Context(), spoolDownOnReply{Adapter: h.adapter, down: func() {
-					if armed.CompareAndSwap(true, false) {
-						restores <- h.spoolDown(t, id.Load().(string))
-					}
-				}}, e)
+				aa.HandleProviderEvent(t.Context(), providerPlatform{Adapter: h.adapter}, e)
 			})
 			session := h.create(t)
-			id.Store(session)
 			approvals := func() []state.ApprovedPermission {
 				a, _ := st.ListApprovedPermissions(t.Context(), PlatformID, session)
 				return a
@@ -81,13 +54,11 @@ func TestDelayedAIApprovalKeepsProvenance(t *testing.T) {
 				h.turn(t, session, 1)
 				waitFor(t, "judge approval", func() bool { return len(approvals()) == 1 })
 			}
-			armed.Store(true)
 			before := len(approvals())
 			waitFor(t, "previous child stopped", func() bool { return h.procs() == 0 })
 			h.send(t, session, "go")
 			waitFor(t, "AI approval recorded", func() bool { return len(approvals()) == before+1 })
-			(<-restores)()
-			waitFor(t, "delayed reply recorded", func() bool { return len(got.props("permission.replied")) == before+1 })
+			waitFor(t, "reply recorded", func() bool { return len(got.props("permission.replied")) == before+1 })
 			time.Sleep(200 * time.Millisecond) // a user capture would land now
 
 			// A restarted pipeline replays the ask and its reply.
@@ -154,13 +125,13 @@ func (l *lifecycleSpy) updates() []state.PermissionLifecycle {
 
 // legacyReplies is a draining version-1 supervisor: a reply claude received
 // but could not record fails with a generic 503, not ErrReplyUnrecorded.
-type legacyReplies struct{ spoolDownOnReply }
+type legacyReplies struct{ providerPlatform }
 
 func (l legacyReplies) RespondPermission(ctx context.Context, req platforms.RespondPermissionRequest) error {
-	if err := l.spoolDownOnReply.RespondPermission(ctx, req); err != nil {
-		return errors.New("provider HTTP 503: spool unavailable")
+	if err := l.Adapter.RespondPermission(ctx, req); err != nil {
+		return err
 	}
-	return nil
+	return errors.New("provider HTTP 503: spool unavailable")
 }
 
 func (legacyReplies) ReplyOutcomes(context.Context, string) bool { return false }
@@ -170,7 +141,6 @@ func (legacyReplies) ReplyOutcomes(context.Context, string) bool { return false 
 // failure, and the delayed permission.replied would read as the user's
 // "once". The pipeline leaves such prompts to the user instead.
 func TestLegacySupervisorLeavesApprovalToUser(t *testing.T) {
-	fastRetries(t)
 	st, err := state.Open(filepath.Join(t.TempDir(), "state.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -181,33 +151,20 @@ func TestLegacySupervisorLeavesApprovalToUser(t *testing.T) {
 	}
 	t.Setenv("FAKE_CLAUDE_PRINT", `{"verdict":"safe","reasoning":"Builds."}`)
 	cli := claudetest.Binary(t)
-	var id atomic.Value
-	id.Store("")
-	var restore atomic.Pointer[func()]
 	var h *liveHarness
 	aa := autoapprove.NewService(autoapprove.Deps{Store: st, OpenCodeDisabled: true, DefaultEnabled: true,
 		FallbackJudge: autoapprove.ClaudeJudge{CLI: cli},
 		SessionDir:    func(string) (string, error) { return h.dir, nil }})
 	h, _ = promptHarness(t, writeFixture(t, askMake), func(h *liveHarness, e providerprotocol.Event) {
-		aa.HandleProviderEvent(t.Context(), legacyReplies{spoolDownOnReply{Adapter: h.adapter, down: func() {
-			if restore.Load() == nil {
-				r := h.spoolDown(t, id.Load().(string))
-				restore.Store(&r)
-			}
-		}}}, e)
+		aa.HandleProviderEvent(t.Context(), legacyReplies{providerPlatform{Adapter: h.adapter}}, e)
 	})
 	session := h.create(t)
-	id.Store(session)
 	h.send(t, session, "go")
 	waitFor(t, "prompt left to the user", func() bool {
 		p, _ := h.adapter.ListPermissions(t.Context(), session)
 		return len(p) == 1
 	})
 	time.Sleep(300 * time.Millisecond) // the judge has decided by now
-	if r := restore.Load(); r != nil {
-		(*r)()
-	}
-	time.Sleep(300 * time.Millisecond) // a delayed reply would be recorded now
 	rows, _ := st.ListApprovedPermissions(t.Context(), PlatformID, session)
 	for _, r := range rows {
 		t.Fatalf("an approval nobody gave the user was recorded: %+v", r)

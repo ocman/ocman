@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -12,6 +13,7 @@ import (
 	"github.com/ocman/ocman/internal/platforms"
 	acpexec "github.com/ocman/ocman/internal/platforms/acp"
 	codexappserver "github.com/ocman/ocman/internal/platforms/codex/appserver"
+	"github.com/ocman/ocman/internal/providerprotocol"
 )
 
 func scopedTurn(h *harness) {
@@ -67,9 +69,7 @@ func TestACPPermissionOptionsAndCancellation(t *testing.T) {
 		t.Fatalf("unowned permission: %+v %v", response, err)
 	}
 	scopedTurn(h)
-	restore := breakSpool(t, h)
-	response, err = h.b.acp.permission(t.Context(), acp.RequestPermissionRequest{SessionId: "thr", ToolCall: acp.ToolCallUpdate{ToolCallId: "x"}})
-	restore()
+	response, err = h.b.acp.permission(t.Context(), acp.RequestPermissionRequest{SessionId: "thr", ToolCall: acp.ToolCallUpdate{ToolCallId: "x", Title: acp.PatchSet(strings.Repeat("x", providerprotocol.MaxEventBytes))}})
 	if err != nil || response.Outcome.Cancelled == nil {
 		t.Fatal("unrecordable permission allowed")
 	}
@@ -135,11 +135,10 @@ func TestACPQuestionValidationAndTypedAnswers(t *testing.T) {
 	if _, err := h.b.acp.question(t.Context(), secret); !errors.Is(err, platforms.ErrUnsupported) {
 		t.Fatal(err)
 	}
-	restore := breakSpool(t, h)
+	req = formRequest(t, `{"type":"object","properties":{"a":{"type":"string","title":"`+strings.Repeat("x", providerprotocol.MaxEventBytes)+`"}}}`)
 	if response, err := h.b.acp.question(t.Context(), req); err != nil || response.Cancel == nil {
 		t.Fatal("unrecordable question accepted")
 	}
-	restore()
 }
 
 func TestACPReaderFailuresAndNativeHistoryLag(t *testing.T) {

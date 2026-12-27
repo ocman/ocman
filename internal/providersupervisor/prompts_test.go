@@ -3,7 +3,6 @@ package providersupervisor
 import (
 	"errors"
 	"net/http"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -19,12 +18,9 @@ func TestPromptStoreLifecycle(t *testing.T) {
 		t.Fatal("accepted invalid reply")
 	}
 
-	sup, err := New(filepath.Join(t.TempDir(), "spool"), Backend{
+	sup := New(Backend{
 		Hello: providerprotocol.Hello{ProtocolVersion: providerprotocol.CurrentVersion, PlatformID: "fake"},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
 	done := make(chan struct{})
 	defer close(done)
 	store := &PromptStore{

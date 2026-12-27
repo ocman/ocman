@@ -52,7 +52,7 @@ func (s *Supervisor) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.mu.Lock()
-		idle := s.admitted == 0 && s.settled()
+		idle := s.admitted == 0
 		for _, p := range s.sessions {
 			if p.active || len(p.pending) != 0 {
 				idle = false
@@ -147,11 +147,7 @@ func (s *Supervisor) snapshot(w http.ResponseWriter, r *http.Request) {
 	if suggestion := s.session(id).suggestion; suggestion != nil {
 		owned = append(owned, *suggestion)
 	}
-	// Every record of id up to the cursor is applied, and none after it: its
-	// session commits in order, and everything below the watermark settled.
-	// The lease streams only id, so other sessions' unsettled records do not
-	// matter.
-	cursor := max(s.watermark(), s.session(id).last)
+	cursor := s.seq
 	lease, err := s.newScopedLease(cursor, time.Now().Add(time.Minute), id)
 	s.mu.Unlock()
 	if err != nil {
@@ -185,10 +181,7 @@ func (s *Supervisor) ack(w http.ResponseWriter, r *http.Request) {
 	if ack.Sequence > p.ack {
 		p.ack = ack.Sequence
 	}
-	if err := s.prune(); err != nil {
-		wireError(w, 500, err)
-		return
-	}
+	s.prune()
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -235,24 +228,23 @@ func (s *Supervisor) events(w http.ResponseWriter, r *http.Request) {
 	}
 	// Headless reconnects must see unresolved requests even when after their
 	// original event. New sequences preserve strict exclusive-cursor semantics.
-	// The barrier collects them once earlier writes settled: a reply still
-	// syncing resolves its prompt, which must not be replayed.
 	headless := r.URL.Query().Get("consumer") == "headless"
 	notices, unsubscribe := s.notices.subscribe(scope, !headless && r.URL.Query().Get(providerprotocol.LiveNoticesQuery) == "1")
 	defer unsubscribe()
 	if headless {
-		pending := func() []providerprotocol.Event {
-			var events []providerprotocol.Event
-			for _, p := range s.sessions {
-				for _, rec := range p.pending {
-					if rec.Sequence <= after {
-						events = append(events, rec.Event)
-					}
+		var pending []providerprotocol.Event
+		for _, p := range s.sessions {
+			for _, rec := range p.pending {
+				if rec.Sequence <= after {
+					pending = append(pending, rec.Event)
 				}
 			}
-			return events
 		}
-		_, err = s.barrier(nil, pending, func(providerprotocol.Event) func() { return nil }, true)
+		for _, event := range pending {
+			if err = s.commit(event, nil, true); err != nil {
+				break
+			}
+		}
 	}
 	s.mu.Unlock()
 	defer func() {
@@ -260,7 +252,7 @@ func (s *Supervisor) events(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
 		delete(s.leases, lease)
 		delete(s.evicted, lease)
-		s.logPrune()
+		s.prune()
 		s.mu.Unlock()
 	}()
 	if err != nil {
@@ -278,8 +270,8 @@ func (s *Supervisor) events(w http.ResponseWriter, r *http.Request) {
 	heartbeat := time.NewTicker(15 * time.Second)
 	defer heartbeat.Stop()
 	controller := http.NewResponseController(w)
-	// advanceLease records frame progress and checks eviction without running
-	// a full spool prune on every replay frame.
+	// advanceLease records frame progress and checks eviction without pruning
+	// every session on each replay frame.
 	advanceLease := func(cursor uint64) error {
 		s.mu.Lock()
 		defer s.mu.Unlock()
@@ -296,7 +288,8 @@ func (s *Supervisor) events(w http.ResponseWriter, r *http.Request) {
 		if s.evicted[lease] {
 			return errLeaseEvicted
 		}
-		return s.prune()
+		s.prune()
+		return nil
 	}
 	var pendingNotice []byte
 	for {
@@ -306,11 +299,8 @@ func (s *Supervisor) events(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var batch []record
-		// Below the watermark every record is settled: nothing exposed later
-		// can fall behind a delivered cursor.
-		mark := s.watermark()
+		mark := s.seq
 		if p := s.sessions[scope]; scope != "" && p != nil {
-			// A session commits in order: its exposed records never skip.
 			for _, rec := range p.records {
 				if rec.Sequence > after {
 					batch = append(batch, rec)
@@ -319,7 +309,7 @@ func (s *Supervisor) events(w http.ResponseWriter, r *http.Request) {
 		} else if scope == "" {
 			for _, p := range s.sessions {
 				for _, rec := range p.records {
-					if rec.Sequence > after && rec.Sequence <= mark {
+					if rec.Sequence > after {
 						if headless && rec.Sequence <= p.ack && strings.HasPrefix(rec.Event.Type, "session.") {
 							rec.Event.Acknowledged = true // history kept for a late resolution
 						}
@@ -333,7 +323,7 @@ func (s *Supervisor) events(w http.ResponseWriter, r *http.Request) {
 		sort.Slice(batch, func(i, j int) bool { return batch[i].Sequence < batch[j].Sequence })
 		if len(batch) > 0 {
 			for _, rec := range batch {
-				if rec.Event.Type == providerprotocol.EventSessionNotice { // Old spools may still contain notices.
+				if rec.Event.Type == providerprotocol.EventSessionNotice {
 					after = rec.Sequence
 					continue
 				}
@@ -359,8 +349,8 @@ func (s *Supervisor) events(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		// A scoped stream has seen every record of its session up to the
-		// watermark, so it does not pin other sessions' records below it.
+		// A scoped stream has seen every record of its session up to mark, so it
+		// does not pin other sessions' records below it.
 		if scope != "" && mark > after {
 			after = mark
 			flushed.Store(after)

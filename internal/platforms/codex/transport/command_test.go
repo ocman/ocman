@@ -39,13 +39,21 @@ func TestParseSupervisorArgs(t *testing.T) {
 	if err := runSupervisor(context.Background(), []string{"--socket", "rel"}); err == nil {
 		t.Fatal("runSupervisor accepted bad args")
 	}
-	// A spool below a regular file cannot be created.
-	file := filepath.Join(t.TempDir(), "file")
+	// The spool path is accepted but unused: one that cannot be created does
+	// not stop the supervisor.
+	dir, err := os.MkdirTemp("", "cx-") // short: unix socket path limit
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	file := filepath.Join(dir, "file")
 	if err := os.WriteFile(file, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := runSupervisor(context.Background(), []string{"--socket", "/s", "--spool", filepath.Join(file, "spool"), "--repo", "/r"}); err == nil {
-		t.Fatal("runSupervisor started without a spool")
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := runSupervisor(ctx, []string{"--socket", filepath.Join(dir, "s"), "--spool", filepath.Join(file, "spool"), "--repo", "/r"}); err != nil {
+		t.Fatalf("runSupervisor = %v", err)
 	}
 	for _, args := range [][]string{nil, {"provider"}, {"provider", "claudecode"}, {"hook", "codex"}} {
 		if RunProviderCommand(args) {

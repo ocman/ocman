@@ -23,12 +23,9 @@ func TestIdleCullRollbackAndInterruptedCleanupRecovery(t *testing.T) {
 	for _, mode := range []string{"cancelled", "lost response", "failed rollback", "stop failure"} {
 		t.Run(mode, func(t *testing.T) {
 			dir := providertest.Directory(t)
-			sup, err := providersupervisor.New(filepath.Join(dir, "spool"), providersupervisor.Backend{Hello: providerprotocol.Hello{
+			sup := providersupervisor.New(providersupervisor.Backend{Hello: providerprotocol.Hello{
 				PlatformID: "fake", ProtocolVersion: providerprotocol.CurrentVersion, CLIVersion: "test",
 			}})
-			if err != nil {
-				t.Fatal(err)
-			}
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			var failResume atomic.Bool
@@ -103,12 +100,9 @@ func TestIdleCullRollbackAndInterruptedCleanupRecovery(t *testing.T) {
 // an idle pause between DrainIdle and Stop: no extra fence is needed.
 func TestIdleCullFencesConcurrentEnsure(t *testing.T) {
 	dir := providertest.Directory(t)
-	sup, err := providersupervisor.New(filepath.Join(dir, "spool"), providersupervisor.Backend{Hello: providerprotocol.Hello{
+	sup := providersupervisor.New(providersupervisor.Backend{Hello: providerprotocol.Hello{
 		PlatformID: "fake", ProtocolVersion: providerprotocol.CurrentVersion, CLIVersion: "test",
 	}})
-	if err != nil {
-		t.Fatal(err)
-	}
 	store := statetest.Open(t)
 	runtime := ocruntime.NewBackendRuntime("fake", "/unused", dir)
 	manager := &ProviderManager{Runtime: runtime, State: store}

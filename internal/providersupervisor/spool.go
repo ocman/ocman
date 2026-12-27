@@ -1,33 +1,21 @@
 // Package providersupervisor hosts a provider independently of the dashboard.
 //
-// # Sequencing and durability
+// # Sequencing
 //
-// Every event gets a supervisor-wide sequence under Supervisor.mu. That mutex
-// guards in-memory state only: spool file IO runs without it, so HTTP routes,
-// snapshots, /events batching and other sessions never wait on an fsync.
+// Every event gets a supervisor-wide sequence. Publish validates the event,
+// sequences it, retains it on its session's spool for /events, folds it into
+// session state and runs its apply callback, all in one critical section under
+// Supervisor.mu. A sequence is therefore never visible before its apply ran,
+// and streams see sequences in order without gaps. An event that fails
+// validation is neither sequenced nor applied; Publish returns the error.
 //
-// Publish is durable before it returns: it assigns a sequence, queues the
-// record on its session's spool and waits. Whichever waiting publisher finds
-// the spool idle writes every queued record of that session with one append
-// and one fsync (group commit), then hands the spool to the next writer. A
-// record is exposed (retained for /events, folded into session state) and its
-// apply callback runs only after its fsync succeeded, under Supervisor.mu and
-// in sequence order within its session, on the publishing goroutine. A failed
-// write is never exposed and never applied; Publish returns the error. The
-// queue is bounded by the number of blocked publishers.
+// PublishIf, BeginTurn and headless prompt replays hold the same lock from
+// their check to their last event: the condition observes every earlier apply,
+// and a turn accepted after it was checked cannot be followed by its events.
 //
-// Sessions commit independently, so a later sequence in one session can be
-// exposed before an earlier one of another. Unscoped /events streams therefore
-// deliver only up to the watermark below which every sequence is settled; a
-// snapshot lease scopes its stream to the snapshot's session, whose records
-// are always exposed in order.
-//
-// BeginTurn, PublishIf and headless prompt replays are barriers: they wait
-// until no sequenced record is unsettled, hold off new publishers, check their
-// condition and then commit their events one by one, each durable before the
-// next is sequenced. A condition therefore observes every earlier apply, and a
-// turn accepted after it was checked cannot be followed by its events. While
-// a barrier commits, /drain and /drain-idle do not report idle.
+// Spools live in memory only. They serve a dashboard that reconnects or
+// restarts, which the supervisor outlives. They do not survive the supervisor:
+// its children die with it, and the native history is authoritative then.
 //
 // # Retention
 //
@@ -43,12 +31,9 @@ package providersupervisor
 
 import (
 	"crypto/rand"
-	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"os"
-	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -56,32 +41,13 @@ import (
 	"github.com/ocman/ocman/internal/providerprotocol"
 )
 
+// framingOverhead leaves room for an event's SSE framing.
+const framingOverhead = 128
+
 type record struct {
-	Sequence  uint64                 `json:"sequence"`
-	Event     providerprotocol.Event `json:"event"`
-	Completed bool                   `json:"completed,omitempty"`
-}
-
-type entryState int
-
-const (
-	entryQueued  entryState = iota // sequenced, waiting for a writer
-	entryWriting                   // in a group commit
-	entryDurable                   // synced, waiting for its turn to be exposed
-	entryFailed                    // the write failed; never exposed
-)
-
-// entry is a sequenced record on its way to its spool.
-type entry struct {
-	id     string
-	spool  *sessionSpool
-	meta   eventMeta
-	rec    record
-	data   []byte // encoded record, without Completed
-	replay bool
-	apply  func()
-	state  entryState
-	err    error
+	Sequence  uint64
+	Event     providerprotocol.Event
+	Completed bool // a turn's idle edge, which a consumer may acknowledge
 }
 
 type sessionSpool struct {
@@ -92,14 +58,6 @@ type sessionSpool struct {
 	pending map[string]record
 	// suggestion is the current suggested prompt; the next turn drops it.
 	suggestion *providerprotocol.Event
-	pruning    bool // a rewrite of this spool is in flight
-
-	queue     []*entry   // sequenced, not yet exposed or discarded, in order
-	writing   bool       // a publisher is writing queued entries
-	last      uint64     // highest exposed sequence
-	admitting int        // BeginTurn calls not yet settled
-	cond      *sync.Cond // on Supervisor.mu: queue progress
-	io        sync.Mutex // spool file appends and prune's swap; taken before Supervisor.mu
 }
 
 type cursorLease struct {
@@ -131,7 +89,6 @@ func (l cursorLease) delivering(target uint64) bool {
 type Supervisor struct {
 	notices        noticeFanout
 	mu             sync.Mutex
-	dir            string
 	seq            uint64
 	sessions       map[string]*sessionSpool
 	leases         map[string]cursorLease
@@ -141,23 +98,10 @@ type Supervisor struct {
 	idleDrainToken string
 	admitted       int
 	backend        Backend
-
-	unresolved map[uint64]struct{} // sequenced, neither exposed nor discarded
-	exclusive  bool                // a barrier is committing
-	barriers   int                 // barriers waiting to commit
-	gate       *sync.Cond          // on mu: unresolved shrank or a barrier finished
 }
 
-func New(dir string, backend Backend) (*Supervisor, error) {
-	if dir == "" {
-		return nil, fmt.Errorf("supervisor spool directory is required")
-	}
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		return nil, err
-	}
-	s := &Supervisor{dir: dir, backend: backend, sessions: make(map[string]*sessionSpool), leases: make(map[string]cursorLease), evicted: make(map[string]bool), changed: make(chan struct{}), unresolved: make(map[uint64]struct{})}
-	s.gate = sync.NewCond(&s.mu)
-	return s, nil
+func New(backend Backend) *Supervisor {
+	return &Supervisor{backend: backend, sessions: make(map[string]*sessionSpool), leases: make(map[string]cursorLease), evicted: make(map[string]bool), changed: make(chan struct{})}
 }
 
 // Active reports whether session id has an open turn or a pending prompt:
@@ -166,63 +110,41 @@ func (s *Supervisor) Active(id string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	p := s.sessions[id]
-	return p != nil && (p.active || len(p.pending) != 0 || p.admitting != 0)
-}
-
-// settled reports that no record is on its way to a spool.
-func (s *Supervisor) settled() bool {
-	return len(s.unresolved) == 0 && !s.exclusive
-}
-
-// watermark is the highest sequence below which every record is settled:
-// what an unscoped stream may deliver without skipping a later exposure.
-func (s *Supervisor) watermark() uint64 {
-	mark := s.seq
-	for seq := range s.unresolved {
-		if seq-1 < mark {
-			mark = seq - 1
-		}
-	}
-	return mark
+	return p != nil && (p.active || len(p.pending) != 0)
 }
 
 func (s *Supervisor) session(id string) *sessionSpool {
 	p := s.sessions[id]
 	if p == nil {
 		p = &sessionSpool{pending: make(map[string]record)}
-		p.cond = sync.NewCond(&s.mu)
 		s.sessions[id] = p
 	}
 	return p
 }
 
-func (s *Supervisor) path(id string) string {
-	hash := sha256.Sum256([]byte(id))
-	return filepath.Join(s.dir, hex.EncodeToString(hash[:])+".jsonl")
-}
-
-// Publish appends and syncs before exposing an event or updating provider state.
+// Publish sequences and exposes an event and updates provider state with apply.
 // The callback must not call back into Supervisor.
 func (s *Supervisor) Publish(event providerprotocol.Event, apply func()) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for s.exclusive || s.barriers != 0 {
-		s.gate.Wait()
-	}
-	e, err := s.sequence(event, apply, false)
-	if err != nil {
-		return err
-	}
-	return s.await(e)
+	return s.commit(event, apply, false)
 }
 
-// PublishIf publishes events in order only while ok holds, atomically with
+// PublishIf publishes events in order only while ok (if any) holds, atomically with
 // BeginTurn: a turn accepted after ok was checked cannot be followed by these
 // events (a stale idle edge). ok and apply must not call back into Supervisor.
 func (s *Supervisor) PublishIf(ok func() bool, apply func(providerprotocol.Event), events ...providerprotocol.Event) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.barrier(ok, func() []providerprotocol.Event { return events }, func(event providerprotocol.Event) func() { return func() { apply(event) } }, false)
+	if ok != nil && !ok() {
+		return false, nil
+	}
+	for _, event := range events {
+		if err := s.commit(event, func() { apply(event) }, false); err != nil {
+			return true, err
+		}
+	}
+	return true, nil
 }
 
 // BeginTurn registers ownership before a backend schedules asynchronous work.
@@ -235,47 +157,8 @@ func (s *Supervisor) BeginTurn(id string, apply func()) error {
 	if s.draining {
 		return fmt.Errorf("supervisor is draining")
 	}
-	p := s.session(id)
-	p.admitting++
-	defer func() { p.admitting-- }()
 	props, _ := json.Marshal(map[string]any{"sessionID": id, "status": map[string]string{"type": "busy"}})
-	// A drain that began while earlier records settled still refuses the turn.
-	busy := []providerprotocol.Event{{Type: "session.status", Properties: props}}
-	ok, err := s.barrier(func() bool { return !s.draining }, func() []providerprotocol.Event { return busy }, func(providerprotocol.Event) func() { return apply }, false)
-	if err == nil && !ok {
-		err = fmt.Errorf("supervisor is draining")
-	}
-	return err
-}
-
-// barrier commits events in order once every earlier record has settled,
-// holding off new publishers, and only while ok (if any) holds. events is
-// built after that, so it observes every earlier apply too. Called and
-// returns with s.mu held.
-func (s *Supervisor) barrier(ok func() bool, events func() []providerprotocol.Event, apply func(providerprotocol.Event) func(), replay bool) (bool, error) {
-	s.barriers++
-	for !s.settled() {
-		s.gate.Wait()
-	}
-	s.barriers--
-	s.exclusive = true
-	defer func() {
-		s.exclusive = false
-		s.gate.Broadcast()
-	}()
-	if ok != nil && !ok() {
-		return false, nil
-	}
-	for _, event := range events() {
-		e, err := s.sequence(event, apply(event), replay)
-		if err != nil {
-			return true, err
-		}
-		if err := s.await(e); err != nil {
-			return true, err
-		}
-	}
-	return true, nil
+	return s.commit(providerprotocol.Event{Type: "session.status", Properties: props}, apply, false)
 }
 
 // eventMeta is what the supervisor reads from an event's properties.
@@ -324,154 +207,48 @@ func parseEvent(event providerprotocol.Event) (eventMeta, error) {
 	return meta, nil
 }
 
-// sequence validates event, assigns its sequence and queues it on its spool.
+// commit validates event, assigns its sequence, exposes it and applies it.
 // A replay re-delivers a pending prompt under a new sequence: it does not open
 // a turn, so a prompt that outlived its turn's idle edge cannot hold the
-// session active once it is resolved.
-func (s *Supervisor) sequence(event providerprotocol.Event, apply func(), replay bool) (*entry, error) {
+// session active once it is resolved. Called with s.mu held.
+func (s *Supervisor) commit(event providerprotocol.Event, apply func(), replay bool) error {
 	if event.Type == "session.error" {
 		event = stampTurnFailure(event)
 	}
 	meta, err := parseEvent(event)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if s.seq == ^uint64(0) {
-		return nil, fmt.Errorf("event sequence exhausted")
+		return fmt.Errorf("event sequence exhausted")
+	}
+	// The stream sends this encoding as one SSE line, whose length consumers bound.
+	data, err := json.Marshal(event)
+	if err != nil {
+		return err
+	}
+	if len(data) > providerprotocol.MaxEventBytes-framingOverhead {
+		return fmt.Errorf("event exceeds size limit")
 	}
 	// Own the payload; callers often reuse a stream-json read buffer.
 	event.Properties = append(json.RawMessage(nil), event.Properties...)
-	rec := record{Sequence: s.seq + 1, Event: event}
-	data, err := json.Marshal(rec)
-	if err != nil {
-		return nil, err
-	}
-	if len(data) > providerprotocol.MaxEventBytes-128 {
-		return nil, fmt.Errorf("event exceeds size limit")
-	}
-	s.seq = rec.Sequence
 	p := s.session(meta.session)
-	e := &entry{id: meta.session, spool: p, meta: meta, rec: rec, data: data, replay: replay, apply: apply}
-	p.queue = append(p.queue, e)
-	s.unresolved[rec.Sequence] = struct{}{}
-	return e, nil
-}
-
-// syncSpool makes an append durable; tests substitute a slow disk.
-var syncSpool = (*os.File).Sync
-
-// await commits e, writing its spool's queue when no other publisher is, then
-// exposes it once every earlier record of its session is settled. Called and
-// returns with s.mu held.
-func (s *Supervisor) await(e *entry) error {
-	p := e.spool
-	for {
-		switch {
-		case e.state == entryQueued && !p.writing:
-			s.writeQueued(e.id, p)
-			continue
-		case (e.state == entryDurable || e.state == entryFailed) && p.queue[0] == e:
-			return s.settle(e)
-		}
-		p.cond.Wait()
-	}
-}
-
-// writeQueued group-commits every queued record of p: one append and one
-// fsync, without s.mu. Called and returns with s.mu held.
-func (s *Supervisor) writeQueued(id string, p *sessionSpool) {
-	p.writing = true
-	// Completed depends on the limited state before the record, which the
-	// durable records still awaiting exposure precede.
-	limited := p.limited
-	var batch []*entry
-	var data []byte
-	for _, e := range p.queue {
-		if e.state == entryFailed {
-			continue
-		}
-		completed := e.rec.Event.Type == "session.idle" && !limited
-		if e.rec.Event.Type == "session.status" {
-			limited = e.meta.status == "limited"
-		}
-		if e.state != entryQueued {
-			continue
-		}
-		e.state = entryWriting
-		e.rec.Completed = completed
-		line := e.data
-		if completed {
-			line, _ = json.Marshal(e.rec) // sequence marshalled it without the flag
-		}
-		batch = append(batch, e)
-		data = append(append(data, line...), '\n')
-	}
-	path := s.path(id)
-	s.mu.Unlock()
-	p.io.Lock()
-	err := appendSpool(path, data)
-	s.mu.Lock()
-	p.io.Unlock()
-	for _, e := range batch {
-		e.state, e.err = entryDurable, err
-		if err != nil {
-			e.state = entryFailed
-		}
-	}
-	p.writing = false
-	p.cond.Broadcast()
-}
-
-func appendSpool(path string, data []byte) error {
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
-	if err != nil {
-		return err
-	}
-	_, err = f.Write(data)
-	if err == nil {
-		err = syncSpool(f)
-	}
-	closeErr := f.Close()
-	if err != nil {
-		return err
-	}
-	return closeErr
-}
-
-// settle removes the head entry e of its spool's queue, exposing it unless its
-// write failed. Called with s.mu held.
-func (s *Supervisor) settle(e *entry) error {
-	p := e.spool
-	p.queue = p.queue[1:]
-	delete(s.unresolved, e.rec.Sequence)
-	defer func() {
-		p.cond.Broadcast()
-		s.gate.Broadcast()
-		close(s.changed)
-		s.changed = make(chan struct{})
-	}()
-	if e.state == entryFailed {
-		if s.seq == e.rec.Sequence {
-			s.seq-- // never exposed: reusing it is invisible
-		}
-		return e.err
-	}
-	rec := e.rec
+	s.seq++
+	rec := record{Sequence: s.seq, Event: event, Completed: event.Type == "session.idle" && !p.limited}
 	p.records = append(p.records, rec)
-	p.last = rec.Sequence
 	switch rec.Event.Type {
 	case "permission.asked", "question.asked":
-		p.pending[e.meta.id] = rec
-		p.active = p.active || !e.replay
+		p.pending[meta.id] = rec
+		p.active = p.active || !replay
 	case "permission.replied", "question.replied", "question.rejected":
-		delete(p.pending, e.meta.requestID)
+		delete(p.pending, meta.requestID)
 	case "session.status":
-		p.limited = e.meta.status == "limited"
-		switch e.meta.status {
+		p.limited = meta.status == "limited"
+		switch meta.status {
 		case "busy", "retry", "waiting", "limited":
 			p.active = true
 		}
-		if e.meta.status == "busy" {
+		if meta.status == "busy" {
 			p.suggestion = nil
 		}
 	case providerprotocol.EventPromptSuggestion:
@@ -481,9 +258,11 @@ func (s *Supervisor) settle(e *entry) error {
 			p.active = false
 		}
 	}
-	if e.apply != nil {
-		e.apply()
+	if apply != nil {
+		apply()
 	}
+	close(s.changed)
+	s.changed = make(chan struct{})
 	return nil
 }
 
@@ -504,7 +283,7 @@ func (s *Supervisor) newScopedLease(cursor uint64, expires time.Time, session st
 			defer s.mu.Unlock()
 			if lease, ok := s.leases[id]; ok && !lease.expires.IsZero() {
 				delete(s.leases, id)
-				s.logPrune()
+				s.prune()
 			}
 		})
 	}

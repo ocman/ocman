@@ -24,7 +24,7 @@ func main() {
 	}
 	flags := flag.NewFlagSet("fake", flag.ExitOnError)
 	socket := flags.String("socket", "", "")
-	spool := flags.String("spool", "", "")
+	_ = flags.String("spool", "", "")
 	_ = flags.String("repo", "", "")
 	version := flags.Int("version", providerprotocol.CurrentVersion, "")
 	_ = flags.Parse(args)
@@ -93,12 +93,7 @@ func main() {
 		}
 		http.NotFound(w, r)
 	})
-	var err error
-	s, err = providersupervisor.New(*spool, backend)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
-	}
+	s = providersupervisor.New(backend)
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	if err := s.Serve(ctx, *socket); err != nil {

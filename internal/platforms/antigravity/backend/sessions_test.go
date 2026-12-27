@@ -194,12 +194,6 @@ func TestRunRejectsInvalidStartup(t *testing.T) {
 	}{
 		{"relative state path", "absolute", func(_ *testing.T, opts *Options) string { opts.StateDir = "relative"; return "" }},
 		{"filesystem root", "application data directory", func(_ *testing.T, opts *Options) string { opts.Root = "/"; return "" }},
-		{"spool is a regular file", "", func(t *testing.T, opts *Options) string {
-			if err := os.WriteFile(opts.Spool, nil, 0600); err != nil {
-				t.Fatal(err)
-			}
-			return ""
-		}},
 		{"socket parent does not exist", "", func(_ *testing.T, opts *Options) string {
 			return filepath.Join(opts.Dir, "missing", "s.sock")
 		}},

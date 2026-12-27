@@ -21,7 +21,7 @@ func (s *Supervisor) PublishNotice(n providerprotocol.SessionNotice) {
 	s.publishLiveNotice(n, false)
 }
 
-// PublishSettlementRetry announces a stuck turn without writing to its spool.
+// PublishSettlementRetry announces a stuck turn without adding to its spool.
 func (s *Supervisor) PublishSettlementRetry(sessionID, message string) {
 	s.publishLiveNotice(providerprotocol.SessionNotice{SessionID: sessionID, Severity: providerprotocol.SettlementRetrySeverity, Title: message}, true)
 }
@@ -48,7 +48,7 @@ func (s *Supervisor) publishLiveNotice(n providerprotocol.SessionNotice, retry b
 			select {
 			case ch <- data:
 			default:
-			} // Slow readers can miss a notice, never a durable event.
+			} // Slow readers can miss a notice, never a sequenced event.
 		}
 	}
 }

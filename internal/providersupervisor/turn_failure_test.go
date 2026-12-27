@@ -1,34 +1,23 @@
 package providersupervisor
 
 import (
-	"encoding/json"
-	"os"
+	"strings"
 	"testing"
 
-	"github.com/ocman/ocman/internal/providerprotocol"
 	"github.com/ocman/ocman/internal/sessionfailure"
 )
 
-func TestTurnFailureIdentityIsWrittenToSpool(t *testing.T) {
-	s, err := New(t.TempDir(), Backend{})
-	if err != nil {
-		t.Fatal(err)
+// A replay carries the failure identity stamped when the event was published.
+func TestTurnFailureIdentitySurvivesReplay(t *testing.T) {
+	s := supervisor(t)
+	publish(t, s, "session.error", `{"sessionID":"s","error":{"message":"failed"}}`)
+	failure, ok := sessionfailure.Parse(s.sessions["s"].records[0].Event.Properties)
+	if !ok || failure.EventID == "" || failure.OccurredAt <= 0 {
+		t.Fatalf("failure = %+v", failure)
 	}
-	input := providerprotocol.Event{Type: "session.error", Properties: json.RawMessage(`{"sessionID":"s","error":{"message":"failed"}}`)}
-	if err := s.Publish(input, nil); err != nil {
-		t.Fatal(err)
-	}
-	stored, err := os.ReadFile(s.path("s"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var rec record
-	if err := json.Unmarshal(stored, &rec); err != nil {
-		t.Fatal(err)
-	}
-	live, liveOK := sessionfailure.Parse(s.sessions["s"].records[0].Event.Properties)
-	durable, durableOK := sessionfailure.Parse(rec.Event.Properties)
-	if !liveOK || !durableOK || durable != live || durable.EventID == "" || durable.OccurredAt <= 0 {
-		t.Fatalf("live=%+v durable=%+v", live, durable)
+	for range 2 {
+		if body := replayed(t, s); !strings.Contains(body, failure.EventID) {
+			t.Fatalf("replay lost identity %s: %s", failure.EventID, body)
+		}
 	}
 }

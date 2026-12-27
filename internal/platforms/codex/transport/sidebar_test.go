@@ -36,12 +36,9 @@ func TestCodexSidebarUsesCachedNativeChildObservations(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
-	sup, err := providersupervisor.New(filepath.Join(dir, "spool"), providersupervisor.Backend{Hello: providerprotocol.Hello{
+	sup := providersupervisor.New(providersupervisor.Backend{Hello: providerprotocol.Hello{
 		ProtocolVersion: providerprotocol.CurrentVersion, PlatformID: "codex", CLIVersion: "fixture", Capabilities: providerprotocol.Capabilities{Capabilities: platforms.Capabilities{Events: true}},
 	}})
-	if err != nil {
-		t.Fatal(err)
-	}
 	socket := filepath.Join(dir, "socket")
 	listener, err := net.Listen("unix", socket)
 	if err != nil {

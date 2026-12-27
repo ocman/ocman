@@ -2,8 +2,6 @@ package backend
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -11,12 +9,14 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+
 	"github.com/ocman/ocman/internal/db"
 	acpexec "github.com/ocman/ocman/internal/platforms/acp"
 	antigravityhistory "github.com/ocman/ocman/internal/platforms/antigravity/history"
@@ -109,14 +109,9 @@ func TestReaperCapsResidentChildren(t *testing.T) {
 	}
 }
 
-func spoolHolds(t *testing.T, b *backend, needle string) bool {
+func retainsIdle(t *testing.T, b *backend) bool {
 	t.Helper()
-	hash := sha256.Sum256([]byte(fakeID))
-	data, err := os.ReadFile(filepath.Join(b.opts.Spool, hex.EncodeToString(hash[:])+".jsonl"))
-	if err != nil && !os.IsNotExist(err) {
-		t.Fatal(err)
-	}
-	return strings.Contains(string(data), needle)
+	return slices.ContainsFunc(replay(t, b), func(ev providerprotocol.Event) bool { return ev.Type == "session.idle" })
 }
 
 // The headless watcher retries a refused acknowledgment only on reconnect, so
@@ -132,8 +127,8 @@ func TestRefusedAcknowledgmentCompletesWhenHistoryConfirms(t *testing.T) {
 		t.Fatal(err)
 	}
 	call(t, b, http.MethodPost, "/sessions/"+fakeID+"/history-confirmed", string(data), 204, nil)
-	if spoolHolds(t, b, `"session.idle"`) {
-		t.Fatal("released turn's acknowledged idle is still pinned in the spool")
+	if retainsIdle(t, b) {
+		t.Fatal("released turn's acknowledged idle is still retained")
 	}
 }
 
@@ -145,8 +140,8 @@ func TestRefusedAcknowledgmentCompletesWhenSweepReleases(t *testing.T) {
 	expireRetained(b)
 	b.sweepRetained(t.Context())
 	b.maintain(t.Context(), time.Now())
-	if spoolHolds(t, b, `"session.idle"`) {
-		t.Fatal("swept turn's acknowledged idle is still pinned in the spool")
+	if retainsIdle(t, b) {
+		t.Fatal("swept turn's acknowledged idle is still retained")
 	}
 }
 

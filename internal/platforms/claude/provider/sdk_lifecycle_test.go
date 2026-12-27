@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/ocman/ocman/internal/db"
+	"github.com/ocman/ocman/internal/providerprotocol"
 )
 
 func TestSDKIdleBeforeResultAndBackgroundContinuation(t *testing.T) {
@@ -166,28 +167,20 @@ func TestSDKStartupFailureAndStreamExit(t *testing.T) {
 	}
 }
 
-func TestSDKContinuationSpoolFailureStopsChild(t *testing.T) {
+// Continued output the supervisor refuses stops the child and fails the turn.
+func TestSDKRefusedContinuationStopsChild(t *testing.T) {
 	gate := filepath.Join(t.TempDir(), "continue")
 	h := startLive(t, writeFixture(t, fmt.Sprintf(`{"direction":"stdin","message":{"type":"user"}}
 {"direction":"stdout","message":{"type":"result","subtype":"success"}}
 {"direction":"wait","message":%q}
-{"direction":"stdout","message":{"type":"assistant","message":{"role":"assistant","id":"continuation","content":[{"type":"text","text":"continued"}]}}}
-`, gate)), nil)
+{"direction":"stdout","message":{"type":"assistant","message":{"role":"assistant","id":"continuation","content":[{"type":"text","text":%q}]}}}
+`, gate, strings.Repeat("a", providerprotocol.MaxEventBytes))), nil)
 	id := h.create(t)
 	h.send(t, id, "first")
 	waitFor(t, "initial result", func() bool { _, _, n := h.events.get(id); return n == 1 })
-	// The watcher acknowledges asynchronously after observing idle. Let its
-	// atomic prune finish before replacing the spool with the outage sentinel,
-	// otherwise the prune's rename can silently restore a writable file.
-	waitFor(t, "initial result acknowledged", func() bool {
-		info, err := os.Stat(h.spoolPath(id))
-		return err == nil && info.Size() == 0
-	})
-	restore := h.spoolDown(t, id)
 	if err := os.WriteFile(gate, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, "unpublishable continuation stopped", func() bool { return h.procs() == 0 })
-	restore()
 	waitFor(t, "failed continuation settled", func() bool { s, _, n := h.events.get(id); return s == db.StatusError && n == 2 })
 }

@@ -141,7 +141,7 @@ func open(ctx context.Context, opts Options) (*backend, *os.File, error) {
 	}
 	err = b.restore()
 	if err == nil {
-		b.sup, err = providersupervisor.New(opts.Spool, providersupervisor.Backend{
+		b.sup = providersupervisor.New(providersupervisor.Backend{
 			Hello: providerprotocol.Hello{ProtocolVersion: providerprotocol.CurrentVersion, PlatformID: platformID,
 				CLIVersion: opts.Version, Capabilities: providerprotocol.Capabilities{Replay: true, HistoryConfirm: true,
 					Capabilities: platforms.Capabilities{Composer: true, Events: true, Abort: true,

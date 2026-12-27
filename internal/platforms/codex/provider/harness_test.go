@@ -31,7 +31,6 @@ type harness struct {
 	fakes []*codextest.Server
 	setup func(*codextest.Server)
 	fail  error // returned by the next start
-	spool string
 }
 
 func newHarness(t *testing.T, setup func(*codextest.Server), options ...Options) *harness {
@@ -42,7 +41,7 @@ func newHarness(t *testing.T, setup func(*codextest.Server), options ...Options)
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
 	ctx, cancel := context.WithCancel(context.Background())
-	h := &harness{t: t, setup: setup, events: make(chan providerprotocol.Event, 1024), spool: filepath.Join(dir, "spool")}
+	h := &harness{t: t, setup: setup, events: make(chan providerprotocol.Event, 1024)}
 	start := func(ctx context.Context) (*codexappserver.Client, error) {
 		h.mu.Lock()
 		if err := h.fail; err != nil {

@@ -9,10 +9,7 @@ import (
 )
 
 func TestSnapshotRestatesSuggestionUntilNextTurn(t *testing.T) {
-	s, err := New(t.TempDir(), Backend{Snapshot: func(context.Context, string) ([]providerprotocol.Event, error) { return nil, nil }})
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := New(Backend{Snapshot: func(context.Context, string) ([]providerprotocol.Event, error) { return nil, nil }})
 	suggested := func() string {
 		t.Helper()
 		var snap providerprotocol.Snapshot

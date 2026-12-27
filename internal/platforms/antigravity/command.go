@@ -35,7 +35,7 @@ func runProvider(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("provider antigravity", flag.ContinueOnError)
 	opts.MCP.BindFlags(fs, ID)
 	fs.StringVar(&socket, "socket", "", "private Unix socket path")
-	fs.StringVar(&opts.Spool, "spool", "", "supervisor event spool")
+	fs.StringVar(&opts.Spool, "spool", "", "unused; accepted because the launcher passes it")
 	fs.StringVar(&opts.Dir, "repo", "", "native execution root")
 	fs.StringVar(&opts.CLI, "agy", "agy", "installed Antigravity CLI")
 	fs.StringVar(&opts.Root, "agy-root", "", "absolute Antigravity data directory")

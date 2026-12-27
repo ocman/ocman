@@ -2,11 +2,7 @@ package backend
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"log/slog"
-	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -47,28 +43,6 @@ func runUnsent(b *backend, s *session, tr *turn) <-chan struct{} {
 	return done
 }
 
-// breakSpool makes appends to the session's spool fail until restored.
-func breakSpool(t *testing.T, b *backend) func() {
-	t.Helper()
-	hash := sha256.Sum256([]byte(fakeID))
-	path := filepath.Join(b.opts.Spool, hex.EncodeToString(hash[:])+".jsonl")
-	moved := path + ".moved"
-	existed := os.Rename(path, moved) == nil
-	if err := os.Mkdir(path, 0700); err != nil {
-		t.Fatal(err)
-	}
-	return func() {
-		if err := os.Remove(path); err != nil {
-			t.Fatal(err)
-		}
-		if existed {
-			if err := os.Rename(moved, path); err != nil {
-				t.Fatal(err)
-			}
-		}
-	}
-}
-
 func fastSettleRetry(t *testing.T) {
 	t.Helper()
 	saved := settleRetry
@@ -76,34 +50,32 @@ func fastSettleRetry(t *testing.T) {
 	t.Cleanup(func() { settleRetry = saved })
 }
 
-// A transient spool failure while publishing a settled turn's idle edge must
-// not leave the session busy forever.
-func TestTransientSpoolFailureDoesNotStrandSettledTurn(t *testing.T) {
-	fastSettleRetry(t)
+// A turn aborted before its prompt was sent settles exactly once and releases
+// the session.
+func TestUnsentTurnSettlesOnce(t *testing.T) {
 	b, _ := lagSession(t)
 	s := b.get(fakeID)
-	tr := beginTestTurn(t, b, s, "agy-live-spool")
-	restore := breakSpool(t, b)
-	done := runUnsent(b, s, tr)
-	time.Sleep(100 * time.Millisecond)
-	b.mu.Lock()
-	stillOwned := s.turn == tr && s.status == db.StatusBusy
-	b.mu.Unlock()
-	if !stillOwned || !b.sup.Active(fakeID) {
-		t.Fatal("an uncommitted settlement published idle state")
-	}
-	restore()
+	tr := beginTestTurn(t, b, s, "agy-live-unsent")
 	select {
-	case <-done:
+	case <-runUnsent(b, s, tr):
 	case <-time.After(5 * time.Second):
-		t.Fatal("settlement was not retried once the spool recovered")
+		t.Fatal("the turn did not settle")
 	}
 	if got := b.lifecycle(s).Status; got != db.StatusInterrupted || b.sup.Active(fakeID) {
-		t.Fatalf("status %s, active %v after recovery", got, b.sup.Active(fakeID))
+		t.Fatalf("status %s, active %v after settlement", got, b.sup.Active(fakeID))
+	}
+	idles := 0
+	for _, ev := range replay(t, b) {
+		if ev.Type == "session.idle" {
+			idles++
+		}
+	}
+	if idles != 1 {
+		t.Fatalf("published %d idle edges, want 1", idles)
 	}
 }
 
-// A settlement the spool keeps refusing surfaces a session error, once, and
+// A settlement the supervisor keeps refusing surfaces a session error, once, and
 // never a false idle or a non-busy status while the turn is owned.
 func TestSustainedSettlementFailureSurfacesSessionError(t *testing.T) {
 	fastSettleRetry(t)
@@ -141,7 +113,7 @@ func TestSustainedSettlementFailureSurfacesSessionError(t *testing.T) {
 	}
 }
 
-// Prompts whose cancellation cannot be persisted are retried with backoff and
+// Prompts whose cancellation cannot be published are retried with backoff and
 // escalated instead of logged on every pass.
 func TestUnpersistableCancellationEscalates(t *testing.T) {
 	fastSettleRetry(t)

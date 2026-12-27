@@ -70,7 +70,7 @@ func (l *live) hook(req providerprotocol.HookEvent) error {
 		l.mu.Unlock()
 	}
 	// Publish transitions only: every tool call fires two hooks, and each
-	// published event is a synced spool write.
+	// published event is retained and replayed.
 	if seen && prev.status == status {
 		apply()
 		return nil

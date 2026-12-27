@@ -19,35 +19,6 @@ import (
 	"github.com/ocman/ocman/internal/state"
 )
 
-// spoolDown blocks appends even as root, retaining the recorded spool for restore.
-func (h *liveHarness) spoolDown(t *testing.T, id string) func() {
-	t.Helper()
-	spool := h.spoolPath(id)
-	saved := filepath.Join(t.TempDir(), "spool.jsonl")
-	if err := os.Link(spool, saved); err != nil {
-		t.Fatal(err)
-	}
-	var once sync.Once
-	restore := func() {
-		once.Do(func() {
-			if err := os.Rename(saved, spool); err != nil {
-				t.Fatal(err)
-			}
-		})
-	}
-	t.Cleanup(restore)
-	// ponytail: a directory target fails OpenFile for every UID; both swaps
-	// are atomic so a retry cannot create a new spool in a missing-path gap.
-	blocked := filepath.Join(filepath.Dir(saved), "blocked")
-	if err := os.Symlink(filepath.Dir(saved), blocked); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Rename(blocked, spool); err != nil {
-		t.Fatal(err)
-	}
-	return restore
-}
-
 // oneAdapter is the session service's registry for one adapter, leaving
 // the harness's lifecycle sink in place.
 // providerPlatform presents the socket adapter where application code takes a
@@ -91,14 +62,12 @@ const askMake = `{"direction":"stdin","message":{"type":"user"}}
 {"direction":"stdout","message":{"type":"result","subtype":"success","is_error":false,"result":"done"}}
 `
 
-// A retry that conflicts with the decision claude already received (but
-// that could not be recorded) is refused through the session service: no
-// success hook runs for it, and the rules and recorded provenance follow the
-// decision claude actually received. The same decision repeated succeeds.
-func TestConflictingReplyRetryIsRefused(t *testing.T) {
+// A second reply that conflicts with the decision claude already received is
+// refused through the session service: no success hook runs for it, and the
+// rules and recorded provenance follow the decision claude actually received.
+func TestConflictingReplyIsRefused(t *testing.T) {
 	for _, c := range []struct{ first, conflicting string }{{"always", "reject"}, {"reject", "always"}, {"once", "always"}} {
 		t.Run(c.first, func(t *testing.T) {
-			setRecordRetry(t, time.Hour) // only the caller retries
 			st, err := state.Open(filepath.Join(t.TempDir(), "state.db"))
 			if err != nil {
 				t.Fatal(err)
@@ -123,22 +92,11 @@ func TestConflictingReplyRetryIsRefused(t *testing.T) {
 			reply := func(r string) error {
 				return svc.RespondPermission(t.Context(), string(PlatformID), platforms.RespondPermissionRequest{SessionID: id, PermissionID: p[0]["id"].(string), Reply: r})
 			}
-			restore := h.spoolDown(t, id)
-			if err := reply(c.first); err == nil {
-				t.Fatal("an unrecorded reply was acknowledged")
-			}
-			if err := reply(c.conflicting); !errors.Is(err, platforms.ErrUpstreamRejected) {
-				t.Fatalf("conflicting retry = %v, want refused", err)
-			}
-			restore()
-			if err := reply(c.conflicting); !errors.Is(err, platforms.ErrUpstreamRejected) {
-				t.Fatalf("conflicting retry after restore = %v, want refused", err)
-			}
-			if n := len(hooks.got()); n != 0 {
-				t.Fatalf("success hooks ran for undelivered decisions: %v", hooks.got())
-			}
 			if err := reply(c.first); err != nil {
-				t.Fatalf("repeating the delivered decision = %v", err)
+				t.Fatal(err)
+			}
+			if err := reply(c.conflicting); err == nil {
+				t.Fatal("a second, conflicting decision was accepted")
 			}
 			waitFor(t, "turn idle", func() bool { _, _, n := h.events.get(id); return n == 1 })
 			waitFor(t, "reply recorded", func() bool { return len(got.props("permission.replied")) > 0 })
@@ -153,7 +111,7 @@ func TestConflictingReplyRetryIsRefused(t *testing.T) {
 			}
 			// Rules: only an effective "always" grants (exactly) make *.
 			rules, err := os.ReadFile(filepath.Join(h.dir, "rules.json"))
-			if err != nil {
+			if err != nil && !errors.Is(err, os.ErrNotExist) { // absent until a rule is granted
 				t.Fatal(err)
 			}
 			if granted := strings.Contains(string(rules), `"approved":{"`+id); granted != (c.first == "always") {
@@ -179,9 +137,11 @@ func TestConflictingReplyRetryIsRefused(t *testing.T) {
 	}
 }
 
-// Questions follow the same rule: a different answer, or a dismissal, after
-// an answer claude received is refused; the same answer is recorded.
-func TestConflictingQuestionRetryIsRefused(t *testing.T) {
+// An answer claude received can still be refused as an event when it exceeds
+// the event size limit. It is reported as unrecorded, not as recorded: the
+// question stays listed, a different answer or a dismissal is refused, claude
+// gets no second decision, and the turn still settles.
+func TestUnrecordableAnswerIsNotRedelivered(t *testing.T) {
 	setRecordRetry(t, time.Hour)
 	h, got := promptHarness(t, writeFixture(t, `{"direction":"stdin","message":{"type":"user"}}
 {"direction":"stdout","message":{"type":"control_request","request_id":"q1","request":{"subtype":"can_use_tool","tool_name":"AskUserQuestion","input":{"questions":[{"question":"Which?","header":"H","options":[{"label":"A"},{"label":"B"}],"multiSelect":false}]},"tool_use_id":"t1"}}}
@@ -198,26 +158,21 @@ func TestConflictingQuestionRetryIsRefused(t *testing.T) {
 	answer := func(a string) error {
 		return svc.RespondQuestion(t.Context(), string(PlatformID), platforms.RespondQuestionRequest{SessionID: id, RequestID: qid, Answers: [][]string{{a}}})
 	}
-	restore := h.spoolDown(t, id)
-	if err := answer("A"); err == nil {
-		t.Fatal("an unrecorded answer was acknowledged")
+	oversized := strings.Repeat("A", providerprotocol.MaxEventBytes)
+	if err := answer(oversized); !errors.Is(err, platforms.ErrReplyUnrecorded) {
+		t.Fatalf("unrecordable answer = %v, want it reported as unrecorded", err)
 	}
-	restore()
 	if err := answer("B"); !errors.Is(err, platforms.ErrUpstreamRejected) {
 		t.Fatalf("different answer = %v, want refused", err)
 	}
 	if err := svc.RejectQuestion(t.Context(), string(PlatformID), platforms.RejectQuestionRequest{SessionID: id, RequestID: qid}); !errors.Is(err, platforms.ErrUpstreamRejected) {
 		t.Fatalf("dismissal = %v, want refused", err)
 	}
-	if err := answer("A"); err != nil {
-		t.Fatal(err)
-	}
 	waitFor(t, "turn idle", func() bool { _, _, n := h.events.get(id); return n == 1 })
-	waitFor(t, "answer recorded", func() bool { return len(got.props("question.replied")) > 0 })
-	if r := got.props("question.replied"); len(r) != 1 || len(got.props("question.rejected")) != 0 {
-		t.Fatalf("replied = %+v", got.events)
+	if len(got.props("question.replied"))+len(got.props("question.rejected")) != 0 || len(h.live.pendingPrompts(id, true)) != 1 {
+		t.Fatal("the unrecorded question was resolved")
 	}
-	if !strings.Contains(stdinLog(t), `"answers":{"Which?":"A"}`) || strings.Count(stdinLog(t), `"control_response"`) != 1 {
-		t.Fatalf("stdin = %s", stdinLog(t))
+	if n := strings.Count(stdinLog(t), `"control_response"`); n != 1 {
+		t.Fatalf("claude received %d decisions, want 1", n)
 	}
 }

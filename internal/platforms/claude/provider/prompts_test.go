@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -190,7 +189,7 @@ func TestAllowAlwaysIsRecorded(t *testing.T) {
 	}
 }
 
-// A prompt asked while ocman is disconnected is re-sent from the spool on
+// A prompt asked while ocman is disconnected is re-sent on
 // reconnect, and its answer completes the turn.
 func TestPendingPromptAnsweredAfterReconnect(t *testing.T) {
 	var answer atomic.Bool
@@ -314,59 +313,6 @@ func TestFailedReplyWriteKeepsPromptPending(t *testing.T) {
 	waitFor(t, "turn idle", func() bool { _, _, n := h.events.get(id); return n == 1 })
 	if replied := got.props("permission.replied"); len(replied) != 1 || replied[0]["reply"] != "once" {
 		t.Fatalf("replied = %+v", replied)
-	}
-}
-
-// A decision claude received but whose reply event could not be spooled is
-// not acknowledged as durable: the caller gets an error, the prompt stays
-// listed, and it is recorded later (the same answer retried, or the
-// background retry) without a second control_response reaching claude.
-func TestUnrecordedReplyIsRetriedNotRedelivered(t *testing.T) {
-	for _, retry := range []string{"answer", "background"} {
-		t.Run(retry, func(t *testing.T) {
-			gate := filepath.Join(t.TempDir(), "gate")
-			h, got := promptHarness(t, writeFixture(t, fmt.Sprintf(`{"direction":"stdin","message":{"type":"user"}}
-{"direction":"stdout","message":{"type":"control_request","request_id":"r1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"make"},"tool_use_id":"t1"}}}
-{"direction":"stdin","message":{"type":"control_response","response":{"subtype":"success","request_id":"r1"}}}
-{"direction":"wait","message":%q}
-{"direction":"stdout","message":{"type":"result","subtype":"success","is_error":false,"result":"done"}}
-`, gate)), nil)
-			id := h.create(t)
-			h.send(t, id, "go")
-			waitFor(t, "prompt", func() bool { p, _ := h.adapter.ListPermissions(t.Context(), id); return len(p) == 1 })
-			p, _ := h.adapter.ListPermissions(t.Context(), id)
-			req := platforms.RespondPermissionRequest{SessionID: id, PermissionID: p[0]["id"].(string), Reply: "once"}
-			restore := h.spoolDown(t, id)
-			if err := h.adapter.RespondPermission(t.Context(), req); err == nil {
-				t.Fatal("an unrecorded reply was acknowledged as durable")
-			}
-			if pending := h.live.pendingPrompts(id, false); len(pending) != 1 {
-				t.Fatalf("the unrecorded prompt vanished: %+v", pending)
-			}
-			restore()
-			if retry == "answer" {
-				if err := h.adapter.RespondPermission(t.Context(), req); err != nil {
-					t.Fatal(err)
-				}
-			}
-			waitFor(t, "reply recorded", func() bool { return len(got.props("permission.replied")) == 1 })
-			if r := got.props("permission.replied")[0]; r["reply"] != "once" {
-				t.Fatalf("recorded %+v, want the decision claude received", r)
-			}
-			if err := os.WriteFile(gate, nil, 0o600); err != nil {
-				t.Fatal(err)
-			}
-			waitFor(t, "turn idle", func() bool { _, _, n := h.events.get(id); return n == 1 })
-			if n := strings.Count(stdinLog(t), `"control_response"`); n != 1 {
-				t.Fatalf("claude received %d decisions, want 1", n)
-			}
-			if pending := h.live.pendingPrompts(id, false); len(pending) != 0 {
-				t.Fatalf("a recorded prompt stayed pending: %+v", pending)
-			}
-			if !drainIdle(t, h) {
-				t.Fatal("a recorded reply left the supervisor undrainable")
-			}
-		})
 	}
 }
 

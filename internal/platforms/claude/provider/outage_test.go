@@ -13,43 +13,28 @@ import (
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/platforms/provider"
+	"github.com/ocman/ocman/internal/providerprotocol"
 )
 
 func fastRetries(t *testing.T) {
 	setRecordRetry(t, 20*time.Millisecond)
-	old := settleRetry.Swap(int64(20 * time.Millisecond))
-	t.Cleanup(func() { settleRetry.Store(old) })
 }
 
 // supervisorActive reports whether the supervisor still holds the session's
-// turn or a pending prompt: what blocks /drain and spool truncation.
+// turn or a pending prompt: what blocks /drain and pruning.
 func (h *liveHarness) supervisorActive(id string) bool {
 	return h.live.sup.Active(id)
 }
 
-// holdOutage keeps the spool down long enough for every retry to fail
-// repeatedly, and checks nothing settled meanwhile.
-func holdOutage(t *testing.T, h *liveHarness, id string) {
-	t.Helper()
-	waitFor(t, "child gone", func() bool { return h.procs() == 0 })
-	time.Sleep(300 * time.Millisecond)
-	if _, _, idles := h.events.get(id); idles != 0 {
-		t.Fatal("an idle edge was delivered while the spool could not record the turn")
-	}
-	if !h.supervisorActive(id) {
-		t.Fatal("the supervisor released a turn whose end was never recorded")
-	}
-}
-
-// expectSettled checks the durable end state after the spool is restored:
-// one error idle edge for the queue and routines, nothing pending, the
-// supervisor's turn released and the supervisor drainable.
+// expectSettled checks a failed turn's end state: one error idle edge for the
+// queue and routines, nothing pending, the supervisor's turn released and the
+// supervisor drainable.
 func expectSettled(t *testing.T, h *liveHarness, id string) {
 	t.Helper()
-	waitFor(t, "idle edge after restore", func() bool { _, _, n := h.events.get(id); return n == 1 })
+	waitFor(t, "idle edge", func() bool { _, _, n := h.events.get(id); return n == 1 })
 	waitFor(t, "supervisor released", func() bool { return !h.supervisorActive(id) })
 	if s, _, _ := h.events.get(id); s != db.StatusError {
-		t.Fatalf("status = %s, want the durable error", s)
+		t.Fatalf("status = %s, want error", s)
 	}
 	if life, err := h.adapter.SessionLifecycle(t.Context(), id); err != nil || life.Status != db.StatusError {
 		t.Fatalf("lifecycle = %+v %v", life, err)
@@ -66,102 +51,75 @@ func expectSettled(t *testing.T, h *liveHarness, id string) {
 	}
 }
 
-// A decision delivered while the spool is down, after which claude keeps
-// going (its output cannot be spooled either, so the child is stopped) or
-// exits, settles durably once the spool is restored: the reply, the error
-// status and the idle edge are all recorded, without a second decision.
-func TestSpoolOutageAcrossContinuationAndExitSettles(t *testing.T) {
-	for name, after := range map[string]string{
-		"continue": `{"direction":"stdout","message":{"type":"assistant","message":{"id":"msg_a","model":"haiku","content":[{"type":"text","text":"AFTER"}]}}}
-{"direction":"wait","message":%q}
-{"direction":"stdout","message":{"type":"result","subtype":"success","is_error":false,"result":"done"}}`,
-		"exit": `{"direction":"wait","message":%q}`,
-	} {
-		t.Run(name, func(t *testing.T) {
-			fastRetries(t)
-			gate := filepath.Join(t.TempDir(), "gate") // never opened: the child ends only by exit or kill
-			h, got := promptHarness(t, writeFixture(t, `{"direction":"stdin","message":{"type":"user"}}
-{"direction":"stdout","message":{"type":"control_request","request_id":"r1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"make"},"tool_use_id":"t1"}}}
-{"direction":"stdin","message":{"type":"control_response","response":{"subtype":"success","request_id":"r1"}}}
-`+fmt.Sprintf(after, gate)+"\n"), nil)
-			id := h.create(t)
-			h.send(t, id, "go")
-			var p []platforms.LivePrompt
-			waitFor(t, "prompt", func() bool { p, _ = h.adapter.ListPermissions(t.Context(), id); return len(p) == 1 })
-			restore := h.spoolDown(t, id)
-			if err := h.adapter.RespondPermission(t.Context(), platforms.RespondPermissionRequest{SessionID: id, PermissionID: p[0]["id"].(string), Reply: "once"}); err == nil {
-				t.Fatal("an unrecorded reply was acknowledged")
-			}
-			if name == "exit" {
-				// Claude read the decision, then exits.
-				waitFor(t, "decision read", func() bool { return strings.Contains(stdinLog(t), `"control_response"`) })
-				h.live.mu.Lock()
-				proc := h.live.procs[id]
-				h.live.mu.Unlock()
-				_ = proc.cmd.Process.Kill()
-			}
-			holdOutage(t, h, id)
-			restore()
-			expectSettled(t, h, id)
-			if r := got.props("permission.replied"); len(r) != 1 || r[0]["reply"] != "once" {
-				t.Fatalf("replied = %+v", r)
-			}
-			if n := strings.Count(stdinLog(t), `"control_response"`); n != 1 {
-				t.Fatalf("claude received %d decisions", n)
-			}
-		})
-	}
-}
-
-// A stopped live retires its durable-publication retry workers instead of
-// leaving them sleeping forever against a spool path that will never work
-// again (a removed test spool, or a provider shutdown).
-func TestStopRetiresRetryWorkers(t *testing.T) {
-	fastRetries(t)
+// Claude exiting after it read a decision settles the turn exactly once: the
+// reply, the error status and one idle edge, without a second decision.
+func TestExitAfterReplySettlesOnce(t *testing.T) {
 	gate := filepath.Join(t.TempDir(), "gate") // never opened: the child ends only by kill
-	h, _ := promptHarness(t, writeFixture(t, `{"direction":"stdin","message":{"type":"user"}}
-{"direction":"stdout","message":{"type":"control_request","request_id":"r1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"make"},"tool_use_id":"t1"}}}
-{"direction":"stdin","message":{"type":"control_response","response":{"subtype":"success","request_id":"r1"}}}
-{"direction":"wait","message":`+fmt.Sprintf("%q", gate)+`}
-`), nil)
+	h, got := promptHarness(t, writeFixture(t, askedThenWaits(gate)), nil)
 	id := h.create(t)
 	h.send(t, id, "go")
 	var p []platforms.LivePrompt
 	waitFor(t, "prompt", func() bool { p, _ = h.adapter.ListPermissions(t.Context(), id); return len(p) == 1 })
-	restore := h.spoolDown(t, id)
-	defer restore()
-	if err := h.adapter.RespondPermission(t.Context(), platforms.RespondPermissionRequest{SessionID: id, PermissionID: p[0]["id"].(string), Reply: "once"}); err == nil {
-		t.Fatal("an unrecorded reply was acknowledged")
+	if err := h.adapter.RespondPermission(t.Context(), platforms.RespondPermissionRequest{SessionID: id, PermissionID: p[0]["id"].(string), Reply: "once"}); err != nil {
+		t.Fatal(err)
 	}
+	waitFor(t, "decision read", func() bool { return strings.Contains(stdinLog(t), `"control_response"`) })
 	h.live.mu.Lock()
 	proc := h.live.procs[id]
 	h.live.mu.Unlock()
 	_ = proc.cmd.Process.Kill()
-	holdOutage(t, h, id)
-	// Both workers are retrying what the down spool cannot take.
-	waitFor(t, "settle worker running", func() bool { h.live.mu.Lock(); defer h.live.mu.Unlock(); return h.live.settling[id] })
-	waitFor(t, "record worker running", func() bool {
-		return h.live.prompts.Retrying(h.live.prompts.Get(p[0]["id"].(string)))
-	})
+	expectSettled(t, h, id)
+	if r := got.props("permission.replied"); len(r) != 1 || r[0]["reply"] != "once" {
+		t.Fatalf("replied = %+v", r)
+	}
+	if n := strings.Count(stdinLog(t), `"control_response"`); n != 1 {
+		t.Fatalf("claude received %d decisions", n)
+	}
+}
+
+// askedThenWaits is a turn that asks for permission, reads the decision and
+// then waits for gate.
+func askedThenWaits(gate string) string {
+	return fmt.Sprintf(`{"direction":"stdin","message":{"type":"user"}}
+{"direction":"stdout","message":{"type":"control_request","request_id":"r1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"make"},"tool_use_id":"t1"}}}
+{"direction":"stdin","message":{"type":"control_response","response":{"subtype":"success","request_id":"r1"}}}
+{"direction":"wait","message":%q}
+`, gate)
+}
+
+// A stopped live retires the worker that retries an unrecordable reply instead
+// of leaving it running forever.
+func TestStopRetiresRecordWorker(t *testing.T) {
+	fastRetries(t)
+	gate := filepath.Join(t.TempDir(), "gate") // never opened: the child ends only by kill
+	h, _ := promptHarness(t, writeFixture(t, strings.NewReplacer(`"Bash"`, `"AskUserQuestion"`,
+		`{"command":"make"}`, `{"questions":[{"question":"Which?","header":"H","options":[{"label":"A"}],"multiSelect":false}]}`).Replace(askedThenWaits(gate))), nil)
+	id := h.create(t)
+	h.send(t, id, "go")
+	var q []platforms.LivePrompt
+	waitFor(t, "question", func() bool { q, _ = h.adapter.ListQuestions(t.Context(), id); return len(q) == 1 })
+	qid := q[0]["id"].(string)
+	if err := h.adapter.RespondQuestion(t.Context(), platforms.RespondQuestionRequest{SessionID: id, RequestID: qid,
+		Answers: [][]string{{strings.Repeat("A", providerprotocol.MaxEventBytes)}}}); !errors.Is(err, platforms.ErrReplyUnrecorded) {
+		t.Fatalf("unrecordable answer = %v", err)
+	}
+	waitFor(t, "record worker running", func() bool { return h.live.prompts.Retrying(h.live.prompts.Get(qid)) })
 	h.live.stopAll()
-	waitFor(t, "settle worker retired", func() bool { h.live.mu.Lock(); defer h.live.mu.Unlock(); return !h.live.settling[id] })
 	waitFor(t, "record worker retired", func() bool {
-		pr := h.live.prompts.Get(p[0]["id"].(string))
+		pr := h.live.prompts.Get(qid)
 		return pr != nil && !h.live.prompts.Retrying(pr)
 	})
 }
 
-// A prompt claude withdraws (interrupt) or abandons (exit) while the spool
-// is down stays pending, unanswerable and owned until its cancellation is
-// recorded; the turn then settles and the supervisor drains.
-func TestCancellationDuringOutageIsRecorded(t *testing.T) {
+// A prompt claude withdraws (interrupt) or abandons (exit) is cancelled once
+// and can no longer be answered; the turn settles and the supervisor drains.
+func TestCancellationIsRecordedOnce(t *testing.T) {
 	for name, end := range map[string]string{
 		"interrupt": `{"direction":"stdout","message":{"type":"control_cancel_request","request_id":"r1"}}
 {"direction":"stdout","message":{"type":"result","subtype":"error_during_execution","is_error":true}}`,
 		"exit": ``,
 	} {
 		t.Run(name, func(t *testing.T) {
-			fastRetries(t)
 			gate := filepath.Join(t.TempDir(), "gate")
 			h, got := promptHarness(t, writeFixture(t, fmt.Sprintf(`{"direction":"stdin","message":{"type":"user"}}
 {"direction":"stdout","message":{"type":"control_request","request_id":"r1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"make"},"tool_use_id":"t1"}}}
@@ -172,19 +130,13 @@ func TestCancellationDuringOutageIsRecorded(t *testing.T) {
 			h.send(t, id, "go")
 			var p []platforms.LivePrompt
 			waitFor(t, "prompt", func() bool { p, _ = h.adapter.ListPermissions(t.Context(), id); return len(p) == 1 })
-			restore := h.spoolDown(t, id)
 			if err := os.WriteFile(gate, nil, 0o600); err != nil {
 				t.Fatal(err)
 			}
-			holdOutage(t, h, id)
-			if h.live.prompts.Len() != 1 {
-				t.Fatal("the cancelled prompt was dropped before its cancellation was recorded")
-			}
+			expectSettled(t, h, id)
 			if err := h.adapter.RespondPermission(t.Context(), platforms.RespondPermissionRequest{SessionID: id, PermissionID: p[0]["id"].(string), Reply: "once"}); !errors.Is(err, platforms.ErrNotFound) {
 				t.Fatalf("answering a cancelled prompt = %v", err)
 			}
-			restore()
-			expectSettled(t, h, id)
 			if r := got.props("permission.replied"); len(r) != 1 || r[0]["reason"] != "cancelled" {
 				t.Fatalf("replied = %+v", r)
 			}

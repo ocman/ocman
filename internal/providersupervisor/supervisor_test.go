@@ -17,15 +17,11 @@ import (
 	"github.com/ocman/ocman/internal/providerprotocol"
 )
 
-func supervisor(t *testing.T) *Supervisor {
+func supervisor(t testing.TB) *Supervisor {
 	t.Helper()
-	s, err := New(t.TempDir(), Backend{Hello: providerprotocol.Hello{PlatformID: "fake", ProtocolVersion: providerprotocol.CurrentVersion, CLIVersion: "test"}, Snapshot: func(context.Context, string) ([]providerprotocol.Event, error) {
+	return New(Backend{Hello: providerprotocol.Hello{PlatformID: "fake", ProtocolVersion: providerprotocol.CurrentVersion, CLIVersion: "test"}, Snapshot: func(context.Context, string) ([]providerprotocol.Event, error) {
 		return []providerprotocol.Event{{Type: "message.part.updated", Properties: json.RawMessage(`{"part":{"sessionID":"s","id":"p","text":"snapshot"}}`)}}, nil
 	}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return s
 }
 
 func publish(t *testing.T, s *Supervisor, kind, props string) {
@@ -96,17 +92,10 @@ func TestSpoolRequiresCompletedAckAndRetainsSnapshotGap(t *testing.T) {
 	// Closing the client body does not join server-side lease cleanup.
 	server.Close()
 	s.mu.Lock()
-	err = s.prune()
+	s.prune()
 	s.mu.Unlock()
-	if err != nil {
-		t.Fatal(err)
-	}
 	if len(s.sessions["s"].records) != 0 {
 		t.Fatal("completed acknowledged turn retained")
-	}
-	data, err := os.ReadFile(s.path("s"))
-	if err != nil || len(data) != 0 {
-		t.Fatal(string(data), err)
 	}
 	// Sequence remains monotonic after truncation.
 	publish(t, s, "session.status", `{"sessionID":"s","status":{"type":"busy"}}`)
@@ -221,7 +210,7 @@ func TestSnapshotAndCursorValidation(t *testing.T) {
 	}
 }
 
-func TestPublishValidationAndDiskFailure(t *testing.T) {
+func TestPublishValidation(t *testing.T) {
 	s := supervisor(t)
 	for _, props := range []string{`invalid`, `{}`, `{"sessionID":"s"}`} {
 		if err := s.Publish(providerprotocol.Event{Type: "permission.asked", Properties: json.RawMessage(props)}, nil); err == nil {
@@ -238,24 +227,6 @@ func TestPublishValidationAndDiskFailure(t *testing.T) {
 	s.seq = ^uint64(0)
 	if err := s.Publish(providerprotocol.Event{Properties: json.RawMessage(`{"sessionID":"s"}`)}, nil); err == nil {
 		t.Fatal("sequence wrap")
-	}
-	s.seq = 1
-	if err := os.RemoveAll(s.dir); err != nil {
-		t.Fatal(err)
-	}
-	applied := false
-	if err := s.Publish(providerprotocol.Event{Properties: json.RawMessage(`{"sessionID":"s"}`)}, func() { applied = true }); err == nil || applied || s.seq != 1 {
-		t.Fatal("disk failure exposed event", err)
-	}
-	if _, err := New("", Backend{}); err == nil {
-		t.Fatal("empty spool")
-	}
-	path := filepath.Join(t.TempDir(), "file")
-	if err := os.WriteFile(path, nil, 0600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := New(filepath.Join(path, "child"), Backend{}); err == nil {
-		t.Fatal("invalid spool")
 	}
 }
 
@@ -346,11 +317,11 @@ func TestLateResolutionKeepsAskAndDoesNotReopenTurn(t *testing.T) {
 				t.Fatal(w.Body.String())
 			}
 			s.mu.Lock()
-			err := s.prune()
+			s.prune()
 			s.mu.Unlock()
-			data, _ := os.ReadFile(s.path("s"))
-			if err != nil || !strings.Contains(string(data), `"patterns":["make"]`) || !strings.Contains(string(data), "permission.replied") {
-				t.Fatalf("late resolution lost its ask: %v %s", err, data)
+			kept := replayed(t, s)
+			if !strings.Contains(kept, `"patterns":["make"]`) || !strings.Contains(kept, "permission.replied") {
+				t.Fatalf("late resolution lost its ask: %s", kept)
 			}
 			s.draining = false
 			publish(t, s, "session.status", `{"sessionID":"s","status":{"type":"busy"}}`)
@@ -359,8 +330,8 @@ func TestLateResolutionKeepsAskAndDoesNotReopenTurn(t *testing.T) {
 			if w := request(s, "POST", "/sessions/s/ack", fmt.Sprintf(`{"sequence":%d}`, seq)); w.Code != 204 {
 				t.Fatal(w.Code, w.Body.String())
 			}
-			if data, _ := os.ReadFile(s.path("s")); len(data) != 0 {
-				t.Fatalf("a later acknowledged turn kept: %s", data)
+			if kept := s.sessions["s"].records; len(kept) != 0 {
+				t.Fatalf("a later acknowledged turn kept %d records", len(kept))
 			}
 		})
 	}

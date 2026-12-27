@@ -14,11 +14,8 @@ import (
 )
 
 func TestPublishACPCompactionStatus(t *testing.T) {
-	s, err := New(t.TempDir(), Backend{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	err = s.Publish(providerprotocol.Event{Type: providerprotocol.EventSessionCompaction,
+	s := New(Backend{})
+	err := s.Publish(providerprotocol.Event{Type: providerprotocol.EventSessionCompaction,
 		Properties: json.RawMessage(`{"sessionID":"thread","id":"compact","status":"completed","observedAt":1}`)}, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -26,10 +23,7 @@ func TestPublishACPCompactionStatus(t *testing.T) {
 }
 
 func TestNoticeIsLiveOnlyAndDoesNotAdvanceDurableCursor(t *testing.T) {
-	s, err := New(t.TempDir(), Backend{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := New(Backend{})
 	server := httptest.NewServer(s)
 	defer server.Close()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)

@@ -139,7 +139,7 @@ amount and currency or credit unit, separate from message accounting. A
 context-only update keeps the most recently reported cost.
 
 `ocman.session.notice` carries a live ACP notice on a bounded in-memory feed,
-separate from the durable spool. Only `/events` clients that opt in with
+separate from the sequenced spool. Only `/events` clients that opt in with
 `notices=1` receive these frames without an `id`. Legacy readers and headless
 consumers receive only sequenced frames. Notices are not replayed or added to
 history and do not advance the browser cursor.

@@ -17,6 +17,7 @@ import (
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/platforms/claude/provider/claudetest"
+	"github.com/ocman/ocman/internal/providerprotocol"
 )
 
 // setHook installs testHook for one test.
@@ -64,33 +65,29 @@ func TestOwnershipFailureIsVisible(t *testing.T) {
 	}
 }
 
-// An event that cannot be spooled is never silently dropped: the turn fails
-// visibly, the child (and its unseen prompt) is stopped, and a new send is
-// refused while the spool cannot record it.
-func TestSpoolFailureFailsTurnVisibly(t *testing.T) {
+// An event the supervisor refuses (one over the size limit) is never silently
+// dropped: the turn fails visibly and the child, with its unseen prompt, is
+// stopped.
+func TestRefusedEventFailsTurnVisibly(t *testing.T) {
 	gate := filepath.Join(t.TempDir(), "gate")
 	h := startLive(t, writeFixture(t, fmt.Sprintf(`{"direction":"stdin","message":{"type":"user"}}
 {"direction":"wait","message":%q}
-{"direction":"stdout","message":{"type":"control_request","request_id":"r1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"make"},"tool_use_id":"t1"}}}
+{"direction":"stdout","message":{"type":"control_request","request_id":"r1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":%q},"tool_use_id":"t1"}}}
 {"direction":"stdin","message":{"type":"control_response","response":{"subtype":"success","request_id":"r1"}}}
 {"direction":"stdout","message":{"type":"result","subtype":"success","is_error":false,"result":"done"}}
-`, gate)), nil)
+`, gate, strings.Repeat("a", providerprotocol.MaxEventBytes))), nil)
 	id := h.create(t)
 	h.send(t, id, "hi")
 	waitFor(t, "child running", func() bool { return h.procs() == 1 })
-	h.spoolDown(t, id)
 	if err := os.WriteFile(gate, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, "child stopped", func() bool { return h.procs() == 0 })
 	if p := h.live.pendingPrompts(id, false); len(p) != 0 {
-		t.Fatalf("an unspooled prompt stayed pending: %+v", p)
+		t.Fatalf("an unpublished prompt stayed pending: %+v", p)
 	}
 	if life, err := h.adapter.SessionLifecycle(t.Context(), id); err != nil || life.Status != db.StatusError {
 		t.Fatalf("lifecycle = %+v %v, want error", life, err)
-	}
-	if err := h.adapter.SendMessage(t.Context(), platforms.SendMessageRequest{SessionID: id, Message: "again"}); err == nil {
-		t.Fatal("a send was accepted without a durable busy event")
 	}
 }
 

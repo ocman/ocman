@@ -18,16 +18,16 @@ import (
 	"github.com/ocman/ocman/internal/providersupervisor"
 )
 
-// When the spool refuses a settlement and its escalation alike, the turn
-// stays owned: lifecycle and runtime inventory keep reporting busy so reload
+// When the supervisor refuses a settlement (its events exceed the size limit),
+// the turn stays owned: lifecycle and runtime inventory keep reporting busy so reload
 // and detach stay fenced, sends get a retryable conflict carrying the reason,
-// nothing claims idle, and the turn settles once the spool recovers. Fresh
-// snapshots and inventory carry a nonterminal notice that needs no spool write.
-func TestUnwritableSpoolReportsStuckSettlement(t *testing.T) {
+// and nothing claims idle. Fresh snapshots and inventory carry a nonterminal
+// notice that is not a sequenced event.
+func TestRefusedSettlementReportsStuckTurn(t *testing.T) {
 	fastSettleRetry(t)
 	b, _ := lagSession(t)
 	s := b.get(fakeID)
-	tr := beginTestTurn(t, b, s, "agy-live-stuck")
+	tr := beginTestTurn(t, b, s, "agy-live-"+strings.Repeat("x", providerprotocol.MaxEventBytes))
 	viewer := httptest.NewServer(http.HandlerFunc(b.serveHTTP))
 	defer viewer.Close()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
@@ -47,7 +47,6 @@ func TestUnwritableSpoolReportsStuckSettlement(t *testing.T) {
 	if busy.Lease == "" || snapshotStatuses(t, b)[0].Type != "busy" {
 		t.Fatal("expected a leased busy snapshot before escalation")
 	}
-	restore := breakSpool(t, b)
 	done := runUnsent(b, s, tr)
 	awaitStreamLine(t, reader, `"severity":"settlement-retry"`)
 	lateReq, err := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("%s/events?notices=1&after=%d&lease=%s", viewer.URL, busy.Cursor, busy.Lease), nil)
@@ -91,7 +90,7 @@ func TestUnwritableSpoolReportsStuckSettlement(t *testing.T) {
 	owned := s.turn == tr
 	b.mu.Unlock()
 	if !owned || !b.sup.Active(fakeID) {
-		t.Fatal("an unpersisted settlement released the turn")
+		t.Fatal("a refused settlement released the turn")
 	}
 	err = b.send(t.Context(), s, platforms.SendMessageRequest{Message: "again"})
 	var status providersupervisor.StatusError
@@ -99,28 +98,14 @@ func TestUnwritableSpoolReportsStuckSettlement(t *testing.T) {
 		status.Err.Error() == platforms.ErrBusy.Error() {
 		t.Fatalf("send during stuck settlement = %v, want a 409 explaining the retry", err)
 	}
-	restore()
 	select {
 	case <-done:
-	case <-time.After(5 * time.Second):
-		t.Fatal("settlement was not retried once the spool recovered")
+		t.Fatal("settlement gave up while the turn was still unsettled")
+	default:
 	}
-	awaitStreamLine(t, reader, `"type":"session.idle"`)
-	awaitStreamLine(t, lateReader, `"type":"session.idle"`)
 	for _, ev := range replay(t, b) {
-		if ev.Type == "session.error" || ev.Type == "ocman.session.notice" {
-			t.Fatalf("retry leaked into durable history: %+v", ev)
-		}
-	}
-	if got := b.lifecycle(s).Status; got != db.StatusInterrupted || b.sup.Active(fakeID) {
-		t.Fatalf("status %s, active %v after recovery", got, b.sup.Active(fakeID))
-	}
-	if statuses := snapshotStatuses(t, b); len(statuses) != 1 || statuses[0].Type != string(db.StatusInterrupted) {
-		t.Fatalf("snapshot statuses %+v after recovery, want interrupted without a notice", statuses)
-	}
-	for _, row := range b.inventory("") {
-		if row.ID == fakeID && row.Notice != nil {
-			t.Fatalf("runtime inventory keeps a notice after settlement: %+v", row)
+		if ev.Type == "session.idle" || ev.Type == "session.error" || ev.Type == "ocman.session.notice" {
+			t.Fatalf("unsettled turn published %s", ev.Type)
 		}
 	}
 }

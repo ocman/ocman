@@ -4,13 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"os"
+	"strings"
 	"testing"
 
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/platforms"
 	acpexec "github.com/ocman/ocman/internal/platforms/acp"
 	codexappserver "github.com/ocman/ocman/internal/platforms/codex/appserver"
+	"github.com/ocman/ocman/internal/providerprotocol"
 )
 
 func childNotification(parent, child, state, stop string) acpexec.SubagentNotification {
@@ -57,26 +58,18 @@ func TestACPSubagentIdentityFailsClosed(t *testing.T) {
 	assertChild(t, h, "child", "thr", db.StatusBusy)
 }
 
-func TestACPSubagentReaderAndSpoolFailures(t *testing.T) {
-	for _, stage := range []string{"read", "metadata", "lifecycle"} {
+func TestACPSubagentReaderAndPublishFailures(t *testing.T) {
+	for _, stage := range []string{"read", "metadata"} {
 		t.Run(stage, func(t *testing.T) {
-			h, _, notify := subagentHarness(t)
+			h, _, _ := subagentHarness(t)
+			update := childNotification("thr", "thr:subagent:child", "idle", "end_turn")
 			if stage == "read" {
 				h.fake().Handle(codexappserver.MethodThreadRead, func(json.RawMessage) (any, error) { return nil, errors.New("history unavailable") })
 			} else {
-				if stage == "lifecycle" {
-					notify("thr", "thr:subagent:child", "running")
-				}
-				backup := h.spool + ".saved"
-				if err := os.Rename(h.spool, backup); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(h.spool, nil, 0o600); err != nil {
-					t.Fatal(err)
-				}
-				t.Cleanup(func() { _ = os.Remove(h.spool); _ = os.Rename(backup, h.spool) })
+				oversized := strings.Repeat("x", providerprotocol.MaxEventBytes)
+				update.Update.Title = &oversized
 			}
-			err := h.b.acp.subagent(t.Context(), childNotification("thr", "thr:subagent:child", "idle", "end_turn"))
+			err := h.b.acp.subagent(t.Context(), update)
 			if err == nil {
 				t.Fatal("failure reported as a recorded child lifecycle")
 			}

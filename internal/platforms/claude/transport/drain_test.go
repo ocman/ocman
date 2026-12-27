@@ -100,13 +100,10 @@ func newDrainEnv(t *testing.T) *drainEnv {
 		old.publish(t, typ, map[string]any{"sessionID": session, "requestID": parts[1], "reply": reply})
 		w.WriteHeader(http.StatusNoContent)
 	})
-	sup, err := providersupervisor.New(filepath.Join(e.data, "old-spool"), providersupervisor.Backend{
+	sup := providersupervisor.New(providersupervisor.Backend{
 		Hello:   providerprotocol.Hello{ProtocolVersion: 99, PlatformID: "claudecode", CLIVersion: "2.1.220"},
 		Handler: handler,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
 	old.sup = sup
 	socket := filepath.Join(e.data, "old.sock")
 	go func() { _ = sup.Serve(t.Context(), socket) }()

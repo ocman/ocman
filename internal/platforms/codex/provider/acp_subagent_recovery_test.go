@@ -11,15 +11,13 @@ import (
 	"github.com/ocman/ocman/internal/providerprotocol"
 )
 
-func TestACPChildFailedRunningWriteCannotSurviveDisconnect(t *testing.T) {
+func TestACPRunningChildIsInterruptedByDisconnect(t *testing.T) {
 	h, _, notify := subagentHarness(t)
 	notify("thr", "thr:subagent:child", "idle")
-	restore := breakSpool(t, h)
-	err := h.b.acp.subagent(t.Context(), childNotification("thr", "thr:subagent:child", "running", ""))
-	if err == nil {
-		t.Fatal("failed running publication was acknowledged")
+	if err := h.b.acp.subagent(t.Context(), childNotification("thr", "thr:subagent:child", "running", "")); err != nil {
+		t.Fatal(err)
 	}
-	assertChild(t, h, "child", "thr", db.StatusDone) // The persisted status still lags.
+	assertChild(t, h, "child", "thr", db.StatusBusy)
 	h.b.acp.mu.Lock()
 	gen := h.b.acp.generation
 	h.b.acp.mu.Unlock()
@@ -27,7 +25,6 @@ func TestACPChildFailedRunningWriteCannotSurviveDisconnect(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.b.acp.retireChildren(gen)
-	restore()
 	h.next("session.status", func(p map[string]any) bool {
 		return p["sessionID"] == "child" && p["status"].(map[string]any)["type"] == "interrupted"
 	})
@@ -36,7 +33,7 @@ func TestACPChildFailedRunningWriteCannotSurviveDisconnect(t *testing.T) {
 	assertChildDrainIdle(t, h)
 }
 
-func TestACPDisconnectedChildPromptsRecoverBeforeReplacement(t *testing.T) {
+func TestACPDisconnectedChildPromptsCancelBeforeReplacement(t *testing.T) {
 	for _, question := range []bool{false, true} {
 		name := "permission"
 		if question {
@@ -60,15 +57,14 @@ func TestACPDisconnectedChildPromptsRecoverBeforeReplacement(t *testing.T) {
 			}
 			asked := h.next(name+".asked", nil)
 			id := asked["id"].(string)
-			restore := breakSpool(t, h)
 			cancel()
 			select {
 			case <-done:
 			case <-time.After(5 * time.Second):
 				t.Fatal("child callback did not cancel")
 			}
-			if h.b.prompts.Get(id) == nil {
-				t.Fatal("unrecorded child prompt disappeared")
+			if h.b.prompts.Get(id) != nil {
+				t.Fatal("withdrawn child prompt is still pending")
 			}
 			previous := h.b.acp.client
 			if err := previous.Close(); err != nil {
@@ -85,7 +81,6 @@ func TestACPDisconnectedChildPromptsRecoverBeforeReplacement(t *testing.T) {
 			// before it discards the only native child mapping.
 			reconnected := make(chan error, 1)
 			go func() { _, err := h.b.acp.conn(t.Context()); reconnected <- err }()
-			restore()
 			select {
 			case err := <-reconnected:
 				if err != nil {
@@ -98,7 +93,7 @@ func TestACPDisconnectedChildPromptsRecoverBeforeReplacement(t *testing.T) {
 				t.Fatal("disconnected ACP connection was reused")
 			}
 			if h.b.prompts.Get(id) != nil {
-				t.Fatal("disconnected child prompt survived spool recovery and connection replacement")
+				t.Fatal("disconnected child prompt survived connection replacement")
 			}
 			assertChild(t, h, "child", "thr", db.StatusInterrupted)
 			assertChildDrainIdle(t, h)

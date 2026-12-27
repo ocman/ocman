@@ -2,8 +2,6 @@ package claudeprovider
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -97,13 +95,11 @@ func TestLiveSubagentStaysUnderTask(t *testing.T) {
 	if len(h.live.snapshot(child)) == 0 {
 		t.Fatal("child session has no live view")
 	}
-	// The child's events end with the turn: acknowledged and truncated
+	// The child's events end with the turn: acknowledged and dropped
 	// like the parent's, never replayed after a dashboard restart.
 	waitFor(t, "child idle", func() bool { _, _, n := h.events.get(child); return n == 1 })
 	for _, sid := range []string{id, child} {
-		sum := sha256.Sum256([]byte(sid))
-		spool := filepath.Join(h.dir, "spool", hex.EncodeToString(sum[:])+".jsonl")
-		waitFor(t, "spool truncated after acknowledgment", func() bool { info, err := os.Stat(spool); return err == nil && info.Size() == 0 })
+		waitFor(t, "turn dropped after acknowledgment", func() bool { return len(h.retained(t, sid)) == 0 })
 	}
 }
 

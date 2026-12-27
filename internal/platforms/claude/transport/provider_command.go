@@ -79,7 +79,7 @@ func providerCommand(ctx context.Context, args []string) error {
 	flags := flag.NewFlagSet("provider", flag.ContinueOnError)
 	socket := flags.String("socket", "", "private unix socket path")
 	var a providerArgs
-	flags.StringVar(&a.Spool, "spool", "", "per-session spool directory")
+	flags.StringVar(&a.Spool, "spool", "", "unused; accepted because the launcher passes it")
 	flags.StringVar(&a.Repo, "repo", "", "main repository checkout")
 	flags.StringVar(&a.DataDir, "data-dir", "", "ocman data directory")
 	flags.StringVar(&a.MCPAddr, "mcp-addr", "", "ocman's bound MCP listener address")

@@ -110,8 +110,12 @@ provider exists (see "Out of scope" in requirements).
 
 ### AD-4: Replay across ocman restarts
 
-- The supervisor appends every outbound event to a per-session spool with
-  a monotonically increasing sequence number.
+- The supervisor retains every outbound event in a per-session spool with
+  a monotonically increasing sequence number. The spool is in memory: it
+  covers ocman restarts, which the supervisor outlives. A supervisor that
+  dies takes its `claude` children and pending prompts with it, so a new one
+  has nothing to replay. (Amended: the spool was first also written and
+  synced to disk, but nothing read it back.)
 - ocman reconnects with `after=<last seq>`; unresolved `can_use_tool`
   requests are re-sent on reconnect.
 - A spool is truncated after its turn completes and ocman acknowledged

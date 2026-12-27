@@ -92,12 +92,14 @@ func ConfigDir(env string) string {
 // NewSupervisor opens the index, keeps it synced until ctx ends, serves
 // session browsing for every transcript and drives the sessions ocman
 // launches over the provider protocol.
-func NewSupervisor(ctx context.Context, opts Options, spool string) (*providersupervisor.Supervisor, error) {
-	sup, _, err := newSupervisor(ctx, opts, spool)
+// The unnamed argument is the launcher's --spool directory, which is unused:
+// events are retained in memory.
+func NewSupervisor(ctx context.Context, opts Options, _ string) (*providersupervisor.Supervisor, error) {
+	sup, _, err := newSupervisor(ctx, opts, "")
 	return sup, err
 }
 
-func newSupervisor(ctx context.Context, opts Options, spool string) (*providersupervisor.Supervisor, *live, error) {
+func newSupervisor(ctx context.Context, opts Options, _ string) (*providersupervisor.Supervisor, *live, error) {
 	opts, err := prepareConnectionOptions(opts)
 	if err != nil {
 		return nil, nil, err
@@ -114,7 +116,7 @@ func newSupervisor(ctx context.Context, opts Options, spool string) (*providersu
 	}
 	version := cliVersion(ctx, opts.CLI)
 	l := newLive(idx, opts, version)
-	sup, err := providersupervisor.New(spool, providersupervisor.Backend{
+	sup := providersupervisor.New(providersupervisor.Backend{
 		Hello: providerprotocol.Hello{
 			ProtocolVersion: providerprotocol.CurrentVersion,
 			PlatformID:      PlatformID,
@@ -129,10 +131,6 @@ func newSupervisor(ctx context.Context, opts Options, spool string) (*providersu
 		Handler:  &handler{idx: idx, live: l, account: l.account},
 		Snapshot: func(_ context.Context, id string) ([]providerprotocol.Event, error) { return l.snapshot(id), nil },
 	})
-	if err != nil {
-		_ = idx.Close()
-		return nil, nil, err
-	}
 	l.sup = sup
 	if opts.HistoryReady != nil {
 		opts.HistoryReady(&HistoryReader{index: idx, live: l})

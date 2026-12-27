@@ -50,10 +50,7 @@ func TestSDKChildEnvironment(t *testing.T) {
 func sdkLifecycle(t *testing.T) (*live, *proc) {
 	t.Helper()
 	l := newLive(nil, Options{IdleTimeout: time.Hour}, "2.1.289")
-	sup, err := providersupervisor.New(t.TempDir(), providersupervisor.Backend{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	sup := providersupervisor.New(providersupervisor.Backend{})
 	l.sup = sup
 	l.owned["test"] = &owned{Directory: t.TempDir(), Started: true}
 	p := &proc{id: "test", busy: true, pending: map[string]bool{}, children: map[string]*Converter{}, conv: &Converter{SessionID: "test"}}

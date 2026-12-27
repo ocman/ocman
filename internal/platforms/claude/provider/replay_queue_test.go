@@ -37,14 +37,14 @@ type running bool
 
 func (r running) TurnRunning(context.Context, string, string) (bool, bool) { return bool(r), true }
 
-// Turn A's late resolution keeps A's ask in the spool after A's idle edge
+// Turn A's late resolution keeps A's ask in the supervisor after A's idle edge
 // was acknowledged. Turn B then runs while the user holds C. A dashboard
-// restart (fresh adapter replaying the spool from the start, wired to the
+// restart (fresh adapter replaying from the start, wired to the
 // follow-up queue as the server wires it) must not treat A's acknowledged
 // idle edge as B's end: C stays held until B is actually idle.
 func TestRetainedIdleDoesNotDrainQueueIntoNextTurn(t *testing.T) {
 	gate := filepath.Join(t.TempDir(), "gate")
-	h, id, _ := lateResolution(t, fmt.Sprintf(`{"direction":"stdin","message":{"type":"user"}}
+	h, id := lateResolution(t, fmt.Sprintf(`{"direction":"stdin","message":{"type":"user"}}
 {"direction":"wait","message":%q}
 {"direction":"stdout","message":{"type":"result","subtype":"success","is_error":false,"result":"B"}}
 `, gate))

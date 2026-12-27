@@ -61,10 +61,12 @@ and capabilities, and OpenCode v1 event shapes plus `limited` with `resetsAt`.
 - `internal/platforms/provider` owns per-adapter known-session, status and prompt
   caches, never package globals. Its headless watcher reconnects and acknowledges
   completed turns; browser streams replay from leased snapshots.
-- `providersupervisor.Supervisor` sequences events and syncs them to a per-session
-  spool before publication. Spool IO runs outside `Supervisor.mu` with
-  per-session group commit; `BeginTurn`, `PublishIf` and replays are
-  barriers. See the package doc before changing the commit order.
+- `providersupervisor.Supervisor` sequences events, retains them in a per-session
+  in-memory spool and applies them in one step under `Supervisor.mu`.
+  `BeginTurn`, `PublishIf` and replays check and publish under that same lock.
+  Nothing is written to disk: the spool serves dashboard restarts and
+  reconnects, not a restarted supervisor. A publish fails only for an invalid
+  or oversized event. See the package doc before changing the commit order.
   Reconnect uses `/events?after=<seq>`. Truncate only
   after the headless watcher acknowledges completion; browser snapshots lease
   cursors until SSE attaches. `/drain` stops new turns before replacement.
@@ -90,7 +92,7 @@ and capabilities, and OpenCode v1 event shapes plus `limited` with `resetsAt`.
   address. Keep `claude-launch.json` updated so surviving supervisors' next
   children use a rebound listener.
 - Publish idle through `Supervisor.PublishIf`, atomically with `BeginTurn`.
-  Never acknowledge failed rules, ownership or spool persistence.
+  Never acknowledge failed rules or ownership persistence or a refused event.
 
 `internal/platforms/claude/provider` owns transcript indexing in disposable `claude-index.db`
 and the single Claude-to-v1 converter. Managed children use
@@ -131,7 +133,7 @@ When Codex is enabled, host Doctor checks the CLI, Node.js and installed adapter
 Settings supplies the pinned install command without installing on toggle.
 `codexprovider.Converter` is the only Codex-to-v1 converter. ACP chunks retain
 native item IDs, seed native reply grouping and reconcile the final native turn
-before idle. Permission/question resolutions must be spooled before returning
+before idle. Permission/question resolutions must be published before returning
 their ACP callbacks. Raw shell, fork-at-message and ACP loaded-writer probes
 are unsupported and capability-gated. A thread goal (`/goal`) is Codex's only
 self-continuing work: native work reads it with `thread/goal/get` and pauses it

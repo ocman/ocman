@@ -43,27 +43,26 @@ func Capabilities() providerprotocol.Capabilities {
 // NewSupervisor serves Codex threads over the provider protocol. One
 // ACP adapter hosts every thread the supervisor drives; it starts on
 // first use and again after it exits.
-func NewSupervisor(ctx context.Context, opts Options, spool string) (*providersupervisor.Supervisor, error) {
-	sup, _, err := newSupervisor(ctx, opts, spool)
+// The unnamed argument is the launcher's --spool directory, which is unused:
+// events are retained in memory.
+func NewSupervisor(ctx context.Context, opts Options, _ string) (*providersupervisor.Supervisor, error) {
+	sup, _, err := newSupervisor(ctx, opts, "")
 	return sup, err
 }
 
-func newSupervisor(ctx context.Context, opts Options, spool string) (*providersupervisor.Supervisor, *backend, error) {
+func newSupervisor(ctx context.Context, opts Options, _ string) (*providersupervisor.Supervisor, *backend, error) {
 	b := &backend{opts: opts, ctx: ctx, sessions: map[string]*session{}}
 	b.prompts = &providersupervisor.PromptStore{
 		SupFunc:      func() *providersupervisor.Supervisor { return b.sup },
 		PlatformName: "codex",
 	}
 	b.acp = newACPExecution(b)
-	sup, err := providersupervisor.New(spool, providersupervisor.Backend{
+	sup := providersupervisor.New(providersupervisor.Backend{
 		Hello: providerprotocol.Hello{ProtocolVersion: providerprotocol.CurrentVersion, PlatformID: PlatformID, CLIVersion: cliVersion(opts),
 			Capabilities: Capabilities()},
 		Handler:  b,
 		Snapshot: func(_ context.Context, id string) ([]providerprotocol.Event, error) { return b.snapshot(id), nil },
 	})
-	if err != nil {
-		return nil, nil, err
-	}
 	b.sup = sup
 	go b.recoverPublications()
 	go func() {

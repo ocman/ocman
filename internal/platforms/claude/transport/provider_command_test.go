@@ -32,7 +32,7 @@ func TestProviderCommandUsesRegisteredSupervisor(t *testing.T) {
 			if a.Repo != dir || a.MCPAddr != "127.0.0.1:9" || a.PluginDir != "/plugin" || a.DataDir != "/data" {
 				t.Fatal(a)
 			}
-			return providersupervisor.New(a.Spool, providersupervisor.Backend{})
+			return providersupervisor.New(providersupervisor.Backend{}), nil
 		},
 		"broken": func(context.Context, providerArgs) (*providersupervisor.Supervisor, error) {
 			return nil, errors.New("factory failed")
