@@ -21,18 +21,13 @@ describe('SubscriptionUsageHistory', () => {
   beforeEach(() => vi.resetAllMocks());
 
   it('graphs observed utilization and preserves URL scope when changing period', () => {
-    vi.mocked(useProviderUsageHistory).mockReturnValue({ data, refetch: vi.fn() } as never);
+    vi.mocked(useProviderUsageHistory).mockReturnValue({ data, dataUpdatedAt: 1793548800000, refetch: vi.fn() } as never);
     mount('/analytics/subscription?days=90&subscriptionDays=30&remoteId=local');
     expect(useProviderUsageHistory).toHaveBeenCalledWith(30);
     expect(screen.getByRole('heading', { name: 'Subscription burndown' })).toBeInTheDocument();
     expect(screen.getByRole('img', { name: 'Codex subscription usage history' })).toBeInTheDocument();
     const props = chart.mock.lastCall?.[0];
-    expect(props.data.datasets[0]).toMatchObject({ label: '5 hours', pointRadius: 0, spanGaps: false, data: [{ x: 1793548800000, y: 20 }] });
-    expect(props.options.scales.y).toMatchObject({ min: 0, max: 100 });
-    expect(props.options.scales.y.ticks.callback(25)).toBe('25%');
-    expect(props.options.scales.x.ticks.callback(1793548800000)).toContain('Nov');
-    expect(props.options.plugins.tooltip.callbacks.title([])).toBe('');
-    expect(props.options.plugins.tooltip.callbacks.title([{ parsed: { x: 1793548800000 } }])).not.toBe('');
+    expect(props.data.datasets[0]).toMatchObject({ label: '5 hours', pointRadius: 0, spanGaps: false, data: [{ x: 1793548800000, y: 80 }] });
     fireEvent.change(screen.getByRole('combobox', { name: 'History period' }), { target: { value: '1' } });
     expect(useProviderUsageHistory).toHaveBeenLastCalledWith(1);
     expect(screen.getByTestId('location')).toHaveTextContent('?days=90&subscriptionDays=1&remoteId=local');
@@ -60,7 +55,7 @@ describe('SubscriptionUsageHistory', () => {
 
   it('keeps the last successful graph visible during refresh failures and retries', () => {
     const refetch = vi.fn();
-    vi.mocked(useProviderUsageHistory).mockReturnValue({ data, error: new Error('History read failed'), isLoading: true, refetch } as never);
+    vi.mocked(useProviderUsageHistory).mockReturnValue({ data, dataUpdatedAt: 1793548800000, error: new Error('History read failed'), isLoading: true, refetch } as never);
     mount();
     expect(screen.getByRole('img')).toBeInTheDocument();
     expect(screen.queryByRole('status', { name: 'Loading subscription history' })).not.toBeInTheDocument();
@@ -69,4 +64,20 @@ describe('SubscriptionUsageHistory', () => {
     expect(refetch).toHaveBeenCalledTimes(2);
   });
 
+  it('switches to the account comparison and keeps the view in the URL', () => {
+    vi.mocked(useProviderUsageHistory).mockReturnValue({ data, dataUpdatedAt: 1793548800000, refetch: vi.fn() } as never);
+    mount('/analytics/subscription?subscriptionDays=30');
+    expect(screen.getByRole('tab', { name: 'Burndown' })).toHaveAttribute('aria-selected', 'true');
+    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Compare accounts' }));
+    expect(screen.getByTestId('location')).toHaveTextContent('?subscriptionDays=30&subscriptionView=compare');
+    expect(screen.getByRole('img', { name: '5 hours usage by account' })).toBeInTheDocument();
+    expect(screen.queryByRole('img', { name: 'Codex subscription usage history' })).not.toBeInTheDocument();
+  });
+
+  it('restores the comparison from the URL and starts all history at its first reading', () => {
+    vi.mocked(useProviderUsageHistory).mockReturnValue({ data, dataUpdatedAt: 1793548800000 + 86_400_000, refetch: vi.fn() } as never);
+    mount('/analytics/subscription?subscriptionDays=0&subscriptionView=compare');
+    expect(screen.getByRole('tab', { name: 'Compare accounts' })).toHaveAttribute('aria-selected', 'true');
+    expect(chart.mock.lastCall?.[0].options.scales.x).toMatchObject({ min: 1793548800000, max: 1793548800000 + 86_400_000 });
+  });
 });

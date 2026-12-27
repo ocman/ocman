@@ -60,4 +60,39 @@ describe('subscriptionHistorySeries', () => {
     expect(points).toEqual([{ x: hour, y: 10 }, { x: 2 * hour, y: 20 }, { x: 5 * hour - 1, y: null, lineBreak: true }, { x: 5 * hour, y: 50 }]);
   });
 
+  it('keeps one line while the reported reset time only jitters by a second', () => {
+    const samples = [sample(interval, 10, '2026-11-02T00:00:00Z'), sample(interval * 2, 10, '2026-11-01T23:59:59Z'), sample(interval * 3, 9, '2026-11-02T00:00:00Z')];
+    const [series] = subscriptionHistorySeries(history(samples))[0].series;
+    expect(series.data.map(point => point.y)).toEqual([10, 10, 9]);
+    expect(series.periods).toEqual([{ from: interval, resetsAt: Date.parse('2026-11-02T00:00:00Z'), plan: 'pro', peak: 10, to: interval * 3 }]);
+  });
+
+  it('keeps one line while an idle rolling window reports a later reset with every reading', () => {
+    const base = Date.parse('2026-11-01T00:00:00Z');
+    const idle = [0, 1, 2, 3].map(index => sample(base + index * interval, 0, new Date(base + index * (interval + 2000) + 5 * 3_600_000).toISOString()));
+    const [series] = subscriptionHistorySeries(history(idle))[0].series;
+    expect(series.data).toHaveLength(4);
+    expect(series.periods).toHaveLength(1);
+  });
+
+  it.each([
+    ['usage dropped to a new window', 1, '2026-11-02T00:00:00Z', 0, undefined],
+    ['the reset moved further than time passed although usage rose', 5, '2026-11-02T00:00:00Z', 6, '2026-11-02T05:00:00Z'],
+    ['usage fell without a reported reset', 60, undefined, 2, undefined],
+  ])('starts a new period when %s', (_, before, firstReset, after, nextReset) => {
+    const first = sample(interval, before);
+    const next = sample(interval * 2, after);
+    first.provider.windows[0].resetsAt = firstReset;
+    next.provider.windows[0].resetsAt = nextReset;
+    const [series] = subscriptionHistorySeries(history([first, next]))[0].series;
+    expect(series.data).toHaveLength(3);
+    expect(series.periods.map(period => period.from)).toEqual([interval, interval * 2]);
+  });
+
+  it('keeps the quota period across an outage that breaks the line', () => {
+    const [series] = subscriptionHistorySeries(history([sample(interval, 10), sample(interval * 9, 20)]))[0].series;
+    expect(series.data).toHaveLength(3);
+    expect(series.periods).toHaveLength(1);
+    expect(series.periods[0]).toMatchObject({ peak: 20, to: interval * 9 });
+  });
 });

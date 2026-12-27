@@ -51,6 +51,9 @@ test('provider usage history exposes chart readings by keyboard', async ({ mocke
   await expect(refresh).toBeEnabled();
   await refresh.focus();
   await page.keyboard.press('Tab');
+  await expect(page.getByRole('tab', { name: 'Burndown' })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
   await expect(toggle).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');
@@ -68,4 +71,37 @@ test('provider usage history exposes chart readings by keyboard', async ({ mocke
   await page.keyboard.press('Space');
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
   await expect(table).toHaveCount(0);
+});
+
+test('subscription burndown compares accounts per window and fits a phone', async ({ mockedPage: page }) => {
+  const now = Date.now();
+  const interval = 300_000;
+  const reset = (hours: number) => new Date(now + hours * 3_600_000).toISOString();
+  const account = (id: string, name: string, index: number) => ({ sampledAt: now - (2 - index) * interval, provider: {
+    id, name, status: 'ok', windows: [
+      { name: '5 hours', usedPercent: 10 * (index + 1), resetsAt: reset(2) },
+      { name: '7 days', usedPercent: 60 + index, resetsAt: reset(96) },
+    ],
+  } });
+  await page.route('**/api/provider-usage/history?*', route => route.fulfill({ json: {
+    sampleIntervalMs: interval,
+    samples: [0, 1, 2].flatMap(index => [account('claude', 'Work', index), account('codex', 'Personal', index)]),
+  } }));
+  await page.goto('/analytics/subscription');
+  const card = page.getByRole('region', { name: 'Work' });
+  await expect(card.getByText('38% left')).toBeVisible();
+  await expect(card.getByText(/At this pace, empty/)).toBeVisible();
+  await expect(card.getByRole('img', { name: /5 hours: 1 windows? used, highest 30%/ })).toBeVisible();
+  await page.getByRole('tab', { name: 'Compare accounts' }).click();
+  await expect(page.getByRole('img', { name: '5 hours usage by account' })).toBeVisible();
+  await expect(page.getByRole('region', { name: '7 days' }).getByRole('listitem')).toHaveText(['Work62% used', 'Personal62% used']);
+  await page.reload();
+  await expect(page.getByRole('tab', { name: 'Compare accounts' })).toHaveAttribute('aria-selected', 'true');
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const tab of ['Compare accounts', 'Burndown']) {
+    await page.getByRole('tab', { name: tab }).click();
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    const right = await page.getByRole('img', { name: /usage by account|usage history/ }).first().evaluate(element => element.getBoundingClientRect().right);
+    expect(right).toBeLessThanOrEqual(390);
+  }
 });

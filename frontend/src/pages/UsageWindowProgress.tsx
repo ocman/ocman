@@ -1,15 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { SubscriptionUsageWindow } from '../lib/api';
-
-// Providers include the duration in quota labels, sometimes beside a model name.
-// Do not guess a period for labels such as "Rolling" or "Monthly".
-function periodMilliseconds(name: string): number | undefined {
-  const duration = name.split(' · ').map(part => /^(\d+) (minute|hour|day)s?$/i.exec(part)).find(Boolean);
-  if (!duration) return undefined;
-  const units: Record<string, number> = { minute: 60_000, hour: 3_600_000, day: 86_400_000 };
-  const milliseconds = Number(duration[1]) * units[duration[2].toLowerCase()];
-  return Number.isFinite(milliseconds) && milliseconds > 0 ? milliseconds : undefined;
-}
+import { periodMilliseconds } from '../lib/subscriptionBurndown';
 
 export function UsageWindowProgress({ label, window }: { label: string; window: SubscriptionUsageWindow }) {
   const [now, setNow] = useState(() => Date.now());

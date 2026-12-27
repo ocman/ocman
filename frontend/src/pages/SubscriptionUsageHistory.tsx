@@ -1,14 +1,19 @@
+import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { ProviderUsageChart } from './ProviderUsageChart';
+import './SubscriptionUsage.css';
+import './SubscriptionBurndown.css';
 import { SelectField } from '../components/Control';
 import { RefreshButton } from '../components/RefreshButton';
 import { ChartSkeleton } from './dashboard/shared';
 import { EmptyState } from '../components/EmptyState';
 import { InlineAlert } from '../components/InlineAlert';
 import { PageState } from '../components/PageState';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/Tabs';
+import { SERIES_COLORS } from '../lib/chartConfig';
 import { useProviderUsageHistory } from '../lib/providerUsageHistory';
 import { subscriptionHistorySeries } from '../lib/subscriptionHistorySeries';
-import { ProviderUsageSource } from './ProviderUsageSource';
+import { SubscriptionBurndown } from './SubscriptionBurndown';
+import { SubscriptionComparison } from './SubscriptionComparison';
 
 export function SubscriptionUsageHistory() {
   const [params, setParams] = useSearchParams();
@@ -16,14 +21,28 @@ export function SubscriptionUsageHistory() {
   const days = [0, 1, 7, 30, 90, 365].includes(raw) ? raw : 7;
   const history = useProviderUsageHistory(days);
   const groups = history.data ? subscriptionHistorySeries(history.data) : [];
+  const view = params.get('subscriptionView') === 'compare' ? 'compare' : 'burndown';
+  const [mountedAt] = useState(Date.now);
+  const now = history.dataUpdatedAt || mountedAt;
+  const setParam = (name: string, value: string) => setParams(previous => {
+    const next = new URLSearchParams(previous);
+    next.set(name, value);
+    return next;
+  });
+  const charts = {
+    groups,
+    // By ID, so an account keeps its color in both views and on refresh.
+    colors: new Map(groups.map(group => group.id).sort().map((id, index) => [id, SERIES_COLORS[Math.min(index, SERIES_COLORS.length - 1)]])),
+    range: {
+      days, now,
+      min: days > 0 ? now - days * 86_400_000 : Math.min(now - 3_600_000, ...groups.flatMap(group => group.series.map(series => series.data[0]?.x ?? now))),
+      sampleIntervalMs: history.data?.sampleIntervalMs ?? 0,
+    },
+  };
   return <div className="subscription-content">
     <div className="subscription-page-heading">
       <div><h2>Subscription burndown</h2><p>Quota and budget readings on this machine. Five-minute readings for 30 days, then one snapshot per hour. Gaps indicate missing readings or quota resets.</p></div>
-      <label>Period <SelectField aria-label="History period" value={days} onChange={event => setParams(previous => {
-        const next = new URLSearchParams(previous);
-        next.set('subscriptionDays', event.target.value);
-        return next;
-      })}>
+      <label>Period <SelectField aria-label="History period" value={days} onChange={event => setParam('subscriptionDays', event.target.value)}>
         <option value="1">Last 24 hours</option><option value="7">Last 7 days</option><option value="30">Last 30 days</option>
         <option value="90">Last 90 days</option><option value="365">Last year</option><option value="0">All history</option>
       </SelectField></label>
@@ -34,14 +53,12 @@ export function SubscriptionUsageHistory() {
       : <PageState error title="Subscription history unavailable" description={history.error.message} onRetry={() => void history.refetch()} retrying={history.isFetching} />)}
     {history.isLoading && !history.data && <ChartSkeleton label="Loading subscription history" />}
     {history.data && groups.length === 0 && <EmptyState>No quota windows or budgets recorded yet. History starts with the next successful platform reading.</EmptyState>}
-    {groups.length > 0 && <div className="subscription-grid">
-      {groups.map(group => <section key={group.id} className="subscription-card" aria-labelledby={`history-${group.id}`}>
-        <header className="subscription-card-header"><div>
-          <h3 id={`history-${group.id}`}>{group.name}</h3>
-          <ProviderUsageSource platformName={group.platformName} machineName={group.machineName} />
-        </div></header>
-        <ProviderUsageChart name={group.name} series={group.series} days={days} updatedAt={history.dataUpdatedAt} />
-      </section>)}
-    </div>}
+    {groups.length > 0 && <Tabs value={view} onValueChange={value => setParam('subscriptionView', value)}>
+      <TabsList aria-label="Subscription views" className="subscription-tabs">
+        <TabsTrigger value="burndown">Burndown</TabsTrigger><TabsTrigger value="compare">Compare accounts</TabsTrigger>
+      </TabsList>
+      <TabsContent value="burndown"><SubscriptionBurndown {...charts} /></TabsContent>
+      <TabsContent value="compare"><SubscriptionComparison {...charts} /></TabsContent>
+    </Tabs>}
   </div>;
 }

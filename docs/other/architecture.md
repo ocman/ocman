@@ -370,8 +370,12 @@ flowchart LR
   or fabricated zero usage. Unsupported platforms and remote adapters are skipped.
   `/api/provider-usage/history?days=7` is localhost-only and accepts 1 to 365 days,
   or 0 for all history.
-  Analytics → Subscription plots quota and budget utilization, with gaps at
+  Analytics → Subscription plots the quota left per account against even use
+  until the reset, with a projection once a seventh of the period has passed.
+  Its second view compares the same quota window across accounts. Lines have gaps at
   failures, unreported metrics, resets, plan changes and extended downtime.
+  Reported reset times jitter, so the browser only treats a changed one as a
+  reset when usage or elapsed time confirms it.
   The Provider usage popover and account settings retain their live progress
   indicators.
   History is per platform on this machine, not a cumulative token estimate.

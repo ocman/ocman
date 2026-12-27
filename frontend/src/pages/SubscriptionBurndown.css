@@ -1,0 +1,32 @@
+.subscription-tabs { margin-bottom: 16px; }
+.subscription-stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.subscription-legend { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 0; padding: 0; list-style: none; color: var(--subtext0); font-size: 12px; }
+.subscription-legend li { display: flex; align-items: center; gap: 6px; }
+.subscription-legend strong { color: var(--text); font-weight: 600; }
+.subscription-swatch { flex: none; width: 12px; height: 12px; }
+.subscription-key { width: 22px; border-top: 2px solid var(--subtext0); }
+.subscription-key--dashed { border-top-style: dashed; }
+.subscription-key--dotted { border-top-style: dotted; }
+.subscription-burndown-header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin-bottom: 12px; }
+.subscription-burndown-header h3 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 15px; }
+.subscription-comparison-header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 20px; margin-bottom: 12px; }
+.subscription-comparison-header h3 { margin: 0; font-size: 15px; }
+.subscription-comparison-chart { height: 220px; }
+.subscription-burndown-plot, .subscription-strip { display: grid; grid-template-columns: minmax(0, 1fr) 200px; gap: 8px 20px; align-items: center; }
+.subscription-burndown-plot + .subscription-burndown-plot { margin-top: 16px; }
+.subscription-burndown-chart { height: 166px; min-width: 0; }
+.subscription-burndown-quota { color: var(--subtext0); font-size: 12px; }
+.subscription-burndown-status { display: grid; gap: 2px; color: var(--subtext0); font-size: 12px; }
+.subscription-burndown-status strong { color: var(--text); font-size: 22px; font-weight: 600; }
+.subscription-burndown-status [data-tone="warning"] { color: var(--warning); }
+.subscription-strip { margin-top: 6px; }
+.subscription-strip-label { order: 1; color: var(--subtext0); font-size: 12px; }
+.subscription-strip-track { position: relative; height: 14px; background: var(--bg); }
+.subscription-strip-track span { position: absolute; top: 0; bottom: 0; min-width: 2px; border-right: 1px solid var(--bg-card); }
+.subscription-strip + .subscription-status { margin: 10px 0 0; }
+.subscription-chart-data { margin-top: 12px; }
+@media (max-width: 640px) {
+  .subscription-burndown-plot, .subscription-strip { grid-template-columns: minmax(0, 1fr); }
+  .subscription-burndown-summary { order: -1; }
+  .subscription-strip-label { order: -1; }
+}

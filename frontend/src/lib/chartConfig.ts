@@ -27,6 +27,13 @@ export const CHART_COLORS = [
   '--red', '--sapphire', '--teal', '--yellow',
 ].map(token);
 
+/** Colorblind-safe line colours, assigned in this order; later series share the last one. */
+export const SERIES_COLORS = [
+  '--series-1', '--series-2', '--series-3', '--series-4', '--series-5',
+  '--series-6', '--series-7', '--series-8', '--series-other',
+].map(token);
+export const REFERENCE_LINE_COLOR = token('--subtext0');
+
 /** Palette used for the stacked stop-reason breakdown. */
 export const STOP_REASON_COLORS = [
   '--red', '--green', '--yellow', '--blue',

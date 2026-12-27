@@ -1,0 +1,152 @@
+import type { SubscriptionHistoryGroup, SubscriptionHistorySeries, SubscriptionQuotaPeriod } from './subscriptionHistorySeries';
+
+const DAY = 86_400_000;
+// A projection from the first hours of a period swings wildly.
+const MIN_PROJECTED_SHARE = 1 / 7;
+
+export interface TimePoint { x: number; y: number | null }
+
+// Providers include the duration in quota labels, sometimes beside a model name.
+// Do not guess a period for labels such as "Rolling" or "Monthly".
+export function periodMilliseconds(name: string): number | undefined {
+  const duration = name.split(' · ').map(part => /^(\d+) (minute|hour|day)s?$/i.exec(part)).find(Boolean);
+  if (!duration) return undefined;
+  const units: Record<string, number> = { minute: 60_000, hour: 3_600_000, day: 86_400_000 };
+  const milliseconds = Number(duration[1]) * units[duration[2].toLowerCase()];
+  return Number.isFinite(milliseconds) && milliseconds > 0 ? milliseconds : undefined;
+}
+
+/**
+ * When the period ending at `resetsAt` started. Monthly quotas start one
+ * calendar month earlier; other labels without a duration stay unknown.
+ */
+export function quotaPeriodStart(label: string, resetsAt: number | undefined): number | undefined {
+  if (resetsAt === undefined) return undefined;
+  const duration = periodMilliseconds(label);
+  if (duration) return resetsAt - duration;
+  if (!/\bmonthly\b/i.test(label)) return undefined;
+  const start = new Date(resetsAt);
+  const day = start.getUTCDate();
+  start.setUTCMonth(start.getUTCMonth() - 1);
+  // The 31st has no counterpart in a shorter month: use that month's last day.
+  if (start.getUTCDate() !== day) start.setUTCDate(0);
+  return start.getTime();
+}
+
+const hasReading = (series: SubscriptionHistorySeries, min: number) => series.data.some(({ x, y }) => y !== null && x >= min);
+const wasUsed = (series: SubscriptionHistorySeries, min: number) => series.data.some(({ x, y }) => y !== null && y > 0 && x >= min);
+
+/**
+ * Splits the quotas of one account by how they read best. Windows shorter than
+ * a day reset too often for a burndown, so they become strips, unless the
+ * account has nothing longer. Untouched extra quotas are only named.
+ */
+export function burndownLayout(series: SubscriptionHistorySeries[], min: number) {
+  const current = series.filter(item => hasReading(item, min));
+  const isShort = (item: SubscriptionHistorySeries) => (periodMilliseconds(item.label) ?? Infinity) < DAY;
+  const long = current.filter(item => !isShort(item));
+  const candidates = long.length ? long : current;
+  const used = candidates.filter(item => wasUsed(item, min));
+  const plots = used.length ? used : candidates.slice(0, 1);
+  return {
+    plots,
+    strips: long.length ? current.filter(isShort) : [],
+    unused: candidates.filter(item => !plots.includes(item)),
+  };
+}
+
+/** Quota left if every period were used evenly from its start until its reset. */
+export function evenUseLine(label: string, periods: SubscriptionQuotaPeriod[], min: number, max: number): TimePoint[] {
+  return periods.flatMap((period, index) => {
+    const end = period.resetsAt;
+    const start = quotaPeriodStart(label, end);
+    if (end === undefined || start === undefined || period.peak <= 0) return [];
+    const left = Math.max(min, start, index === 0 ? min : period.from);
+    const right = Math.min(max, end, periods[index + 1]?.from ?? Infinity);
+    if (right <= left) return [];
+    const at = (x: number) => ({ x, y: 100 * (end - x) / (end - start) });
+    return [at(left), at(right), { x: right, y: null }];
+  });
+}
+
+export type BurndownState =
+  | { kind: 'missing' }
+  | { kind: 'stale' | 'unused' | 'empty' | 'unknown' | 'early'; left: number; at: number; resetsAt?: number }
+  | { kind: 'lasts' | 'runs-out'; left: number; at: number; resetsAt: number; end: TimePoint & { y: number } };
+
+/** Where a quota stands now and, once enough of its period passed, where it is heading. */
+export function burndownState(series: SubscriptionHistorySeries, now: number, sampleIntervalMs: number): BurndownState {
+  const reading = series.data.findLast(point => point.y !== null);
+  const period = series.periods.at(-1);
+  if (!reading || reading.y === null || !period) return { kind: 'missing' };
+  const used = reading.y;
+  const { resetsAt } = period;
+  const base = { left: 100 - used, at: reading.x, resetsAt };
+  if (now - reading.x > sampleIntervalMs * 3 || (resetsAt !== undefined && resetsAt <= now)) return { kind: 'stale', ...base };
+  if (used <= 0) return { kind: 'unused', ...base };
+  if (used >= 100) return { kind: 'empty', ...base };
+  const start = quotaPeriodStart(series.label, resetsAt);
+  if (resetsAt === undefined || start === undefined) return { kind: 'unknown', ...base };
+  const elapsed = reading.x - start;
+  if (elapsed < (resetsAt - start) * MIN_PROJECTED_SHARE) return { kind: 'early', ...base };
+  const emptyAt = reading.x + (100 - used) * elapsed / used;
+  return emptyAt < resetsAt
+    ? { kind: 'runs-out', ...base, resetsAt, end: { x: emptyAt, y: 0 } }
+    : { kind: 'lasts', ...base, resetsAt, end: { x: resetsAt, y: 100 - used * (resetsAt - start) / elapsed } };
+}
+
+/** Evenly spaced local clock times, or midnights, for a time axis. */
+export function timeTicks(min: number, max: number): { values: number[]; days: boolean } {
+  const span = max - min;
+  const hours = [1, 3, 6].find(step => span / (step * 3_600_000) <= 9);
+  const days = [1, 2, 7, 14, 30, 60, 90].find(step => span / (step * DAY) <= 9) ?? Math.ceil(span / DAY / 9);
+  const tick = new Date(min);
+  if (hours) tick.setHours(Math.ceil((tick.getHours() + 1) / hours) * hours, 0, 0, 0);
+  else tick.setHours(24, 0, 0, 0);
+  const values: number[] = [];
+  while (tick.getTime() <= max) {
+    values.push(tick.getTime());
+    if (hours) tick.setHours(tick.getHours() + hours);
+    else tick.setDate(tick.getDate() + days);
+  }
+  return { values, days: !hours };
+}
+
+export interface ComparisonLine {
+  key: string;
+  accountId: string;
+  label: string;
+  data: SubscriptionHistorySeries['data'];
+  /** The newest sample, or null when it had no reading. */
+  latest: number | null;
+}
+
+/** Groups the same quota window of every account, shortest first; budgets share the last panel. */
+export function comparisonPanels(groups: SubscriptionHistoryGroup[], min: number) {
+  const names = groups.map(group => group.name);
+  const byTitle = new Map<string, { title: string; duration: number; used: boolean; lines: ComparisonLine[] }>();
+  for (const group of groups) {
+    const source = [group.platformName, group.machineName].filter(Boolean).join(' · ');
+    const isShared = names.indexOf(group.name) !== names.lastIndexOf(group.name);
+    const account = isShared && source ? `${group.name} (${source})` : group.name;
+    for (const series of group.series) {
+      if (!hasReading(series, min)) continue;
+      const isBudget = series.key.startsWith('budget:');
+      const title = isBudget ? 'Budgets' : series.label;
+      const panel = byTitle.get(title) ?? { title, duration: isBudget ? Infinity : periodMilliseconds(title) ?? Number.MAX_VALUE, used: false, lines: [] };
+      panel.used ||= wasUsed(series, min);
+      panel.lines.push({
+        key: `${group.id}:${series.key}`, accountId: group.id, data: series.data,
+        label: isBudget ? `${account} · ${series.label}` : account,
+        latest: series.data.at(-1)?.y ?? null,
+      });
+      byTitle.set(title, panel);
+    }
+  }
+  const all = [...byTitle.values()].sort((a, b) => a.duration === b.duration ? 0 : a.duration - b.duration);
+  const anyUsed = all.some(panel => panel.used);
+  return {
+    panels: all.filter(panel => panel.used || !anyUsed),
+    unused: anyUsed ? all.filter(panel => !panel.used).map(panel => panel.title) : [],
+  };
+}
