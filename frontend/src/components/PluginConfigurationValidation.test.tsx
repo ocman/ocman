@@ -39,7 +39,7 @@ beforeEach(() => {
       return Response.json({});
     }
     if (path === '/api/plugins') return Response.json([plugin]);
-    if (path === '/api/plugins/discovery') return Response.json([]);
+    if (path === '/api/plugins/discovery' || path === '/api/plugins/updates') return Response.json([]);
     throw new Error(`Unexpected fixture request: ${path}`);
   }));
 });

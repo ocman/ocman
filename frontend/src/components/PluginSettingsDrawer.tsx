@@ -1,5 +1,6 @@
 import { useSearchParams } from 'react-router-dom';
 import type { PluginRegistration } from '../lib/plugins';
+import type { PluginUpdate } from '../lib/pluginInstall';
 import { useUnsavedChangesGuard } from '../lib/useUnsavedChangesGuard';
 import { usePluginManagement } from '../lib/usePluginManagement';
 import { Drawer } from './Drawer';
@@ -14,8 +15,8 @@ import styles from './PluginCatalog.module.css';
 export type PluginSettingsView = 'settings' | 'permissions' | 'diagnostics';
 const views: PluginSettingsView[] = ['settings', 'permissions', 'diagnostics'];
 
-export function PluginSettingsDrawer({ plugin, owner, ownerName, refresh, tab, dirty, onDirtyChange }: {
-  plugin: PluginRegistration; owner: string; ownerName: string; refresh: () => Promise<void>;
+export function PluginSettingsDrawer({ plugin, owner, ownerName, update, onUpdate, refresh, tab, dirty, onDirtyChange }: {
+  plugin: PluginRegistration; owner: string; ownerName: string; update?: PluginUpdate; onUpdate: (source: string) => void; refresh: () => Promise<void>;
   tab: string | null; dirty: boolean; onDirtyChange: (dirty: boolean) => void;
 }) {
   const [, setParams] = useSearchParams();
@@ -53,6 +54,12 @@ export function PluginSettingsDrawer({ plugin, owner, ownerName, refresh, tab, d
         </div>
       </div>
     </div>
+    {update && <div className={styles.detailSummary}>
+      <span className={styles.muted}>{update.modified ? 'Executable replaced by hand. Originally installed' : 'Installed'} from {update.source} ({update.version})
+        {update.available && ` · ${update.latest} is available`}</span>
+      {(update.available || update.modified) && <Button size="small" variant={update.available ? 'accent' : undefined} disabled={busy || dirty}
+        onClick={() => onUpdate(update.source)}>{update.available ? 'Update' : 'Reinstall'}</Button>}
+    </div>}
     <Tabs value={view} onValueChange={(tab) => void navigate(tab)}>
       <TabsList aria-label="Plugin details">
         {views.map((tab) => <TabsTrigger key={tab} value={tab} disabled={busy}>{tab[0].toUpperCase() + tab.slice(1)}</TabsTrigger>)}

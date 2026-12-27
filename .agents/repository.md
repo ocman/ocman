@@ -29,7 +29,7 @@ or browser/backend data flows.
 | Permissions and auto-approval | `internal/permissions`, `internal/autoapprove` | [sessions.md](sessions.md) |
 | Projects, PRs and issues | `internal/projectsmod`, `internal/projectforge`, `internal/forge`, `internal/prworkflow` | [remotes-and-forges.md](remotes-and-forges.md) |
 | Factory plugin | External plugin; Ocman hosts it through `internal/pluginsmod` | [Factory](../docs/features/factory.md) |
-| Plugins | `sdk/protocol`, `sdk/plugin`, `internal/pluginsmod`, `examples/ocman-plugin-*` | [plugins.md](plugins.md) |
+| Plugins | `sdk/protocol`, `sdk/plugin`, `internal/pluginsmod`, `internal/plugininstall`, `internal/pluginmanifest`, `examples/ocman-plugin-*` | [plugins.md](plugins.md) |
 | MCP, routines, webhooks | `internal/mcp`, `internal/routines`, `internal/webhook` | [integrations.md](integrations.md) |
 | Artifacts, sharing, previews | `internal/artifacts`, `internal/sharing`, `internal/share`, `internal/relay`, `internal/previews` | [integrations.md](integrations.md) |
 | Analytics and telemetry | `internal/analytics`, `internal/analyticsdata`, `internal/telemetry` | [integrations.md](integrations.md) |

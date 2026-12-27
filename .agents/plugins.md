@@ -15,6 +15,13 @@ profiles and `session.v1` tables belong to `pluginsmod.Schema` in `store.go`.
 
 - Executables live in `~/.local/share/ocman/plugins` or `OCMAN_PLUGIN_DIR`.
   Discovery itself runs code; do not treat unapproved binaries as data.
+- `internal/pluginmanifest` parses `ocman-plugin.yaml`, `internal/plugininstall`
+  resolves, downloads or builds, and `pluginsmod/install.go` places, registers
+  and rolls back (ADR 0014). Run nothing from a repository before the user
+  confirms the plan's `review` value. Fall back to a source build only on a
+  definite missing release, asset or checksum entry, never on an error or a
+  mismatch. Return `plugininstall.Error` for text users may see. Tests use
+  `plugininstall/installtest`, never the network.
 - Build examples with `make install-plugin PLUGIN=slack|beads|fixture|catalog` and
   `-trimpath` for reproducible approved checksums. Owners retain binaries,
   secrets, grants, config, diagnostics and action receipts. Remote projection
@@ -26,8 +33,8 @@ profiles and `session.v1` tables belong to `pluginsmod.Schema` in `store.go`.
   `frontend/src/plugin-ui` typed by `sdk/plugin-ui/index.d.ts`. Never forward
   `ui-*` operations to remote owners. Add public exports only to both files and
   bump `UISDKVersion` and the package version together. Platform providers,
-  remote-owner (iframe) UI, relay inbox capability, registry/updates,
-  signatures, sandboxing and Codex remain future work.
+  remote-owner (iframe) UI, relay inbox capability, the relay-served catalog,
+  automatic updates, signatures, sandboxing and Codex remain future work.
 - SDK DTOs alias canonical `sdk/protocol` types. Reusable conformance tests
   live in `sdk/plugin/conformance`; the deterministic example is
   `sdk/examples/ocman-plugin-fixture`.

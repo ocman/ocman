@@ -69,7 +69,7 @@ func (d Description) validatePanes() error {
 }
 
 func (r PaneRequest) Validate() error {
-	if !pluginID.MatchString(r.PluginID) || len(r.PluginID) > 253 || !validName(r.PaneID) || !validText(r.OwnerID) ||
+	if !ValidPluginID(r.PluginID) || !validName(r.PaneID) || !validText(r.OwnerID) ||
 		!(PaneRead{PaneID: r.PaneID, Directory: r.Directory}).Valid() {
 		return ErrInvalidMessage
 	}

@@ -213,9 +213,9 @@ export const SETTINGS = {
   'plugin-discovery': {
     group: 'plugins',
     title: 'Discovery',
-    description: 'Rescan the selected owner\'s plugin directory for new or changed executables.',
-    example: 'After "make install-plugin PLUGIN=slack", click Rescan plugins to list the Slack plugin.',
-    keywords: 'rescan refresh health install',
+    description: 'Install plugins from a repository, check them for updates, or rescan the selected owner\'s plugin directory for executables added by hand.',
+    example: 'Click Install plugin and enter owner/name to install from that GitHub repository.',
+    keywords: 'rescan refresh health install update github repository',
   },
   'plugin-undelivered-replies': {
     group: 'connections',

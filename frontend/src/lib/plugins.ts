@@ -56,7 +56,7 @@ export interface PluginInput {
 }
 
 export type PluginMutation =
-  | 'enable' | 'disable' | 'retry' | 'restart' | 'grants' | 'configuration' | 'remove-data'
+  | 'enable' | 'disable' | 'retry' | 'restart' | 'grants' | 'configuration' | 'remove-data' | 'uninstall'
   | 'conversations/retry' | 'conversations/discard' | 'tools/confirm';
 
 export interface PluginToolDescriptor {

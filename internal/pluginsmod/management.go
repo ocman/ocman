@@ -132,7 +132,7 @@ func (m *Module) managementRoutes(r module.Router) {
 	}
 	r.Public("GET /api/plugins/{id}/stderr", auth(local(manage("stderr", true))))
 	for _, action := range []string{"grants", "configuration", "enable", "disable", "restart", "retry",
-		"configuration/validate", "remove-data",
+		"configuration/validate", "remove-data", "uninstall",
 		// Retrying or discarding a dead letter is a privileged control, not a
 		// read: it decides whether a reply reaches a thread. It takes the same
 		// localhost-only POST path as every other plugin mutation.
@@ -285,7 +285,7 @@ func (m *Module) mutatePluginLocked(ctx context.Context, p state.PluginRegistrat
 	if action != "configuration/validate" {
 		defer m.kickOutboxes()
 	}
-	if action == "disable" || action == "grants" || action == "remove-data" {
+	if action == "disable" || action == "grants" || action == "remove-data" || action == "uninstall" {
 		m.toolConfirmations.revoke(id)
 	}
 	switch action {
@@ -356,6 +356,8 @@ func (m *Module) mutatePluginLocked(ctx context.Context, p state.PluginRegistrat
 			return m.activatePluginConfigurationLocked(ctx, p, values, input.Secrets)
 		}
 		return m.store.SetPluginConfiguration(ctx, id, values, input.Secrets)
+	case "uninstall":
+		return m.uninstallPluginLocked(ctx, p)
 	case "remove-data":
 		if p.Enabled {
 			return errPluginConflict

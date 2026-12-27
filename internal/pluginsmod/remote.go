@@ -137,12 +137,14 @@ func (m *Module) localPluginOperation(ctx context.Context, req remote.PluginRequ
 	case "artifact":
 		name, data, err := m.Actions().Artifact(ctx, req.Handle)
 		return pluginResponse(pluginArtifact{Name: name, Data: data}, err)
+	case "install", "install/preview", "updates":
+		return pluginResponse(m.localPluginInstall(ctx, req))
 	case "health", "stderr", "conversations", "tools":
 		if !req.Read {
 			return pluginResponse(nil, plugins.ErrInvalidMessage)
 		}
 	case "configuration", "grants":
-	case "enable", "disable", "restart", "retry", "configuration/validate", "remove-data",
+	case "enable", "disable", "restart", "retry", "configuration/validate", "remove-data", "uninstall",
 		"conversations/retry", "conversations/discard", "tools/confirm":
 		if req.Read {
 			return pluginResponse(nil, plugins.ErrInvalidMessage)
@@ -215,7 +217,7 @@ func (m *Module) RouteOperation(ctx context.Context, owner string, req remote.Pl
 			actions[i].OwnerID = owner
 		}
 		return pluginResponse(actions, nil)
-	case "enable", "disable", "restart", "retry", "configuration", "grants":
+	case "enable", "disable", "restart", "retry", "configuration", "grants", "uninstall":
 		if !req.Read {
 			var registration ownedPlugin
 			if err := json.Unmarshal(response.Value, &registration); err != nil {

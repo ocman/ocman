@@ -183,6 +183,9 @@ func validText(s string) bool {
 	return s != "" && len(s) <= 128 && utf8.ValidString(s) && strings.TrimSpace(s) == s && !strings.ContainsFunc(s, unicode.IsControl)
 }
 
+// ValidPluginID reports whether s can be a Description's ID.
+func ValidPluginID(s string) bool { return len(s) <= 253 && pluginID.MatchString(s) }
+
 func validName(s string) bool     { return len(s) <= 128 && identifier.MatchString(s) }
 func validVersion(v Version) bool { return v.Major > 0 && v.Minor >= 0 }
 func validMode(m Mode) bool       { return m == ModeDescribe || m == ModeServe }
@@ -209,7 +212,7 @@ func (d Description) Validate() error {
 	if err := d.validateIcon(); err != nil {
 		return err
 	}
-	if len(d.ID) > 253 || !pluginID.MatchString(d.ID) || !validText(d.Name) || !validText(d.Version) ||
+	if !ValidPluginID(d.ID) || !validText(d.Name) || !validText(d.Version) ||
 		!validVersion(d.Protocol) || d.MaxConcurrency < 1 || d.MaxConcurrency > MaxConcurrency ||
 		(d.Scope != ScopeHub && d.Scope != ScopeOwner && d.Scope != ScopeGlobal) {
 		return ErrInvalidMessage

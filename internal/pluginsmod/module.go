@@ -10,6 +10,8 @@ package pluginsmod
 import (
 	"context"
 	"maps"
+	"net/http"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -19,6 +21,7 @@ import (
 	"github.com/ocman/ocman/internal/hostsvc"
 	"github.com/ocman/ocman/internal/module"
 	"github.com/ocman/ocman/internal/platforms"
+	"github.com/ocman/ocman/internal/plugininstall"
 	"github.com/ocman/ocman/internal/remote"
 	"github.com/ocman/ocman/internal/state"
 	"github.com/ocman/ocman/internal/worker"
@@ -80,6 +83,8 @@ type Deps struct {
 	// LiveCatalog is the directory catalog of a running local instance, or
 	// nil when none answers live; nil disables launch-time catalogs.
 	LiveCatalog func(ctx context.Context, directory string) *platforms.DirectoryCatalog
+	// Installer resolves plugin repositories; nil uses GitHub and this platform.
+	Installer *plugininstall.Installer
 }
 
 // Module is the mounted plugin feature. mu is the lifecycle lock: it is
@@ -143,6 +148,10 @@ type Module struct {
 	toolNamesMu       sync.Mutex
 	builtinTools      []string
 	toolConfirmations toolConfirmations
+
+	installer *plugininstall.Installer
+	installs  installState
+	updates   updateChecks
 }
 
 var (
@@ -153,7 +162,12 @@ var (
 )
 
 func NewModule(deps Deps) *Module {
-	m := &Module{deps: deps, store: deps.Store}
+	m := &Module{deps: deps, store: deps.Store, installer: deps.Installer, updates: updateChecks{reading: make(chan struct{}, 1)}}
+	if m.installer == nil {
+		m.installer = &plugininstall.Installer{
+			API: "https://api.github.com", Client: http.DefaultClient, Platform: runtime.GOOS + "/" + runtime.GOARCH,
+		}
+	}
 	if deps.Store != nil {
 		m.plugins = NewStore(deps.Store)
 	}
@@ -175,6 +189,7 @@ func (m *Module) Routes(r module.Router) {
 	r.Handle("GET /api/plugins/discovery", m.handlePluginDiscovery)
 	r.Handle("POST /api/plugins/rescan", local(m.handlePluginRescan))
 	r.Handle("POST /api/plugins/project-catalog", local(m.handlePluginProjectCatalog))
+	m.installRoutes(r)
 	m.managementRoutes(r)
 	r.Handle("GET /api/plugins/actions", m.handlePluginActions)
 	r.Handle("POST /api/plugins/actions/invoke", m.handlePluginActionInvoke)

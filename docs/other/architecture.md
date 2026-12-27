@@ -434,6 +434,10 @@ flowchart LR
   trusted code. Grants minimize brokered context, not operating-system access.
   `ui.v1` plugins stream an approved browser bundle over the same NDJSON
   connection; the hub serves it only for its own installations.
+  The owner installs plugins from their git repositories: it reads
+  `ocman-plugin.yaml`, asks the GitHub API for the latest release, and downloads
+  its checksummed executable or runs the manifest's build in a temporary clone.
+  Nothing from the repository runs before the user confirms.
   See [Plugins](../features/plugins.md) for installation and operations.
 - **Remote ocman instances.** The hub dials remotes over gRPC and re-exposes
   their sessions and hosts transparently. `Hello` is always sent uncompressed

@@ -12,6 +12,7 @@ vi.mock('../lib/plugins', async (orig) => {
 
 import { PluginToolConfirmationCard } from './PluginToolConfirmation';
 import { PluginAgentTools } from './PluginAgentTools';
+import { ConfirmProvider } from './ConfirmDialog';
 import { PluginSettingsCard } from './PluginSettingsCard';
 
 const request = (status: PluginToolConfirmation['status']): PluginToolConfirmation => ({
@@ -74,7 +75,7 @@ it('explains expired, unknown and unloadable requests', async () => {
 });
 
 it('names agent tools in the grant review and omits the section without tools', () => {
-  wrap(<PluginSettingsCard plugin={plugin} owner="local" refresh={vi.fn()} />);
+  wrap(<ConfirmProvider><PluginSettingsCard plugin={plugin} owner="local" refresh={vi.fn()} /></ConfirmProvider>);
   fireEvent.click(screen.getByRole('button', { name: 'Enable' }));
   expect(screen.getByText(/can call these tools: notes_search, notes_delete/)).toBeInTheDocument();
   const { container } = render(<PluginAgentTools plugin={{ ...plugin, description: { ...plugin.description, tools: [] } }} owner="local" />);

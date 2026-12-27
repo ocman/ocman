@@ -15,6 +15,8 @@ import (
 	"github.com/ocman/ocman/internal/hostsvc"
 	"github.com/ocman/ocman/internal/hostsvc/local"
 	"github.com/ocman/ocman/internal/platforms"
+	"github.com/ocman/ocman/internal/plugininstall/installtest"
+	"github.com/ocman/ocman/internal/pluginsmod"
 	"github.com/ocman/ocman/internal/remote"
 	"github.com/ocman/ocman/internal/state"
 	"github.com/ocman/ocman/internal/testutil"
@@ -131,7 +133,11 @@ func connectPluginOwnerHandler(t *testing.T, hub *Server, handler remote.PluginH
 
 func TestPluginRemoteManagementParityAndSecrets(t *testing.T) {
 	hub := newPluginManagementTest(t)
+	repository := installtest.New(t)
 	owner := newPluginManagementTest(t)
+	owner.s.pluginsMod.set(pluginsmod.NewModule(pluginsmod.Deps{Store: owner.s.stateDB, Installer: repository.Installer}))
+	bindPlugins(owner.s, context.Background())
+	runPluginsModule(t, owner.s) // joins the installation before the repository is removed
 	// Both owners have the same plugin ID but independent durable registrations.
 	for _, f := range []*pluginManagementTest{hub, owner} {
 		if err := f.s.stateDB.DiscoverPlugin(t.Context(), f.description, filepath.Join(f.dir, "plugin"), strings.Repeat("a", 64), []state.PluginInstance{{ID: "action", Capability: plugins.ActionCapability, Scope: plugins.ScopeOwner}}); err != nil {
@@ -171,6 +177,18 @@ func TestPluginRemoteManagementParityAndSecrets(t *testing.T) {
 	}
 	hub.call(t, "POST", base+"/configuration/validate?ownerId=machine", `{"secrets":{"token":"validate-only"}}`, 200)
 	hub.call(t, "POST", base+"/configuration?ownerId=machine", `{"values":{"token":"leak"}}`, 400)
+	if body := hub.call(t, "POST", "/install/preview?ownerId=machine", `{"source":"file:///etc"}`, 200); !strings.Contains(body, "https repository URL") {
+		t.Fatalf("remote preview: %s", body)
+	}
+	// The installation runs on the owner, and only the owner reports it.
+	hub.call(t, "POST", "/install?ownerId=machine", `{"source":"example/plugin","review":"reviewed"}`, 200)
+	if body := hub.call(t, "GET", "/install?ownerId=machine", "", 200); !strings.Contains(body, "https://github.com/example/plugin.git") {
+		t.Fatalf("remote installation: %s", body)
+	}
+	if body := hub.call(t, "GET", "/install?ownerId=local", "", 200); !strings.Contains(body, `"status":"idle"`) {
+		t.Fatalf("installation ran on the hub: %s", body)
+	}
+	hub.call(t, "GET", "/updates?ownerId=machine", "", 200)
 	hub.call(t, "POST", base+"/remove-data?ownerId=machine", `{}`, 200)
 	hub.call(t, "GET", base+"/health?ownerId=machine", "", 404)
 	hub.call(t, "GET", base+"/health?ownerId=local", "", 200)

@@ -225,11 +225,73 @@ context ocman sends through its action broker; they do not restrict a plugin's
 filesystem or network access. Checksums detect changes, not publisher identity.
 There is no sandbox or signature verification.
 
-Install a regular executable named `ocman-plugin-<name>` directly under
+### Install from a repository
+
+Open **Settings → Plugins**, select the host and click **Install plugin**. Enter
+`owner/name` for a GitHub repository, or any `https` repository URL. The
+repository needs an [`ocman-plugin.yaml`](../plugin-contributions/#publish-a-plugin)
+in its root.
+
+```mermaid
+flowchart TD
+    URL[Repository URL] --> Release{Usable latest<br/>GitHub release?}
+    Release -->|yes| Review[Review version,<br/>grants and method]
+    Release -->|no| Clone[Plan a source build]
+    Clone --> Review
+    Review -->|confirm| Get[Download and verify,<br/>or run the build]
+    Get --> Check[Compare the executable<br/>with its manifest]
+    Check --> Place[Place it in the<br/>plugin directory]
+```
+
+- Ocman first shows the version, commit, requested grants and how it will get the
+  executable. Nothing from the repository runs until you confirm. If the
+  repository changes in between, ocman asks you to check it again.
+- A release is used when it has an executable for the host and a matching entry
+  in `checksums.txt`. Otherwise ocman clones the release, or the default branch
+  when there is no release, and runs the manifest's build command. The review
+  shows the reason and the command. The build tools must be installed on that host.
+- A failed checksum or an invalid `checksums.txt` stops the installation. So does
+  a GitHub outage or rate limit; none is treated as a missing release.
+- You can close the window while it runs. Settings reports the result when you
+  come back, including why an installation failed.
+- Private repositories, and hosts other than GitHub, are always built from source
+  using that machine's git credentials. Do not put a token in the URL.
+- A new plugin starts disabled. Review and enable it as described below.
+
+The selected host does the download or build itself, so a remote gets an
+executable for its own platform.
+
+### Update and uninstall
+
+Settings shows **Update available** when a plugin's repository has a newer
+release, even at the commit you already have, or a newer commit if it has no
+releases. Opening the page asks each
+repository at most once an hour; **Check for updates** asks again immediately.
+Ocman never updates a plugin on its own.
+
+Confirming an update approves the new code, including its in-app interface. An
+enabled plugin restarts with its current grants, and a grant you revoked stays
+revoked. It is disabled for review instead if the new version requests another
+grant, changes its execution scope or needs a setting you have not filled in. If
+it does not start, ocman restores the previous executable, settings and
+approval. It cannot undo changes the new version made to its own data. A plugin
+that was disabled stays disabled, and you review the new version when you enable
+it.
+
+To get updates for a plugin you installed by hand, install it once from its
+repository. This replaces the executable and keeps its settings.
+
+**Uninstall**, under **Permissions**, deletes a disabled plugin's executable and
+keeps its settings and data. If the executable was replaced since the last scan,
+click **Rescan plugins** first; ocman does not delete or update a file it has not
+scanned.
+
+### Install by hand
+
+Put a regular executable named `ocman-plugin-<name>` directly under
 `~/.local/share/ocman/plugins`. Set `OCMAN_PLUGIN_DIR` on the owning ocman process
 to use another directory. Hidden files, symlinks, subdirectories, nested files,
-and files without executable permission are ignored. The host does not download
-or install binaries for you.
+and files without executable permission are ignored.
 
 Build the bundled plugins from an ocman checkout with one target, which creates
 the directory, builds reproducibly and prints the checksum you are about to
@@ -252,7 +314,7 @@ grants, including an explicit empty set when none are requested.
 Approval is bound to the reviewed executable and declaration. If another rescan
 changes them before approval, refresh the catalog and review the new registration.
 
-Changed code or declarations revoke approval. Duplicate plugin IDs conflict and
+Changed code or declarations revoke approval, except for an update you confirm in ocman. Duplicate plugin IDs conflict and
 disable all matching candidates. An executable path cannot change its registered
 plugin ID. Fix the installation and rescan before approving it again.
 
@@ -804,7 +866,7 @@ This also works before enablement, but does not enable a disabled plugin or
 replace its required configuration. Removed or conflicted plugins must be repaired
 and rescanned first.
 
-To uninstall, disable the plugin, remove its executable on the owner, and rescan.
+To uninstall, disable the plugin and click **Uninstall**, or remove its executable on the owner and rescan.
 Missing registrations remain visible as removed, retaining configuration and data.
 To erase those too, use **Remove data** and confirm permanent removal while the
 plugin is disabled. This deletes configuration, secrets, grants, and private data;
@@ -858,7 +920,7 @@ The following are future work, not available plugin capabilities or integrations
 - A UI development loop that reloads a rebuilt bundle on rescan without full
   re-approval in an explicit development mode.
 - Relay inbox capability, separate from existing core Inbox and webhook features.
-- A plugin registry and automatic updates.
+- A catalog of known plugins and automatic updates.
 - Publisher signatures and process sandboxing.
 - A Codex provider.
 - Conversation images, attachments, streaming replies, more than one project per

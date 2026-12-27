@@ -557,3 +557,64 @@ Run `conformance.RunUI(t, executable, plugin.UICall{Method: "...", Params: ...})
 with a side-effect-free method. It checks the declaration, every bundle stream
 against its checksum, the call, and the `not_found` and `invalid_argument`
 errors.
+
+## Publish a plugin
+
+Put `ocman-plugin.yaml` in the root of the plugin's repository. Users can then
+[install it from Settings](../plugins/#install-from-a-repository), and ocman can
+describe the plugin without running it.
+
+```yaml
+schema: 1
+id: org.example.notes            # the ID in the plugin's description
+name: Notes
+description: Keep notes beside your sessions.
+executable: ocman-plugin-notes   # installed file name
+grants: [ui.app]                 # every grant the plugin may request
+
+# Optional
+platforms: [darwin/arm64, linux/amd64]   # default: any
+homepage: https://example.org/notes
+license: MIT
+icon: journal-text               # Bootstrap icon name
+keywords: [notes]
+build:
+  command: [make, build]         # runs in the repository root, without a shell
+  output: ocman-plugin-notes     # default: the executable name
+  requires: [go, pnpm]           # tools that must be on PATH
+```
+
+Installation stops if the executable reports another ID or requests a grant that
+is not listed. The version comes from the release tag or commit, so it is not
+repeated here. Ocman ignores fields it does not know.
+
+`build` is optional, but without it the plugin installs only from a release. The
+build gets a limited environment: `PATH`, `HOME`, proxy, locale, Go, pnpm and Cargo
+locations, and `CI=1`. It has 20 minutes and must not need input.
+
+### Release assets
+
+Attach these to a normal (not pre-release) GitHub release:
+
+- one bare executable per platform, named `<executable>-<os>-<arch>` with Go's
+  platform names, such as `ocman-plugin-notes-darwin-arm64`;
+- `checksums.txt`, with the SHA-256 of each executable in `sha256sum` format.
+
+This GoReleaser configuration produces both for a Go plugin:
+
+```yaml
+version: 2
+builds:
+  - binary: ocman-plugin-notes
+    env: [CGO_ENABLED=0]
+    flags: [-trimpath]
+    goos: [darwin, linux]
+    goarch: [amd64, arm64]
+archives:
+  - formats: [binary]
+    name_template: '{{ .Binary }}-{{ .Os }}-{{ .Arch }}'
+checksum:
+  name_template: checksums.txt
+```
+
+Checksums detect a damaged or replaced file. They do not prove who published it.

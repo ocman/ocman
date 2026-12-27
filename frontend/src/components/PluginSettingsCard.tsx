@@ -1,6 +1,7 @@
 import { createPortal } from 'react-dom';
 import type { PluginSettingsView } from './PluginSettingsDrawer';
 import { hasConversationCapability, type PluginRegistration } from '../lib/plugins';
+import { useConfirm } from '../lib/useConfirm';
 import { usePluginManagement, type PluginManagement } from '../lib/usePluginManagement';
 import { SettingRow } from './SettingRow';
 import { PluginConfiguration } from './PluginConfiguration';
@@ -109,6 +110,10 @@ export function PluginSettingsCard(props: Props) {
 export function PluginSettingsContent({ plugin: p, owner, view = 'permissions', onDirtyChange, onCancel, onOpenSettings, management }: Omit<Props, 'refresh'> & { management: PluginManagement }) {
   const { busy, error, review, setReview, requestEnable, configurationAttempt, configurationSaved, configurationFocus, configurationRequested, enableNeedsConfiguration, pendingAction, remove, setRemove, mutate } = management;
   const d = p.description;
+  const confirm = useConfirm();
+  async function uninstall() {
+    if (await confirm({ title: `Uninstall ${d.name}?`, description: `This deletes the ${d.name} executable from ${owner}. Its settings and data are kept until you remove them.`, confirmLabel: 'Uninstall plugin', destructive: true })) await mutate('uninstall');
+  }
   const blocked = p.removed || p.health.status === 'conflict';
   const permissions = view === 'permissions';
   const diagnostics = view === 'diagnostics';
@@ -141,6 +146,7 @@ export function PluginSettingsContent({ plugin: p, owner, view = 'permissions', 
           </>}
           {permissions && <>
             <Button type="button" size="small" variant="danger" disabled={!p.grants?.length} onClick={() => { void mutate('grants', { grants: [] }); }}>Revoke grants</Button>
+            <Button type="button" size="small" variant="danger" disabled={p.enabled || blocked} onClick={() => void uninstall()}>Uninstall</Button>
             <Button type="button" size="small" variant="danger" disabled={p.enabled} onClick={() => setRemove(true)}>Remove data</Button>
           </>}
         </ButtonGroup>

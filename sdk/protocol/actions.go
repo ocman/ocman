@@ -148,7 +148,7 @@ func (r ActionRequest) Validate() error {
 	if r.OwnerID != "" && !actionID.MatchString(r.OwnerID) {
 		return ErrInvalidMessage
 	}
-	if !pluginID.MatchString(r.PluginID) || len(r.PluginID) > 253 || !validName(r.ActionID) || !actionID.MatchString(r.OperationID) ||
+	if !ValidPluginID(r.PluginID) || !validName(r.ActionID) || !actionID.MatchString(r.OperationID) ||
 		!placement(r.Placement) || r.Surface != "command-palette" || len(r.ConfirmationToken) > 128 ||
 		(r.Placement == "project" && r.Context.ProjectID == "") || (r.Placement == "session" && r.Context.SessionID == "") || (r.Placement == "plugin" && r.Context.WorkspaceID == "") {
 		return ErrInvalidMessage

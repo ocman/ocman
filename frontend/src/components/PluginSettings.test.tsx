@@ -11,6 +11,9 @@ import type { HostCapabilityEntry } from '../lib/api.types';
 import { PluginSettings } from './PluginSettings';
 
 vi.mock('../lib/api', () => ({ api: { capabilities: vi.fn(), projects: vi.fn() } }));
+vi.mock('../lib/pluginInstall', async (original) => ({
+  ...await original<typeof import('../lib/pluginInstall')>(), pluginInstall: { updates: async () => [] },
+}));
 vi.mock('../lib/plugins', () => ({
   plugins: { list: vi.fn(), discovery: vi.fn(), rescan: vi.fn(), mutate: vi.fn(), stderr: vi.fn(), backlog: vi.fn(), projectCatalog: vi.fn() },
   // The example plugin serves no conversation, so its delivery backlog is not

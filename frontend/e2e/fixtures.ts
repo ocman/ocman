@@ -110,6 +110,7 @@ export async function installDefaultRoutes(page: Page) {
     route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
   );
   // No hub-local plugin ships in-app UI unless a spec says so.
+  await page.route('/api/plugins/updates?*', (route: Route) => route.fulfill({ json: [] }));
   await page.route('/api/plugins/ui', (route: Route) => route.fulfill({ json: [] }));
   // Requested by the app shell on every page.
   await page.route('/api/inbox', (route: Route) => route.fulfill({ json: { items: [], unreadTotal: 0 } }));

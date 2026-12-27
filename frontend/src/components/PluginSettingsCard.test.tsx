@@ -2,6 +2,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import type { PluginRegistration } from '../lib/plugins';
+import { ConfirmProvider } from './ConfirmDialog';
 import { PluginSettingsCard } from './PluginSettingsCard';
 
 const plugin = (ui: boolean): PluginRegistration => ({
@@ -12,7 +13,7 @@ const plugin = (ui: boolean): PluginRegistration => ({
 });
 
 it('discloses that approving in-app UI runs code with the ocman session', () => {
-  render(<PluginSettingsCard plugin={plugin(true)} owner="local" refresh={vi.fn()} />);
+  render(<PluginSettingsCard plugin={plugin(true)} owner="local" refresh={vi.fn()} />, { wrapper: ConfirmProvider });
   expect(screen.getByText(/@ocman\/plugin-ui \^1\.0\.0/)).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Enable' }));
   const note = screen.getByRole('note', { name: 'Plugin interface disclosure' });
@@ -22,13 +23,13 @@ it('discloses that approving in-app UI runs code with the ocman session', () => 
 });
 
 it('explains that remote owners keep declarative views', () => {
-  render(<PluginSettingsCard plugin={plugin(true)} owner="machine" refresh={vi.fn()} />);
+  render(<PluginSettingsCard plugin={plugin(true)} owner="machine" refresh={vi.fn()} />, { wrapper: ConfirmProvider });
   fireEvent.click(screen.getByRole('button', { name: 'Enable' }));
   expect(screen.getByRole('note')).toHaveTextContent('Plugins on remote owners keep their declarative views.');
 });
 
 it('shows no disclosure for plugins without UI', () => {
-  render(<PluginSettingsCard plugin={plugin(false)} owner="local" refresh={vi.fn()} />);
+  render(<PluginSettingsCard plugin={plugin(false)} owner="local" refresh={vi.fn()} />, { wrapper: ConfirmProvider });
   fireEvent.click(screen.getByRole('button', { name: 'Enable' }));
   expect(screen.queryByRole('note')).toBeNull();
 });
@@ -36,14 +37,14 @@ it('shows no disclosure for plugins without UI', () => {
 it('discloses that notices appear on every page and can only run declared actions', () => {
   const p = plugin(false);
   p.description.requestedGrants = ['notice.toast'];
-  const { unmount } = render(<PluginSettingsCard plugin={p} owner="local" refresh={vi.fn()} />);
+  const { unmount } = render(<PluginSettingsCard plugin={p} owner="local" refresh={vi.fn()} />, { wrapper: ConfirmProvider });
   fireEvent.click(screen.getByRole('button', { name: 'Enable' }));
   const note = screen.getByRole('note', { name: 'Plugin notice disclosure' });
   expect(note).toHaveTextContent('This plugin can show persistent notices on every ocman page.');
   expect(note).toHaveTextContent('can only run actions the plugin already declared');
   expect(note).not.toHaveTextContent('remote owners');
   unmount();
-  render(<PluginSettingsCard plugin={p} owner="machine" refresh={vi.fn()} />);
+  render(<PluginSettingsCard plugin={p} owner="machine" refresh={vi.fn()} />, { wrapper: ConfirmProvider });
   fireEvent.click(screen.getByRole('button', { name: 'Enable' }));
   expect(screen.getByRole('note', { name: 'Plugin notice disclosure' })).toHaveTextContent('Notices from remote owners show text only.');
 });

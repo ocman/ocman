@@ -1,5 +1,6 @@
 import { Link, useSearchParams } from 'react-router-dom';
 import type { PluginRegistration } from '../lib/plugins';
+import type { PluginUpdate } from '../lib/pluginInstall';
 import { Button, ButtonGroup, SearchField } from './Control';
 import { DataTable } from './DataTable';
 import { PageState } from './PageState';
@@ -22,7 +23,7 @@ export function PluginStatus({ plugin }: { plugin: PluginRegistration }) {
 
 const filters = [ ['all', 'All'], ['enabled', 'Enabled'], ['disabled', 'Disabled'], ['attention', 'Needs attention'] ] as const;
 
-export function PluginCatalogList({ catalog, owner }: { catalog: PluginRegistration[]; owner: string }) {
+export function PluginCatalogList({ catalog, owner, updates }: { catalog: PluginRegistration[]; owner: string; updates?: PluginUpdate[] }) {
   const [params, setParams] = useSearchParams();
   const query = params.get('pluginSearch') || '';
   const filter = params.get('pluginStatus') || 'all';
@@ -40,7 +41,7 @@ export function PluginCatalogList({ catalog, owner }: { catalog: PluginRegistrat
     for (const [key, value] of Object.entries(values)) { if (value) next.set(key, value); else next.delete(key); }
     return next;
   }, { replace });
-  if (!catalog.length) return <PageState icon="bi-plug" title="No plugins discovered." description="Install a plugin on this host, then rescan its plugin directory." />;
+  if (!catalog.length) return <PageState icon="bi-plug" title="No plugins discovered." description="Install a plugin from its repository, or put its executable in this host's plugin directory and rescan." />;
   return <>
     <SearchField aria-label="Search plugins" placeholder="Search plugins by name or ID…" value={query}
       onChange={(event) => update({ pluginSearch: event.target.value, pluginPage: '' }, true)} />
@@ -63,7 +64,7 @@ export function PluginCatalogList({ catalog, owner }: { catalog: PluginRegistrat
           <td><div className={styles.pluginIdentity}><span className={styles.pluginIcon} aria-hidden="true"><PluginNavIcon ownerId={owner} pluginId={plugin.description.id} icon={plugin.description.icon} /></span>
             <div><Link to={href}>{plugin.description.name}</Link><small>{plugin.description.id}</small></div>
           </div></td>
-          <td><PluginStatus plugin={plugin} /></td><td>{plugin.description.version}</td>
+          <td><PluginStatus plugin={plugin} />{updates?.some((update) => update.available && update.pluginId === plugin.description.id) && <small>Update available</small>}</td><td>{plugin.description.version}</td>
         </tr>;
       })}</tbody>
     </DataTable>}

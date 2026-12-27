@@ -117,6 +117,7 @@ func TestPluginManagementGuards(t *testing.T) {
 	base := "/" + f.description.ID
 	for _, endpoint := range []struct{ method, path string }{
 		{"GET", ""}, {"GET", "/discovery"}, {"GET", base + "/health"}, {"GET", base + "/configuration"}, {"GET", base + "/grants"}, {"GET", base + "/stderr"},
+		{"GET", "/updates"}, {"POST", "/updates"}, {"GET", "/install"}, {"POST", "/install"}, {"POST", "/install/preview"}, {"POST", base + "/uninstall"},
 		{"POST", "/rescan"}, {"POST", base + "/enable"}, {"POST", base + "/disable"}, {"POST", base + "/grants"},
 		{"POST", base + "/configuration/validate"}, {"POST", base + "/configuration"}, {"POST", base + "/restart"}, {"POST", base + "/retry"}, {"POST", base + "/remove-data"},
 	} {
@@ -127,7 +128,7 @@ func TestPluginManagementGuards(t *testing.T) {
 			if w := f.request("DELETE", endpoint.path, "{}", "127.0.0.1:1", "", true); w.Code != 405 {
 				t.Fatalf("method: %d", w.Code)
 			}
-			if endpoint.method == "POST" || strings.HasSuffix(endpoint.path, "/stderr") {
+			if endpoint.method == "POST" || strings.HasSuffix(endpoint.path, "/stderr") || endpoint.path == "/install" {
 				for _, source := range []struct{ peer, origin string }{{"192.0.2.1:1", ""}, {"127.0.0.1:1", "https://evil.example"}} {
 					if w := f.request(endpoint.method, endpoint.path, "{}", source.peer, source.origin, true); w.Code != 403 {
 						t.Fatalf("origin/peer: %d", w.Code)
