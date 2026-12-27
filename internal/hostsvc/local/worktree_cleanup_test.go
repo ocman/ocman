@@ -3,12 +3,17 @@ package local
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/ocman/ocman/internal/git"
 	"github.com/ocman/ocman/internal/hostsvc"
+	"github.com/ocman/ocman/internal/testutil"
 )
 
 func TestAutomaticWorktreeCleanupAndRestore(t *testing.T) {
@@ -91,6 +96,48 @@ func TestAutomaticWorktreeCleanupAndRestore(t *testing.T) {
 	}
 	if _, err := os.Stat(created.Path); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// Session work everywhere waits while automatic cleanup removes a checkout, so
+// a removal someone asked for may take longer than this one.
+func TestAutomaticCleanupKeepsItsShortLimit(t *testing.T) {
+	repo, err := filepath.EvalSymlinks(initRepo(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	created, err := git.CreateWorktree(t.Context(), git.CreateWorktreeRequest{RepoRoot: repo, Branch: "retained", NewBranch: true, BaseRef: "HEAD"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	head, err := git.CheckoutHead(t.Context(), created.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cleanupRemovalTimeout > 15*time.Second {
+		t.Errorf("automatic removal may hold the lease for %s", cleanupRemovalTimeout)
+	}
+	limit := cleanupRemovalTimeout
+	cleanupRemovalTimeout = 200 * time.Millisecond
+	t.Cleanup(func() { cleanupRemovalTimeout = limit })
+	realGit, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	testutil.WriteScript(t, filepath.Join(bin, "git"), fmt.Sprintf(`#!/bin/sh
+if [ "$3" = worktree ] && [ "$4" = remove ]; then exec sleep 20; fi
+exec %q "$@"
+`, realGit))
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	released := false
+	h := New(Deps{AdmitWorktreeCleanup: func(ctx context.Context, _ hostsvc.CleanupWorktreeRequest) (context.Context, func(), error) {
+		return ctx, func() { released = true }, nil
+	}})
+	started := time.Now()
+	err = h.CleanupWorktree(t.Context(), hostsvc.CleanupWorktreeRequest{WorktreeCheckpoint: hostsvc.WorktreeCheckpoint{Project: repo, Path: created.Path, Branch: "retained", Head: strings.Fields(head)[0]}})
+	if !errors.Is(err, context.DeadlineExceeded) || !released || time.Since(started) > 15*time.Second {
+		t.Fatalf("slow cleanup after %s: %v, lease released %v", time.Since(started), err, released)
 	}
 }
 

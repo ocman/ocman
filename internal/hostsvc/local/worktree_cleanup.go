@@ -18,6 +18,11 @@ func (h *Host) beginWorktreeActivity(ctx context.Context, dir string) (context.C
 	return h.deps.WorktreeActivity(ctx, dir)
 }
 
+// cleanupRemovalTimeout is shorter than the limit on a removal someone asked
+// for: automatic cleanup holds the lease that all session work waits on.
+// A variable so tests need not wait for it.
+var cleanupRemovalTimeout = 15 * time.Second
+
 func (h *Host) CleanupWorktree(ctx context.Context, req hostsvc.CleanupWorktreeRequest) error {
 	if h.deps.AdmitWorktreeCleanup == nil {
 		return fmt.Errorf("automatic cleanup is unavailable")
@@ -33,6 +38,8 @@ func (h *Host) CleanupWorktree(ctx context.Context, req hostsvc.CleanupWorktreeR
 	if err := git.CheckCleanupWorktree(ctx, req.Project, req.Path, req.Branch, req.Head); err != nil {
 		return err
 	}
+	ctx, cancel := context.WithTimeout(ctx, cleanupRemovalTimeout)
+	defer cancel()
 	return git.RemoveWorktree(ctx, req.Project, req.Path, false)
 }
 
@@ -66,7 +73,7 @@ func (h *Host) checkWorktreeTerminals(ctx context.Context, worktree string) erro
 }
 
 // rollbackTimeout bounds how long a failed launch waits for other sessions'
-// admitted work and checks its checkout before it leaves that in place.
+// admitted work before it leaves its checkout in place.
 const rollbackTimeout = 10 * time.Second
 
 // checkoutHeadTimeout bounds reading what a new checkout started from.
@@ -95,16 +102,12 @@ func (h *Host) rollbackWorktree(ctx context.Context, repoRoot string, created *g
 	} else if head == "" || now != head {
 		return fmt.Errorf("worktree moved to another branch or commit")
 	}
-	// The wait is over. Removal has its own, longer limit.
-	ctx = context.WithoutCancel(ctx)
 	if err := git.RemoveWorktree(ctx, repoRoot, created.Path, false); err != nil {
 		return err
 	}
 	if !deleteBranch {
 		return nil
 	}
-	ctx, cancel = context.WithTimeout(ctx, rollbackTimeout)
-	defer cancel()
 	return git.DeleteBranch(ctx, repoRoot, created.Branch)
 }
 

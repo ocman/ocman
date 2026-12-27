@@ -89,6 +89,11 @@ delivery, creation, archive changes and terminal launches. External processes
 that Ocman does not manage can still race filesystem checks, so avoid running
 untracked external workloads in archived worktrees.
 
+Session work waits while a removal holds that fence, so automatic removal gets
+15 seconds. One that takes longer is stopped and recorded as a failure, and can
+leave a partly deleted checkout. Removing a worktree yourself does not hold the
+fence and gets two minutes.
+
 ## Resuming a cleaned session
 
 The next session mutation or terminal launch recreates its checkout at the

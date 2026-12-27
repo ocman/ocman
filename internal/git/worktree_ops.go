@@ -20,7 +20,8 @@ const worktreeCommandTimeout = 15 * time.Second
 // Removing one deletes as many files; killing it halfway leaves a partly
 // deleted checkout that is still registered.
 // Keep it bounded without applying the short metadata-command budget.
-const worktreeCheckoutTimeout = 2 * time.Minute
+// A variable so tests need not wait for it.
+var worktreeCheckoutTimeout = 2 * time.Minute
 
 // addRetryMax is the number of times CreateWorktree will retry a `git worktree
 // add` that fails due to a git index lock held by a concurrent git
