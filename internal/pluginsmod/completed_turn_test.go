@@ -246,3 +246,69 @@ func TestStoredMessageFinished(t *testing.T) {
 		}
 	}
 }
+
+// lateReplyPlatform settles before its history holds the reply, as a turn of
+// under a second does: the lifecycle still names the prompt, or nothing.
+type lateReplyPlatform struct {
+	*stalePlatform
+	role, message string
+}
+
+func (p lateReplyPlatform) SessionLifecycle(ctx context.Context, id string) (*platforms.SessionLifecycle, error) {
+	p.mu.Lock()
+	current := p.current
+	p.mu.Unlock()
+	if current {
+		return p.stalePlatform.SessionLifecycle(ctx, id)
+	}
+	return &platforms.SessionLifecycle{Status: db.StatusDone, LatestMessageRole: p.role, LatestMessageID: p.message}, nil
+}
+
+func TestSessionCompletionRetriesUntilTheReplyIsStored(t *testing.T) {
+	for _, tc := range []struct{ name, role, message string }{
+		{name: "prompt is newest", role: "user", message: "m1"},
+		{name: "no transcript yet"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fastTurnRetries(t, time.Millisecond, time.Millisecond, time.Millisecond)
+			m, _ := staleModule(t, lateReplyPlatform{&stalePlatform{readyAfter: 2}, tc.role, tc.message})
+			if err := m.plugins.LinkPluginSession(t.Context(), "platform", "ses", "plugin"); err != nil {
+				t.Fatal(err)
+			}
+			m.ReplyToSession(t.Context(), "platform", "ses")
+			for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(time.Millisecond) {
+				if has, err := m.plugins.HasPluginSessionCompletion(t.Context(), "plugin", "ses:m2"); err != nil {
+					t.Fatal(err)
+				} else if has {
+					return
+				}
+			}
+			t.Fatal("a quick reply was left to the reconciliation sweep")
+		})
+	}
+}
+
+func TestReplyMissing(t *testing.T) {
+	message := func(role string) db.Message {
+		return db.Message{Data: json.RawMessage(`{"role":"` + role + `"}`)}
+	}
+	for _, tc := range []struct {
+		name     string
+		status   db.SessionStatus
+		messages []db.Message
+		want     bool
+	}{
+		{"follow-up without its reply", db.StatusDone, []db.Message{message("user"), message("assistant"), message("user")}, true},
+		{"answered", db.StatusDone, []db.Message{message("user"), message("assistant")}, false},
+		{"failed", db.StatusError, []db.Message{message("user")}, false},
+		{"still running", db.StatusBusy, []db.Message{message("user")}, false},
+	} {
+		detail := &platforms.SessionDetail{Session: &db.Session{Status: tc.status}, Messages: tc.messages}
+		if got := replyMissing(detail); got != tc.want {
+			t.Errorf("%s: %v, want %v", tc.name, got, tc.want)
+		}
+	}
+	if replyMissing(&platforms.SessionDetail{}) {
+		t.Error("a session without status is not a finished turn")
+	}
+}

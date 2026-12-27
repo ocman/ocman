@@ -2,6 +2,7 @@ package pluginsmod
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strconv"
 	"time"
@@ -110,6 +111,7 @@ func (m *Module) checkSessionCompletion(ctx context.Context, platformID, session
 	if behind && messageID == want {
 		return true, nil // the stored reply is still its streamed prefix
 	}
+	behind = behind || replyMissing(detail)
 	// A session.changed event can arrive before session.idle. It is a recovery
 	// path for a missed idle edge, never permission to publish a partial turn.
 	if detail.Session == nil || !conversationReplyReady(detail.Session.Status) {
@@ -140,6 +142,21 @@ func (m *Module) checkSessionCompletion(ctx context.Context, platformID, session
 		m.sessionOutbox.kick()
 	}
 	return behind, nil
+}
+
+// replyMissing reports a settled turn whose newest stored message is not its
+// reply. A turn of under a second can go idle before either the lifecycle or the
+// transcript holds the reply, and no later edge follows. A failed turn may never
+// have one.
+func replyMissing(detail *platforms.SessionDetail) bool {
+	if detail.Session == nil || !conversationReplyReady(detail.Session.Status) || detail.Session.Status == db.StatusError {
+		return false
+	}
+	if len(detail.Messages) == 0 {
+		return true
+	}
+	var data db.MessageData
+	return json.Unmarshal(detail.Messages[len(detail.Messages)-1].Data, &data) == nil && data.Role == "user"
 }
 
 // sessionCompletionAlreadyRecorded reads only lifecycle and the durable receipt
