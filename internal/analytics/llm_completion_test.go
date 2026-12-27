@@ -197,3 +197,52 @@ func TestLLMMetricsWatchSourcesThatRegisterLate(t *testing.T) {
 	f.tick()
 	f.want("completed", 1, 700)
 }
+
+// Whether a slow reply counts must not depend on when the scanner looked.
+func TestLLMMetricsCountRepliesThatTakeDays(t *testing.T) {
+	for _, polledMeanwhile := range []bool{false, true} {
+		t.Run(fmt.Sprintf("polled=%v", polledMeanwhile), func(t *testing.T) {
+			f := newLLMTelemetryFixture(t)
+			f.tick() // seeds
+			f.put("slow", f.newest+100, 0, 0)
+			f.tick()
+
+			f.now = f.now.Add(25 * time.Hour)
+			if polledMeanwhile {
+				f.tick()
+			}
+			f.put("slow", f.newest+100, f.now.UnixMilli(), 60)
+			f.tick()
+			f.want("completed after a day", 1, 60)
+
+			// History that never finished is not watched.
+			f.put("abandoned", f.newest-9000, 0, 0)
+			f.tick()
+			f.put("abandoned", f.newest-9000, f.now.UnixMilli(), 40)
+			f.tick()
+			f.want("abandoned", 1, 60)
+		})
+	}
+}
+
+// What another run may already have counted is history, whichever source it is
+// in. Only the part of a late source stored or finished since is new.
+func TestLLMMetricsSkipHistoryOfSourcesThatRegisterLate(t *testing.T) {
+	f := newLLMTelemetryFixture(t)
+	if err := f.store.RegisterInstance(t.Context(), statev2.Instance{ID: "two", OwnerID: "owner", SourceKey: "two", Platform: "test"}); err != nil {
+		t.Fatal(err)
+	}
+	f.now = f.now.Add(time.Hour)
+	f.source = "two"
+	f.put("history", f.newest+100, f.newest+200, 40) // newer than anything in the first source
+	f.put("finishing", f.newest+300, 0, 0)
+	f.tick() // seeds without the second source
+
+	f.now = f.now.Add(time.Minute)
+	f.put("finishing", f.newest+300, f.now.UnixMilli(), 7)
+	f.put("stored since", f.newest+400, f.newest+500, 600)
+	f.expose("two")
+	f.tick()
+	f.tick()
+	f.want("registered", 2, 607)
+}
