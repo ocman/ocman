@@ -17,18 +17,6 @@ const dashboardHour = int64(3600000)
 // tokens and money but are not requests, sessions or agent activity.
 const helperInstances = `(SELECT id FROM instance WHERE platform='` + analyticsdata.HelperPlatform + `')`
 
-// dashboardHourAggregates mirrors statev2's analytics_hour aggregates so exact
-// boundary facts fold into the same shape as maintained hour rows.
-const dashboardHourAggregates = `min(time_created),max(time_created),count(*),
-	sum(input_tokens),sum(output_tokens),sum(cache_read),sum(cache_write),sum(cost),
-	sum(is_completed),sum(is_error),sum(is_completed AND NOT is_error),
-	sum(duration_ms),sum(duration_ms>0),sum(agent_ms),sum(tool_ms),sum(unknown_ms),
-	sum(CASE WHEN tokens_per_second>0 THEN tokens_per_second ELSE 0 END),sum(tokens_per_second>0),
-	sum(CASE WHEN cache_read+cache_write>0 THEN cache_read*1.0/(cache_read+cache_write) ELSE 0 END),
-	sum(CASE WHEN cost>0 THEN cost ELSE 0 END),
-	sum(CASE WHEN cost>0 THEN 0 ELSE input_tokens END),sum(CASE WHEN cost>0 THEN 0 ELSE output_tokens END),
-	sum(CASE WHEN cost>0 THEN 0 ELSE cache_read END),sum(CASE WHEN cost>0 THEN 0 ELSE cache_write END)`
-
 // dashboardGroup aggregates the valid assistant requests of one session,
 // calendar label, agent, model and stop reason. Pricing and session identity
 // are applied when assembling a response, so groups are safe to share.
@@ -222,7 +210,7 @@ func (d *DB) loadDashboardWindow(ctx context.Context, opts MetricsDashboardOptio
 	if err != nil {
 		return nil, err
 	}
-	query = `SELECT instance_id IN ` + helperInstances + `,instance_id,session_id,title,directory,k,agent,provider,model,finish,` + dashboardHourAggregates + `
+	query = `SELECT instance_id IN ` + helperInstances + `,instance_id,session_id,title,directory,k,agent,provider,model,finish,` + analyticsdata.HourAggregates + `
 		FROM (SELECT f.*,s.title,s.directory,json_extract(r.value,'$[2]') AS k
 			FROM json_each(?) r CROSS JOIN history_fact f JOIN session s ON s.instance_id=f.instance_id AND s.id=f.session_id
 			WHERE f.role='assistant' AND f.valid=1 AND f.time_created>=json_extract(r.value,'$[0]') AND f.time_created<json_extract(r.value,'$[1]')` + dirFilter + `)

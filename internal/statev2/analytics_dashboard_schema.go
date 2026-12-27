@@ -1,11 +1,10 @@
 package statev2
 
-// analyticsHourAggregates summarizes analytics_fact rows for one hour bucket.
-// The extra outcome, timing and priced/unpriced splits let dashboard readers
-// rebuild every request-level total without loading facts. Effective cost is
-// reported cost when positive, otherwise linear token pricing of the unpriced
-// token sums. Column order matches analytics_hour after the dashboard rebuild.
-const analyticsHourAggregates = `min(time_created),max(time_created),count(*),
+import "github.com/ocman/ocman/internal/analyticsdata"
+
+// analyticsHourAggregatesV1 is the text the shipped analyticsDashboardSchema
+// migration ran. Never change it; analyticsdata.HourAggregates is the current one.
+const analyticsHourAggregatesV1 = `min(time_created),max(time_created),count(*),
 	sum(input_tokens),sum(output_tokens),sum(cache_read),sum(cache_write),sum(cost),
 	sum(is_completed),sum(is_error),sum(is_completed AND NOT is_error),
 	sum(duration_ms),sum(duration_ms>0),sum(agent_ms),sum(tool_ms),sum(unknown_ms),
@@ -18,7 +17,7 @@ const analyticsHourAggregates = `min(time_created),max(time_created),count(*),
 // analyticsHourInsert rebuilds hour rows from facts; callers append filters
 // before analyticsHourGroup.
 const analyticsHourInsert = `INSERT INTO analytics_hour
-	SELECT instance_id,session_id,(time_created/3600000)*3600000,role,provider,model,valid,agent,finish,` + analyticsHourAggregates + `
+	SELECT instance_id,session_id,(time_created/3600000)*3600000,role,provider,model,valid,agent,finish,` + analyticsdata.HourAggregates + `
 	FROM analytics_fact`
 
 const analyticsHourGroup = ` GROUP BY instance_id,session_id,3,role,provider,model,valid,agent,finish`
@@ -43,7 +42,7 @@ CREATE TABLE analytics_hour_next (
  FOREIGN KEY(instance_id,session_id) REFERENCES session(instance_id,id) ON DELETE CASCADE
 ) WITHOUT ROWID;
 INSERT INTO analytics_hour_next
- SELECT instance_id,session_id,(time_created/3600000)*3600000,role,provider,model,valid,agent,finish,` + analyticsHourAggregates + `
+ SELECT instance_id,session_id,(time_created/3600000)*3600000,role,provider,model,valid,agent,finish,` + analyticsHourAggregatesV1 + `
  FROM analytics_fact` + analyticsHourGroup + `;
 DROP TABLE analytics_hour;
 ALTER TABLE analytics_hour_next RENAME TO analytics_hour;
