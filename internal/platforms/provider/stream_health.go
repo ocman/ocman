@@ -2,6 +2,7 @@ package provider
 
 import (
 	"errors"
+	"net/url"
 	"sync"
 	"time"
 
@@ -29,8 +30,9 @@ var errStreamClosed = errors.New("provider closed the event stream")
 // decides the retry delay and what is worth a log line: a failure when it
 // first appears or changes, then occasionally, and its recovery.
 type streamHealth struct {
-	fields log.Fields
-	now    func() time.Time
+	fields    log.Fields
+	now       func() time.Time
+	onWorking func()
 
 	mu       sync.Mutex
 	delay    time.Duration
@@ -56,6 +58,9 @@ func (h *streamHealth) watch(stream func(connected func()) error) (stable bool, 
 
 // working records that the stream has proved itself, by staying open.
 func (h *streamHealth) working() {
+	if h.onWorking != nil {
+		h.onWorking()
+	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.delay = 0
@@ -76,6 +81,9 @@ func (h *streamHealth) ended(err error, cursor uint64, stable bool) time.Duratio
 	h.cursor = cursor
 	if err == nil && !stable {
 		err = errStreamClosed
+	}
+	if request := (*url.Error)(nil); errors.As(err, &request) {
+		err = request.Err // without the request URL, whose query is not logged
 	}
 	if err != nil {
 		now := h.now()

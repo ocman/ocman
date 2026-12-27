@@ -38,7 +38,7 @@ type Adapter struct {
 	seq               uint64
 	promptVersion     uint64
 	headlessConnected bool
-	headlessLost      time.Time // when the headless stream dropped; zero before the first connection
+	headlessLost      time.Time // when the current headless outage began; zero without one
 	socket            string
 	sink              platforms.SessionEventSink
 	onEvent           func(providerprotocol.Event)

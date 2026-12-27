@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -16,6 +17,8 @@ import (
 	logtest "github.com/sirupsen/logrus/hooks/test"
 
 	"github.com/ocman/ocman/internal/db"
+	"github.com/ocman/ocman/internal/platforms"
+	"github.com/ocman/ocman/internal/sessionfailure"
 )
 
 func watch(t *testing.T, a *Adapter) {
@@ -169,5 +172,71 @@ func TestStreamHealthBackoffAndLogLimit(t *testing.T) {
 	}
 	if h.ended(nil, 7, false); logged() != 5 || !errors.Is(streamLogs(hook)[4].Data[log.ErrorKey].(error), errStreamClosed) {
 		t.Fatal("a stream that closes at once was not logged")
+	}
+}
+
+// A stream can reconnect and still fail to deliver: here recording a failed
+// turn keeps failing, so the cursor never moves. Reopening it must not renew the
+// grace that keeps the last cached status on screen.
+func TestBusyStatusEndsWhileReplayKeepsFailing(t *testing.T) {
+	f := newFake(t, allCapabilities())
+	f.frames(
+		`{"type":"session.status","properties":{"sessionID":"s","status":{"type":"busy"}}}`,
+		`{"type":"session.error","properties":{"sessionID":"s","error":{"name":"APIError"}}}`,
+	)
+	a := f.adapter(t)
+	a.SetSessionEventSink(platforms.SessionEventSink{OnTurnFailure: func(context.Context, string, sessionfailure.Failure) error { return errors.New("disk full") }})
+	watch(t, a)
+	stored := func() db.SessionStatus {
+		rows := []db.Session{{ID: "s", Status: db.StatusBusy}}
+		if err := a.EnrichStoredSessions(t.Context(), rows, nil); err != nil {
+			t.Fatal(err)
+		}
+		return rows[0].Status
+	}
+	waitUntil(t, 5*time.Second, "live turn", func() bool { return a.LiveStatus("s") != nil && stored() == db.StatusBusy })
+	waitUntil(t, 12*time.Second, "stale status to clear", func() bool {
+		return stored() == db.StatusInterrupted && len(a.CachedSessionObservations()) == 0
+	})
+	if live := a.LiveStatus("s"); live == nil || live.Status != "busy" {
+		t.Fatalf("cleanup and ownership checks lost the turn: %+v", live)
+	}
+}
+
+// Request URLs carry query strings, which logs must not.
+func TestStreamFailureLogOmitsTheRequestURL(t *testing.T) {
+	hook := logtest.NewGlobal()
+	defer hook.Reset()
+	f := newFake(t, allCapabilities())
+	a := f.adapter(t)
+	if err := os.Remove(f.socket); err != nil {
+		t.Fatal(err)
+	}
+	a.client.CloseIdleConnections()
+	watch(t, a)
+	waitUntil(t, 5*time.Second, "failure log", func() bool { return len(streamLogs(hook)) > 0 })
+	err, _ := streamLogs(hook)[0].Data[log.ErrorKey].(error)
+	if err == nil || strings.Contains(err.Error(), "consumer=") || !strings.Contains(err.Error(), "dial unix") {
+		t.Fatalf("logged error = %v", err)
+	}
+}
+
+// A stream that stays open ends the outage, so its state is shown again.
+func TestLiveStateReturnsWithAWorkingStream(t *testing.T) {
+	f := newFake(t, allCapabilities())
+	a := f.adapter(t)
+	a.live["s"] = platforms.LiveState{Status: "busy"}
+	a.headlessConnected, a.headlessLost = true, time.Now().Add(-time.Minute)
+	if len(a.CachedSessionObservations()) != 0 {
+		t.Fatal("a stream that has not proved itself revived stale state")
+	}
+	a.headlessWorking()
+	if a.CachedSessionObservations()["s"].Status != "busy" {
+		t.Fatal("a working stream still hides live state")
+	}
+	a.headlessConnected, a.headlessLost = false, time.Now().Add(-time.Minute)
+	a.headlessWorking()
+	if a.headlessLost.IsZero() {
+		t.Fatal("a stream that already dropped ended the outage")
 	}
 }

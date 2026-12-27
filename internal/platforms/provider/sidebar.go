@@ -13,12 +13,12 @@ func (a *Adapter) CachedSessionAvailable() bool {
 	return !a.draining && (a.ctx == nil || a.ctx.Err() == nil)
 }
 
-// liveStateLostLocked reports whether the headless stream has been down too
-// long for cached status and prompts to describe the supervisor: it may have
+// liveStateLostLocked reports whether the headless stream has delivered
+// nothing for too long for cached status and prompts to describe the supervisor: it may have
 // died mid-turn, and then never reports the turn's end. LiveStatus still returns
 // that state, because cleanup and ownership checks must assume work goes on.
 func (a *Adapter) liveStateLostLocked() bool {
-	return !a.headlessConnected && !a.headlessLost.IsZero() && time.Since(a.headlessLost) > liveStateGrace
+	return !a.headlessLost.IsZero() && time.Since(a.headlessLost) > liveStateGrace
 }
 
 func (a *Adapter) CachedSessionObservations() map[string]platforms.LiveState {

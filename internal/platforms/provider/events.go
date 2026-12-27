@@ -40,7 +40,7 @@ func (a *Adapter) WatchEvents(ctx context.Context) error {
 	if !a.Capabilities().Events {
 		return platforms.ErrUnsupported
 	}
-	health := &streamHealth{now: time.Now, fields: log.Fields{"platform": string(a.ID()), "endpoint": a.socket}}
+	health := &streamHealth{now: time.Now, onWorking: a.headlessWorking, fields: log.Fields{"platform": string(a.ID()), "endpoint": a.socket}}
 	for {
 		a.retryAcknowledgments(ctx)
 		after := a.cursor()
@@ -67,6 +67,15 @@ func (a *Adapter) cursor() uint64 {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
 	return a.seq
+}
+
+// headlessWorking ends the outage once a stream has proved itself.
+func (a *Adapter) headlessWorking() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.headlessConnected {
+		a.headlessLost = time.Time{}
+	}
 }
 
 func (a *Adapter) ProxyEvents(ctx context.Context, id string, w io.Writer, flush func()) error {
@@ -113,7 +122,10 @@ func (a *Adapter) streamFrom(ctx context.Context, id string, after uint64, w io.
 		a.mu.Unlock()
 		defer func() {
 			a.mu.Lock()
-			a.headlessConnected, a.headlessLost = false, time.Now()
+			// Reopening a stream that delivers nothing is the same outage.
+			if a.headlessConnected = false; a.headlessLost.IsZero() || a.seq > observedAtStart {
+				a.headlessLost = time.Now()
+			}
 			a.mu.Unlock()
 		}()
 	}
