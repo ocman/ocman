@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Prints the import path of every ./internal/... package with tests, plus any
-# extra packages given as arguments. Fails when `go list` leaves out a package
-# that has test files in the checkout: a silently shorter list under-reports
-# coverage and fails the ratchet for the wrong reason.
+# extra packages given as arguments. Fails when `go list` leaves out an extra
+# package, or an internal one that has test files in the checkout: a silently
+# shorter list under-reports coverage and fails the ratchet for the wrong reason.
 #
 #   scripts/go-test-packages.sh [extra package ...]
 set -euo pipefail
@@ -36,8 +36,10 @@ if [ ! -s "$tmp/expected" ]; then
 	exit 1
 fi
 
+printf '%s\n' "$@" | sed -e '/^$/d' -e "s|^$MODULE/||" | sort -u - "$tmp/expected" >"$tmp/required"
+
 printf '%s\n' "$pkgs" | sed "s|^$MODULE/||" | sort -u >"$tmp/listed"
-missing="$(comm -23 "$tmp/expected" "$tmp/listed")"
+missing="$(comm -23 "$tmp/required" "$tmp/listed")"
 if [ -n "$missing" ]; then
 	echo "go-test-packages: go list left out packages that have tests:" >&2
 	printf '%s\n' "$missing" >&2

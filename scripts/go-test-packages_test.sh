@@ -47,7 +47,7 @@ printf '%s\n' "$full" >"$FAKE_GO_LIST"
 got="$(run)" || fail "a complete list must pass: $(cat "$tmp/err")"
 [ "$got" = "$full" ] || fail "stdout = $got"
 
-for dropped in internal/a internal/b/c internal/new; do
+for dropped in internal/a internal/b/c internal/new sdk/protocol; do
 	printf '%s\n' "$full" | grep -v "/$dropped\$" >"$FAKE_GO_LIST"
 	if run >/dev/null; then
 		fail "a list without $dropped must fail"
