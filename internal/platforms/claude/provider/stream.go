@@ -129,13 +129,12 @@ func (l *live) publishPart(id string, part map[string]any) {
 	}
 	entry := viewEntry{key: "p:" + part["id"].(string), part: providersupervisor.StreamedPart(part),
 		event: providerprotocol.Event{Type: "message.part.updated", Properties: data}}
-	l.mu.Lock()
-	event, streaming := providersupervisor.PartDelta(l.viewPartLocked(id, entry.key), part)
-	l.mu.Unlock()
-	if !streaming {
-		event = entry.event
+	published := func() map[string]any {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		return l.viewPartLocked(id, entry.key)
 	}
-	if err := l.sup.Publish(event, func() { l.applyPart(id, entry, streaming) }); err != nil {
+	if err := l.sup.PublishPart(entry.event, part, published, func(delta bool) { l.applyPart(id, entry, delta) }); err != nil {
 		l.publishFailed(id, err)
 	}
 }
@@ -149,9 +148,8 @@ func (l *live) viewPartLocked(id, key string) map[string]any {
 	return nil
 }
 
-// applyPart records a published part. A delta whose part a new turn dropped
-// from the view meanwhile leaves it out, so the next chunk publishes the part
-// whole and no snapshot reader gets a delta it cannot place.
+// applyPart records a published part. A delta whose part left the view
+// meanwhile keeps it out, so the next chunk publishes the part whole.
 func (l *live) applyPart(id string, entry viewEntry, delta bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()

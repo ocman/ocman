@@ -125,8 +125,16 @@ func (s *Supervisor) session(id string) *sessionSpool {
 // Publish sequences and exposes an event and updates provider state with apply.
 // The callback must not call back into Supervisor.
 func (s *Supervisor) Publish(event providerprotocol.Event, apply func()) error {
+	return s.publishChosen(func() (providerprotocol.Event, func()) { return event, apply })
+}
+
+// publishChosen publishes the event choose returns. choose runs once every
+// earlier event, such as a turn reset, has applied; it must not call back into
+// Supervisor.
+func (s *Supervisor) publishChosen(choose func() (providerprotocol.Event, func())) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	event, apply := choose()
 	return s.commit(event, apply, false)
 }
 

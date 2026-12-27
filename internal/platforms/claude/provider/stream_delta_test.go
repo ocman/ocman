@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ocman/ocman/internal/platforms/claude/provider/claudetest"
 	"github.com/ocman/ocman/internal/platforms/platformtest"
@@ -139,8 +141,8 @@ func TestStreamedTextRestartsAfterViewReset(t *testing.T) {
 	waitFor(t, "headless text", func() bool { return foldedText(t, headless.Events(), streamedPart) == "one two" })
 }
 
-// The same reset can land while a delta is on its way to the spool: the view
-// must not then hold it, so the next chunk is whole.
+// A part can also leave the view while its delta is on its way to the spool: the
+// view must not then hold it, so the next chunk is whole.
 func TestStreamedDeltaAfterViewResetIsNotRecorded(t *testing.T) {
 	h, _, id, _ := streamHarness(t)
 	h.live.mu.Lock()
@@ -151,5 +153,41 @@ func TestStreamedDeltaAfterViewResetIsNotRecorded(t *testing.T) {
 	defer h.live.mu.Unlock()
 	if view := h.live.view[id]; len(view) != 0 {
 		t.Fatalf("view = %+v", view)
+	}
+}
+
+// A turn accepted while a chunk waits to be sequenced clears the view first.
+// The chunk must then be whole: a reader whose snapshot was taken between the
+// two replays only the events after the reset.
+func TestStreamedTextIsWholeAfterAConcurrentReset(t *testing.T) {
+	h, headless, id, feed := streamHarness(t)
+	feed(textDelta("one "))
+	entered, release := make(chan struct{}), make(chan struct{})
+	reset, fed := make(chan error, 1), make(chan struct{})
+	go func() {
+		reset <- h.live.sup.BeginTurn(id, func() {
+			close(entered)
+			<-release
+			h.live.mu.Lock()
+			defer h.live.mu.Unlock()
+			h.live.clearViewLocked(id)
+		})
+	}()
+	<-entered
+	go func() { defer close(fed); feed(textDelta("two")) }()
+	time.Sleep(100 * time.Millisecond) // let the chunk reach the supervisor
+	close(release)
+	if err := <-reset; err != nil {
+		t.Fatal(err)
+	}
+	<-fed
+	waitFor(t, "headless text", func() bool { return foldedText(t, headless.Events(), streamedPart) == "one two" })
+	events := headless.Events()
+	after := slices.IndexFunc(events, func(e providerprotocol.Event) bool { return e.Type == "session.status" }) + 1
+	if got := foldedText(t, events[after:], streamedPart); got != "one two" {
+		t.Fatalf("replay after the reset = %q", got)
+	}
+	if got := foldedText(t, h.live.snapshot(id), streamedPart); got != "one two" {
+		t.Fatalf("snapshot = %q", got)
 	}
 }

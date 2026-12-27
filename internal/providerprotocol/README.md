@@ -119,7 +119,8 @@ rather than appending to the browser's REST snapshot. While a part streams,
 backends publish only the added text as a delta and keep the whole part in their
 snapshot. They publish the whole part when it is new and when it completes. A
 delta extends the last published version, not the last chunk, so a publish that
-failed loses no text. Event properties are the existing OpenCode v1 shapes for `message.updated`, `message.part.updated`, `message.part.delta`,
+failed loses no text, and is chosen in sequence with turn resets. Codex sends the
+whole, truncated part again once it exceeds half the frame limit. Event properties are the existing OpenCode v1 shapes for `message.updated`, `message.part.updated`, `message.part.delta`,
 `session.status`, `session.idle`, `permission.asked`, `permission.replied`,
 `question.asked`, `question.replied` and `question.rejected`. Status also allows
 `limited` with `resetsAt` in Unix milliseconds. Interrupted prompts are removed

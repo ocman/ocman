@@ -137,11 +137,11 @@ func TestStreamedTextSurvivesFailedPublish(t *testing.T) {
 	}
 }
 
-// A new turn can drop a part from the view while its delta is on its way to
-// the spool: the view must not then hold it, so the next chunk is whole.
+// A part can leave the view while its delta is on its way to the spool: the
+// view must not then hold it, so the next chunk is whole.
 func TestStreamedDeltaAfterViewResetIsNotRecorded(t *testing.T) {
 	h, feed := streamHarness(t)
-	h.b.applyDelta("thr", viewEntry{key: "p:prt_a1", part: map[string]any{"text": "stale"}})
+	h.b.applyPart("thr", viewEntry{key: "p:prt_a1", part: map[string]any{"text": "stale"}}, true)
 	if view := h.b.sessions["thr"].view; len(view) != 0 {
 		t.Fatalf("view = %+v", view)
 	}
@@ -149,4 +149,25 @@ func TestStreamedDeltaAfterViewResetIsNotRecorded(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.next("message.part.updated", func(p map[string]any) bool { return part(p)["text"] == "whole" })
+}
+
+// Long text keeps streaming as deltas until the whole part must be truncated.
+func TestStreamedTextStopsAtTheTruncationLimit(t *testing.T) {
+	h, feed := streamHarness(t)
+	limit := providerprotocol.MaxEventBytes / 2
+	for _, text := range []string{strings.Repeat("a", limit-4096), "still a delta", strings.Repeat("b", 8192)} {
+		if err := feed(text); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h.next("message.part.updated", nil)
+	if p := h.next("message.part.delta", nil); p["delta"] != "still a delta" {
+		t.Fatalf("delta = %v", p["delta"])
+	}
+	h.next("message.part.updated", func(p map[string]any) bool {
+		return strings.HasSuffix(part(p)["text"].(string), "[Codex output truncated]")
+	})
+	if got := partText(t, h.b.snapshot("thr")); !strings.HasSuffix(got, "[Codex output truncated]") {
+		t.Fatalf("snapshot = %d bytes without the notice", len(got))
+	}
 }

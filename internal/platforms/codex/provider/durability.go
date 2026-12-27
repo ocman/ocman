@@ -12,10 +12,6 @@ import (
 	"github.com/ocman/ocman/internal/providersupervisor"
 )
 
-// maxStreamedText is the longest text extended by deltas. JSON escaping grows
-// text at most sixfold, so boundedEvent never truncates a part this short.
-const maxStreamedText = providerprotocol.MaxEventBytes / 16
-
 type turnEnd struct {
 	admission uint64
 	status    db.SessionStatus
@@ -24,8 +20,14 @@ type turnEnd struct {
 // Keep every encoded upsert below the spool limit, including JSON escaping.
 // A large structured payload becomes an explicit error instead of disappearing.
 func boundedEvent(id, key, typ string, props any) providerprotocol.Event {
+	event, _ := boundEvent(id, key, typ, props)
+	return event
+}
+
+func boundEvent(id, key, typ string, props any) (event providerprotocol.Event, truncated bool) {
 	data, _ := json.Marshal(props)
 	if len(data) > providerprotocol.MaxEventBytes/2 {
+		truncated = true
 		var object map[string]any
 		_ = json.Unmarshal(data, &object)
 		boundStrings(object)
@@ -41,7 +43,7 @@ func boundedEvent(id, key, typ string, props any) providerprotocol.Event {
 			data, _ = json.Marshal(object)
 		}
 	}
-	return providerprotocol.Event{Type: typ, Properties: data}
+	return providerprotocol.Event{Type: typ, Properties: data}, truncated
 }
 
 func boundStrings(value any) {
@@ -102,27 +104,31 @@ func (b *backend) publishPart(id string, part map[string]any) {
 	b.publicationMu.Lock()
 	defer b.publicationMu.Unlock()
 	key := "p:" + part["id"].(string)
-	entry := viewEntry{key: key}
-	// boundedEvent may truncate a longer part, which a delta could not extend.
-	if text, _ := part["text"].(string); len(text) <= maxStreamedText {
+	event, truncated := boundEvent(id, key, "message.part.updated", map[string]any{"part": part})
+	entry := viewEntry{key: key, event: event}
+	if !truncated { // a delta could not extend a truncated part
 		entry.part = providersupervisor.StreamedPart(part)
 	}
-	entry.event = boundedEvent(id, key, "message.part.updated", map[string]any{"part": part})
 	if len(b.pending[id]) == 0 && entry.part != nil {
-		b.mu.Lock()
-		delta, streaming := providersupervisor.PartDelta(b.sessionLocked(id).viewPart(key), part)
-		b.mu.Unlock()
-		if streaming && b.sup.Publish(delta, func() { b.applyDelta(id, entry) }) == nil {
+		published := func() map[string]any {
+			b.mu.Lock()
+			defer b.mu.Unlock()
+			return b.sessionLocked(id).viewPart(key)
+		}
+		if b.sup.PublishPart(event, part, published, func(delta bool) { b.applyPart(id, entry, delta) }) == nil {
 			return
 		}
 	}
 	b.queue(id, entry)
 }
 
-// applyDelta records a part extended by a delta. When a new turn dropped the
-// part from the view meanwhile it stays out, so the next chunk publishes it
-// whole and no snapshot reader gets a delta it cannot place.
-func (b *backend) applyDelta(id string, entry viewEntry) {
+// applyPart records a published part. A delta whose part left the view
+// meanwhile keeps it out, so the next chunk publishes the part whole.
+func (b *backend) applyPart(id string, entry viewEntry, delta bool) {
+	if !delta {
+		b.applyEntry(id, entry)
+		return
+	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if s := b.sessionLocked(id); s.viewPart(entry.key) != nil {

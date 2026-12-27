@@ -1,8 +1,12 @@
 package providersupervisor
 
 import (
+	"encoding/json"
 	"maps"
+	"strings"
 	"testing"
+
+	"github.com/ocman/ocman/internal/providerprotocol"
 )
 
 func TestPartDelta(t *testing.T) {
@@ -25,9 +29,9 @@ func TestPartDelta(t *testing.T) {
 		"additional field": {base, with("synthetic", true), ""},
 	} {
 		t.Run(name, func(t *testing.T) {
-			event, ok := PartDelta(tt.published, tt.next)
+			event, ok := partDelta(tt.published, tt.next)
 			if ok != (tt.want != "") || string(event.Properties) != tt.want {
-				t.Fatalf("PartDelta = %s, %v; want %q", event.Properties, ok, tt.want)
+				t.Fatalf("partDelta = %s, %v; want %q", event.Properties, ok, tt.want)
 			}
 		})
 	}
@@ -39,5 +43,30 @@ func TestStreamedPartIsACopy(t *testing.T) {
 	part["text"] = "ab"
 	if copied["text"] != "a" || StreamedPart(map[string]any{"type": "tool"}) != nil {
 		t.Fatalf("copy = %v", copied)
+	}
+}
+
+// A part that no longer fits one frame is refused instead of growing through
+// deltas into a snapshot no browser could read.
+func TestPublishPartRefusesAPartNoSnapshotCanDeliver(t *testing.T) {
+	s, err := New(t.TempDir(), Backend{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	version := func(size int) map[string]any {
+		return map[string]any{"id": "p", "messageID": "m", "sessionID": "s", "type": "text", "text": strings.Repeat("x", size)}
+	}
+	publish := func(published, next map[string]any) (delta bool, err error) {
+		data, _ := json.Marshal(map[string]any{"part": next})
+		err = s.PublishPart(providerprotocol.Event{Type: "message.part.updated", Properties: data}, next,
+			func() map[string]any { return published }, func(d bool) { delta = d })
+		return delta, err
+	}
+	fits := version(providerprotocol.MaxEventBytes - 2048)
+	if delta, err := publish(version(10), fits); err != nil || !delta {
+		t.Fatalf("part that fits: delta=%v err=%v", delta, err)
+	}
+	if delta, err := publish(fits, version(providerprotocol.MaxEventBytes)); err == nil || delta {
+		t.Fatalf("oversized part: delta=%v err=%v", delta, err)
 	}
 }
