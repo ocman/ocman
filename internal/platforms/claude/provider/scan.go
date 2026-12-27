@@ -32,6 +32,7 @@ type entry struct {
 	tasks                             []string
 	usage                             []db.AnalyticsMessage
 	readBytes                         int64
+	hashedBytes                       int64
 }
 
 // identify derives a transcript's session identity from its path:

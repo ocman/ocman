@@ -27,10 +27,10 @@ type indexCursor struct {
 	DuplicateReplay  bool
 }
 
-func (c *indexCursor) valid(f *os.File, st os.FileInfo, path string) bool {
+func (c *indexCursor) valid(hasher *prefixHasher, st os.FileInfo, path string) bool {
 	return c != nil && !c.DuplicateReplay && c.State.Entry.Path == path && c.End > 0 && c.End <= st.Size() &&
 		c.State.Entry.End >= 0 && c.State.Entry.End <= c.End && c.State.Entry.Messages >= 0 && c.Size < st.Size() &&
-		c.Prefix != "" && c.Prefix == transcriptHash(f, 0, c.End)
+		c.Prefix != "" && c.Prefix == hasher.digest(c.End)
 }
 
 func scanIndex(path, projects string, saved *indexCursor) (*entry, *indexCursor, bool, error) {
@@ -43,7 +43,8 @@ func scanIndex(path, projects string, saved *indexCursor) (*entry, *indexCursor,
 	if err != nil {
 		return nil, nil, false, err
 	}
-	delta := saved.valid(f, st, path)
+	hasher := newPrefixHasher(f)
+	delta := saved.valid(hasher, st, path)
 	s := scanState{Entry: entry{Path: path}}
 	if delta {
 		s = saved.State
@@ -197,9 +198,11 @@ func scanIndex(path, projects string, saved *indexCursor) (*entry, *indexCursor,
 	e.Inferred = string(inferred)
 	// Hash continuity before the final stat, so concurrent edits invalidate
 	// both the converted tail and the checkpoint instead of blessing a mixed view.
+	// A validated prefix is already hashed; only the appended bytes are read here.
 	prefix.Entry.offsets, prefix.Entry.tasks, prefix.Entry.usage = nil, nil, nil
 	cursor := &indexCursor{State: prefix, End: e.End, Size: e.Size, Mtime: e.Mtime,
-		LastID: e.LatestID, DuplicateReplay: duplicateReplay, Prefix: transcriptHash(f, 0, e.End)}
+		LastID: e.LatestID, DuplicateReplay: duplicateReplay, Prefix: hasher.digest(e.End)}
+	e.hashedBytes = hasher.read
 	after, err := os.Stat(path)
 	if err != nil {
 		return nil, nil, false, err

@@ -97,7 +97,7 @@ func assertIndexMatchesFull(t *testing.T, x *Index, path string) {
 			t.Fatalf("usage %s differs: %s != %s", u.ID, data, u.Data)
 		}
 	}
-	want.offsets, want.tasks, want.usage, want.readBytes = nil, nil, nil, 0
+	want.offsets, want.tasks, want.usage, want.readBytes, want.hashedBytes = nil, nil, nil, 0, 0
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("projection differs:\ngot %+v\nwant %+v", got, want)
 	}

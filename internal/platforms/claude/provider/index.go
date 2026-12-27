@@ -62,6 +62,7 @@ type Index struct {
 	parsed       atomic.Int64 // files parsed, for the warm-start test
 	bytesRead    atomic.Int64 // transcript bytes read by paging, for its test
 	indexedBytes atomic.Int64 // transcript bytes parsed by indexing
+	hashedBytes  atomic.Int64 // transcript bytes read for continuity hashes
 }
 
 // OpenIndex opens or rebuilds the index for configDir (~/.claude or
@@ -201,6 +202,7 @@ func (x *Index) index(ctx context.Context, path string) error {
 	}
 	x.parsed.Add(1)
 	x.indexedBytes.Add(e.readBytes)
+	x.hashedBytes.Add(e.hashedBytes)
 	tx, err := x.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err

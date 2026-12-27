@@ -128,7 +128,8 @@ func (h *HistoryReader) snapshot(ctx context.Context, id string, resume *transcr
 		return nil, err
 	}
 	start, position := int64(0), int64(0)
-	partial := resume != nil && resume.valid(f, before, e, children)
+	prefix := newPrefixHasher(f)
+	partial := resume != nil && resume.valid(prefix, before, e, children)
 	if partial {
 		start, position = resume.Offset, resume.Position
 		if resume.Size == before.Size() && resume.Mtime == before.ModTime().UnixNano() {
@@ -172,7 +173,8 @@ func (h *HistoryReader) snapshot(ctx context.Context, id string, resume *transcr
 		}
 	}
 	if resume != nil {
-		snapshot.SourceCursor, err = h.nextCursor(ctx, f, before, e, children)
+		snapshot.SourceCursor, err = h.nextCursor(ctx, prefix, before, e, children)
+		x.hashedBytes.Add(prefix.read)
 		if err != nil {
 			return nil, err
 		}
