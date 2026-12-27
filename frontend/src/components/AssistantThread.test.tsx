@@ -547,6 +547,23 @@ describe('AssistantThread message jumps', () => {
     }
   });
 
+  it('leaves the reader alone when a jump target on cached history survives the opening read', () => {
+    const scrollTo = vi.spyOn(Element.prototype, 'scrollTo').mockImplementation(() => {});
+    const served = { current: 0 };
+    const thread = (ready: boolean) => (
+      <AssistantThread scrollToMessageId="assistant-1" scrollToMessageTick={1} servedMessageJumpRef={served} hasMore onLoadMore={ready ? vi.fn() : undefined} />
+    );
+    try {
+      const { rerender } = render(thread(false));
+      expect(served.current).toBe(0);
+      rerender(thread(true));
+      expect(scrollTo).toHaveBeenCalledTimes(1);
+      expect(served.current).toBe(1);
+    } finally {
+      scrollTo.mockRestore();
+    }
+  });
+
   it('gives a repeated jump to the same message its full highlight', () => {
     vi.useFakeTimers();
     const thread = (tick: number) => <AssistantThread scrollToMessageId="assistant-1" scrollToMessageTick={tick} servedMessageJumpRef={{ current: 0 }} />;

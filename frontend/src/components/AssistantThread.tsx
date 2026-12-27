@@ -541,6 +541,7 @@ export function AssistantThread({
     (viewportRef as React.MutableRefObject<HTMLDivElement | null>).current = el;
   };
 
+  const landedJump = useRef(0);
   const jumpHighlight = useRef<{ target: Element; timeout: ReturnType<typeof setTimeout> } | null>(null);
   useEffect(() => {
     // Later paging must not pull the reader back to a target already shown.
@@ -549,17 +550,20 @@ export function AssistantThread({
     if (!viewport) return;
     const target = findActivityTarget(viewport, scrollToMessageId);
     if (!target) {
+      landedJump.current = 0;
       if (hasMore && !loadingMore) void onLoadMore?.();
       return;
     }
+    // A cached page may lose the target when the stored history replaces it, so
+    // the jump stays open until then. If the target survives, it is done.
+    if (servedMessageJumpRef && onLoadMore) servedMessageJumpRef.current = scrollToMessageTick;
+    if (landedJump.current === scrollToMessageTick) return;
+    landedJump.current = scrollToMessageTick;
     const exploration = target.closest('details.oc-exploration');
     if (exploration instanceof HTMLDetailsElement) exploration.open = true;
     const viewportTop = threadJumpTop(viewport);
     const targetTop = target.getBoundingClientRect().top - viewportTop + viewport.scrollTop;
     scrollToHistory(Math.max(0, targetTop - 12));
-    // A cached page may lose the target when the stored history replaces it, so
-    // the jump stays open until then.
-    if (servedMessageJumpRef && onLoadMore) servedMessageJumpRef.current = scrollToMessageTick;
     // Only the next jump ends a highlight early: paging right after this one
     // must not.
     if (jumpHighlight.current) {
