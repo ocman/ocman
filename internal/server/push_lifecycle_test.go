@@ -121,3 +121,62 @@ func TestFirstDeviceBaselineIgnoresEarlierLifecycleReads(t *testing.T) {
 		t.Fatalf("baseline made %d lifecycle reads, want 1", reads)
 	}
 }
+
+// An idle event can reach the hub before the list row shows the new answer. The
+// check it wakes must queue that answer, not reuse the previous one.
+func TestReportedChangeRereadsLaggingRow(t *testing.T) {
+	const platform = "r-owner:fake"
+	for _, tc := range []struct {
+		name string
+		fire func(platforms.SessionEventSink)
+	}{
+		{"idle", func(k platforms.SessionEventSink) { k.OnSessionIdle(platform, "s1") }},
+		{"status by kind", func(k platforms.SessionEventSink) { k.OnSessionStatus("fake", "s1", db.StatusWaiting, 0) }},
+		{"background", func(k platforms.SessionEventSink) { k.OnSessionBackgroundChanged(platform, "s1") }},
+		{"execution", func(k platforms.SessionEventSink) { k.OnSessionIdle(platform, "s1-exec") }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, reg := newSessionsTestServer(t)
+			p := newPushProbePlatform(platform)
+			now := time.Now().UnixMilli()
+			p.SessionList = []db.Session{
+				{ID: "s1", ExecutionID: "s1-exec", Status: db.StatusWaiting, TimeUpdated: now},
+				{ID: "s2", Status: db.StatusWaiting, TimeUpdated: now - 1},
+			}
+			reg.Register(p)
+			sink := s.notifyingSessionEventSink(platforms.SessionEventSink{})
+			answer := func(id string) {
+				p.life = &platforms.SessionLifecycle{Status: db.StatusWaiting, LatestMessageRole: "assistant", LatestMessageID: id}
+			}
+			check := func(want string) {
+				t.Helper()
+				p.lifecycleReads.Store(0)
+				rows, err := s.pushSnapshot(t.Context())
+				if err != nil || len(rows) != 2 || !strings.HasSuffix(rows[0].Key, ":s1:completed:"+want) {
+					t.Fatalf("candidates = %+v, %v, want s1 answer %q", rows, err, want)
+				}
+				if reads := p.lifecycleReads.Load(); reads != 1 {
+					t.Errorf("%d lifecycle reads, want only the changed session", reads)
+				}
+			}
+			if _, err := s.pushSnapshot(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			answer("next")
+			tc.fire(sink)
+			check("next")
+
+			// The change lands while a snapshot is still reading the old answer.
+			s.pushCompletions.forgetSession("s1")
+			p.readLife = func(context.Context, string) (*platforms.SessionLifecycle, error) {
+				old := *p.life
+				answer("last")
+				tc.fire(sink)
+				return &old, nil
+			}
+			check("next")
+			p.readLife = nil
+			check("last")
+		})
+	}
+}

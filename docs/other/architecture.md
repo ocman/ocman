@@ -1482,7 +1482,8 @@ flowchart TD
   VAPID keys, subscriptions and delivery receipts under its module schema.
   Delivery and retries reread the owner-scoped notification page, but only
   probe lifecycle for due completion keys. Payload and badge come from the queue.
-  Snapshots reuse settled lifecycle reads for unchanged rows; delivery never does.
+  Snapshots reuse settled lifecycle reads for unchanged rows until an event names
+  the session or the two-minute check runs; delivery never reuses them.
   `webpush-go` handles encryption and signing. Known browser push-service hosts
   are allowlisted, redirects are refused, and transient sends have bounded retries.
   The page confirms server subscription state before suppressing local alerts.

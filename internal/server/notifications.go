@@ -30,14 +30,19 @@ func (s *Server) wakeNotifications() {
 }
 
 // notifyingSessionEventSink wakes Web Push on every lifecycle callback that
-// can change a session's notification state, then runs the original one.
+// can change a session's notification state, after the original one ran. The
+// session's list row may not show the change yet, so its kept read is dropped.
 func (s *Server) notifyingSessionEventSink(sink platforms.SessionEventSink) platforms.SessionEventSink {
+	changed := func(session string) {
+		s.pushCompletions.forgetSession(session)
+		s.wakeNotifications()
+	}
 	wrap := func(f func(string, string)) func(string, string) {
 		return func(platform, session string) {
 			if f != nil {
 				f(platform, session)
 			}
-			s.wakeNotifications()
+			changed(session)
 		}
 	}
 	status := sink.OnSessionStatus
@@ -45,7 +50,7 @@ func (s *Server) notifyingSessionEventSink(sink platforms.SessionEventSink) plat
 		if status != nil {
 			status(platform, session, st, resetsAt)
 		}
-		s.wakeNotifications()
+		changed(session)
 	}
 	sink.OnSessionIdle = wrap(sink.OnSessionIdle)
 	sink.OnSidebarChanged = wrap(sink.OnSidebarChanged)

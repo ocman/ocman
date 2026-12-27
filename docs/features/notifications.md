@@ -89,8 +89,8 @@ snapshot as the dashboard about a second after a session changes, and at least
 every two minutes. Eligibility is push-specific for completed shell envelopes.
 If ocman misses a change, for example while its connection to an agent is
 interrupted, the next successful check sends the alert if it still needs
-attention. A change the agent never reports, while its session looks unchanged
-in the list, can take until the two-minute check. Incomplete or stale owner reads preserve the previous
+attention. A finished turn that the agent never reports, while its session
+looks unchanged in the list, can take until the two-minute check. Incomplete or stale owner reads preserve the previous
 baseline. A separate joined worker delivers alerts, so slow push services do not
 delay observation. The first snapshot after startup
 or after subscribing the first device is a baseline, so existing completed
