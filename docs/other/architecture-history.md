@@ -670,7 +670,7 @@ paths, session identifiers or raw errors. Shutdown joins the HTTP server and
 heartbeat before database teardown.
 
 `internal/platforms/owned` is the session identity integration boundary.
-`app.composeCanonicalSessionCore` builds canonical adapters without historical
+`app.composeConnectionSessionCore` builds canonical adapters without historical
 inventories. Incomplete cutovers run as a `session.preparation` background task.
 The initial cutover conservatively fences all session consumers, including
 headless watchers, ingestion, plugin delivery, remote-manager inventory and
