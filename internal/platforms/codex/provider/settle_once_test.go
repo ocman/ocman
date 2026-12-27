@@ -135,8 +135,19 @@ func TestRefusedContentFailsTheTurnOnce(t *testing.T) {
 			createACP(t, h)
 			unseen := refuse(h, path)
 			sendACP(t, h, platforms.SendMessageRequest{Message: "hi"})
-			h.next("session.status", func(p map[string]any) bool { return p["status"].(map[string]any)["type"] == "error" })
-			h.next("session.idle", nil)
+			failed := false
+			for idle := false; !idle; {
+				select {
+				case e := <-h.events:
+					failed = failed || e.Type == "session.status" && strings.Contains(string(e.Properties), `"type":"error"`)
+					idle = e.Type == "session.idle"
+				case <-time.After(10 * time.Second):
+					t.Fatal("no idle edge")
+				}
+			}
+			if !failed {
+				t.Fatal("the first idle edge came before the error")
+			}
 			time.Sleep(200 * time.Millisecond) // a retry or a second edge would follow at once
 			if len(h.events) > 0 {
 				t.Fatalf("%s after the turn ended", (<-h.events).Type)
