@@ -1,6 +1,6 @@
 // Package projectsmod owns the project list and the project bookkeeping
 // routes: listing and identity resolution, archive, manual merge and the
-// per-project settings. Projects are listed from this machine's host plus
+// per-project settings, plus the read-only projects MCP tool. Projects are listed from this machine's host plus
 // the remote inventory, then archive state, worktree folding, upstream
 // grouping and saved merges are applied. Archive, merge and settings rows
 // remain in internal/state; the projects index stays in the server.
@@ -35,12 +35,20 @@ type Deps struct {
 	DefaultAgent func(ctx context.Context) (string, error)
 	// ForgetProjectModels drops cached project model lists for dir.
 	ForgetProjectModels func(dir string)
+	// Machines lists this machine first, then every configured remote,
+	// including offline and disabled ones. It fails rather than omit any.
+	Machines func(ctx context.Context) ([]Machine, error)
+	// Platforms lists the platforms a connected machine serves.
+	Platforms func(ctx context.Context, remoteID string) ([]MachinePlatform, error)
 }
 
 // Module is stateless; routes share the durable store.
 type Module struct{ d Deps }
 
-var _ module.Module = (*Module)(nil)
+var (
+	_ module.Module       = (*Module)(nil)
+	_ module.ToolProvider = (*Module)(nil)
+)
 
 func NewModule(d Deps) *Module { return &Module{d: d} }
 func (*Module) Name() string   { return "projects" }

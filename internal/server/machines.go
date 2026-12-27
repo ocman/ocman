@@ -15,9 +15,7 @@ import (
 
 // machineTargets lists this machine, then every enabled configured remote.
 func (s *Server) machineTargets(ctx context.Context) []resourcemod.MachineTarget {
-	name, _ := os.Hostname()
-	name, _, _ = strings.Cut(name, ".")
-	targets := []resourcemod.MachineTarget{{Key: "local", RemoteID: "local", Name: name, Local: true, Host: s.router().Local()}}
+	targets := []resourcemod.MachineTarget{{Key: "local", RemoteID: "local", Name: localMachineName(), Local: true, Host: s.router().Local()}}
 	if s.remotes == nil {
 		return targets
 	}
@@ -27,6 +25,12 @@ func (s *Server) machineTargets(ctx context.Context) []resourcemod.MachineTarget
 		return targets
 	}
 	return append(targets, remoteMachineTargets(statuses, s.remotes.PublishedHost)...)
+}
+
+func localMachineName() string {
+	name, _ := os.Hostname()
+	name, _, _ = strings.Cut(name, ".")
+	return name
 }
 
 // remoteMachineTargets binds each configuration row to the Host published

@@ -1084,7 +1084,9 @@ flowchart TD
   inventory, applies archive state, worktree folding, upstream keys and saved
   merges, and builds the final project catalog. Owner resolution, the remote
   inventory, broadcasts, the default agent and the queue's project-model cache
-  are injected from core. The projects index loop stays in the server; rows
+  are injected from core. It also contributes the read-only `projects` MCP tool,
+  which lists checkouts per machine; core supplies configured machines and their
+  registered platform IDs, without addresses. The projects index loop stays in the server; rows
   stay in `internal/state`.
 - **Session lifecycle** (`internal/sessionlifecycle`). Owns prepare/start,
   progress broadcasts, first delivery, attachment uploads, direct mutations,

@@ -152,6 +152,7 @@ in `tools.ocman` calls; variables and computed values are not evaluated for disp
 | `pull_requests` | Browse project PRs, checks and mergeability; launch PR sessions or worktrees; link/unlink PRs to sessions; start/stop persistent watches; prepare unsent feedback, checks and conflict task prompts. Use `action: "help"` for required inputs and examples. Project actions require an absolute `directory` and explicit `remote_id`; session actions accept `session_id` and `platform`, or an absolute `directory` for automatic unique-session lookup. Optional `platform` and `remote_id` narrow lookup; ambiguity returns candidates without performing the action. `checks` also accepts a linked PR's `host`, `repo` and `number` and reads its head commit; `linked` is compact by default and filters by `number`. Does not create or merge PRs, change credentials, or approve cross-fork fetches. See [Pull requests](../pull-requests/#mcp-tool). |
 | `sessions` | Session listing, search, detail inspection, creation, messaging, and archiving. Use `action: "help"` for schemas and examples. `list`, `search`, and `get` are read-only; search matches all available session IDs, titles, directories, platforms, and host names, and hides plugin sessions unless `origin` names `plugin`. With `content: true` it also searches user and assistant message text shown in the conversation (not tool output or hidden messages) in sessions updated in the last `since_days` (default 7). Each hit returns up to five `{partId, messageId, role, snippet}` matches. Content search reads this machine's retained conversation history across platforms and never covers remote owners. Results depend on history ingestion progress. `get` and `send` need the recipient's `session_id`; pass `platform` when that ID is ambiguous. `create` starts a new session. `send` delivers `prompt` to an existing session, or holds it until the current turn ends with `queue: true`; `queued` lists held messages and `cancel_queued` drops one the caller queued. `archive` and `unarchive` take a `session_id` and optional `platform` and resolve the session's update time on the server. An idle session is archived immediately. A busy session on this machine, including one archiving itself, returns `deferred: true` and is archived when its current turn finishes, because activity after the archive time would resurface it; a restart before then drops the deferred archive. A busy remote session is rejected. The tool cannot cancel sessions. |
 | `investigate_link` | Prepare an [Investigate this link](#investigate-this-links). Requires `problem`, `project` (an absolute project directory), and `parent_session_id`. Optional `platform`, `model`, and `remote_id`. Returns `url` and `markdown`. |
+| `projects` | Find projects and machines, and the identifiers other tools take. Read-only. `list` returns each project's `name`, `project_id`, `directory`, `remote_id`, `machine` and `last_activity`, newest first, with optional `query`, `remote_id`, `include_archived` and `limit` (default 50, maximum 500). `machines` returns this machine (`local`) and every configured remote with its connection `status` and exact `platform` IDs. Unreachable machines are reported, never skipped. See [Find projects and machines](#find-projects-and-machines). |
 | `models` | Read the model catalog for an absolute `directory`, with optional `platform`. Pass the target's compound platform ID for a remote machine; omit it only when one platform is available. Returns `platform`, `models`, defaults, `hasProviders`, and `liveConnection`. Each model includes `provider`, `model`, `isAvailable`, and any reasoning variants. Use `provider/model` with `sessions` creation. Reads an existing instance without launching one; historical entries remain visible when live provider data is unavailable. |
 | `embed_file` | Make a file on disk viewable to the user in the ocman UI. Takes an absolute `path` (plus an optional `label`) and returns a signed URL and a markdown snippet the agent pastes into its reply. Images and SVGs render inline, videos play inline, and STL files offer an interactive 3D preview; PDFs and other types open or download in the browser. See [Embedding generated assets](#embedding-generated-assets). |
 | `render_ui` | Render a structured result directly below the tool call using A2UI v0.9.1 and Ocman's custom catalog. Call `action: "help"` for the catalog, schemas and examples, then `action: "render"` with `title`, `summary` and `messages`. Supports text, layouts, sortable tables, charts, stat tiles, text fields, checkboxes and buttons. See [Agent-generated results](#agent-generated-results). |
@@ -222,6 +223,28 @@ For example, list models before choosing one for a new session:
 Call `models` with these arguments. When `hasProviders` is true, entries with
 `isAvailable: true` belong to connected providers. When it is false, availability
 is unconfirmed and the list falls back to historical models and favorites.
+
+## Find projects and machines
+
+Use `projects` when a tool needs a `directory`, `remote_id` or `platform` you
+don't know:
+
+```json
+{"action":"list","query":"website","intent":"Find the website checkout"}
+```
+
+- A project with checkouts on several machines has one row per machine and
+  directory, all with the same `project_id`. A `directory` exists only on the
+  machine in that row's `remote_id`.
+- `remote_id` limits the list to one machine. It returns an error if that
+  machine isn't connected.
+- `unavailable_machines` names machines whose projects couldn't be read, so a
+  missing project may be there.
+- `{"action":"machines"}` lists platform IDs under `platforms[].id`. Pass one
+  unchanged as `platform`, for example `r-machine:claudecode`. `available: false`
+  means the platform can't start sessions now.
+- Machine rows never include addresses or tokens. A machine without a
+  `remote_id` can't be addressed, for example because it has never connected.
 
 ## Agent-generated results
 

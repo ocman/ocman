@@ -19,6 +19,9 @@ prefer it for edits), `update` (replaces the whole definition), `delete` (soft-d
 To start a one-off session rather than a saved prompt, use the `sessions`
 tool's `create` action instead of a routine.
 
+To target another project or machine, look up `directory`, `remote_id` and
+`platform` with the `projects` tool (`list` and `machines`) instead of guessing.
+
 Keep routine requests to the documented action inputs. Before deleting or
 running a routine, identify the target unambiguously and report domain errors
 directly.

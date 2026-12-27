@@ -163,7 +163,7 @@ search for your own ID just to create a session. With that transport context,
 `prompt` alone uses your project root and account. Optional `model`
 (`provider/model`), `agent` and `title` override defaults. Use `platform` and an
 absolute `directory` only to select another destination; they never remove your
-creator link. Invalid or ambiguous caller context is a blocker, not a reason to
+creator link; look both up with the `projects` tool. Invalid or ambiguous caller context is a blocker, not a reason to
 retry as an unbound client.
 
 Honor the requested platform and model separately. A Claude model available in

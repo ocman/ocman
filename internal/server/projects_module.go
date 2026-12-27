@@ -32,6 +32,8 @@ func (s *Server) projectsModule() *projectsmod.Module {
 			Broadcast:           s.broadcastGlobalEvent,
 			DefaultAgent:        s.defaultAgent,
 			ForgetProjectModels: func(dir string) { s.queueModule().ForgetProjectModels(dir) },
+			Machines:            s.projectMachines,
+			Platforms:           s.machinePlatforms,
 		})
 	})
 }

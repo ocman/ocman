@@ -52,6 +52,9 @@ current upstream groups and preserve merges across Git remote changes. Upstream
 membership plus saved merges forms connected components; crossed groups cannot
 undo saved merges. Multiple destinations use the lowest stable checkout key.
 Keep checkout membership and disconnected-target aliases private to the backend.
+The one exception is the read-only `projects` MCP tool, which lists each
+machine's checkout directory because other tools require it. It must report
+unavailable machines and never expose a remote's address, including as a name.
 `GET /api/projects` returns only final projects with aggregated totals; directory
 scope applies to those final records. `POST /api/projects/resolve` resolves known
 session and draft directories to final identities without exposing merge metadata.
