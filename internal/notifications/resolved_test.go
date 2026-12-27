@@ -25,7 +25,11 @@ func resolvedFixture(t *testing.T, alerts ...Candidate) (*Module, *[]Candidate, 
 		t.Fatal(err)
 	}
 	current := &[]Candidate{}
-	m.d.Owners = func() []string { return []string{"local"} }
+	read := map[string]bool{}
+	for _, c := range alerts {
+		read[strings.TrimSuffix(c.Notification.Tag, ":"+c.Notification.Kind)] = true
+	}
+	m.d.SessionsRead = func() map[string]bool { return read }
 	m.d.Snapshot = func(context.Context) ([]Candidate, error) { return *current, nil }
 	m.client.Transport = transport(func(*http.Request) (*http.Response, error) {
 		return &http.Response{StatusCode: http.StatusCreated, Body: http.NoBody}, nil
@@ -102,23 +106,15 @@ func TestPushDoesNotResolveAlertsItCannotJudge(t *testing.T) {
 			t.Fatal(n.Resolved)
 		}
 	})
-	// A disconnected machine leaves the snapshot without an error.
-	for name, owners := range map[string][][]string{
-		"disconnected":                {{}, {}},
-		"disconnected during a check": {{"local"}, {}},
-		"reconnected during a check":  {{}, {"local"}},
-	} {
-		t.Run(name, func(t *testing.T) {
-			m, current, endpoint := resolvedFixture(t, old)
-			*current = nil
-			calls := 0
-			m.d.Owners = func() []string { calls++; return owners[calls-1] }
-			mustTick(t, m)
-			if n := sentWith(t, m, endpoint, next); len(n.Resolved) != 0 {
-				t.Fatal(n.Resolved)
-			}
-		})
-	}
+	t.Run("session missing from the check", func(t *testing.T) {
+		m, current, endpoint := resolvedFixture(t, old)
+		*current = nil
+		m.d.SessionsRead = func() map[string]bool { return map[string]bool{"ocman:local:other": true} }
+		mustTick(t, m)
+		if n := sentWith(t, m, endpoint, next); len(n.Resolved) != 0 {
+			t.Fatal(n.Resolved)
+		}
+	})
 }
 
 func TestResolvedAlertsStayWithinThePushSizeLimit(t *testing.T) {

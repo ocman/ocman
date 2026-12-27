@@ -18,22 +18,9 @@ func (s *Server) notificationsModule() *notifications.Module {
 	return s.notificationsMod.get(func() *notifications.Module {
 		return notifications.New(notifications.Deps{
 			Store: s.stateDB, Snapshot: s.pushSnapshot, Forget: s.pushCompletions.forget, Relevant: s.pushRelevant,
-			Owners: s.pushOwners,
+			SessionsRead: func() map[string]bool { return s.pushSessionsRead },
 		})
 	})
-}
-
-// pushOwners lists the registered platforms. A disconnected remote's platforms
-// are unregistered, so its sessions are missing from a snapshot, not resolved.
-func (s *Server) pushOwners() []string {
-	if s.registry == nil {
-		return nil
-	}
-	var owners []string
-	for _, entry := range s.registry.Entries() {
-		owners = append(owners, string(entry.Key))
-	}
-	return owners
 }
 
 // wakeNotifications asks the Web Push snapshot to run soon after session
@@ -108,6 +95,12 @@ func (s *Server) readPushCandidates(ctx context.Context, due map[string]bool) (c
 			err = fmt.Errorf("web push snapshot phase=%s elapsed=%s: %w", phase, time.Since(started), err)
 		}
 	}()
+	owners := map[platforms.ID]platforms.Platform{}
+	if due == nil && s.registry != nil {
+		for _, entry := range s.registry.Entries() {
+			owners[entry.Key] = entry.Platform
+		}
+	}
 	var all []db.Session
 	if s.supportsSidebar() {
 		all, err = s.notificationSidebarRows(ctx, platforms.SidebarQuery{Since: time.Now().Add(-7 * 24 * time.Hour).UnixMilli(), Limit: 500}, true)
@@ -148,7 +141,7 @@ func (s *Server) readPushCandidates(ctx context.Context, due map[string]bool) (c
 		if id == "" {
 			continue
 		}
-		tag := "ocman:" + entry.platform + ":" + id
+		tag := pushTag(entry.platform, id)
 		var target string
 		if due == nil {
 			target = "/session/" + url.PathEscape(id) + "?platform=" + url.QueryEscape(entry.platform) + "&notification=1"
@@ -248,8 +241,20 @@ func (s *Server) readPushCandidates(ctx context.Context, due map[string]bool) (c
 	for i := range out {
 		out[i].Notification.Badge = attention || inboxAttention
 	}
+	s.pushSessionsRead = make(map[string]bool, len(all))
+	for i := range all {
+		// An owner that left or reconnected may have been read incompletely.
+		// A reconnect registers a new adapter under the same key.
+		id := platforms.ID(all[i].Platform)
+		if now, ok := s.registry.Get(id); ok && now == owners[id] {
+			s.pushSessionsRead[pushTag(all[i].Platform, all[i].ID)] = true
+		}
+	}
 	return out, nil
 }
+
+// pushTag identifies a session's alerts; each alert's tag adds its kind.
+func pushTag(platform, id string) string { return "ocman:" + platform + ":" + id }
 
 func hasPushKeyPrefix(keys map[string]bool, prefix string) bool {
 	for key := range keys {

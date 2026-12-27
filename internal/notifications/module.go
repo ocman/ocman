@@ -45,9 +45,10 @@ type Deps struct {
 	// Relevant must read current state for the requested event keys. A read
 	// failure must return an error, not an empty result (which drops alerts).
 	Relevant func(context.Context, map[string]bool) (map[string]bool, error)
-	// Owners lists the platform IDs Snapshot currently covers. Snapshot leaves
-	// out a disconnected remote without an error; its alerts are not resolved.
-	Owners func() []string
+	// SessionsRead returns the sessions the latest successful Snapshot read, as
+	// alert tags without their kind. Snapshot leaves out sessions beyond its
+	// page and those of a disconnected remote; their alerts are not resolved.
+	SessionsRead func() map[string]bool
 }
 
 type Module struct {
@@ -202,13 +203,12 @@ func (m *Module) tick(ctx context.Context) error {
 	if m.baseline == nil {
 		m.forget()
 	}
-	owners := m.owners()
 	candidates, err := m.d.Snapshot(ctx)
 	if err != nil {
 		m.forget() // The owner may have changed while it could not be read.
 		return err
 	}
-	m.observe(candidates, owners)
+	m.observe(candidates)
 	next := make(map[string]bool, len(candidates))
 	for _, c := range candidates {
 		next[c.Key] = true

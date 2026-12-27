@@ -120,8 +120,11 @@ hidden. On iPadOS, Web Push can't silently wake a suspended or closed web app
 to remove an alert. Instead, each new alert also clears the earlier ones on that
 device that were resolved in the meantime, so the stack shows what still needs
 attention. If no new alert follows, resolved ones stay until you open the app.
-Removing alerts needs iOS or iPadOS 18 or later. Alerts from a disconnected
-machine stay, because ocman can't tell whether they were resolved.
+Alerts also stay until then if ocman can't confirm they were resolved, for
+example because their machine is disconnected, if they were sent before you
+updated to a version with this cleanup, or if too many were resolved to list in
+one push. Removing alerts depends on the OS; on iOS and iPadOS it probably needs
+version 18 or later.
 
 Subscribed devices receive session alerts through push instead of also showing
 the page's polling notifications. Browsers without Web Push retain notifications

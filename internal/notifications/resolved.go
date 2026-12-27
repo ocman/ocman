@@ -3,7 +3,6 @@ package notifications
 import (
 	"context"
 	"encoding/json"
-	"slices"
 	"strings"
 	"time"
 )
@@ -14,33 +13,22 @@ const maxPayload = 3500
 // observation is what the last complete snapshot can tell about sent alerts.
 type observation struct {
 	active map[string]bool // tags that still need attention
-	owners []string        // platforms the snapshot covered
+	read   map[string]bool // session tags the snapshot read
 }
 
-// resolved reports whether an alert no longer needs attention. An alert whose
-// owner was not covered, such as a disconnected remote, is unknown instead.
+// resolved reports whether an alert no longer needs attention. A session the
+// snapshot did not read, because it fell off the page or its owner was away,
+// is unknown instead.
 func (o *observation) resolved(tag string) bool {
-	return !o.active[tag] && slices.ContainsFunc(o.owners, func(owner string) bool {
-		return strings.HasPrefix(tag, "ocman:"+owner+":")
-	})
+	session := tag[:max(strings.LastIndexByte(tag, ':'), 0)]
+	return o.read[session] && !o.active[tag]
 }
 
-func (m *Module) owners() []string {
-	if m.d.Owners == nil {
-		return nil
-	}
-	return m.d.Owners()
-}
-
-// observe records a complete snapshot. Only owners present both before and
-// after the read count: one that came or went during it may be missing rows.
-func (m *Module) observe(candidates []Candidate, before []string) {
-	after := m.owners()
+// observe records a complete snapshot.
+func (m *Module) observe(candidates []Candidate) {
 	o := &observation{active: make(map[string]bool, len(candidates))}
-	for _, owner := range before {
-		if slices.Contains(after, owner) {
-			o.owners = append(o.owners, owner)
-		}
+	if m.d.SessionsRead != nil {
+		o.read = m.d.SessionsRead()
 	}
 	for _, c := range candidates {
 		o.active[c.Notification.Tag] = true
@@ -50,7 +38,8 @@ func (m *Module) observe(candidates []Candidate, before []string) {
 
 // payload adds the device's resolved alerts to a queued one. Browsers require
 // a visible alert for every push, so an alert can only be withdrawn along with
-// the next one. The newest come first; those that do not fit are left out.
+// the next one. The most recently queued come first; those that do not fit are
+// left out, and stay until a later push or until the app opens.
 func (m *Module) payload(ctx context.Context, d delivery) ([]byte, error) {
 	var n Notification
 	if err := json.Unmarshal([]byte(d.payload), &n); err != nil {
@@ -85,7 +74,7 @@ func (m *Module) payload(ctx context.Context, d delivery) ([]byte, error) {
 }
 
 // tags lists the alerts queued for a device within the receipt retention,
-// newest first.
+// most recently queued first. A retry can be sent later than its queue order.
 func (s *store) tags(ctx context.Context, endpoint string) ([]string, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT json_extract(payload,'$.tag') AS tag FROM push_delivery
 	 WHERE endpoint=? AND tag<>'' GROUP BY tag ORDER BY max(created_at) DESC`, endpoint)

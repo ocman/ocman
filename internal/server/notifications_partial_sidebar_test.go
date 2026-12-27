@@ -3,10 +3,11 @@ package server
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"slices"
 	"testing"
+	"time"
 
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/platforms"
@@ -39,18 +40,56 @@ func TestBrowserNotificationsKeepHealthyCompactRowsWhenRemoteFails(t *testing.T)
 	}
 }
 
-func TestPushOwnersFollowConnectedPlatforms(t *testing.T) {
-	s, reg := newSessionsTestServer(t)
-	reg.Register(&fakePlatform{PlatformID: "local"})
-	reg.Register(&fakePlatform{PlatformID: "r-laptop:local"})
-	if owners := s.pushOwners(); !slices.Contains(owners, "local") || !slices.Contains(owners, "r-laptop:local") {
-		t.Fatalf("connected platforms missing: %v", owners)
+type interruptedSidebar struct {
+	*pushProbePlatform
+	interrupt func()
+}
+
+func (p *interruptedSidebar) SidebarSessions(ctx context.Context, q platforms.SidebarQuery) ([]db.Session, error) {
+	if p.interrupt != nil {
+		p.interrupt()
 	}
-	reg.Unregister("r-laptop:local")
-	if owners := s.pushOwners(); slices.Contains(owners, "r-laptop:local") {
-		t.Fatalf("disconnected platform listed: %v", owners)
-	}
-	if owners := (&Server{}).pushOwners(); owners != nil {
-		t.Fatalf("owners without a registry: %v", owners)
+	return p.pushProbePlatform.SidebarSessions(ctx, q)
+}
+
+func TestPushSessionsReadExcludesUnknownSessions(t *testing.T) {
+	t.Run("beyond the page", func(t *testing.T) {
+		s, reg := newSessionsTestServer(t)
+		p := newPushProbePlatform("r-owner:fake")
+		reg.Register(p)
+		now := time.Now().UnixMilli()
+		for i := range 500 {
+			p.SessionList = append(p.SessionList, db.Session{ID: fmt.Sprintf("s%d", i), Status: db.StatusBusy, TimeUpdated: now})
+		}
+		p.SessionList = append(p.SessionList, db.Session{ID: "asked", Status: db.StatusBusy, PendingQuestion: true, TimeUpdated: now - time.Hour.Milliseconds()})
+		if _, err := s.pushSnapshot(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if read := s.pushSessionsRead; len(read) != 500 || !read["ocman:r-owner:fake:s0"] || read["ocman:r-owner:fake:asked"] {
+			t.Fatalf("read %d sessions, displaced one included: %v", len(read), read["ocman:r-owner:fake:asked"])
+		}
+	})
+	for name, reconnect := range map[string]bool{"owner left during the check": false, "owner reconnected during the check": true} {
+		t.Run(name, func(t *testing.T) {
+			s, reg := newSessionsTestServer(t)
+			p := &interruptedSidebar{pushProbePlatform: newPushProbePlatform("r-owner:fake")}
+			p.SessionList = []db.Session{{ID: "finished", Status: db.StatusWaiting, TimeUpdated: time.Now().UnixMilli()}}
+			reg.Register(p)
+			if _, err := s.pushSnapshot(t.Context()); err != nil || !s.pushSessionsRead["ocman:r-owner:fake:finished"] {
+				t.Fatalf("connected owner not read: %v, %v", s.pushSessionsRead, err)
+			}
+			p.interrupt = func() {
+				reg.Unregister("r-owner:fake")
+				if reconnect {
+					reg.Register(newPushProbePlatform("r-owner:fake"))
+				}
+			}
+			if _, err := s.pushSnapshot(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if len(s.pushSessionsRead) != 0 {
+				t.Fatalf("interrupted owner counted as read: %v", s.pushSessionsRead)
+			}
+		})
 	}
 }

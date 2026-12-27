@@ -57,16 +57,22 @@ it('rejects notification clicks targeting other origins', async () => {
 
 it('closes alerts the server reports as resolved after showing the new one', async () => {
   const w = worker();
-  const shown = (tag: string, sentAt?: number) => ({ tag, data: { sentAt }, close: vi.fn(() => {
-    // Safari revokes subscriptions whose pushes do not show an alert.
-    expect(w.showNotification).toHaveBeenCalledOnce();
-  }) });
+  const shown = (tag: string, sentAt?: number) => ({ tag, data: { sentAt }, close: vi.fn() });
   const resolved = shown('ocman:a:prompt', 10);
   const unresolved = shown('ocman:b:prompt', 10);
   const newer = shown('ocman:a:prompt', 30);
   const page = shown('ocman:a:prompt');
   w.getNotifications.mockResolvedValue([resolved, unresolved, newer, page]);
-  await w.emit('push', { data: { json: () => ({ tag: 'ocman:c:prompt', sentAt: 20, resolved: ['ocman:a:prompt'] }) } });
+  let display = () => {};
+  w.showNotification.mockReturnValue(new Promise<void>((resolve) => { display = resolve; }));
+  const push = w.emit('push', { data: { json: () => ({ tag: 'ocman:c:prompt', sentAt: 20, resolved: ['ocman:a:prompt'] }) } });
+  await vi.waitFor(() => expect(w.showNotification).toHaveBeenCalledOnce());
+  await new Promise((resolve) => setTimeout(resolve));
+  // Safari revokes subscriptions whose pushes do not show an alert.
+  expect(w.getNotifications).not.toHaveBeenCalled();
+  expect(resolved.close).not.toHaveBeenCalled();
+  display();
+  await push;
   expect(w.showNotification.mock.calls[0][1].data).toMatchObject({ sentAt: 20 });
   expect(resolved.close).toHaveBeenCalledOnce();
   for (const kept of [unresolved, newer, page]) expect(kept.close).not.toHaveBeenCalled();

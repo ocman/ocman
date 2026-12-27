@@ -194,6 +194,9 @@ type Server struct {
 	sharingMod       lazy[*sharing.Module]
 	busV             lazy[*module.Bus]
 	notificationsMod lazy[*notifications.Module]
+	// pushSessionsRead belongs to the last successful pushSnapshot. Only the
+	// notifications module uses both, under its snapshot lock.
+	pushSessionsRead map[string]bool
 	pushCompletions  completionCache
 	queueMod         *queuemod.Module
 	queueModOnce     sync.Once
