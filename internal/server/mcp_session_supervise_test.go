@@ -28,6 +28,7 @@ type supervisedPlatform struct {
 	refreshErr  error
 	permissions []platforms.LivePrompt
 	observed    []platforms.LivePrompt
+	listErr     func() error
 	reads       chan struct{}
 }
 
@@ -52,6 +53,9 @@ func (p *supervisedPlatform) RefreshPermissions(context.Context, string) ([]plat
 }
 
 func (p *supervisedPlatform) ListPermissions(context.Context, string) ([]platforms.LivePrompt, error) {
+	if p.listErr != nil {
+		return nil, p.listErr()
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return p.observed, nil
@@ -467,22 +471,51 @@ func TestMCPWaitTreatsUnknownNewestMessageAsUnanswered(t *testing.T) {
 	}
 }
 
-// A machine lost between the lifecycle and prompt reads is not a settled
-// session, but a stopped runtime on a connected machine is.
-func TestMCPSnapshotRemoteLostDuringPromptRead(t *testing.T) {
-	srv, p := superviseFixture(t, "r-machine:opencode", db.StatusDone)
-	svc := sessionMCPService{srv}
-	target := supervisedSession{adapter: p, platform: "r-machine:opencode", id: "target", public: "target"}
-	p.refreshErr = platforms.ErrPlatformUnreachable
-	if _, err := svc.sessionSnapshot(t.Context(), target); err != nil {
-		t.Fatalf("stopped runtime = %v", err)
-	}
-	p.ListQuestionsFn = func(string) ([]platforms.LivePrompt, error) {
+// A machine lost during any read after the lifecycle fails the wait, whatever
+// the other reads returned. A stopped runtime on a connected machine does not.
+func TestMCPWaitRemoteLostMidSnapshot(t *testing.T) {
+	const platform = "r-machine:opencode"
+	lose := func(p *supervisedPlatform) error {
 		p.set(func(p *supervisedPlatform) { p.err = platforms.ErrRemoteOffline })
-		return nil, platforms.ErrRemoteOffline
+		return platforms.ErrRemoteOffline
 	}
-	if _, err := svc.sessionSnapshot(t.Context(), target); !errors.Is(err, platforms.ErrRemoteOffline) {
-		t.Fatalf("lost machine = %v", err)
+	permission := []platforms.LivePrompt{{"id": "per_1", "sessionID": "target", "permission": "bash"}}
+	for _, test := range []struct {
+		name   string
+		status db.SessionStatus
+		setup  func(*supervisedPlatform)
+		want   error
+	}{
+		{"stopped runtime", db.StatusDone, func(p *supervisedPlatform) { p.refreshErr = platforms.ErrPlatformUnreachable }, nil},
+		{"unreadable history", db.StatusDone, func(p *supervisedPlatform) {
+			p.lifecycle.LatestMessageRole, p.lifecycle.LatestMessageCreated = "user", 100
+			p.SessionFn = func(string) (*platforms.SessionDetail, error) { return nil, platforms.ErrHistorySyncing }
+		}, nil},
+		{"questions of a settled session", db.StatusDone, func(p *supervisedPlatform) {
+			p.ListQuestionsFn = func(string) ([]platforms.LivePrompt, error) { return nil, lose(p) }
+		}, platforms.ErrRemoteOffline},
+		{"questions beside a known permission", db.StatusBusy, func(p *supervisedPlatform) {
+			p.permissions, p.observed = permission, permission
+			p.ListQuestionsFn = func(string) ([]platforms.LivePrompt, error) { return nil, lose(p) }
+		}, platforms.ErrRemoteOffline},
+		{"judge decision of a known permission", db.StatusBusy, func(p *supervisedPlatform) {
+			p.permissions = permission
+			p.listErr = func() error { return lose(p) }
+		}, platforms.ErrRemoteOffline},
+		{"turn failure history", db.StatusDone, func(p *supervisedPlatform) {
+			p.lifecycle.LatestMessageRole, p.lifecycle.LatestMessageCreated = "user", 100
+			p.SessionFn = func(string) (*platforms.SessionDetail, error) { return nil, lose(p) }
+		}, platforms.ErrRemoteOffline},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			srv, p := superviseFixture(t, platform, test.status)
+			// Return after the first snapshot, so no later read can catch the loss.
+			waitConfirm, waitUnanswered = 0, 0
+			test.setup(p)
+			if got, err := (sessionMCPService{srv}).WaitSession(t.Context(), platform, "target", 10*time.Second); !errors.Is(err, test.want) {
+				t.Fatalf("wait = %#v, %v", got, err)
+			}
+		})
 	}
 }
 

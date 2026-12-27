@@ -108,8 +108,11 @@ func (s sessionMCPService) WaitSession(ctx context.Context, platform, id string,
 		if err == nil {
 			snapshot, err = s.sessionSnapshot(waitCtx, target)
 		}
-		if err == nil && !snapshot.running() && snapshot.asked > 0 && s.turnFailed(waitCtx, target, snapshot.asked) {
-			snapshot.status, snapshot.unanswered = db.StatusError, false
+		if err == nil && !snapshot.running() && snapshot.asked > 0 {
+			var failed bool
+			if failed, err = s.turnFailed(waitCtx, target, snapshot.asked); failed {
+				snapshot.status, snapshot.unanswered = db.StatusError, false
+			}
 		}
 		if waitCtx.Err() != nil {
 			return waitEnded(ctx, waitCtx, last)
@@ -335,29 +338,43 @@ func (s sessionMCPService) sessionSnapshot(ctx context.Context, target supervise
 
 // turnFailed reports whether the turn asked for at the given time failed
 // before any reply. The lifecycle calls such a turn finished. Failures are
-// stored by the owner, and a remote one adds them to the detail it serves.
-func (s sessionMCPService) turnFailed(ctx context.Context, target supervisedSession, asked int64) bool {
+// stored by the owner, and a remote one adds them to the detail it serves. An
+// unreadable history leaves the lifecycle's status in place.
+func (s sessionMCPService) turnFailed(ctx context.Context, target supervisedSession, asked int64) (bool, error) {
 	if !isRemotePlatformID(target.platform) {
 		if s.server.stateDB == nil {
-			return false
+			return false, nil
 		}
 		failures, err := s.server.stateDB.TurnFailures(ctx, target.platform, target.id, asked)
 		if err != nil && ctx.Err() == nil {
 			log.WithContext(ctx).WithError(err).WithField("session_id", target.id).Warn("could not read turn failures")
 		}
-		return len(failures) > 0
+		return len(failures) > 0, nil
 	}
-	// An unreadable history leaves the owner's own status in place.
 	detail, err := target.adapter.Session(ctx, target.id, 1, 0)
-	if err != nil || detail == nil {
-		return false
+	if err != nil {
+		return false, ownerLost(ctx, target)
+	}
+	if detail == nil {
+		return false, nil
 	}
 	return slices.ContainsFunc(detail.Parts, func(part db.Part) bool {
 		var data struct {
 			Type string `json:"type"`
 		}
 		return part.TimeCreated >= asked && json.Unmarshal(part.Data, &data) == nil && data.Type == "turn-failure"
-	})
+	}), nil
+}
+
+// ownerLost returns an error when a remote owner is gone. Call it after any
+// other failed read: a remote reports a stopped process and a lost connection
+// alike, but its lifecycle needs only the connection.
+func ownerLost(ctx context.Context, target supervisedSession) error {
+	if !isRemotePlatformID(target.platform) {
+		return nil
+	}
+	_, err := readLifecycle(ctx, target.adapter, target.id)
+	return err
 }
 
 // readLifecycle prefers the bounded read; an older remote only has the row.
@@ -393,12 +410,8 @@ func (s sessionMCPService) pendingPrompts(ctx context.Context, target supervised
 	}
 	if permissionsErr != nil || questionsErr != nil {
 		out.PendingUnknown = running
-		// A remote reports a stopped process and a lost connection alike. The
-		// lifecycle needs only the connection, so reading it tells them apart.
-		if !running && isRemotePlatformID(target.platform) {
-			if _, err := readLifecycle(ctx, target.adapter, target.id); err != nil {
-				return out, err
-			}
+		if err := ownerLost(ctx, target); err != nil {
+			return out, err
 		}
 	}
 	add := func(prompt internalmcp.PendingPrompt, asker string) {
@@ -455,7 +468,7 @@ func livePermissions(ctx context.Context, target supervisedSession) ([]platforms
 			}
 		}
 	}
-	return live, nil
+	return live, observedErr
 }
 
 func pendingQuestions(prompt platforms.LivePrompt) []internalmcp.PendingQuestion {
