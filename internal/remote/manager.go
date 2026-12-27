@@ -174,9 +174,10 @@ func (m *Manager) dial(ctx context.Context, r state.Remote) {
 	}()
 }
 
-// reconnect backoff bounds. Auth/version failures are not retried (a
-// restart won't fix a bad token or protocol mismatch); everything else
-// (offline/dial errors) is retried with capped exponential backoff.
+// reconnect backoff bounds. Auth failures are not retried (a restart won't
+// fix a bad token). An incompatible version is retried at the maximum delay,
+// because either machine can be upgraded later. Everything else (offline/dial
+// errors) is retried with capped exponential backoff.
 // reconnectBaseDelay is a var so tests can shrink it.
 var (
 	reconnectBaseDelay = 2 * time.Second
@@ -191,8 +192,9 @@ var (
 func (m *Manager) connectAndRegister(ctx context.Context, mr *managedRemote, localID int64) {
 	delay := reconnectBaseDelay
 	// loggedFailure suppresses per-retry log spam: we log the first failure
-	// of a streak and stay quiet until the next successful connect resets it.
-	loggedFailure := false
+	// of a streak, or a changed reason, and stay quiet until the next
+	// successful connect resets it.
+	var loggedFailure Health
 	for {
 		if ctx.Err() != nil || !m.stillManaged(localID, mr) {
 			return
@@ -203,30 +205,35 @@ func (m *Manager) connectAndRegister(ctx context.Context, mr *managedRemote, loc
 		cancel()
 		if err != nil {
 			m.persistHealth(ctx, localID, mr.conn)
-			// A bad token or incompatible version won't be fixed by
-			// retrying; stop and leave the health reason visible.
-			if h := mr.conn.Health(); h == HealthAuthFailed || h == HealthIncompatible {
+			// A bad token won't be fixed by retrying; stop and leave the
+			// health reason visible.
+			health := mr.conn.Health()
+			if health == HealthAuthFailed {
 				log.WithError(err).WithField("remote", localID).Warn("remote: connect failed, not retrying")
 				return
 			}
+			wait := delay
+			delay = nextDelay(delay)
+			if health == HealthIncompatible {
+				wait, delay = reconnectMaxDelay, reconnectBaseDelay
+			}
 			entry := log.WithError(err).WithFields(log.Fields{
 				"remote": localID,
-				"retry":  delay,
+				"retry":  wait,
 			})
-			if loggedFailure {
+			if loggedFailure == health {
 				entry.Debug("remote: connect failed, retrying")
 			} else {
 				entry.Warn("remote: connect failed, retrying")
-				loggedFailure = true
+				loggedFailure = health
 			}
-			if !sleepCtx(ctx, delay) {
+			if !sleepCtx(ctx, wait) {
 				return
 			}
-			delay = nextDelay(delay)
 			continue
 		}
 		delay = reconnectBaseDelay
-		loggedFailure = false
+		loggedFailure = ""
 
 		if m.beforeAdapterRegister != nil {
 			m.beforeAdapterRegister()

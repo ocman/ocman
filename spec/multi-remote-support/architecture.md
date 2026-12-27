@@ -1011,6 +1011,7 @@ connecting -> auth-failed           (Unauthenticated)
 connecting -> incompatible-version  (Hello version out of range)
 connected  -> offline               (transport error; backoff begins)
 offline    -> connecting            (backoff elapsed)
+incompatible-version -> connected   (Hello ok; retried at the maximum backoff)
 ```
 
 ## API Design

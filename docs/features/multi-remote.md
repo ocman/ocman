@@ -353,7 +353,7 @@ and ocman persists them in `state.db`.
 |---------|--------------|
 | Health shows `auth-failed` | Wrong token, or the remote regenerated its token. Reveal it again on the remote and update it on the hub (**Edit**). |
 | Health shows `offline` | The hub can't reach the remote's gRPC address. Check the port, firewall, and overlay network. Sessions appear stale until it reconnects. |
-| Health shows `incompatible-version` | Hub and remote are different ocman builds with an incompatible wire protocol. Align versions. |
+| Health shows `incompatible-version` | Hub and remote are different ocman builds with an incompatible wire protocol. Align versions. The hub tries again every minute and connects once they match. |
 | Remote connected but no sessions | The remote may simply have none, or its OpenCode database isn't where it expects. Check the remote's own dashboard. |
 | New-session picker never finds a remote's project | The remote's project inventory refreshes on connect and periodically, so a freshly checked-out project may take a moment to appear. |
 

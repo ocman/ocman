@@ -96,7 +96,11 @@ func dialTarget(address string) string {
 // Connect dials the remote, runs Hello, and sets health accordingly.
 // Returns an error on dial/handshake failure; health reflects the cause.
 func (c *RemoteConn) Connect(ctx context.Context) error {
-	c.setHealth(HealthConnecting)
+	// A redial of an incompatible remote usually finds the same version, so
+	// keep showing the reason until the handshake says otherwise.
+	if c.Health() != HealthIncompatible {
+		c.setHealth(HealthConnecting)
+	}
 	if !c.useTLS() && !c.trustedOverlay() {
 		c.setHealth(HealthOffline)
 		return fmt.Errorf("remote: address %q requires grpcs:// or explicit grpc:// trusted overlay", c.address)

@@ -15,9 +15,15 @@ import (
 type identityProtocolPeer struct {
 	pb.UnimplementedOcmanServer
 	version atomic.Int32
+	hellos  atomic.Int32
+	onHello func()
 }
 
 func (s *identityProtocolPeer) Hello(context.Context, *pb.HelloReq) (*pb.HelloResp, error) {
+	s.hellos.Add(1)
+	if s.onHello != nil {
+		s.onHello()
+	}
 	return &pb.HelloResp{ProtocolVersion: s.version.Load(), InstanceId: "owner", Platforms: []string{"opencode"}}, nil
 }
 
