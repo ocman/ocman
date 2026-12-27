@@ -125,7 +125,25 @@ func (m *Module) handleRevokeSessionShare(w http.ResponseWriter, r *http.Request
 		http.Error(w, "invalid share token", http.StatusBadRequest)
 		return
 	}
-	link, _, _ := m.Store.GetActiveShareLink(r.Context(), token)
+	link, active, err := m.Store.GetActiveShareLink(r.Context(), token)
+	if err != nil {
+		httpx.ServerError(w, "reading share link", err)
+		return
+	}
+	if !active || link.Platform != string(adapter.ID()) || link.SessionID != sessionID {
+		http.Error(w, "share link not found", http.StatusNotFound)
+		return
+	}
+	// The relay copy goes first: revoking the row hides its delete token, so a
+	// failure here must leave the link listed for another try.
+	if link.RelayID != "" {
+		allocation := share.RelayAllocation{ID: link.RelayID, DeleteToken: link.RelayDeleteToken}
+		if err := share.NewRelayClient(link.RelayURL).Delete(r.Context(), allocation); err != nil {
+			log.WithError(err).WithFields(log.Fields{"session_id": sessionID, "relay_url": link.RelayURL}).Error("revoking share on relay")
+			http.Error(w, "The share is still public: the relay could not delete it. Try again.", http.StatusBadGateway)
+			return
+		}
+	}
 	revoked, err := m.Store.RevokeShareLink(r.Context(), string(adapter.ID()), sessionID, token)
 	if err != nil {
 		httpx.ServerError(w, "revoking share link", err)
@@ -134,10 +152,6 @@ func (m *Module) handleRevokeSessionShare(w http.ResponseWriter, r *http.Request
 	if !revoked {
 		http.Error(w, "share link not found", http.StatusNotFound)
 		return
-	}
-	if link.RelayID != "" {
-		allocation := share.RelayAllocation{ID: link.RelayID, DeleteToken: link.RelayDeleteToken}
-		_ = share.NewRelayClient(link.RelayURL).Delete(r.Context(), allocation)
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
