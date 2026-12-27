@@ -26,7 +26,11 @@ func (p *executionOnlyPlatform) check(id string) error {
 	return nil
 }
 
-func (p *executionOnlyPlatform) NotificationPrompts(_ context.Context, id string) ([]platforms.LivePrompt, []platforms.LivePrompt, error) {
+// cachedPromptsPlatform also reads both prompt kinds at once, as local
+// adapters do. A remote only lists them.
+type cachedPromptsPlatform struct{ *executionOnlyPlatform }
+
+func (p cachedPromptsPlatform) NotificationPrompts(_ context.Context, id string) ([]platforms.LivePrompt, []platforms.LivePrompt, error) {
 	return p.permissions, p.questions, p.check(id)
 }
 
@@ -65,7 +69,11 @@ func TestNotificationsReadSwitchedConversationExecution(t *testing.T) {
 					compactTestPlatform: &compactTestPlatform{fakePlatform: &fakePlatform{PlatformID: platform, Caps: platforms.Capabilities{AutoApprove: true}}, rows: []db.Session{tc.row}}}
 				p.ListPermissionsFn = func(id string) ([]platforms.LivePrompt, error) { return p.permissions, p.check(id) }
 				p.ListQuestionsFn = func(id string) ([]platforms.LivePrompt, error) { return p.questions, p.check(id) }
-				reg.Register(p)
+				if isLocalAdapter(p) {
+					reg.Register(cachedPromptsPlatform{p})
+				} else {
+					reg.Register(p)
+				}
 				if _, err := s.stateDB.SQL().Exec(`INSERT INTO session_segment(root,seq,binding,platform,start_count,end_count) VALUES(?,0,?,'fake',0,1),(?,1,?,?,0,NULL)`, root, root, root, binding, platform); err != nil {
 					t.Fatal(err)
 				}
