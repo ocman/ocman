@@ -66,7 +66,7 @@ its task-specific `.agents/` guides before changing an area.
 
 ### Requirements
 
-- The Go version required by `go.mod` (currently Go 1.26.9).
+- The Go version required by `go.mod` (currently Go 1.26.12).
 - Node.js and pnpm versions pinned in `mise.toml` and `frontend/package.json`.
 - [mise](https://mise.jdx.dev/) for the pinned tools (`mise install`).
 - tmux on the owning machine for managed agents and in-app terminals.
