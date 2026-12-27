@@ -25,6 +25,17 @@ snapshots. UI-filtered lists and paginated detail responses are not valid inputs
   Remote adapters are not history sources. Each owner imports its own data;
   a hub does not replicate its remotes' history in this increment.
 
+## Raw replay capture
+
+Capturing replay input reads and compresses the complete source session, so it
+is throttled per session (`replay_capture.go`). An import captures inline when
+the previous capture is at least five minutes old. Otherwise it skips capture and
+persists a `replay-pending/` source-state marker before committing content. A
+one-minute check requests an ordinary import once such a session is due, which
+captures the final state without needing another source change. Markers are
+restored on restart and cleared after a capture is saved, the replay window has
+passed, or the source session is gone.
+
 ## Identity and worker lifetime
 
 The stable instance ID hashes the owner ID, platform type and physical source

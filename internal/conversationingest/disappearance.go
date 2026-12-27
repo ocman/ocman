@@ -63,6 +63,9 @@ func (w *sourceWorker) resolveMissingState(ctx context.Context, id string, ticke
 		}
 	}
 	w.withdraw(ctx, id)
+	if err := w.forgetReplay(ctx, id); err != nil {
+		return err
+	}
 	delete(w.failing, id)
 	w.publishMissing(id, ticket)
 	return nil

@@ -195,8 +195,11 @@ creation or the last source update, whichever is later.
 OpenCode v1 already supplies the
 message and part format used by Ocman and has no extra replay copy. For Claude
 Code and Codex, recent imports retain one compressed replay snapshot per
-session, including the context required to convert it offline. That snapshot
-expires 30 days after the session's last source update. The snapshots add
+session, including the context required to convert it offline. While a session
+keeps changing, Ocman refreshes the snapshot at most once every five minutes. A
+final refresh follows the last change, even after a restart. The snapshot can
+therefore lag the stored conversation by a few minutes, and changes in that gap
+are missing from it if the native session is deleted first. It expires 30 days after the session's last source update. The snapshots add
 short-term storage on installations that did not previously save these inputs.
 
 Tool cleanup budgets 30 seconds per slice. The last batch can run past that

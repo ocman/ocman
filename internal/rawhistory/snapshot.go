@@ -6,6 +6,7 @@ import (
 	"compress/gzip"
 	"context"
 	"encoding/json"
+	"sync/atomic"
 	"time"
 )
 
@@ -19,13 +20,32 @@ type Snapshot struct {
 
 type captureKey struct{}
 
+// Deferral postpones capture for one read. The source records whether it would
+// have captured, so the caller can schedule a later read that does.
+type Deferral struct{ skipped atomic.Bool }
+
+func (d *Deferral) Skipped() bool { return d != nil && d.skipped.Load() }
+
 func WithCapture(ctx context.Context) context.Context {
-	return context.WithValue(ctx, captureKey{}, true)
+	return context.WithValue(ctx, captureKey{}, (*Deferral)(nil))
 }
 
+func WithDeferredCapture(ctx context.Context, d *Deferral) context.Context {
+	return context.WithValue(ctx, captureKey{}, d)
+}
+
+// ShouldCapture reports whether the source must encode replay input now. When
+// the caller deferred an otherwise eligible capture, it marks it as skipped.
 func ShouldCapture(ctx context.Context, updatedAt int64) bool {
-	enabled, _ := ctx.Value(captureKey{}).(bool)
-	return enabled && updatedAt > time.Now().Add(-Window).UnixMilli()
+	deferral, enabled := ctx.Value(captureKey{}).(*Deferral)
+	if !enabled || updatedAt <= time.Now().Add(-Window).UnixMilli() {
+		return false
+	}
+	if deferral != nil {
+		deferral.skipped.Store(true)
+		return false
+	}
+	return true
 }
 
 func Encode(format string, updatedAt int64, write func(*gzip.Writer) error) (*Snapshot, error) {

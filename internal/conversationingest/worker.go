@@ -64,6 +64,8 @@ type sourceWorker struct {
 	// journaled sources follow hook records (journal_mode.go). Full
 	// verification is then a manual repair, never a periodic pass.
 	journaled bool
+	// replays throttles raw replay capture per session, guarded by mu.
+	replays map[string]*replayState
 }
 
 // pass is one planned scan of a source: the sessions to read and the stored
@@ -317,6 +319,9 @@ func (w *sourceWorker) load(ctx context.Context) error {
 	for key, value := range saved {
 		if id, ok := strings.CutPrefix(key, versionKey); ok {
 			w.versions[id] = value
+		}
+		if id, ok := strings.CutPrefix(key, replayPendingPrefix); ok {
+			w.restorePendingReplay(id)
 		}
 	}
 	if ms, err := strconv.ParseInt(saved[verifiedAtKey], 10, 64); err == nil {

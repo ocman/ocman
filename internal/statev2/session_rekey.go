@@ -29,6 +29,7 @@ var sessionKeyColumns = []struct{ table, column, prefix string }{
 	{"session_usage_report", "session_id", ""}, {"session_plan_entry", "session_id", ""}, {"session_compaction_entry", "session_id", ""},
 	{"checkpoint", "stream", "seq/"}, {"checkpoint", "stream", "history/snapshot-v1/"},
 	{"source_state", "key", "version/"}, {"source_state", "key", "read-ready/"},
+	{"source_state", "key", "replay-pending/"},
 }
 
 // rekeySessions atomically adopts owner-allocated identities for one physical

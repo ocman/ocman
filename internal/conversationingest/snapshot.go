@@ -8,7 +8,6 @@ import (
 
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/platforms"
-	"github.com/ocman/ocman/internal/rawhistory"
 	"github.com/ocman/ocman/internal/statev2"
 )
 
@@ -64,7 +63,8 @@ func (w *sourceWorker) importSnapshot(ctx context.Context, entry db.HistoryEntry
 	if fullRead {
 		saved.Source = ""
 	}
-	snapshot, err := w.sourceSnapshot(ctx, entry.ID, saved.Source, fullRead)
+	captureCtx, deferral := w.replayCapture(ctx, entry.ID)
+	snapshot, err := w.sourceSnapshot(captureCtx, entry.ID, saved.Source, fullRead)
 	if errors.Is(err, db.ErrHistoryChanged) {
 		w.withdraw(ctx, entry.ID)
 		return importResult{outcome: "deferred"}, nil
@@ -82,7 +82,8 @@ func (w *sourceWorker) importSnapshot(ctx context.Context, entry db.HistoryEntry
 		return importResult{}, fmt.Errorf("reading source history: %w", err)
 	}
 	if snapshot != nil && snapshot.SourceCursor != "" && snapshot.SourceCursor == saved.Source {
-		if err := store.SaveRawReplay(ctx, key, snapshot.RawReplay); err != nil {
+		// Unchanged content needs no new capture: any skipped one is already pending.
+		if err := w.saveReplay(ctx, key, snapshot.RawReplay, deferral); err != nil {
 			return importResult{}, err
 		}
 		if err := w.confirmSnapshot(ctx, entry.ID, snapshot); err != nil {
@@ -91,6 +92,13 @@ func (w *sourceWorker) importSnapshot(ctx context.Context, entry db.HistoryEntry
 		// Runtime bootstrap cannot validate absent content. Keep the committed
 		// accounting and every previously retained message, unverified.
 		return w.recordSource(ctx, key, importResult{outcome: "unchanged", version: snapshot.Version}, nil, snapshot.SourceState)
+	}
+	// Persist the demand before the content it covers, so a crash or restart
+	// cannot leave committed history without a later capture.
+	if deferral.Skipped() {
+		if err := w.markReplayPending(ctx, entry.ID); err != nil {
+			return importResult{}, err
+		}
 	}
 	batch, digest, err := Normalize(key, snapshot)
 	if err != nil {
@@ -110,7 +118,7 @@ func (w *sourceWorker) importSnapshot(ctx context.Context, entry db.HistoryEntry
 	}
 	result := importResult{outcome: "unchanged", version: version}
 	if next == cursor && stored.ReadFormat == statev2.ConversationReadFormat {
-		if err := store.SaveRawReplay(ctx, key, batch.RawReplay); err != nil {
+		if err := w.saveReplay(ctx, key, batch.RawReplay, deferral); err != nil {
 			return importResult{}, err
 		}
 	}
@@ -131,6 +139,11 @@ func (w *sourceWorker) importSnapshot(ctx context.Context, entry db.HistoryEntry
 		}
 		if !committed.Duplicate {
 			result.outcome = "imported"
+			if deferral == nil {
+				if err := w.replayCaptured(ctx, entry.ID, batch.RawReplay != nil); err != nil {
+					return importResult{}, err
+				}
+			}
 		}
 		result.mismatch = committed.UsageMismatch
 		w.noteVersion(entry.ID, result)
@@ -156,7 +169,6 @@ func (w *sourceWorker) confirmSnapshot(ctx context.Context, id string, snapshot 
 }
 
 func (w *sourceWorker) sourceSnapshot(ctx context.Context, id, cursor string, full bool) (*db.HistorySnapshot, error) {
-	ctx = rawhistory.WithCapture(ctx)
 	if w.journaled || !full {
 		if reader, ok := w.source.Reader.(platforms.HistoryDeltaReader); ok {
 			readCtx, cancel := context.WithTimeout(ctx, w.module.deps.ReadTimeout)

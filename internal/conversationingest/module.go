@@ -57,6 +57,7 @@ type Module struct {
 	readRequests  map[[2]string]uint64
 	readValidated map[[2]string]uint64
 	readMissing   map[[2]string]uint64
+	now           func() time.Time // replay throttle clock; replaced in tests
 }
 
 func NewModule(deps Deps) *Module {
@@ -78,7 +79,7 @@ func NewModule(deps Deps) *Module {
 	if deps.BackfillDutyPercent <= 0 || deps.BackfillDutyPercent > 100 {
 		deps.BackfillDutyPercent = 20
 	}
-	m := &Module{deps: deps, backfill: newBackfillLimiter(deps.BackfillDutyPercent)}
+	m := &Module{deps: deps, now: time.Now, backfill: newBackfillLimiter(deps.BackfillDutyPercent)}
 	for _, source := range deps.Sources {
 		if source.Reader != nil {
 			m.workers = append(m.workers, &sourceWorker{module: m, source: source, wake: make(chan struct{}, 1), reconnect: make(chan struct{}, 1),
@@ -105,6 +106,7 @@ func (m *Module) Run(ctx context.Context) {
 	}
 	if m.deps.Store != nil {
 		workers.Go(func() { m.runRawHistoryRetention(ctx) })
+		workers.Go(func() { module.Every(ctx, "conversation-replay-capture", replayCheckInterval, m.requestDueReplays) })
 	}
 	workers.Wait()
 }

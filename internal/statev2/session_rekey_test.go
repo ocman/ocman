@@ -28,6 +28,9 @@ func TestRekeySessionsPreservesHistoryReceiptsAndOtherSources(t *testing.T) {
 	if err := d.SetSourceState(t.Context(), "first", "version/session", "version"); err != nil {
 		t.Fatal(err)
 	}
+	if err := d.SetSourceState(t.Context(), "first", "replay-pending/session", "1"); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := d.db.Exec(`INSERT INTO checkpoint VALUES('first','seq/session','7')`); err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +64,7 @@ func TestRekeySessionsPreservesHistoryReceiptsAndOtherSources(t *testing.T) {
 		t.Fatal("another source was rewritten")
 	}
 	state, err := d.SourceState(t.Context(), "first")
-	if err != nil || state["read-ready/ocm_session"] != "version" || state["version/ocm_session"] != "version" || len(state) != 2 {
+	if err != nil || state["read-ready/ocm_session"] != "version" || state["version/ocm_session"] != "version" || state["replay-pending/ocm_session"] != "1" || len(state) != 3 {
 		t.Fatalf("receipts: %+v %v", state, err)
 	}
 	for stream, want := range map[string]string{"history/snapshot-v1/ocm_session": "1", "seq/ocm_session": "7"} {
