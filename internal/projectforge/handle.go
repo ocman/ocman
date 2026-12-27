@@ -305,6 +305,11 @@ func (m *Module) fetchForkHead(w http.ResponseWriter, r *http.Request, req handl
 	ctx, cancel := context.WithTimeout(r.Context(), PRHeadFetchTimeout)
 	fetched, err := host.FetchPRHead(ctx, hostsvc.FetchPRHeadRequest{RepoRoot: repoRoot, Remote: req.Remote, Number: req.Number})
 	cancel()
+	// A remote owner's error crosses gRPC as text.
+	if err != nil && strings.Contains(err.Error(), git.ErrPRBranchDiverged.Error()) {
+		writeListError(w, http.StatusConflict, "pr_branch_diverged", "Local branch "+expected+" has commits that are not in this PR. Push or rename that branch, then try again.")
+		return "", false
+	}
 	if err != nil {
 		log.Warn("handle worktree: fetch pr head failed")
 		http.Error(w, "failed to fetch PR head", http.StatusBadGateway)

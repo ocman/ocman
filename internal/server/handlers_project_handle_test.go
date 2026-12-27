@@ -416,6 +416,26 @@ func TestHandleProjectHandle_CrossForkFetchFailureIsSanitized(t *testing.T) {
 	}
 }
 
+func TestHandleProjectHandle_CrossForkDivergedBranchIsExplained(t *testing.T) {
+	srv := testServer(t)
+	dir := "/remote/only/repo"
+	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"number":42,"title":"Forked PR","state":"open","user":{"login":"carol"},"head":{"ref":"wip","repo":{"full_name":"carol/fork"}},"base":{"repo":{"full_name":"alice/myproj"}}}`))
+	}))
+	defer gh.Close()
+	srv.integrations.GitHub = newGitHubTestClient(gh)
+	srv.registry.Register(&fakePlatform{PlatformID: "r-rem1:opencode"})
+	host := &projectHandleRemoteHost{upstreams: githubProjectUpstreams(dir), fetchErr: errors.New("rpc error: " + git.ErrPRBranchDiverged.Error())}
+	withRemoteOwner(srv, host)
+
+	body := `{"dir":"` + dir + `","remote":"origin","remoteId":"rem1","type":"pr","number":42,"mode":"worktree","fetchHead":true}`
+	rr := httptest.NewRecorder()
+	serveProjectForge(srv, rr, httptest.NewRequest(http.MethodPost, "/api/project/handle", bytes.NewBufferString(body)))
+	if rr.Code != http.StatusConflict || !strings.Contains(rr.Body.String(), "pr_branch_diverged") || !strings.Contains(rr.Body.String(), "ocman/pr-42") {
+		t.Fatalf("status = %d, body = %s", rr.Code, rr.Body.String())
+	}
+}
+
 // withRemoteOwner routes the "rem1" owner to host behind a hub that must
 // never be used.
 func withRemoteOwner(srv *Server, host hostsvc.Host) {

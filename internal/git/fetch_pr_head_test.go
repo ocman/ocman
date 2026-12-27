@@ -2,6 +2,7 @@ package git
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -77,5 +78,52 @@ func TestFetchPRHeadDoesNotExposeGitOutput(t *testing.T) {
 	_, err := FetchPRHead(context.Background(), "/repo", "origin", 7)
 	if err == nil || strings.Contains(err.Error(), "credential-secret") {
 		t.Fatalf("error = %v, want sanitized failure", err)
+	}
+}
+
+// ocman/pr-N is also where an agent commits, so refreshing it may only move a
+// branch whose commits all came from the PR.
+func TestFetchPRHeadKeepsLocalCommits(t *testing.T) {
+	root := t.TempDir()
+	remote, source, target := filepath.Join(root, "remote.git"), filepath.Join(root, "source"), filepath.Join(root, "target")
+	runFetchGit(t, "", "init", "--bare", remote)
+	runFetchGit(t, "", "init", source)
+	runFetchGit(t, "", "init", target)
+	runFetchGit(t, target, "remote", "add", "origin", remote)
+	for _, dir := range []string{source, target} {
+		runFetchGit(t, dir, "config", "user.email", "test@example.com")
+		runFetchGit(t, dir, "config", "user.name", "Test")
+	}
+	push := func(message string, args ...string) string {
+		t.Helper()
+		runFetchGit(t, source, append([]string{"commit", "--allow-empty", "-m", message}, args...)...)
+		runFetchGit(t, source, "push", "--force", remote, "HEAD:refs/pull/7/head")
+		return runFetchGit(t, source, "rev-parse", "HEAD")
+	}
+	fetch := func() (string, error) {
+		t.Helper()
+		_, err := FetchPRHead(t.Context(), target, "origin", 7)
+		return runFetchGit(t, target, "rev-parse", "refs/heads/ocman/pr-7"), err
+	}
+	push("first")
+	if _, err := fetch(); err != nil {
+		t.Fatal(err)
+	}
+	// The contributor rewrote the PR; nothing local is lost by following it.
+	rewritten := push("rewritten", "--amend")
+	if got, err := fetch(); err != nil || got != rewritten {
+		t.Fatalf("rewritten PR = %s, %v; want %s", got, err, rewritten)
+	}
+
+	runFetchGit(t, target, "checkout", "ocman/pr-7")
+	runFetchGit(t, target, "commit", "--allow-empty", "-m", "local work")
+	local := runFetchGit(t, target, "rev-parse", "HEAD")
+	runFetchGit(t, target, "checkout", "--detach")
+	if got, err := fetch(); err != nil || got != local {
+		t.Fatalf("branch ahead of an unchanged PR = %s, %v; want %s", got, err, local)
+	}
+	push("upstream moved")
+	if got, err := fetch(); !errors.Is(err, ErrPRBranchDiverged) || got != local {
+		t.Fatalf("diverged branch = %s, %v; want %s kept and ErrPRBranchDiverged", got, err, local)
 	}
 }
