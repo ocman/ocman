@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"time"
 
+	log "github.com/sirupsen/logrus"
+
 	"github.com/ocman/ocman/internal/git"
 	"github.com/ocman/ocman/internal/hostsvc"
 	"github.com/ocman/ocman/internal/platforms"
@@ -14,6 +16,11 @@ import (
 // guardedCheckTimeout bounds waiting for other sessions' admitted work and
 // checking the guards, before anything is deleted.
 const guardedCheckTimeout = 30 * time.Second
+
+// guardedRemovalTimeout is long because stopping a deletion halfway leaves a
+// checkout that the dirty guard then refuses. It still ends, since the lease it
+// holds is one all session work waits on. A variable so tests need not wait.
+var guardedRemovalTimeout = 2 * time.Minute
 
 func (h *Host) InspectWorktrees(ctx context.Context, dir string) ([]hostsvc.WorktreeDetail, error) {
 	project, err := git.ResolveMainRepoRoot(ctx, dir)
@@ -64,6 +71,7 @@ func (h *Host) removeGuarded(ctx context.Context, req hostsvc.WorktreeRemovalReq
 	}
 	defer release()
 	if err := h.checkWorktreeTerminals(checkCtx, req.Path); err != nil {
+		log.WithError(err).WithFields(log.Fields{"component": "worktreecleanup", "path": req.Path}).Info("worktree removal: refused by the terminal check")
 		return git.Worktree{}, &git.WorktreeRefusal{Guard: git.GuardTerminal, Reason: err.Error()}
 	}
 	target, err := git.CheckRemovableWorktree(checkCtx, project, req.Path)
@@ -75,16 +83,17 @@ func (h *Host) removeGuarded(ctx context.Context, req hostsvc.WorktreeRemovalReq
 	}
 	checkpoint := hostsvc.WorktreeCheckpoint{Project: project, Path: req.Path, Branch: target.Branch, Head: target.Head}
 	// A caller that goes away must not leave a half-deleted checkout behind.
-	removeCtx, cancelRemove := context.WithTimeout(context.WithoutCancel(checkCtx), cleanupRemovalTimeout)
+	removeCtx, cancelRemove := context.WithTimeout(context.WithoutCancel(checkCtx), guardedRemovalTimeout)
 	defer cancelRemove()
 	err = h.deps.RecordWorktreeRemoval(removeCtx, checkpoint, func() error {
-		return git.RemoveWorktree(removeCtx, project, req.Path, false)
+		err := git.RemoveWorktree(removeCtx, project, req.Path, false)
+		if errors.Is(err, context.DeadlineExceeded) {
+			return fmt.Errorf("removal took longer than %s and was stopped; the checkout may be partly deleted, but its commits are safe; ask the user to finish the removal or run git restore in it before a session uses it again: %w", guardedRemovalTimeout, err)
+		}
+		return err
 	})
-	switch {
-	case errors.Is(err, git.ErrWorktreeDirty):
+	if errors.Is(err, git.ErrWorktreeDirty) {
 		return git.Worktree{}, &git.WorktreeRefusal{Guard: git.GuardDirty, Reason: err.Error()}
-	case errors.Is(err, context.DeadlineExceeded):
-		return git.Worktree{}, fmt.Errorf("removal took longer than %s and was stopped; the checkout may be partly deleted, but its commits are safe: %w", cleanupRemovalTimeout, err)
 	}
 	return target, err
 }

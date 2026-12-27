@@ -2,11 +2,14 @@ package git
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/ocman/ocman/internal/gitexec"
 )
 
 // Guards name why a checkout must not be removed. Agents see these values.
@@ -78,6 +81,14 @@ func CheckRemovableWorktree(ctx context.Context, project, path string) (Worktree
 	if err := checkDisposableCheckout(ctx, path); err != nil {
 		return Worktree{}, err
 	}
+	// Those checks take a while. A commit made meanwhile leaves the files clean.
+	head, err := gitexec.Command(ctx, "-C", path, "rev-parse", "--verify", "HEAD").Output()
+	if err != nil {
+		return Worktree{}, fmt.Errorf("reading checkout head: %w", err)
+	}
+	if strings.TrimSpace(string(head)) != target.Head {
+		return Worktree{}, refuseWorktree(GuardGitOperation, "HEAD moved while the worktree was being checked")
+	}
 	if target.Branch == "" {
 		if err := checkHeadOnBranch(ctx, project, target.Head); err != nil {
 			return Worktree{}, err
@@ -87,11 +98,14 @@ func CheckRemovableWorktree(ctx context.Context, project, path string) (Worktree
 }
 
 func checkHeadOnBranch(ctx context.Context, project, head string) error {
-	refs, err := cleanupGit(ctx, project, "for-each-ref", "--count=1", "--format=%(refname)", "--contains", head, "refs/heads", "refs/remotes")
+	ctx, cancel := context.WithTimeout(ctx, worktreeCommandTimeout)
+	defer cancel()
+	// Only stdout counts: a warning about a corrupt ref is not a branch.
+	refs, err := gitexec.Command(ctx, "-C", project, "for-each-ref", "--count=1", "--format=%(refname)", "--contains", head, "refs/heads", "refs/remotes").Output()
 	if err != nil {
-		return err
+		return fmt.Errorf("finding branches that contain HEAD: %w", err)
 	}
-	if strings.TrimSpace(refs) == "" {
+	if len(strings.TrimSpace(string(refs))) == 0 {
 		return refuseWorktree(GuardDetachedCommits, "HEAD is detached at commits that no branch contains")
 	}
 	return nil

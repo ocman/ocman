@@ -23,7 +23,10 @@ import (
 const (
 	// maxListedSessions keeps a busy main checkout from flooding the listing.
 	maxListedSessions = 20
-	// remoteRemovalTimeout covers the owner's own limits and the round trip.
+	// heldWorkTimeout bounds the checks on this machine before a remote removal.
+	heldWorkTimeout = 30 * time.Second
+	// remoteRemovalTimeout limits how long a remote owner can hold up session
+	// work here. The owner keeps its own lease if it is still deleting by then.
 	remoteRemovalTimeout = time.Minute
 )
 
@@ -147,22 +150,30 @@ func (m *Module) toolList(ctx context.Context, host hostsvc.Host, dir string) *m
 	owner := state.NormalizeRemoteID(host.RemoteID())
 	owners, failed := m.inventoryOf(ctx, owner)
 	result := worktreeListResult{RemoteID: owner, Worktrees: make([]worktreeView, len(entries)), SessionsIncomplete: len(failed) != 0}
-	rows := make([][]session, len(entries))
+	type listed struct {
+		session
+		active, queued bool
+	}
+	rows := make([][]listed, len(entries))
 	for _, s := range owners[owner] {
 		if s.SourceChild && settled(s.Session) {
 			continue // a finished subagent; its parent is listed
 		}
 		if i := checkoutOf(entries, s.Directory, owner == state.LocalRemoteID); i >= 0 {
-			rows[i] = append(rows[i], s)
+			queued, err := m.hasQueuedWork(ctx, s)
+			if err != nil {
+				return toolFailed(ctx, "list", host, err)
+			}
+			rows[i] = append(rows[i], listed{session: s, active: queued || !settled(s.Session), queued: queued})
 		}
 	}
 	for i, entry := range entries {
 		view := worktreeView{Path: entry.Path, Branch: entry.Branch, Head: entry.Head, Main: entry.Main, Locked: entry.Locked,
 			Managed: entry.Managed, State: entry.State, SessionCount: len(rows[i]), Sessions: []sessionView{}}
 		// Sessions that need the checkout now come first, then the most recent.
-		slices.SortStableFunc(rows[i], func(a, b session) int {
-			if x, y := settled(a.Session), settled(b.Session); x != y {
-				if y {
+		slices.SortStableFunc(rows[i], func(a, b listed) int {
+			if a.active != b.active {
+				if a.active {
 					return -1
 				}
 				return 1
@@ -170,15 +181,11 @@ func (m *Module) toolList(ctx context.Context, host hostsvc.Host, dir string) *m
 			return int(min(max(b.TimeUpdated-a.TimeUpdated, -1), 1))
 		})
 		for _, s := range rows[i][:min(len(rows[i]), maxListedSessions)] {
-			queued, err := m.hasQueuedWork(ctx, s)
-			if err != nil {
-				return toolFailed(ctx, "list", host, err)
-			}
 			status := s.Status
 			if needsUser(s.Session) {
 				status = db.StatusWaiting
 			}
-			view.Sessions = append(view.Sessions, sessionView{ID: s.ID, Platform: s.route, Title: s.Title, Status: status, Queued: queued})
+			view.Sessions = append(view.Sessions, sessionView{ID: s.ID, Platform: s.route, Title: s.Title, Status: status, Queued: s.queued})
 		}
 		result.Worktrees[i] = view
 	}
@@ -236,25 +243,34 @@ func (m *Module) toolRemove(ctx context.Context, req mcplib.CallToolRequest, hos
 		}
 		removal.CallerDirectory = directory
 	} else {
-		remoteCtx, cancel := context.WithTimeout(ctx, remoteRemovalTimeout)
-		defer cancel()
+		checkCtx, cancelCheck := context.WithTimeout(ctx, heldWorkTimeout)
+		defer cancelCheck()
 		// This machine holds messages queued for the owner's sessions, which the
 		// owner cannot see. The lease keeps new ones out until it has finished.
-		leaseCtx, release, err := m.d.Store.TryWorktreeMaintenance(remoteCtx)
+		leaseCtx, release, err := m.d.Store.TryWorktreeMaintenance(checkCtx)
 		if err != nil {
-			return removalResult(ctx, owner, path, nil, unverified(err, "other session work did not settle in time"))
+			return removalResult(ctx, owner, path, nil, unverified(err, owner, path, "other session work did not settle in time"))
 		}
 		defer release()
-		ctx = leaseCtx
-		if err := m.verifyHeldWork(ctx, owner, path); err != nil {
-			return removalResult(ctx, owner, path, nil, unverified(err, "could not verify the sessions using this worktree"))
+		if err := m.verifyHeldWork(leaseCtx, owner, path); err != nil {
+			return removalResult(ctx, owner, path, nil, unverified(err, owner, path, "could not verify the sessions using this worktree"))
 		}
+		remoteCtx, cancel := context.WithTimeout(ctx, remoteRemovalTimeout)
+		defer cancel()
+		ctx = remoteCtx
 	}
 	removed, err := guarded.RemoveGuardedWorktree(ctx, removal)
 	if err != nil {
 		var refusal *git.WorktreeRefusal
 		if !errors.As(err, &refusal) {
 			return toolFailed(ctx, "remove", host, err)
+		}
+	}
+	if owner != state.LocalRemoteID && removed != nil && removed.Removed {
+		// The owner now holds the receipt that matches this removal. One left
+		// here by an earlier cleanup attempt would restore an outdated commit.
+		if err := m.forget(context.WithoutCancel(ctx), owner, path); err != nil {
+			removalLog(owner, path).WithError(err).Warn("worktrees tool: dropping an outdated receipt failed")
 		}
 	}
 	return removalResult(ctx, owner, path, removed, err)
@@ -332,7 +348,7 @@ func toolFailed(ctx context.Context, action string, host hostsvc.Host, err error
 	}
 	log.WithContext(ctx).WithError(err).WithFields(log.Fields{"component": "worktreecleanup", "owner": host.RemoteID(), "action": action}).Error("worktrees tool failed")
 	if action == "remove" {
-		return mcplib.NewToolResultError("removal did not complete: " + err.Error() + "; list the worktrees to see the current state")
+		return mcplib.NewToolResultError("removal was not confirmed, so the worktree may be gone, intact or partly deleted: " + err.Error() + "; list the worktrees to see the current state")
 	}
 	return mcplib.NewToolResultError("could not list worktrees; retry later")
 }
@@ -348,7 +364,7 @@ func toolHelp() map[string]any {
 			"output_schema": "{remote_id, worktrees: [{path, branch, head, main, locked, managed, state, session_count, sessions: [{session_id, platform, title, status, queued}]}], sessions_incomplete}",
 		},
 		"remove": map[string]any{
-			"action":        "Removes one worktree directory. Its branch and commits stay, and an idle session that used it gets the directory back on its next message, unless HEAD was detached.",
+			"action":        "Removes one worktree directory. Its branch and commits stay, and an idle session that used it gets the directory back on its next message while that branch still exists at the same commit. Not when HEAD was detached.",
 			"required":      toolArguments["remove"],
 			"example":       `{"action":"remove","directory":"/absolute/project/path","remote_id":"local","path":"/absolute/.worktrees/project/session-1"}`,
 			"output_schema": "{removed, path, branch, head, refusal: {guard, reason, session_id}}",
@@ -356,9 +372,10 @@ func toolHelp() map[string]any {
 		"rules": []string{
 			"remove a worktree only when the user asked for it; never tidy up on your own initiative, and never remove one because it looks unused",
 			"there is no force option; when a guard refuses, report it to the user instead of deleting files, stopping sessions or running git yourself to get around it",
+			"deleting or moving the branch afterwards blocks the sessions that used the worktree, because it can no longer be restored",
 			"take directory and remote_id from the projects tool and path from list; a directory exists only on its own machine",
 			"state is clean, dirty (modified or untracked files), ignored_files (only ignored files that removal would delete) or unknown; branch is empty when HEAD is detached",
-			"sessions lists up to 20 per worktree, active ones first; session_count is the total. sessions_incomplete means some could not be read",
+			"sessions lists up to 20 per worktree, active ones first; session_count is the total. Finished subagents are left out. sessions_incomplete means some could not be read",
 		},
 		"guards": map[string]string{
 			git.GuardMainCheckout:    "It is the project's main checkout.",
@@ -369,15 +386,15 @@ func toolHelp() map[string]any {
 			git.GuardDirty:           "It has modified or untracked files, or index flags that can hide them.",
 			git.GuardIgnoredFiles:    "It has ignored files, such as .env, other than node_modules.",
 			git.GuardSubmodules:      "It contains submodules.",
-			git.GuardGitOperation:    "A merge, rebase or other git operation is unfinished.",
-			git.GuardDetachedCommits: "HEAD is detached at commits no branch contains.",
+			git.GuardGitOperation:    "A merge, rebase or other git operation is unfinished, or HEAD moved during the check.",
+			git.GuardDetachedCommits: "HEAD is detached at commits that no local or remote-tracking branch contains.",
 			git.GuardCallerCheckout:  "You work in it.",
 			git.GuardSessionBusy:     "A session using it is active or has background work.",
 			git.GuardSessionWaiting:  "A session using it waits on the user.",
 			git.GuardSessionQueued:   "A session using it has queued messages.",
 			git.GuardSessionExternal: "A session using it runs outside ocman.",
 			git.GuardTerminal:        "A terminal is open in it, or terminals could not be checked.",
-			git.GuardUnverified:      "The sessions using it could not be checked. Retry later.",
+			git.GuardUnverified:      "The sessions using it could not be checked or could not be resumed afterwards; the reason says why.",
 		},
 		"errors": []string{"action is required", "unknown action", "missing, unknown or relative argument", "machine is unknown or not connected", "machine cannot enforce the guards", "directory is not a git repository", "the calling session is unknown"},
 	}

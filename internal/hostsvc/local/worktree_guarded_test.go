@@ -200,10 +200,14 @@ func TestGuardedRemovalOutlivesItsCaller(t *testing.T) {
 }
 
 func TestGuardedRemovalReportsATimeout(t *testing.T) {
+	// A large node_modules takes longer to delete than automatic cleanup allows.
+	if guardedRemovalTimeout < time.Minute {
+		t.Errorf("a requested removal is stopped after %s", guardedRemovalTimeout)
+	}
 	f := newGuardedFixture(t)
-	limit := cleanupRemovalTimeout
-	cleanupRemovalTimeout = 200 * time.Millisecond
-	t.Cleanup(func() { cleanupRemovalTimeout = limit })
+	limit := guardedRemovalTimeout
+	guardedRemovalTimeout = 200 * time.Millisecond
+	t.Cleanup(func() { guardedRemovalTimeout = limit })
 	realGit, err := exec.LookPath("git")
 	if err != nil {
 		t.Fatal(err)

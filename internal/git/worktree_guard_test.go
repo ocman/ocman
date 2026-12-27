@@ -3,11 +3,15 @@ package git
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/ocman/ocman/internal/testutil"
 )
 
 func guardOf(err error) string {
@@ -101,6 +105,15 @@ func TestCheckRemovableWorktreeGuards(t *testing.T) {
 			runGit(t, path, "commit", "--allow-empty", "-m", "only here")
 			return ""
 		}},
+		{name: "detached commits beside a corrupt ref", guard: GuardDetachedCommits, change: func(t *testing.T, repo, path string) string {
+			runGit(t, path, "checkout", "--detach")
+			runGit(t, path, "commit", "--allow-empty", "-m", "only here")
+			// Git warns about it on stderr and still succeeds.
+			if err := os.WriteFile(filepath.Join(repo, ".git", "refs", "heads", "crashed"), nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			return ""
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -118,6 +131,25 @@ func TestCheckRemovableWorktreeGuards(t *testing.T) {
 				t.Fatalf("returned the wrong checkout: %+v", entry)
 			}
 		})
+	}
+}
+
+// A process ocman does not track can commit while the checks run.
+func TestCheckRemovableWorktreeNoticesANewCommit(t *testing.T) {
+	repo, path, _ := cleanupFixture(t)
+	runGit(t, path, "checkout", "--detach")
+	realGit, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	testutil.WriteScript(t, filepath.Join(bin, "git"), fmt.Sprintf(`#!/bin/sh
+if [ "$3" = status ]; then %[1]q -C "$2" -c user.name=t -c user.email=t@e -c core.hooksPath=/dev/null commit -q --allow-empty -m late >/dev/null 2>&1 || exit 1; fi
+exec %[1]q "$@"
+`, realGit))
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	if _, err := CheckRemovableWorktree(t.Context(), repo, path); guardOf(err) != GuardGitOperation {
+		t.Fatalf("commit made during the check = %v", err)
 	}
 }
 

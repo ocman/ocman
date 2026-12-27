@@ -287,7 +287,9 @@ told to remove a worktree only when you ask for it.
 `list` returns each worktree's `path`, `branch`, `head`, `main`, `locked`,
 `managed` and `state`, plus the sessions using it with their status and whether
 they have queued messages. `state` is `clean`, `dirty`, `ignored_files` or
-`unknown`. It lists up to 20 sessions per worktree, active ones first.
+`unknown`. It lists up to 20 sessions per worktree, active and queued ones
+first, and leaves out finished subagents. `session_count` is the total, and `sessions_incomplete` means some sessions could
+not be read, so a worktree without sessions may still be in use.
 
 The machine that owns the worktree checks every guard itself. A refusal returns
 `removed: false` with the `guard`, a `reason` and, for a session, its `session_id`:
@@ -297,17 +299,21 @@ The machine that owns the worktree checks every guard itself. A refusal returns
 - `locked`, `git_operation` or `submodules`: Git needs the checkout.
 - `dirty` or `ignored_files`: removal would delete modified, untracked or ignored
   files. Ignored `node_modules` directories don't count.
-- `detached_commits`: HEAD is detached at commits no branch contains.
+- `detached_commits`: HEAD is detached at commits that no local or
+  remote-tracking branch contains.
 - `caller_checkout`: the calling session works there. On this machine, a client
   that doesn't identify its session can't remove worktrees.
 - `session_busy`, `session_waiting`, `session_queued` or `session_external`: a
   session using it is active, waits on you, has queued messages or runs outside Ocman.
 - `terminal`: a terminal is open there.
-- `unverified`: the sessions using it couldn't be checked.
+- `unverified`: the sessions using it couldn't be checked, or couldn't get the
+  checkout back afterwards because they reach it through a symlink.
 
 Sessions don't need to be archived. An idle session gets its checkout back from
-the branch on its next message, unless HEAD was detached. A disconnected machine
-returns an error, and so does a machine whose Ocman is too old to check the guards.
+the branch on its next message, unless HEAD was detached or the branch has since
+been deleted or moved. A disconnected machine returns an error, and so does a
+removal on a machine whose Ocman is too old to check the guards; `list` still
+works there, with `state` `unknown`.
 
 ## Agent-generated results
 

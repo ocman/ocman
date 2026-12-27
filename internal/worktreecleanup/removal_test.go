@@ -68,6 +68,7 @@ func TestAdmitRemovalGuards(t *testing.T) {
 		{name: "waiting", guard: git.GuardSessionWaiting, setup: func(_ *testing.T, f *fixture) { f.p.SessionList[0].Status = db.StatusWaiting }},
 		{name: "permission", guard: git.GuardSessionWaiting, setup: func(_ *testing.T, f *fixture) { f.p.SessionList[0].PendingPermission = true }},
 		{name: "question", guard: git.GuardSessionWaiting, setup: func(_ *testing.T, f *fixture) { f.p.SessionList[0].PendingQuestion = true }},
+		{name: "live question not stored yet", guard: git.GuardSessionWaiting, setup: func(_ *testing.T, f *fixture) { f.p.Live = &platforms.LiveState{PendingQuestion: true} }},
 		{name: "lifecycle says waiting", guard: git.GuardSessionWaiting, setup: func(_ *testing.T, f *fixture) {
 			f.p.lifecycle = &platforms.SessionLifecycle{Status: db.StatusWaiting}
 		}},
@@ -130,6 +131,10 @@ func TestAdmitRemovalFollowsSymlinks(t *testing.T) {
 	f.p.SessionList[0].Directory, f.p.SessionList[0].Status = alias, db.StatusBusy
 	if _, _, err := f.m.AdmitRemoval(t.Context(), hostsvc.WorktreeRemovalRequest{Path: real}); guardOf(err) != git.GuardSessionBusy {
 		t.Errorf("busy session behind a symlink = %v", err)
+	}
+	f.p.SessionList[0].Status = db.StatusDone
+	if _, _, err := f.m.AdmitRemoval(t.Context(), hostsvc.WorktreeRemovalRequest{Path: real}); guardOf(err) != git.GuardUnverified {
+		t.Errorf("idle session that could not get its checkout back = %v", err)
 	}
 	if _, _, err := f.m.AdmitRemoval(t.Context(), hostsvc.WorktreeRemovalRequest{Path: real, CallerDirectory: alias}); guardOf(err) != git.GuardCallerCheckout {
 		t.Errorf("caller behind a symlink = %v", err)

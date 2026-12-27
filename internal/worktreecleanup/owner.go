@@ -119,15 +119,15 @@ func (m *Module) verifySessionWork(ctx context.Context, s session) error {
 		}
 	}
 	if p == nil {
-		return fmt.Errorf("session adapter disappeared")
+		return fmt.Errorf("session %s: adapter disappeared", s.ID)
 	}
 	reader, ok := p.(platforms.LifecycleReader)
 	if !ok {
-		return fmt.Errorf("owner cannot verify session lifecycle")
+		return fmt.Errorf("session %s: owner cannot verify its lifecycle", s.ID)
 	}
 	life, err := reader.SessionLifecycle(ctx, s.ID)
 	if err != nil {
-		return err
+		return fmt.Errorf("session %s: %w", s.ID, err)
 	}
 	switch {
 	case life == nil:
@@ -139,7 +139,11 @@ func (m *Module) verifySessionWork(ctx context.Context, s session) error {
 	case life.Status != s.Status:
 		return refuseSession(s.ID, git.GuardSessionBusy, "session is active or its lifecycle changed")
 	}
-	if live := p.LiveStatus(s.ID); live != nil && (live.Status == "busy" || live.PendingPermission || live.PendingQuestion || live.BackgroundTaskCount != 0 || live.BackgroundServiceCount != 0) {
+	live := p.LiveStatus(s.ID)
+	if live != nil && (live.PendingPermission || live.PendingQuestion) {
+		return refuseSession(s.ID, git.GuardSessionWaiting, "session is waiting on the user")
+	}
+	if live != nil && (live.Status == "busy" || live.BackgroundTaskCount != 0 || live.BackgroundServiceCount != 0) {
 		return refuseSession(s.ID, git.GuardSessionBusy, "session has live work")
 	}
 	if background, ok := p.(platforms.BackgroundTaskManager); ok {
@@ -186,13 +190,16 @@ func (m *Module) verifyRuntimeInventory(ctx context.Context, path string, expect
 			}
 			updated, ok := expected[state.Key{Platform: string(entry.Key), SessionID: row.ID}]
 			if !ok {
-				return refuseSession(row.ID, git.GuardUnverified, "new native session uses this checkout")
+				return refuseSession(row.ID, git.GuardUnverified, "a session missing from ocman's inventory uses this checkout")
 			}
 			life, err := reader.GetSessionLifecycle(ctx, row.ID)
 			if err != nil {
 				return err
 			}
-			if life.Directory != row.Directory || life.Status == "busy" || life.Status == "waiting" || life.LatestMessageCreated > updated {
+			if life.Status == "waiting" {
+				return refuseSession(row.ID, git.GuardSessionWaiting, "native session is waiting on the user")
+			}
+			if life.Directory != row.Directory || life.Status == "busy" || life.LatestMessageCreated > updated {
 				return refuseSession(row.ID, git.GuardSessionBusy, "native session is active or moved")
 			}
 		}

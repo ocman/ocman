@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	mcplib "github.com/mark3labs/mcp-go/mcp"
 
@@ -29,6 +30,7 @@ type guardedHost struct {
 	requests   []hostsvc.WorktreeRemovalRequest
 	removal    *hostsvc.WorktreeRemoval
 	removeErr  error
+	onRemove   func()
 }
 
 func (h *guardedHost) RemoteID() string { return h.id }
@@ -37,6 +39,9 @@ func (h *guardedHost) InspectWorktrees(context.Context, string) ([]hostsvc.Workt
 }
 func (h *guardedHost) RemoveGuardedWorktree(_ context.Context, req hostsvc.WorktreeRemovalRequest) (*hostsvc.WorktreeRemoval, error) {
 	h.requests = append(h.requests, req)
+	if h.onRemove != nil {
+		h.onRemove()
+	}
 	return h.removal, h.removeErr
 }
 
@@ -140,7 +145,7 @@ func TestWorktreesToolList(t *testing.T) {
 	if linked.Main || !linked.Managed || linked.State != git.StateClean || linked.Branch != "retained" || linked.Head != "abc" {
 		t.Errorf("worktree = %+v", linked)
 	}
-	want := []sessionView{{ID: "asks", Platform: "fake", Status: db.StatusWaiting}, {ID: "idle", Platform: "fake", Title: "Idle", Status: db.StatusDone}, {ID: "older", Platform: "fake", Status: db.StatusDone, Queued: true}}
+	want := []sessionView{{ID: "older", Platform: "fake", Status: db.StatusDone, Queued: true}, {ID: "asks", Platform: "fake", Status: db.StatusWaiting}, {ID: "idle", Platform: "fake", Title: "Idle", Status: db.StatusDone}}
 	if fmt.Sprint(linked.Sessions) != fmt.Sprint(want) {
 		t.Errorf("sessions = %+v, want %+v", linked.Sessions, want)
 	}
@@ -152,8 +157,10 @@ func TestWorktreesToolListLimitsSessions(t *testing.T) {
 	for i := range maxListedSessions + 5 {
 		f.p.SessionList = append(f.p.SessionList, db.Session{ID: fmt.Sprint(i), Directory: testPath, TimeUpdated: int64(i), Status: db.StatusDone})
 	}
+	// The oldest session is the one that blocks removal, so it must be listed.
+	queueFor(t, f.fixture, "fake", "0")
 	linked := f.list(t, "local").Worktrees[1]
-	if linked.SessionCount != maxListedSessions+5 || len(linked.Sessions) != maxListedSessions || linked.Sessions[0].ID != fmt.Sprint(maxListedSessions+4) {
+	if linked.SessionCount != maxListedSessions+5 || len(linked.Sessions) != maxListedSessions || linked.Sessions[0].ID != "0" || linked.Sessions[1].ID != fmt.Sprint(maxListedSessions+4) {
 		t.Fatalf("count %d, listed %d, first %+v", linked.SessionCount, len(linked.Sessions), linked.Sessions[0])
 	}
 }
@@ -196,6 +203,43 @@ func TestWorktreesToolRemoves(t *testing.T) {
 		t.Fatalf("remote removal = %s, %+v", text, f.box.requests)
 	}
 	assertActivityLeaseReleased(t, f.fixture)
+}
+
+func TestWorktreesToolFencesARemoteRemoval(t *testing.T) {
+	f := newToolFixture(t)
+	f.box.onRemove = func() {
+		ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
+		defer cancel()
+		if _, release, err := f.store.TryWorktreeMaintenance(ctx); err == nil {
+			release()
+			t.Error("new messages could be queued while the owner was removing")
+		}
+	}
+	if got, text, _ := f.remove(t, "box"); !got.Removed || len(f.box.requests) != 1 {
+		t.Fatalf("remote removal = %s", text)
+	}
+}
+
+// The hub's receipt from an earlier cleanup attempt names an outdated commit,
+// which would block the session's next message from here.
+func TestWorktreesToolDropsTheHubsOutdatedReceipt(t *testing.T) {
+	f := newToolFixture(t)
+	f.m.d.Entries = remoteEntries(f.fixture, db.Session{ID: "r1", Directory: testPath, Status: db.StatusDone})
+	if err := f.m.remember(t.Context(), "box", hostsvc.WorktreeCheckpoint{Project: "/projects/repo", Path: testPath, Branch: "retained", Head: "outdated"}); err != nil {
+		t.Fatal(err)
+	}
+	f.box.removeErr = errors.New("connection reset")
+	f.remove(t, "box")
+	if got, err := f.m.checkpoint(t.Context(), "box", testPath); err != nil || got == nil {
+		t.Fatalf("unconfirmed removal dropped the receipt: %+v, %v", got, err)
+	}
+	f.box.removeErr = nil
+	if got, text, _ := f.remove(t, "box"); !got.Removed {
+		t.Fatalf("remote removal = %s", text)
+	}
+	if got, err := f.m.checkpoint(t.Context(), "box", testPath); err != nil || got != nil {
+		t.Fatalf("outdated receipt kept: %+v, %v", got, err)
+	}
 }
 
 func TestWorktreesToolReportsTheGuard(t *testing.T) {
@@ -250,7 +294,7 @@ func TestWorktreesToolFailsClosed(t *testing.T) {
 		{name: "older machine", remote: "box", want: "cannot enforce", setup: func(t *testing.T, f *toolFixture) { f.router.RegisterRemote("box", olderHost{t: t}) }},
 		{name: "older machine behind a connection", remote: "box", want: "cannot enforce", setup: func(_ *testing.T, f *toolFixture) { f.box.removeErr = platforms.ErrUnsupported }},
 		{name: "not a repository", remote: "local", want: "not a git repository", setup: func(_ *testing.T, f *toolFixture) { f.local.removeErr = git.ErrNotARepo }},
-		{name: "git failed", remote: "local", want: "did not complete", setup: func(_ *testing.T, f *toolFixture) { f.local.removeErr = errors.New("disk full") }},
+		{name: "git failed", remote: "local", want: "was not confirmed", setup: func(_ *testing.T, f *toolFixture) { f.local.removeErr = errors.New("disk full") }},
 		{name: "unknown caller", remote: "local", want: "calling session is unknown", setup: func(_ *testing.T, f *toolFixture) { f.header = nil }},
 		{name: "malformed caller", remote: "local", want: "invalid MCP caller", setup: func(_ *testing.T, f *toolFixture) { f.header.Del(mcpauth.CallerPlatformHeader) }},
 		{name: "caller not catalogued yet", remote: "local", want: "retry shortly", setup: func(_ *testing.T, f *toolFixture) { f.callerErr = sessioncatalog.ErrNotFound }},

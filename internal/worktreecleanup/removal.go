@@ -26,23 +26,27 @@ func (m *Module) AdmitRemoval(ctx context.Context, req hostsvc.WorktreeRemovalRe
 	}
 	ctx, release, err := m.d.Store.TryWorktreeMaintenance(ctx)
 	if err != nil {
-		return ctx, nil, unverified(err, "other session work did not settle in time")
+		return ctx, nil, unverified(err, state.LocalRemoteID, req.Path, "other session work did not settle in time")
 	}
 	if err := m.verifyIdle(ctx, req.Path); err != nil {
 		release()
-		return ctx, nil, unverified(err, "could not verify the sessions using this worktree")
+		return ctx, nil, unverified(err, state.LocalRemoteID, req.Path, "could not verify the sessions using this worktree")
 	}
 	return ctx, release, nil
 }
 
 // unverified turns a failed check into a refusal, keeping one a guard decided.
-func unverified(err error, reason string) error {
+func unverified(err error, owner, path, reason string) error {
 	var refusal *git.WorktreeRefusal
 	if errors.As(err, &refusal) {
 		return err
 	}
-	log.WithError(err).WithField("component", "worktreecleanup").Warn("worktree removal: " + reason)
+	removalLog(owner, path).WithError(err).Warn("worktree removal: " + reason)
 	return &git.WorktreeRefusal{Guard: git.GuardUnverified, Reason: reason}
+}
+
+func removalLog(owner, path string) *log.Entry {
+	return log.WithFields(log.Fields{"component": "worktreecleanup", "owner": owner, "path": path})
 }
 
 func (m *Module) verifyIdle(ctx context.Context, path string) error {
@@ -60,6 +64,10 @@ func (m *Module) verifyIdle(ctx context.Context, path string) error {
 		}
 		if err := m.verifySessionWork(ctx, s); err != nil {
 			return err
+		}
+		if !within(path, s.Directory) {
+			// Receipts are found by path, so its next message could not restore it.
+			return refuseSession(s.ID, git.GuardUnverified, "session reaches this worktree through a symlink and could not get it back")
 		}
 		idle[state.Key{Platform: s.route, SessionID: s.ID}] = activityStamp(s.Session)
 	}
@@ -119,7 +127,7 @@ func (m *Module) RecordRemoval(ctx context.Context, checkpoint hostsvc.WorktreeC
 	}
 	if err := m.outcome(context.WithoutCancel(ctx), state.LocalRemoteID, checkpoint.Path, reason, removeErr == nil); err != nil {
 		// The receipt itself is durable; only its outcome is missing.
-		log.WithError(err).WithField("component", "worktreecleanup").Warn("worktree removal: recording the outcome failed")
+		removalLog(state.LocalRemoteID, checkpoint.Path).WithError(err).Warn("worktree removal: recording the outcome failed")
 	}
 	return removeErr
 }
