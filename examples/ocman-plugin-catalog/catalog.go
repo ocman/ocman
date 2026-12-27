@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
-	"strings"
 	"sync"
 
 	"github.com/ocman/ocman/sdk/plugin"
@@ -51,7 +50,6 @@ func (c *Catalog) Reset() {
 func (c *Catalog) Call(_ context.Context, method string, params json.RawMessage) (any, error) {
 	var in struct {
 		ID     string `json:"id"`
-		Query  string `json:"query"`
 		Status string `json:"status"`
 	}
 	if len(params) > 0 && json.Unmarshal(params, &in) != nil {
@@ -61,14 +59,8 @@ func (c *Catalog) Call(_ context.Context, method string, params json.RawMessage)
 	defer c.mu.Unlock()
 	switch method {
 	case "items.list":
-		query := strings.ToLower(strings.TrimSpace(in.Query))
-		items := []Item{}
-		for _, item := range c.items {
-			if query == "" || strings.Contains(strings.ToLower(item.Name+" "+item.Category+" "+item.Owner), query) {
-				items = append(items, item)
-			}
-		}
-		return map[string]any{"items": items}, nil
+		// Cloned because the result is encoded after the lock is released.
+		return map[string]any{"items": slices.Clone(c.items)}, nil
 	case "items.get":
 		if i := c.index(in.ID); i >= 0 {
 			return c.items[i], nil

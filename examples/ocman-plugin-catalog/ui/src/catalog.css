@@ -1,1 +1,11 @@
 .catalog-table td:first-child { font-weight: 600; }
+
+/* Phones: one stacked block per item instead of a sideways-scrolling table. */
+@media (max-width: 640px) {
+  .catalog-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .catalog-table tbody, .catalog-table tr, .catalog-table td { display: block; }
+  .catalog-table tbody tr { padding: 12px; border-bottom: 1px solid var(--border); }
+  .catalog-table tbody tr:last-child { border-bottom: 0; }
+  .catalog-table td { padding: 4px 0; border-bottom: 0; }
+  .catalog-table td[data-label]::before { content: attr(data-label) ': '; color: var(--text-dim); }
+}

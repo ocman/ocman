@@ -24,7 +24,7 @@ func TestConformance(t *testing.T) {
 	}
 	conformance.Run(t, path, conformance.Cases{Success: call("invoke"), Wait: call("wait"), Error: call("error"), ErrorCategory: plugin.ErrorUnavailable})
 	t.Run("ui", func(t *testing.T) {
-		conformance.RunUI(t, path, plugin.UICall{Method: "items.list", Params: json.RawMessage(`{"query":"lamp"}`)})
+		conformance.RunUI(t, path, plugin.UICall{Method: "items.list", Params: json.RawMessage(`{}`)})
 	})
 }
 
@@ -50,11 +50,9 @@ func TestCatalogMethods(t *testing.T) {
 		}
 		return v.(map[string]any)["items"].([]Item)
 	}
-	if got := list(`{}`); len(got) != 4 {
-		t.Fatalf("list: %d", len(got))
-	}
-	if got := list(`{"query":"FACILITIES"}`); len(got) != 2 {
-		t.Fatalf("filter: %+v", got)
+	listed := list(`{}`)
+	if len(listed) != 4 {
+		t.Fatalf("list: %d", len(listed))
 	}
 	item, err := c.Call(ctx, "items.get", json.RawMessage(`{"id":"router"}`))
 	if err != nil || item.(Item).Name != "Office router" {
@@ -63,6 +61,9 @@ func TestCatalogMethods(t *testing.T) {
 	updated, err := c.Call(ctx, "items.setStatus", json.RawMessage(`{"id":"router","status":"retired"}`))
 	if err != nil || updated.(Item).Status != "retired" {
 		t.Fatal(updated, err)
+	}
+	if listed[1].Status != "active" {
+		t.Fatal("a status change modified an earlier list result")
 	}
 	c.Reset()
 	if item, _ = c.Call(ctx, "items.get", json.RawMessage(`{"id":"router"}`)); item.(Item).Status != "active" {

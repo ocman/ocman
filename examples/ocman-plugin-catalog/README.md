@@ -2,7 +2,8 @@
 
 A working in-app UI plugin (`ui.v1`) with synthetic data. Its React index in
 `ui/` uses `@ocman/plugin-ui` for a framed table, severity and status pills, a
-filter, nested detail routes, a status mutation and a confirmed action that
+filter kept in the URL, whole-row links that stack on phones, nested detail
+routes, retryable failure states, a status mutation and a confirmed action that
 restores the sample data.
 
 ```sh
