@@ -14,6 +14,7 @@ import (
 
 	"github.com/ocman/ocman/internal/forge"
 	"github.com/ocman/ocman/internal/forge/github"
+	"github.com/ocman/ocman/internal/git"
 	"github.com/ocman/ocman/internal/hostsvc"
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/projectforge"
@@ -48,6 +49,10 @@ func (h *projectHandleRemoteHost) EnsureProjectOpencode(context.Context, hostsvc
 
 func (h *projectHandleRemoteHost) CreateWorktreeSession(context.Context, hostsvc.WorktreeSessionRequest) (*hostsvc.WorktreeSessionResult, error) {
 	return h.worktree, h.worktreeErr
+}
+
+func (h *projectHandleRemoteHost) ListWorktrees(context.Context, string) ([]git.Worktree, error) {
+	return nil, nil
 }
 
 func (h *projectHandleRemoteHost) ProjectUpstreams(context.Context, string) (*hostsvc.ProjectUpstreams, error) {

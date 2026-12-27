@@ -43,8 +43,8 @@ Link: {url}
 Description:
 {body}`
 
-// DefaultReviewPromptTemplate is used for "Review this PR". The worktree is
-// already on the PR branch, so the agent reviews rather than implements.
+// DefaultReviewPromptTemplate is used for "Review this PR". A session launch
+// may run on an unrelated branch, so it names the PR's own diff.
 const DefaultReviewPromptTemplate = `Please review PR #{number}: {title}
 
 Author: {author}
@@ -54,9 +54,10 @@ Branch: {branch}
 Description:
 {body}
 
-Review the changes on this branch: read the diff against the base branch,
-assess correctness, tests, and style, and summarise your findings as a
-list of actionable review comments. Do not modify any files.`
+Review the changes in this PR: read its diff on the forge. This checkout may be
+on another branch, so only use a local diff after verifying that it is at the
+head of the PR. Assess correctness, tests, and style, and summarise your
+findings as a list of actionable review comments. Do not modify any files.`
 
 // DefaultFeedbackPromptTemplate is used for "Address feedback".
 const DefaultFeedbackPromptTemplate = `Please address the review feedback on PR #{number}: {title}
@@ -118,13 +119,15 @@ type prAction struct {
 	setting, template string
 	// request completes "Please ..." in the fallback prompt.
 	request string
+	// fix marks work on the PR branch, which needs an open PR.
+	fix bool
 }
 
 var prActions = map[string]prAction{
-	"review":    {settingReviewPromptTemplate, DefaultReviewPromptTemplate, "review (without modifying any files)"},
-	"feedback":  {settingFeedbackPromptTemplate, DefaultFeedbackPromptTemplate, "address the review feedback on"},
-	"checks":    {settingChecksPromptTemplate, DefaultChecksPromptTemplate, "fix the failing checks on"},
-	"conflicts": {settingConflictsPromptTemplate, DefaultConflictsPromptTemplate, "resolve the merge conflicts on"},
+	"review":    {settingReviewPromptTemplate, DefaultReviewPromptTemplate, "review (without modifying any files)", false},
+	"feedback":  {settingFeedbackPromptTemplate, DefaultFeedbackPromptTemplate, "address the review feedback on", true},
+	"checks":    {settingChecksPromptTemplate, DefaultChecksPromptTemplate, "fix the failing checks on", true},
+	"conflicts": {settingConflictsPromptTemplate, DefaultConflictsPromptTemplate, "resolve the merge conflicts on", true},
 }
 
 // handlePromptTemplates serves /api/settings/prompt-templates.

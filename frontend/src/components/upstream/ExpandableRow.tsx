@@ -23,8 +23,6 @@ interface ExpandableRowProps {
   remoteId: string;
   remote: string;
   crossFork: boolean;
-  /** `directory` already has the PR's source branch checked out. */
-  onBranch?: boolean;
   className?: string;
   /** Called as the row enters or leaves the viewport. */
   onVisibleChange?: (visible: boolean) => void;
@@ -53,7 +51,6 @@ export function ExpandableRow({
   remoteId,
   remote,
   crossFork,
-  onBranch,
   className = '',
   onVisibleChange,
   summaryPrefix,
@@ -138,7 +135,6 @@ export function ExpandableRow({
             type={type}
             number={number}
             crossFork={crossFork}
-            onBranch={onBranch}
             open={status === 'open' || status === 'draft'}
           />
         </div>

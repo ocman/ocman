@@ -14,8 +14,6 @@ interface LaunchSplitButtonProps {
   type: 'pr' | 'issue';
   number: number;
   crossFork: boolean;
-  /** `directory` already has the PR's source branch checked out. */
-  onBranch?: boolean;
   /** Open or draft; the PR fix actions need it. */
   open?: boolean;
 }
@@ -34,16 +32,15 @@ const PR_FIXES: { action: LaunchAction; label: string }[] = [
  *   [ Handle in new session ▾ ]      issue
  *     └─ Handle in new worktree
  *
- *   [ Review in new worktree ▾ ]     PR
+ *   [ Review in worktree ▾ ]         PR
  *     ├─ Review in new session
- *     ├─ Address feedback in new worktree
- *     ├─ Fix failing checks in new worktree
- *     └─ Resolve conflicts in new worktree
+ *     ├─ Address feedback in worktree
+ *     ├─ Fix failing checks in worktree
+ *     └─ Resolve conflicts in worktree
  *
- * PR work needs the PR's branch, so it defaults to a worktree. When the
- * project directory is already on that branch, git refuses a second checkout
- * and a session there is the default instead. A closed PR's branch may be
- * gone, so it also defaults to a session and offers no fixes.
+ * PR work needs the PR's branch, so it defaults to a worktree. The server
+ * reuses a checkout that already holds the branch, hence no "new". A closed
+ * PR's branch may be gone, so it defaults to a session and offers no fixes.
  *
  * On worktree-mode for a cross-fork PR, the server returns 409
  * `requires_fetch`; we surface a confirmation dialog and re-post
@@ -57,7 +54,6 @@ export function LaunchSplitButton({
   type,
   number,
   crossFork,
-  onBranch = false,
   open = true,
 }: LaunchSplitButtonProps) {
   const [menuOpen, setMenuOpen] = useState(false);
@@ -75,8 +71,9 @@ export function LaunchSplitButton({
   const isPR = type === 'pr';
   const mainAction: LaunchAction = isPR ? 'review' : 'handle';
   const mainLabel = isPR ? 'Review' : 'Handle';
-  const mainMode: Mode = isPR && open && !onBranch ? 'worktree' : 'session';
+  const mainMode: Mode = isPR && open ? 'worktree' : 'session';
   const otherMode: Mode = mainMode === 'session' ? 'worktree' : 'session';
+  const where = (mode: Mode) => (isPR && mode === 'worktree' ? 'in worktree' : `in new ${mode}`);
   const fetchHint = (mode: Mode) =>
     crossFork && mode === 'worktree' && <span className="oc-upstream-launch-hint"> (fetches PR ref)</span>;
 
@@ -122,7 +119,8 @@ export function LaunchSplitButton({
     }
   };
 
-  if (confirmFetch) {
+  // A PR that closed while the dialog was open no longer takes fixes.
+  if (confirmFetch && (open || pendingAction === 'review')) {
     return (
       <div className="oc-upstream-launch oc-upstream-launch-confirm">
         <p>
@@ -158,7 +156,7 @@ export function LaunchSplitButton({
         onClick={() => void run(mainMode, mainAction)}
         data-testid="launch-default"
       >
-        {busy ? 'Launching…' : launched ? 'Launched ✓' : `${mainLabel} in new ${mainMode}`}
+        {busy ? 'Launching…' : launched ? 'Launched ✓' : `${mainLabel} ${where(mainMode)}`}
       </button>
       <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
         <DropdownMenuTrigger
@@ -176,7 +174,7 @@ export function LaunchSplitButton({
             onSelect={() => void run(otherMode, mainAction)}
             data-testid={`launch-${otherMode}`}
           >
-            {mainLabel} in new {otherMode}
+            {mainLabel} {where(otherMode)}
             {fetchHint(otherMode)}
           </DropdownMenuItem>
           {isPR && open && (
@@ -189,7 +187,7 @@ export function LaunchSplitButton({
                   onSelect={() => void run(mainMode, action)}
                   data-testid={`launch-${action}`}
                 >
-                  {label} in new {mainMode}
+                  {label} {where(mainMode)}
                   {fetchHint(mainMode)}
                 </DropdownMenuItem>
               ))}

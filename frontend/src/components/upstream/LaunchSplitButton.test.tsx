@@ -39,7 +39,7 @@ describe('LaunchSplitButton', () => {
       .mockResolvedValue({ childSessionId: 'fix-worktree', mode: 'worktree', platform: 'opencode', remoteId: 'local' });
     render(<LaunchSplitButton directory="/repo" remoteId="local" remote="origin" type="pr" number={42} crossFork />);
     await userEvent.click(screen.getByRole('button', { name: 'More launch options' }));
-    await userEvent.click(screen.getByRole('menuitem', { name: /^Address feedback in new worktree/ }));
+    await userEvent.click(screen.getByRole('menuitem', { name: /^Address feedback in worktree/ }));
     fireEvent.click(await screen.findByRole('button', { name: 'Confirm' }));
     await waitFor(() => expect(spy).toHaveBeenLastCalledWith(expect.objectContaining({
       mode: 'worktree', action: 'feedback', fetchHead: true,
@@ -47,12 +47,26 @@ describe('LaunchSplitButton', () => {
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
   });
 
-  const fixes = (mode: string) => ['Address feedback', 'Fix failing checks', 'Resolve conflicts'].map((label) => `${label} in new ${mode}`);
+  it('drops a pending fix when the PR closes', async () => {
+    const spy = vi.spyOn(api, 'postHandle').mockRejectedValue(new api.UpstreamApiError({
+      error: { code: 'requires_fetch', message: 'Fetch required', fetchTarget: 'ocman/pr-42' },
+    }, 409));
+    const button = (open: boolean) => <LaunchSplitButton directory="/repo" remoteId="local" remote="origin" type="pr" number={42} crossFork open={open} />;
+    const { rerender } = render(button(true));
+    await userEvent.click(screen.getByRole('button', { name: 'More launch options' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: /^Fix failing checks/ }));
+    await screen.findByRole('button', { name: 'Confirm' });
+    rerender(button(false));
+    expect(screen.queryByRole('button', { name: 'Confirm' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Review in new session' })).toBeEnabled();
+    expect(spy).toHaveBeenCalledOnce();
+  });
+
+  const fixes = (mode: string) => ['Address feedback', 'Fix failing checks', 'Resolve conflicts'].map((label) => `${label} in ${mode}`);
   it.each([
     { name: 'an issue', props: { type: 'issue' as const }, main: 'Handle in new session', menu: ['Handle in new worktree'], sent: { mode: 'session', action: 'handle' } },
-    { name: 'a PR', props: { type: 'pr' as const }, main: 'Review in new worktree', menu: ['Review in new session', ...fixes('worktree')], sent: { mode: 'worktree', action: 'review' } },
-    { name: 'a PR on the checked-out branch', props: { type: 'pr' as const, onBranch: true }, main: 'Review in new session', menu: ['Review in new worktree', ...fixes('session')], sent: { mode: 'session', action: 'review' } },
-    { name: 'a closed PR', props: { type: 'pr' as const, open: false }, main: 'Review in new session', menu: ['Review in new worktree'], sent: { mode: 'session', action: 'review' } },
+    { name: 'a PR', props: { type: 'pr' as const }, main: 'Review in worktree', menu: ['Review in new session', ...fixes('worktree')], sent: { mode: 'worktree', action: 'review' } },
+    { name: 'a closed PR', props: { type: 'pr' as const, open: false }, main: 'Review in new session', menu: ['Review in worktree'], sent: { mode: 'session', action: 'review' } },
   ])('offers the actions for $name', async ({ props, main, menu, sent }) => {
     const spy = vi.spyOn(api, 'postHandle').mockResolvedValue({ childSessionId: 'child', mode: 'session', platform: 'opencode', remoteId: 'local' });
     render(<LaunchSplitButton directory="/repo" remoteId="local" remote="origin" number={7} crossFork={false} {...props} />);

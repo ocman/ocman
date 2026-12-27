@@ -185,17 +185,23 @@ Expand a row under **PRs** or **Issues** to start an agent on it. An issue offer
 **Handle**, in a new session or a new worktree. A PR offers **Review** and, while
 it is open, **Address feedback**, **Fix failing checks** and **Resolve conflicts**.
 
-PR actions start in a new worktree on the PR's source branch. If the project
-directory already has that branch checked out, they start a new session there
-instead. A PR from a fork asks before fetching its head. Reviews of merged or
-closed PRs start in a session by default, as the branch may be gone.
+These actions send their prompt to a new agent session right away. The **Fix**
+menu under **Linked PRs** has actions with the same names, but those only
+[prepare a draft](#prepare-a-feedback-task).
+
+PR actions start in a worktree on the PR's source branch. If a checkout of the
+project already has that branch, the new session starts there instead. A PR from
+a fork asks before fetching its head, unless its worktree is already up to date.
+Reviews of merged or closed PRs start in a session by default, as the branch may
+be gone. Ocman refuses to start a fix on a PR that is no longer open.
 
 Each action has its own prompt under **Settings → Sessions → Launch prompt
 templates**.
 
 ## Prepare a feedback task
 
-**Address feedback**, **Fix failing checks**, and **Resolve conflicts** fetch fresh
+Under **Linked PRs**, the **Fix** menu's **Address feedback**, **Fix failing
+checks**, and **Resolve conflicts** fetch fresh
 PR context and open an editable task. Review and copy it into the session when
 ready. Nothing is sent to the agent or posted to the forge by preparing a task.
 Review feedback is bounded in the draft; larger discussions direct the agent to

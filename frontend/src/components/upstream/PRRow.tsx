@@ -75,7 +75,6 @@ export function PRRow({ pr: snapshot, directory, checksDirectory = directory ?? 
       remoteId={remoteId}
       remote={remote}
       crossFork={pr.crossFork}
-      onBranch={isCurrentBranch}
       className={isCurrentBranch ? 'current-branch' : undefined}
       summaryDescription={isCurrentBranch ? 'Matches current branch' : undefined}
       onVisibleChange={setVisible}

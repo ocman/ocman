@@ -40,9 +40,10 @@ Branch: {branch}
 Description:
 {body}
 
-Review the changes on this branch: read the diff against the base branch,
-assess correctness, tests, and style, and summarise your findings as a
-list of actionable review comments. Do not modify any files.`;
+Review the changes in this PR: read its diff on the forge. This checkout may be
+on another branch, so only use a local diff after verifying that it is at the
+head of the PR. Assess correctness, tests, and style, and summarise your
+findings as a list of actionable review comments. Do not modify any files.`;
 
 const DEFAULT_FEEDBACK_TEMPLATE = `Please address the review feedback on PR #{number}: {title}
 

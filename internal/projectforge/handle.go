@@ -48,6 +48,8 @@ type handleRequest struct {
 //   - mode=session: render the template, create a session in dir.
 //   - mode=worktree, issue: new branch "issue/<n>[-slug]" off the owner's
 //     default base.
+//   - mode=worktree, PR whose branch is already checked out: create a
+//     session in that checkout, as git refuses a second one.
 //   - mode=worktree, same-repo PR: attach the head branch.
 //   - mode=worktree, cross-fork PR: 409 requires_fetch unless fetchHead,
 //     which the user confirms; then the owner fetches it into ocman/pr-<n>.
@@ -94,6 +96,9 @@ func (m *Module) handleHandle(w http.ResponseWriter, r *http.Request) {
 		log.WithError(err).Warn("handle: render prompt; falling back to minimal")
 		prompt = markUntrusted(fallbackPrompt(req, rem, vars))
 	}
+	if rejectClosedFix(w, req, pr) {
+		return
+	}
 	platform, _, err := m.CreatePlatform(r.Context(), host, req.Platform, "")
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusServiceUnavailable)
@@ -112,26 +117,36 @@ func (m *Module) handleHandle(w http.ResponseWriter, r *http.Request) {
 
 // launchSession creates a session in the project directory, no checkout.
 func (m *Module) launchSession(w http.ResponseWriter, r *http.Request, req handleRequest, host hostsvc.Host, platform, prompt string, pr *forge.PR) {
+	id, ok := m.createSession(w, r, host, platform, state.ProjectRootForDirectory(req.Dir), req.Dir)
+	if !ok {
+		return
+	}
+	response := map[string]interface{}{"childSessionId": id, "mode": "session", "platform": platform, "remoteId": host.RemoteID()}
+	m.linkPR(r.Context(), req, platform, id, req.Dir, pr)
+	m.sendPrompt(r.Context(), platform, id, prompt, response)
+	httpx.WriteJSON(w, response)
+}
+
+// createSession ensures the project's runtime and creates a session in dir.
+// It writes the error response itself.
+func (m *Module) createSession(w http.ResponseWriter, r *http.Request, host hostsvc.Host, platform, projectRoot, dir string) (string, bool) {
 	port := ""
 	_, base := platforms.SplitPlatformID(platform)
-	ensured, err := host.EnsureRuntime(r.Context(), base, state.ProjectRootForDirectory(req.Dir))
+	ensured, err := host.EnsureRuntime(r.Context(), base, projectRoot)
 	if err != nil && base != string(platforms.OpenCodeID) {
 		http.Error(w, "launching runtime: "+err.Error(), http.StatusBadGateway)
-		return
+		return "", false
 	}
 	if err == nil && ensured != nil {
 		port = ensured.Port()
 	}
-	created, err := m.Sessions.Create(r.Context(), platform, platforms.CreateSessionRequest{Directory: req.Dir, Port: port})
+	created, err := m.Sessions.Create(r.Context(), platform, platforms.CreateSessionRequest{Directory: dir, Port: port})
 	if err != nil {
 		log.WithError(err).Warn("handle session: launch")
 		http.Error(w, "launching session: "+err.Error(), http.StatusBadGateway)
-		return
+		return "", false
 	}
-	response := map[string]interface{}{"childSessionId": created.ID, "mode": "session", "platform": platform, "remoteId": host.RemoteID()}
-	m.linkPR(r.Context(), req, platform, created.ID, req.Dir, pr)
-	m.sendPrompt(r.Context(), platform, created.ID, prompt, response)
-	httpx.WriteJSON(w, response)
+	return created.ID, true
 }
 
 // launchWorktree creates a worktree session on the owner; the branch
@@ -157,6 +172,13 @@ func (m *Module) launchWorktree(
 				return
 			}
 			pr = &fetched
+			if rejectClosedFix(w, req, pr) {
+				return
+			}
+		}
+		if checkout, ok := prCheckout(r.Context(), host, repoRoot, req.Number, pr); ok {
+			m.launchInCheckout(w, r, req, host, platform, repoRoot, checkout, prompt, pr)
+			return
 		}
 		branch = pr.Branch
 		if pr.CrossFork {
@@ -187,10 +209,62 @@ func (m *Module) launchWorktree(
 	httpx.WriteJSON(w, response)
 }
 
+// rejectClosedFix refuses to start fix work on a PR that is no longer open;
+// the row the user clicked may be stale.
+func rejectClosedFix(w http.ResponseWriter, req handleRequest, pr *forge.PR) bool {
+	if pr == nil || !prActions[req.Action].fix || (pr.Status != "merged" && pr.Status != "closed") {
+		return false
+	}
+	writeListError(w, http.StatusConflict, "pr_not_open", "This PR is already "+pr.Status+". Refresh the PR sidebar.")
+	return true
+}
+
+func forkBranch(number int) string { return fmt.Sprintf("ocman/pr-%d", number) }
+
+// prCheckout finds the owner's checkout that already holds the PR branch.
+// A fork's local branch is named after the PR number only, which another
+// upstream can share, so it must also be at the head of this PR.
+func prCheckout(ctx context.Context, host hostsvc.Host, repoRoot string, number int, pr *forge.PR) (git.Worktree, bool) {
+	worktrees, err := host.ListWorktrees(ctx, repoRoot)
+	if err != nil {
+		log.WithError(err).Warn("handle worktree: list checkouts")
+		return git.Worktree{}, false
+	}
+	branch := pr.Branch
+	if pr.CrossFork {
+		branch = forkBranch(number)
+	}
+	for _, wt := range worktrees {
+		if branch == "" || wt.Bare || wt.Branch != branch || !filepath.IsAbs(wt.Path) {
+			continue
+		}
+		if pr.CrossFork && (pr.HeadSHA == "" || wt.Head != pr.HeadSHA) {
+			continue
+		}
+		return wt, true
+	}
+	return git.Worktree{}, false
+}
+
+// launchInCheckout creates a session in an existing checkout of the PR branch.
+func (m *Module) launchInCheckout(w http.ResponseWriter, r *http.Request, req handleRequest, host hostsvc.Host, platform, repoRoot string, checkout git.Worktree, prompt string, pr *forge.PR) {
+	id, ok := m.createSession(w, r, host, platform, repoRoot, checkout.Path)
+	if !ok {
+		return
+	}
+	response := map[string]interface{}{
+		"childSessionId": id, "mode": "worktree", "worktreePath": checkout.Path,
+		"branch": checkout.Branch, "platform": platform, "remoteId": host.RemoteID(),
+	}
+	m.linkPR(r.Context(), req, platform, id, checkout.Path, pr)
+	m.sendPrompt(r.Context(), platform, id, prompt, response)
+	httpx.WriteJSON(w, response)
+}
+
 // fetchForkHead asks for confirmation (409 requires_fetch) until the user
 // sent fetchHead, then has the owner fetch the PR head into ocman/pr-<n>.
 func (m *Module) fetchForkHead(w http.ResponseWriter, r *http.Request, req handleRequest, host hostsvc.Host, repoRoot string) (string, bool) {
-	expected := fmt.Sprintf("ocman/pr-%d", req.Number)
+	expected := forkBranch(req.Number)
 	if !req.FetchHead {
 		httpx.WriteJSONStatus(w, http.StatusConflict, map[string]interface{}{
 			"error": map[string]interface{}{
