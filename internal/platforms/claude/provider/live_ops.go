@@ -281,8 +281,10 @@ func (l *live) turn(ctx context.Context, id, text string, images []platforms.Ima
 		p, err := l.acquire(l.ctx, id, model, effort, input, w)
 		if err == nil {
 			err = l.initializeProc(p)
+			refused := false // Claude is healthy and never saw this input
 			if err == nil {
 				err = l.changeModel(p, model)
+				refused = err != nil
 			}
 			if err == nil {
 				// The cancellation check and the write share the stdin lock
@@ -303,11 +305,16 @@ func (l *live) turn(ctx context.Context, id, text string, images []platforms.Ima
 			}
 			if err != nil {
 				l.mu.Lock()
-				if errors.Is(err, errAborted) && p.pending[input] {
-					// Joined a running turn: the interrupt's result settles it.
+				if (refused || errors.Is(err, errAborted)) && p.pending[input] {
+					// Joined a running turn, whose own result settles it.
 					delete(p.pending, input)
 					l.mu.Unlock()
 					l.finishDeferredResult(p)
+				} else if refused && len(p.tasks)+len(p.schedules) > 0 {
+					p.busy = false
+					l.armProcessIdleLocked(p)
+					l.slots.Broadcast()
+					l.mu.Unlock()
 				} else {
 					p.busy = false
 					l.stopLocked(p)

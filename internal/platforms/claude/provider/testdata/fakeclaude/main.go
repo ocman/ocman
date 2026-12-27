@@ -27,6 +27,7 @@
 //	                     $CLAUDE_CONFIG_DIR/settings.json like the real CLI
 //	FAKE_CLAUDE_PLUGIN_FAIL `plugin` subcommand (e.g. "install") that fails
 //	FAKE_CLAUDE_CWD_LOG  optional file each replaying run appends its cwd to
+//	FAKE_CLAUDE_REFUSE_MODEL optional model whose set_model is refused
 //	FAKE_CLAUDE_HOLD     optional path: the result row waits until it exists,
 //	                     holding the turn open mid-stream
 //	FAKE_CLAUDE_EXIT_DELAY optional duration a replaying run lingers after its

@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"fmt"
+	"os"
 )
 
 // Old recorded fixtures predate host initialization. Answer the SDK handshake
@@ -31,8 +32,17 @@ func readInput(stdin *bufio.Reader, expected string) ([]byte, error) {
 func acknowledge(raw []byte) {
 	var request struct {
 		RequestID string `json:"request_id"`
+		Request   struct {
+			Model string `json:"model"`
+		} `json:"request"`
 	}
 	_ = json.Unmarshal(raw, &request)
+	if refused := os.Getenv("FAKE_CLAUDE_REFUSE_MODEL"); refused != "" && request.Request.Model == refused {
+		data, _ := json.Marshal(map[string]any{"type": "control_response", "response": map[string]any{
+			"subtype": "error", "request_id": request.RequestID, "error": "no such model"}})
+		fmt.Printf("%s\n", data)
+		return
+	}
 	data, _ := json.Marshal(map[string]any{"type": "control_response", "response": map[string]any{
 		"subtype": "success", "request_id": request.RequestID, "response": map[string]any{"still_queued": []string{}}}})
 	fmt.Printf("%s\n", data)
