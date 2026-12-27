@@ -70,9 +70,10 @@ var ErrNotRunning = fmt.Errorf("%w (nothing is running)", ErrPlatformUnreachable
 var ErrPlatformUnauthenticated = errors.New("platforms: the platform rejected ocman's credentials")
 
 // ErrReplyUnrecorded is returned by a prompt reply that reached the agent
-// but whose event is not recorded yet (it is retried). The decision took
-// effect: callers attribute it to whoever sent it, not to a later observer.
-var ErrReplyUnrecorded = errors.New("platforms: the agent received the reply; recording it is retried")
+// but whose event is not recorded; a supervisor from an earlier build may
+// still record it. The decision took effect: callers attribute it to whoever
+// sent it, not to a later observer.
+var ErrReplyUnrecorded = errors.New("platforms: the agent received the reply, but it is not recorded")
 
 // ErrSSEIdleTimeout is returned by ProxyEvents and the headless event
 // watcher when no bytes have arrived from the upstream within the idle

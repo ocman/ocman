@@ -3,6 +3,7 @@ package backend
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"sync"
 
@@ -55,7 +56,7 @@ func (b *backend) ask(ctx context.Context, s *session, nativeID acp.SessionId, p
 	case <-t.ctx.Done():
 	case <-ctx.Done():
 	}
-	// Prefer a reply that already committed to the spool over cancellation.
+	// Prefer a reply that was already published over cancellation.
 	select {
 	case answer := <-p.response:
 		return answer, nil
@@ -78,35 +79,20 @@ func (b *backend) pending(sessionID string, questions bool) []platforms.LiveProm
 	return out
 }
 
-// finishInteractions cancels the turn's pending prompts, retrying
-// cancellations the spool did not commit. It reports false when the backend
-// is stopping.
+// finishInteractions cancels the turn's pending prompts. It reports false when
+// the backend is stopping.
 func (b *backend) finishInteractions(t *turn) bool {
 	t.interactions.Lock()
 	t.cancel()
 	t.interactions.Unlock()
-	var retry *retrier
-	for {
-		pending := b.prompts.Find(func(pr *providersupervisor.Prompt) bool {
-			return pr.Meta.(*interaction).turn == t
-		})
-		if len(pending) == 0 {
-			return b.ctx.Err() == nil
-		}
-		var err error
-		for _, pr := range pending {
-			err = errors.Join(err, b.resolveInteraction(pr.Meta.(*interaction), "cancelled", nil))
-		}
-		if err == nil {
-			continue
-		}
-		if retry == nil {
-			retry = b.retrier(pending[0].SessionID, "prompt cancellation")
-		}
-		if !retry.failed(err) {
-			return false
+	for _, pr := range b.prompts.Find(func(pr *providersupervisor.Prompt) bool {
+		return pr.Meta.(*interaction).turn == t
+	}) {
+		if err := b.resolveInteraction(pr.Meta.(*interaction), "cancelled", nil); err != nil {
+			slog.Error("Antigravity prompt cancellation was refused", "native_session_id", pr.SessionID, "error", err)
 		}
 	}
+	return b.ctx.Err() == nil
 }
 
 func (b *backend) resolveInteraction(p *interaction, decision string, answers [][]string) error {
@@ -142,7 +128,7 @@ func (b *backend) resolveInteraction(p *interaction, decision string, answers []
 	default:
 		props["answers"] = answers
 	}
-	// The native callback receives the answer only after its event is durable.
+	// The native callback receives the answer only after its event is published.
 	return b.sup.Publish(event(typ, props), func() {
 		p.settled = true
 		b.prompts.Delete(p.id, p.prompt)

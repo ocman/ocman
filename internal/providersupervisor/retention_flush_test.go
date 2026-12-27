@@ -9,6 +9,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/ocman/ocman/internal/providerprotocol"
 )
 
 // A healthy stream that finishes flushing the acknowledged frame while ACK
@@ -106,9 +108,9 @@ func TestCapPruneKeepsLeaseFlushingAcknowledgedFrame(t *testing.T) {
 	}
 }
 
-// Hold the stream on a frame while both the durable notification and the
-// live retry become ready. Neither select order may leave busy as the last frame.
-func TestRetryFollowsCommittedBusy(t *testing.T) {
+// Hold the stream on a frame while both a sequenced event and a live notice
+// become ready. Neither select order may deliver the notice first.
+func TestNoticeFollowsCommittedBusy(t *testing.T) {
 	s := supervisor(t)
 	snapshot := takeSnapshot(t, s, "a")
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
@@ -134,12 +136,11 @@ func TestRetryFollowsCommittedBusy(t *testing.T) {
 		publish(t, s, "message.part.updated", `{"part":{"sessionID":"a","id":"p"}}`)
 		frame("message.part.updated")
 		publish(t, s, "session.status", `{"sessionID":"a","status":{"type":"busy"}}`)
-		s.PublishSettlementRetry("a", "retrying")
+		s.PublishNotice(providerprotocol.SessionNotice{SessionID: "a", Title: "notice"})
 		w.release <- struct{}{}
 		frame("session.status")
 		w.release <- struct{}{}
-		frame("settlement-retry")
-		s.ClearSettlementRetry("a")
+		frame(providerprotocol.EventSessionNotice)
 		w.release <- struct{}{}
 	}
 }

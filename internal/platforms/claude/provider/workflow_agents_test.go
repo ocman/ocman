@@ -78,7 +78,6 @@ func TestWorkflowEndSettlesRemainingAgents(t *testing.T) {
 func TestWorkflowAgentsSettleWhenHostExits(t *testing.T) {
 	for _, busy := range []bool{false, true} {
 		t.Run(fmt.Sprintf("parent busy=%v", busy), func(t *testing.T) {
-			fastRetries(t)
 			gate := filepath.Join(t.TempDir(), "exit")
 			out := func(message string) string { return `{"direction":"stdout","message":` + message + "}\n" }
 			system := func(event string) string { return out(`{"type":"system",` + event[1:]) }
@@ -409,22 +408,5 @@ func TestWorkflowAgentEndsOnce(t *testing.T) {
 				t.Fatalf("agent went idle %d times, want once", idles)
 			}
 		})
-	}
-}
-
-// Another path settling the parent must leave a pending child to its retry.
-func TestParentSettlementKeepsPendingChildOutcome(t *testing.T) {
-	l, p := runningWorkflow(t)
-	l.unsettled["agent-a"] = settlement{db.StatusDone, l.accepted["agent-a"]}
-	p.busy = false
-	clear(p.tasks)
-	l.settle(p.id, db.StatusError, l.accepted[p.id])
-	if a, b := l.status["agent-a"].Status, l.status["agent-b"].Status; a != db.StatusBusy || b != db.StatusError {
-		t.Fatalf("pending=%q (want untouched), other=%q (want error)", a, b)
-	}
-	// A second attempt would race the retry and publish a duplicate idle edge.
-	l.finishSubagent("agent-a", db.StatusInterrupted)
-	if got := l.status["agent-a"].Status; got != db.StatusBusy {
-		t.Fatalf("a later end published %q beside the pending retry", got)
 	}
 }

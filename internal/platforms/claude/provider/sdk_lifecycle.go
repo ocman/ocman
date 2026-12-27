@@ -102,11 +102,9 @@ func (l *live) resumeRun(p *proc) {
 		return
 	}
 	props, _ := json.Marshal(map[string]any{"sessionID": p.id, "status": map[string]string{"type": "busy"}})
-	var gen uint64
 	_, err := l.sup.PublishIf(func() bool {
 		l.mu.Lock()
 		defer l.mu.Unlock()
-		gen = l.accepted[p.id]
 		return l.procs[p.id] == p && !p.busy
 	}, func(providerprotocol.Event) {
 		l.mu.Lock()
@@ -119,12 +117,7 @@ func (l *live) resumeRun(p *proc) {
 		l.status[p.id] = db.Session{Status: db.StatusBusy}
 	}, providerprotocol.Event{Type: "session.status", Properties: props})
 	if err != nil {
-		l.mu.Lock()
-		if l.procs[p.id] == p && l.accepted[p.id] == gen {
-			p.busy = true // Claude resumed even though its busy event could not be saved
-		}
-		l.mu.Unlock()
-		l.turnFailed(p.id, err, gen)
+		l.publishFailed(p.id, err)
 	}
 }
 

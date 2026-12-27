@@ -17,7 +17,7 @@ import (
 
 type acpChild struct {
 	native, parent, root string
-	running              bool // observed lifecycle, including a busy event still waiting for the spool
+	running              bool // observed lifecycle
 }
 
 type rootProofQueue struct {
@@ -243,17 +243,16 @@ func (a *acpExecution) applyChildState(generation uint64, acpID string, child ac
 	child.running = status == db.StatusBusy
 	a.children[acpID] = child
 	a.mu.Unlock()
-	a.b.emit(child.native, "", "session.status", map[string]any{"sessionID": child.native, "status": map[string]any{"type": status}})
-	if status != db.StatusBusy {
-		a.b.emit(child.native, "", "session.idle", map[string]any{"sessionID": child.native})
+	return a.b.publishChildStatus(child.native, status)
+}
+
+// publishChildStatus publishes a subagent's status and, once it ended, its
+// idle edge.
+func (b *backend) publishChildStatus(id string, status db.SessionStatus) error {
+	if err := b.emit(id, "", "session.status", map[string]any{"sessionID": id, "status": map[string]any{"type": status}}); err != nil || status == db.StatusBusy {
+		return err
 	}
-	a.b.publicationMu.Lock()
-	pending := len(a.b.pending[child.native]) != 0
-	a.b.publicationMu.Unlock()
-	if pending {
-		return errors.New("codex subagent lifecycle could not be persisted")
-	}
-	return nil
+	return b.emit(id, "", "session.idle", map[string]any{"sessionID": id})
 }
 
 // Interactions may outlive the parent's foreground turn. Resolve them through
@@ -324,15 +323,14 @@ func (a *acpExecution) retireChildrenLocked(generation uint64) {
 	a.mu.Unlock()
 	for _, child := range children {
 		// Keep this generation's mapping until withdrawn child interactions are
-		// durable, just as root turns do before their terminal lifecycle.
+		// published, just as root turns do before their terminal lifecycle.
 		if !a.finishInteractions(child.native) {
 			return
 		}
-		// Queue interruption behind a failed busy write, not merely when busy
-		// already reached persisted state. Otherwise recovery could revive it.
 		if child.running {
-			a.b.emit(child.native, "", "session.status", map[string]any{"sessionID": child.native, "status": map[string]any{"type": db.StatusInterrupted}})
-			a.b.emit(child.native, "", "session.idle", map[string]any{"sessionID": child.native})
+			if err := a.b.publishChildStatus(child.native, db.StatusInterrupted); err != nil {
+				log.WithError(err).WithField("sessionID", child.native).Error("codex: a subagent's end was refused")
+			}
 		}
 	}
 }

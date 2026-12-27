@@ -101,16 +101,16 @@ func TestSubagentParentExitSettlesOnlyActiveChildren(t *testing.T) {
 	}
 }
 
-func TestSubagentParentRetriesUnfinishedTerminalPublication(t *testing.T) {
+func TestParentSettlementEndsChildWithoutIdleEdge(t *testing.T) {
 	l, p := sdkLifecycle(t)
 	l.system(p, []byte(startChild))
-	// A terminal status was saved, but the following idle write failed.
+	// A terminal status was published without its idle edge.
 	l.emit("agent-child", "", "session.status", map[string]any{"sessionID": "agent-child", "status": map[string]string{"type": "error"}})
 	p.busy = false
 	clear(p.tasks)
 	l.settle(p.id, db.StatusError, l.accepted[p.id])
 	if l.sup.Active("agent-child") || l.status["agent-child"].Status != db.StatusError {
-		t.Fatal("parent recovery stranded a child between terminal status and idle")
+		t.Fatal("parent settlement stranded a child between terminal status and idle")
 	}
 }
 

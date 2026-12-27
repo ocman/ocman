@@ -26,7 +26,6 @@ type turn struct {
 	content      sync.Mutex // serializes chunks with replacement by committed history
 	interactions sync.Mutex // fences new asks against turn settlement
 	aborting     bool       // guarded by session.op
-	stuck        bool       // settlement escalated uncommitted, guarded by backend.mu
 	baseline     baseline   // guarded by backend.mu once the turn is published
 	prefix       string
 	model        string
@@ -92,16 +91,10 @@ func (b *backend) send(ctx context.Context, s *session, req platforms.SendMessag
 	}
 	defer b.unlockOp(s)
 	if b.sup.Active(s.id) {
-		b.mu.Lock()
-		stuck := s.turn != nil && s.turn.stuck
-		b.mu.Unlock()
-		if stuck {
-			// Refusals use 409: the provider adapter turns it into a busy error
-			// that keeps this message, where other statuses become a generic 502.
-			return providersupervisor.WithStatus(http.StatusConflict, errors.New("ocman cannot persist the previous Antigravity turn's settlement yet; retry shortly"))
-		}
 		return platforms.ErrBusy
 	}
+	// Refusals below use 409: the provider adapter turns it into a busy error
+	// that keeps this message, where other statuses become a generic 502.
 	if b.retainedFull(s) {
 		// Ingestion may have stopped confirming; let expired turns go.
 		if err := b.releaseExpired(ctx, s); err != nil {
@@ -190,10 +183,9 @@ func (b *backend) send(ctx context.Context, s *session, req platforms.SendMessag
 				b.work.Add(1)
 				go func() {
 					defer b.work.Done()
-					events := append(b.retractedView(s, t), statusEvent(s.id, db.StatusError), event("session.idle", map[string]any{"sessionID": s.id}))
-					b.publishSettlement(s, t, events, func() {
+					b.publishSettlement(s, t, b.retractedView(s, t), db.StatusError, func(status db.SessionStatus) {
 						b.mu.Lock()
-						s.status, s.turn, s.view = db.StatusError, nil, nil
+						s.status, s.turn, s.view = status, nil, nil
 						s.receipt = providerprotocol.HistoryConfirmation{}
 						b.mu.Unlock()
 					})
@@ -254,10 +246,9 @@ func (b *backend) run(c *acpexec.Client, s *session, t *turn, text string) {
 	} else {
 		events = b.retractedView(s, t)
 	}
-	events = append(events, statusEvent(s.id, status), event("session.idle", map[string]any{"sessionID": s.id}))
-	b.publishSettlement(s, t, events, func() {
+	b.publishSettlement(s, t, events, status, func(published db.SessionStatus) {
 		b.mu.Lock()
-		s.status, s.turn, s.view = status, nil, view
+		s.status, s.turn, s.view = published, nil, view
 		s.fresh = false
 		if len(view) != 0 {
 			s.latest = view[len(view)-1]
@@ -274,29 +265,29 @@ func (b *backend) run(c *acpexec.Client, s *session, t *turn, text string) {
 	})
 }
 
-// publishSettlement commits a settled turn's events, then applies idle. Events
-// commit one by one, so a failed attempt is retried from the first event the
-// spool did not take; the turn stays busy until its idle edge is durable.
-func (b *backend) publishSettlement(s *session, t *turn, events []providerprotocol.Event, idle func()) {
-	retry := b.retrier(s.id, "turn settlement")
-	for {
-		committed := 0
-		s.ack.Lock()
-		owned, err := b.sup.PublishIf(func() bool {
+// publishSettlement publishes a settled turn's content, status and idle edge,
+// then applies idle with that status. A refused event cannot be sent again, so
+// the turn then ends as failed without the rest of its content, which native
+// history still holds.
+func (b *backend) publishSettlement(s *session, t *turn, content []providerprotocol.Event, status db.SessionStatus, idle func(db.SessionStatus)) {
+	end := func(content []providerprotocol.Event, status db.SessionStatus) error {
+		_, err := b.sup.PublishIf(func() bool {
 			b.mu.Lock()
 			defer b.mu.Unlock()
 			return s.turn == t
 		}, func(e providerprotocol.Event) {
-			committed++
 			if e.Type == "session.idle" {
-				idle()
-				b.sup.ClearSettlementRetry(s.id)
+				idle(status)
 			}
-		}, events...)
-		s.ack.Unlock()
-		events = events[committed:]
-		if err == nil || !owned || !retry.failed(err) {
-			return
+		}, append(content, statusEvent(s.id, status), event("session.idle", map[string]any{"sessionID": s.id}))...)
+		return err
+	}
+	s.ack.Lock()
+	defer s.ack.Unlock()
+	if err := end(content, status); err != nil {
+		slog.Error("Antigravity turn content was refused; failing the turn", "native_session_id", s.id, "error", err)
+		if err := end(nil, db.StatusError); err != nil {
+			slog.Error("Antigravity turn end was refused", "native_session_id", s.id, "error", err)
 		}
 	}
 }
@@ -352,77 +343,4 @@ func (b *backend) abort(ctx context.Context, s *session) error {
 		}
 	}()
 	return c.Cancel(ctx, acp.SessionId(s.id))
-}
-
-type retryPolicy struct{ base, max, escalate time.Duration }
-
-// settleRetry paces retries of settlement the spool did not commit.
-var settleRetry = retryPolicy{base: 200 * time.Millisecond, max: 30 * time.Second, escalate: time.Minute}
-
-// retrier paces retries of one settlement with exponential backoff. It logs
-// the first failure and the escalation, and once failure outlasts the policy,
-// surfaces a session error instead of publishing a false idle. The spool may
-// refuse that event too, so escalation also marks the turn stuck in memory
-// for sends to report.
-type retrier struct {
-	b             *backend
-	session, what string
-	delay         time.Duration
-	started       time.Time
-	logged        bool
-}
-
-func (b *backend) retrier(session, what string) *retrier {
-	return &retrier{b: b, session: session, what: what}
-}
-
-// failed records a failed attempt and waits before the next one. It reports
-// false when the backend is stopping.
-func (r *retrier) failed(err error) bool {
-	if r.started.IsZero() {
-		r.started, r.delay = time.Now(), settleRetry.base
-		slog.Warn("Persisting Antigravity "+r.what+" failed; retrying", "native_session_id", r.session, "error", err)
-	}
-	if time.Since(r.started) >= settleRetry.escalate {
-		if !r.logged {
-			r.logged = true
-			r.b.markStuck(r.session)
-			slog.Error("Persisting Antigravity "+r.what+" keeps failing", "native_session_id", r.session, "error", err)
-			r.b.sup.PublishSettlementRetry(r.session, stuckMessage)
-		}
-	}
-	timer := time.NewTimer(r.delay)
-	defer timer.Stop()
-	r.delay = min(2*r.delay, settleRetry.max)
-	select {
-	case <-timer.C:
-		return true
-	case <-r.b.ctx.Done():
-		return false
-	}
-}
-
-// markStuck flags the session's turn as unable to persist its settlement, so
-// sends explain why they must retry. Status stays busy: the turn still owns
-// the session until its settlement commits, and reload and detach must stay
-// fenced. Live viewers receive a spool-independent warning and snapshots use
-// stuckNotice until that settlement commits.
-func (b *backend) markStuck(id string) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	if s := b.sessions[id]; s != nil && s.turn != nil {
-		s.turn.stuck = true
-	}
-}
-
-const stuckMessage = "Ocman cannot persist this Antigravity turn's settlement; it keeps retrying."
-
-// stuckNotice describes a stuck settlement for snapshots and inventory without
-// a spool write. It goes with the turn once settlement commits. Callers hold
-// b.mu.
-func (s *session) stuckNotice() *db.SessionNotice {
-	if s.turn == nil || !s.turn.stuck {
-		return nil
-	}
-	return &db.SessionNotice{Kind: "retry", Message: stuckMessage}
 }

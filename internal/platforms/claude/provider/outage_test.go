@@ -13,12 +13,7 @@ import (
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/platforms/provider"
-	"github.com/ocman/ocman/internal/providerprotocol"
 )
-
-func fastRetries(t *testing.T) {
-	setRecordRetry(t, 20*time.Millisecond)
-}
 
 // supervisorActive reports whether the supervisor still holds the session's
 // turn or a pending prompt: what blocks /drain and pruning.
@@ -87,30 +82,6 @@ func askedThenWaits(gate string) string {
 `, gate)
 }
 
-// A stopped live retires the worker that retries an unrecordable reply instead
-// of leaving it running forever.
-func TestStopRetiresRecordWorker(t *testing.T) {
-	fastRetries(t)
-	gate := filepath.Join(t.TempDir(), "gate") // never opened: the child ends only by kill
-	h, _ := promptHarness(t, writeFixture(t, strings.NewReplacer(`"Bash"`, `"AskUserQuestion"`,
-		`{"command":"make"}`, `{"questions":[{"question":"Which?","header":"H","options":[{"label":"A"}],"multiSelect":false}]}`).Replace(askedThenWaits(gate))), nil)
-	id := h.create(t)
-	h.send(t, id, "go")
-	var q []platforms.LivePrompt
-	waitFor(t, "question", func() bool { q, _ = h.adapter.ListQuestions(t.Context(), id); return len(q) == 1 })
-	qid := q[0]["id"].(string)
-	if err := h.adapter.RespondQuestion(t.Context(), platforms.RespondQuestionRequest{SessionID: id, RequestID: qid,
-		Answers: [][]string{{strings.Repeat("A", providerprotocol.MaxEventBytes)}}}); !errors.Is(err, platforms.ErrReplyUnrecorded) {
-		t.Fatalf("unrecordable answer = %v", err)
-	}
-	waitFor(t, "record worker running", func() bool { return h.live.prompts.Retrying(h.live.prompts.Get(qid)) })
-	h.live.stopAll()
-	waitFor(t, "record worker retired", func() bool {
-		pr := h.live.prompts.Get(qid)
-		return pr != nil && !h.live.prompts.Retrying(pr)
-	})
-}
-
 // A prompt claude withdraws (interrupt) or abandons (exit) is cancelled once
 // and can no longer be answered; the turn settles and the supervisor drains.
 func TestCancellationIsRecordedOnce(t *testing.T) {
@@ -166,7 +137,6 @@ func (g gatedStdin) Write(b []byte) (int, error) {
 // exactly once, as cancelled: the prompt is not dropped mid-write, the
 // caller learns the decision did not take effect, and nothing else is sent.
 func TestCancelDuringReplyWriteResolvesOnce(t *testing.T) {
-	fastRetries(t)
 	gate := filepath.Join(t.TempDir(), "gate")
 	h, got := promptHarness(t, writeFixture(t, fmt.Sprintf(`{"direction":"stdin","message":{"type":"user"}}
 {"direction":"stdout","message":{"type":"control_request","request_id":"r1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"make"},"tool_use_id":"t1"}}}
@@ -228,7 +198,6 @@ func (g forwardThenHold) Write(b []byte) (int, error) {
 // returns. The exit cleanup is not a withdrawal: the decision claude got is
 // what is recorded and reported, and the Allow-always grant is kept.
 func TestDecisionDeliveredBeforeExitStands(t *testing.T) {
-	fastRetries(t)
 	h, got := promptHarness(t, writeFixture(t, `{"direction":"stdin","message":{"type":"user"}}
 {"direction":"stdout","message":{"type":"control_request","request_id":"r1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"make"},"tool_use_id":"t1"}}}
 {"direction":"stdin","message":{"type":"control_response","response":{"subtype":"success","request_id":"r1"}}}

@@ -1,14 +1,14 @@
 package providersupervisor
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"sort"
 	"sync"
-	"time"
+
+	log "github.com/sirupsen/logrus"
 
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/providerprotocol"
@@ -41,18 +41,16 @@ type Prompt struct {
 	Resolved      chan struct{}
 	Deliver       func(any) error
 
-	answering, cancelled, exited, retrying bool
-	reply                                  *providerprotocol.Event
+	answering, cancelled, exited bool
+	reply                        *providerprotocol.Event
 }
 
-// PromptStore tracks pending prompts, guards concurrent answers, enforces
-// idempotent delivery-before-record semantics, and records resolutions to Sup.
+// PromptStore tracks pending prompts, guards concurrent answers, delivers each
+// decision once and records resolutions to Sup.
 type PromptStore struct {
 	Sup          *Supervisor
 	SupFunc      func() *Supervisor
 	PlatformName string
-	Done         <-chan struct{}
-	RetryDelay   func() time.Duration
 	OnRecorded   func(*Prompt)
 	OnHook       func(name, id string)
 
@@ -121,12 +119,6 @@ func (s *PromptStore) Delivered(pr *Prompt) bool {
 	return pr.reply != nil
 }
 
-func (s *PromptStore) Retrying(pr *Prompt) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return pr != nil && pr.retrying
-}
-
 func (s *PromptStore) SetAnswering(pr *Prompt, answering bool) {
 	s.mu.Lock()
 	if pr != nil {
@@ -150,7 +142,7 @@ func (s *PromptStore) HasResolving(sessionID string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, pr := range s.prompts {
-		if pr.SessionID == sessionID && !pr.cancelled && !pr.retrying && (pr.reply != nil || pr.answering) {
+		if pr.SessionID == sessionID && !pr.cancelled && (pr.reply != nil || pr.answering) {
 			return true
 		}
 	}
@@ -183,6 +175,8 @@ func (s *PromptStore) PendingAll(questions bool) []map[string]any {
 	return out
 }
 
+// Answer delivers a decision to the agent, then records it. A decision whose
+// record would be refused is not delivered, so the prompt stays answerable.
 func (s *PromptStore) Answer(id string, question bool, buildResponse func(*Prompt) any, eventType string, buildProps func(*Prompt) map[string]any) error {
 	s.mu.Lock()
 	pr := s.prompts[id]
@@ -195,44 +189,32 @@ func (s *PromptStore) Answer(id string, question bool, buildResponse func(*Promp
 		return WithStatus(http.StatusConflict, errors.New("prompt is being answered"))
 	}
 	decision := PromptEvent(eventType, buildProps(pr))
-	delivered := pr.reply != nil
-	if delivered && (pr.reply.Type != decision.Type || !bytes.Equal(pr.reply.Properties, decision.Properties)) {
+	if err := checkSize(decision); err != nil {
 		s.mu.Unlock()
-		name := s.PlatformName
-		if name == "" {
-			name = "provider"
-		}
-		return WithStatus(http.StatusUnprocessableEntity, fmt.Errorf("%s already received a different decision for this prompt; that decision stands", name))
+		return fmt.Errorf("recording the answer: %w", err)
 	}
 	pr.answering = true
 	s.mu.Unlock()
-	if !delivered {
-		err := pr.Deliver(buildResponse(pr))
-		s.mu.Lock()
-		cancelled := pr.cancelled || (err != nil && pr.exited)
-		switch {
-		case cancelled:
-			ev := PromptCancelEvent(pr.SessionID, id, pr.Question)
-			pr.cancelled, pr.reply = true, &ev
-		case err != nil:
-			pr.answering = false
-			s.mu.Unlock()
-			return err
-		default:
-			pr.reply = &decision
-		}
+	err := pr.Deliver(buildResponse(pr))
+	s.mu.Lock()
+	cancelled := pr.cancelled || (err != nil && pr.exited)
+	switch {
+	case cancelled:
+		ev := PromptCancelEvent(pr.SessionID, id, pr.Question)
+		pr.cancelled, pr.reply = true, &ev
+	case err != nil:
+		pr.answering = false
 		s.mu.Unlock()
-		if cancelled {
-			if s.record(id, pr) != nil && s.RetryDelay != nil {
-				s.recordLater(id, pr)
-			}
-			return platforms.ErrNotFound
-		}
+		return err
+	default:
+		pr.reply = &decision
 	}
-	if err := s.record(id, pr); err != nil {
-		if s.RetryDelay != nil {
-			s.recordLater(id, pr)
-		}
+	s.mu.Unlock()
+	err = s.record(id, pr)
+	if cancelled {
+		return platforms.ErrNotFound
+	}
+	if err != nil {
 		return WithStatus(http.StatusServiceUnavailable, fmt.Errorf("%w: %w", platforms.ErrReplyUnrecorded, err))
 	}
 	return nil
@@ -281,12 +263,13 @@ func (s *PromptStore) CancelMatching(exitOnly bool, pred func(*Prompt) bool) {
 	}
 	s.mu.Unlock()
 	for i, id := range ids {
-		if s.record(id, prompts[i]) != nil && s.RetryDelay != nil {
-			s.recordLater(id, prompts[i])
-		}
+		_ = s.record(id, prompts[i])
 	}
 }
 
+// record publishes the prompt's resolution, which drops it. A cancellation is
+// smaller than the prompt it answers and Answer checked every other decision,
+// so only an exhausted sequence fails here.
 func (s *PromptStore) record(id string, pr *Prompt) error {
 	if s.OnHook != nil {
 		s.OnHook("recording", pr.SessionID)
@@ -295,53 +278,12 @@ func (s *PromptStore) record(id string, pr *Prompt) error {
 	event := *pr.reply
 	s.mu.Unlock()
 	err := s.supervisor().Publish(event, func() { s.Delete(id, pr) })
-	s.mu.Lock()
-	pr.answering = false
-	s.mu.Unlock()
-	if err == nil && s.OnRecorded != nil {
-		s.OnRecorded(pr)
-	}
-	return err
-}
-
-func (s *PromptStore) recordLater(id string, pr *Prompt) {
-	s.mu.Lock()
-	running := pr.retrying
-	pr.retrying = true
-	s.mu.Unlock()
-	if running {
-		return
+	if err != nil {
+		log.WithError(err).WithField("sessionID", pr.SessionID).Error(s.PlatformName + ": a prompt's resolution was refused")
+		return err
 	}
 	if s.OnRecorded != nil {
 		s.OnRecorded(pr)
 	}
-	go func() {
-		for delay := s.RetryDelay(); ; delay = min(2*delay, time.Minute) {
-			timer := time.NewTimer(delay)
-			select {
-			case <-timer.C:
-			case <-s.Done:
-				timer.Stop()
-				s.mu.Lock()
-				pr.retrying = false
-				s.mu.Unlock()
-				return
-			}
-			s.mu.Lock()
-			gone, busy := s.prompts[id] != pr, pr.answering
-			if !gone && !busy {
-				pr.answering = true
-			}
-			s.mu.Unlock()
-			if gone {
-				return
-			}
-			if !busy && s.OnHook != nil {
-				s.OnHook("record", id)
-			}
-			if !busy && s.record(id, pr) == nil {
-				return
-			}
-		}
-	}()
+	return nil
 }

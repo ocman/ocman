@@ -928,8 +928,8 @@ flowchart TD
   stored turn and rollout accounting before idle. Approvals and scoped form
   questions use Ocman's prompt lifecycle; their resolution is published before
   the ACP callback returns. Steering opts into `promptRequired`, preventing an
-  idle steer from starting an untracked turn. A pending or terminal
-  event that cannot be published to the in-memory spool keeps admission held.
+  idle steer from starting an untracked turn. An
+  event the supervisor refuses fails the turn, which still ends with one idle edge.
   `codex/transport` still
   registers the opt-in `codex` platform, launches its machine-wide supervisor
   through `ocruntime.BackendRuntime` and reattaches after dashboard restarts.
@@ -1268,8 +1268,10 @@ flowchart TD
   idle sinks even without a browser. Runtime management owns the watch context.
 - **providersupervisor / ocruntime.BackendRuntime.** A supervisor wraps a
   platform backend and serves it on a private unix socket. `PromptStore` in
-  `providersupervisor` owns shared pending-prompt bookkeeping, reply idempotency,
-  and spool-publish retry across Claude, Codex, and Antigravity backends. Claude
+  `providersupervisor` owns shared pending-prompt bookkeeping across Claude,
+  Codex, and Antigravity backends. It refuses an answer too large to record
+  before delivering it. No backend retries a publish: the spool refuses only an
+  event it would refuse again. Claude
   browsing runs inside the ocman process, one per machine. Sessions ocman launches run
   in `ocman provider claudecode`, which `ocruntime.BackendRuntime` hosts in
   tmux, one per repository root, persisted in `managed_provider` and re-probed

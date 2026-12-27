@@ -62,6 +62,10 @@ func (l *live) read(p *proc, stdout io.Reader) {
 	gen := l.accepted[p.id]
 	// Process-owned children survive foreground view resets and cannot be
 	// confused with children belonging to a replacement host.
+	type settlement struct {
+		status db.SessionStatus
+		gen    uint64
+	}
 	children := map[string]settlement{}
 	for id, child := range l.subagents {
 		if child.host != p {
@@ -69,9 +73,6 @@ func (l *live) read(p *proc, stdout io.Reader) {
 		}
 		child.host = nil
 		l.subagents[id] = child
-		if _, pending := l.unsettled[id]; pending {
-			continue // it finished; its own retry saves that end
-		}
 		status := l.status[id].Status
 		if status == db.StatusBusy {
 			status = db.StatusInterrupted
@@ -91,7 +92,7 @@ func (l *live) read(p *proc, stdout io.Reader) {
 	// turns or an idle parent, have nothing else to end them.
 	for child, end := range children {
 		if l.sup.Active(child) {
-			l.settleWithRetry(child, end.status, end.gen, true)
+			l.settle(child, end.status, end.gen)
 		}
 	}
 }

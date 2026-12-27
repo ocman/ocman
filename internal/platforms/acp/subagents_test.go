@@ -33,7 +33,7 @@ func TestSubagentNegotiationAndNotification(t *testing.T) {
 }
 
 func TestSubagentWireRetainsParentAndLifecycle(t *testing.T) {
-	want := errors.New("spool unavailable")
+	want := errors.New("event refused")
 	failed := false
 	w := &wire{callbacks: callbacks{handlers: Handlers{Subagent: func(_ context.Context, p SubagentNotification) error {
 		if p.SessionID != "root:subagent:child" || p.Update.SessionID != "root:subagent:grandchild" || p.Update.Title == nil || *p.Update.Title != "Review" || p.Update.State.State != "idle" || p.Update.State.StopReason != "error" {

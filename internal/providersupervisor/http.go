@@ -47,6 +47,8 @@ func (r Replies) ErrStatus(err error) int {
 		return http.StatusConflict
 	case errors.Is(err, platforms.ErrUnsupported):
 		return http.StatusNotImplemented
+	case errors.Is(err, errOversized):
+		return http.StatusRequestEntityTooLarge
 	}
 	return http.StatusInternalServerError
 }

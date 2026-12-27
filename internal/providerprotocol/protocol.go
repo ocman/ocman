@@ -129,7 +129,7 @@ type RateLimit struct {
 }
 
 // CodeReplyUnrecorded marks a 503 prompt reply the backend delivered but
-// could not record yet (platforms.ErrReplyUnrecorded).
+// could not record (platforms.ErrReplyUnrecorded).
 const CodeReplyUnrecorded = "reply_unrecorded"
 
 // CodeCreationRejected guarantees that create/fork failed before allocation.

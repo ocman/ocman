@@ -227,7 +227,7 @@ func TestACPFinishInteractionsBeforeIdle(t *testing.T) {
 	pr := &providersupervisor.Prompt{ID: "pending", SessionID: "thr", Resolved: make(chan struct{}), Deliver: func(any) error { return nil }}
 	h.b.prompts.Put(pr)
 	if !h.b.acp.finishInteractions("thr") {
-		t.Fatal("failed to persist cancellation")
+		t.Fatal("failed to publish the cancellation")
 	}
 	select {
 	case <-pr.Resolved:

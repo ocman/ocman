@@ -25,7 +25,7 @@ const oneTurn = `{"direction":"stdin","message":{"type":"user"}}
 {"direction":"stdout","message":{"type":"result","subtype":"success","is_error":false,"result":"done"}}
 `
 
-// Every turn publishes exactly one idle edge, and none is left to retry.
+// Every turn publishes exactly one idle edge.
 func TestEveryTurnSettlesOnce(t *testing.T) {
 	h, _ := promptHarness(t, writeFixture(t, oneTurn), nil)
 	id := h.create(t)
@@ -36,10 +36,7 @@ func TestEveryTurnSettlesOnce(t *testing.T) {
 	if s, _, idles := h.events.get(id); s != db.StatusDone || idles != 3 {
 		t.Fatalf("status=%s idles=%d, want done and 3", s, idles)
 	}
-	h.live.mu.Lock()
-	unsettled := len(h.live.unsettled) + len(h.live.settling)
-	h.live.mu.Unlock()
-	if unsettled != 0 || h.supervisorActive(id) || !drainIdle(t, h) {
+	if h.supervisorActive(id) || !drainIdle(t, h) {
 		t.Fatal("a settled turn is still owned")
 	}
 }

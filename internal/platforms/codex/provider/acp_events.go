@@ -108,14 +108,7 @@ func (a *acpExecution) publishItem(id string, turn *acpTurn, itemID string) erro
 	} else if info != nil {
 		entry.infoPublished = true
 	}
-	a.b.publishMessage(id, info, parts)
-	a.b.publicationMu.Lock()
-	pending := len(a.b.pending[id]) != 0
-	a.b.publicationMu.Unlock()
-	if pending {
-		return errors.New("codex ACP event could not be persisted")
-	}
-	return nil
+	return a.b.publishMessage(id, info, parts)
 }
 
 func (a *acpExecution) chunk(turn *acpTurn, text string, messageID *string, thought bool) string {
@@ -265,7 +258,9 @@ func (a *acpExecution) seedUser(ctx context.Context, id string, turn *acpTurn) e
 			}
 			turn.conv.AddItem(user, turn.started)
 			info, parts := turn.conv.Live(user.ID)
-			a.b.publishMessage(id, info, parts)
+			if err := a.b.publishMessage(id, info, parts); err != nil {
+				return err
+			}
 			// Native conversion groups the reply under its first item, even an
 			// empty reasoning item ACP never reports. Seed preceding items so
 			// streamed and historical assistant message IDs stay identical.
@@ -282,7 +277,9 @@ func (a *acpExecution) seedUser(ctx context.Context, id string, turn *acpTurn) e
 				}
 				turn.conv.AddItem(item, turn.started)
 				info, parts = turn.conv.Live(entry.Item.ID)
-				a.b.publishMessage(id, info, parts)
+				if err := a.b.publishMessage(id, info, parts); err != nil {
+					return err
+				}
 			}
 			turn.userSeeded = true
 			buffered := turn.buffered
@@ -359,14 +356,18 @@ func (a *acpExecution) reconcile(parent context.Context, id string, turn *acpTur
 		if err := json.Unmarshal(message.Data, &info); err != nil {
 			return err
 		}
-		a.b.publishMessage(id, info, nil)
+		if err := a.b.publishMessage(id, info, nil); err != nil {
+			return err
+		}
 	}
 	for _, part := range conv.Parts {
 		var fields map[string]any
 		if err := json.Unmarshal(part.Data, &fields); err != nil {
 			return err
 		}
-		a.b.publishMessage(id, nil, []map[string]any{fields})
+		if err := a.b.publishMessage(id, nil, []map[string]any{fields}); err != nil {
+			return err
+		}
 	}
 	if last.Status == codexappserver.TurnFailed {
 		turn.failed = true

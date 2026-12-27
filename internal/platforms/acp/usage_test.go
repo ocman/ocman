@@ -10,7 +10,7 @@ import (
 )
 
 func TestPublishUsage(t *testing.T) {
-	writeErr := errors.New("spool unavailable")
+	writeErr := errors.New("event refused")
 	calls := 0
 	publish := func(e providerprotocol.Event, _ func()) error {
 		calls++

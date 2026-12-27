@@ -360,7 +360,7 @@ func (s *Supervisor) events(w http.ResponseWriter, r *http.Request) {
 		}
 		// Replay status committed before the notice even when both channels
 		// became ready while the previous batch was flushing.
-		if pendingNotice != nil && s.notices.current(pendingNotice) && writeNotice(w, controller, flusher, pendingNotice) != nil {
+		if pendingNotice != nil && writeNotice(w, controller, flusher, pendingNotice) != nil {
 			return
 		}
 		pendingNotice = nil

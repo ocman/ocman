@@ -89,8 +89,6 @@ type live struct {
 	subagents map[string]subagentSession      // verified runtime metadata, never independently drivable
 	accepted  map[string]uint64               // turns accepted per session (BeginTurn), see settle
 	deferred  map[string]db.SessionStatus     // a settle held back only by its own input's wait ticket
-	unsettled map[string]settlement           // a turn end the spool could not take, retried (settleLater)
-	settling  map[string]bool                 // sessions with a settleLater worker
 	// unrecorded sessions have a transcript whose ownership update failed.
 	unrecorded map[string]bool
 	children   int    // claude children started and not yet reaped
@@ -98,12 +96,8 @@ type live struct {
 	// retiring holds stopped children until read() reaps them: out of the
 	// reusable pool, but still able to run their session's schedules.
 	retiring map[*proc]bool
-	// done closes when the live is stopped (provider shutdown or the test
-	// harness tearing it down); the durable-publication retry workers
-	// (recordLater, settleLater) end with it instead of outliving it.
-	done     chan struct{}
-	stopOnce sync.Once
-	// ctx ends with done: waits for a slot select on it.
+	// ctx ends when the live is stopped (provider shutdown or the test
+	// harness tearing it down).
 	ctx  context.Context
 	stop context.CancelFunc
 }
@@ -118,12 +112,10 @@ func newLive(idx *Index, opts Options, version string) *live {
 	l := &live{idx: idx, opts: opts, versionErr: checkCLI(version), account: newAccount(opts), owned: map[string]*owned{},
 		procs: map[string]*proc{}, status: map[string]db.Session{}, view: map[string][]viewEntry{}, hooks: map[string]hookState{},
 		waits: map[string]map[*waitTicket]bool{}, tails: map[string]chan struct{}{}, subs: map[string][]string{}, subagents: map[string]subagentSession{}, accepted: map[string]uint64{},
-		deferred: map[string]db.SessionStatus{}, unsettled: map[string]settlement{}, settling: map[string]bool{}, unrecorded: map[string]bool{}, done: make(chan struct{})}
+		deferred: map[string]db.SessionStatus{}, unrecorded: map[string]bool{}}
 	l.prompts = &providersupervisor.PromptStore{
 		SupFunc:      func() *providersupervisor.Supervisor { return l.sup },
 		PlatformName: "claude",
-		Done:         l.done,
-		RetryDelay:   func() time.Duration { return time.Duration(recordRetry.Load()) },
 		OnRecorded:   func(pr *providersupervisor.Prompt) { l.settleIfDeferred(pr.SessionID) },
 		OnHook:       testHook,
 	}
@@ -148,38 +140,20 @@ func (l *live) emit(id, key, typ string, props any) {
 	}
 }
 
-// publishFailed handles an event that could not be made durable: no consumer
-// will ever see it, so the session's turn cannot go on (a prompt nobody sees
-// would wait forever). The session reads as failed and a running child is
-// killed, which cancels its prompts and fails the turn when the spool works.
+// publishFailed handles an event the supervisor refused: no consumer will ever
+// see it, so the session's turn cannot go on (a prompt nobody sees would wait
+// forever). The session reads as failed and a running child is killed, which
+// cancels its prompts and ends the turn as failed (settle).
 func (l *live) publishFailed(id string, err error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	l.publishFailedLocked(id, err)
-}
-
-// turnFailed is publishFailed for the end of turn generation gen. Checked
-// under l.mu, which BeginTurn's accept takes: once a later turn was
-// accepted, the old failure neither marks that turn failed nor kills its
-// child (the unsettled retry still publishes or drops the old end).
-func (l *live) turnFailed(id string, err error, gen uint64) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if l.accepted[id] != gen {
-		log.WithError(err).WithField("sessionID", id).Warn("claude: an earlier turn's end could not be spooled; a newer turn owns the session")
-		return
-	}
-	l.publishFailedLocked(id, err)
-}
-
-func (l *live) publishFailedLocked(id string, err error) {
 	root := id
 	for parent, children := range l.subs {
 		if slices.Contains(children, id) {
 			root = parent
 		}
 	}
-	log.WithError(err).WithField("sessionID", root).Error("claude: an event could not be spooled; failing the turn")
+	log.WithError(err).WithField("sessionID", root).Error("claude: an event was refused; failing the turn")
 	l.status[root] = db.Session{Status: db.StatusError}
 	if p := l.procs[root]; p != nil && p.busy {
 		_ = p.cmd.Process.Kill()

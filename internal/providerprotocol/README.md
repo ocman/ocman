@@ -71,9 +71,11 @@ Optional Platform capabilities also support GET `/sessions/{id}/changes`, GET
 `/sessions/{id}/info`, and POST `/sessions/{id}/move` using the shared Platform
 DTOs. Mutations with no response return 204. Errors return JSON `Error`; 404 means
 not found, 409 busy, 501 unsupported. Other 4xx errors retain the backend's
-message. A prompt reply the agent received but whose event the backend could
-not record yet is 503 with code `reply_unrecorded`
-(`platforms.ErrReplyUnrecorded`): the decision took effect, its event follows. Unsupported methods must be gated locally using `/hello` capabilities.
+message. An answer whose event would exceed the size limit is refused with 413
+before the agent sees it, so the prompt stays answerable. A prompt reply the
+agent received but whose event the backend could not record is 503 with code
+`reply_unrecorded` (`platforms.ErrReplyUnrecorded`): the decision took effect.
+Supervisors of earlier builds retry that event. Unsupported methods must be gated locally using `/hello` capabilities.
 
 Create/fork rejections known to precede allocation include error code
 `creation_rejected`, independently of their HTTP status. Adapters preserve it as

@@ -141,27 +141,15 @@ func (a *acpExecution) run(c *acpexec.Client, id string, input []acp.ContentBloc
 }
 
 // On disconnect the SDK releases the prompt waiter before all cancelled
-// callbacks finish. Persist their resolutions before publishing idle. A failed
-// spool keeps admission held until persistence recovers or the supervisor stops.
+// callbacks finish. Publish their resolutions before idle. It reports false
+// when the supervisor is stopping.
 func (a *acpExecution) finishInteractions(sessionID string) bool {
-	for {
-		pending := a.b.prompts.Find(func(pr *providersupervisor.Prompt) bool {
-			return pr.SessionID == sessionID && pr.Deliver != nil
-		})
-		if len(pending) == 0 {
-			return true
-		}
-		for _, pr := range pending {
-			a.b.cancelPrompt(pr.ID)
-		}
-		timer := time.NewTimer(100 * time.Millisecond)
-		select {
-		case <-a.b.ctx.Done():
-			timer.Stop()
-			return false
-		case <-timer.C:
-		}
+	for _, pr := range a.b.prompts.Find(func(pr *providersupervisor.Prompt) bool {
+		return pr.SessionID == sessionID && pr.Deliver != nil
+	}) {
+		a.b.cancelPrompt(pr.ID)
 	}
+	return a.b.ctx.Err() == nil
 }
 
 func (a *acpExecution) cachedModels(ctx context.Context) ([]codexappserver.Model, error) {

@@ -85,7 +85,7 @@ func (l *live) guardPreflight(pr *providersupervisor.Prompt, timeout time.Durati
 	select {
 	case <-pr.Resolved:
 	case <-meta.proc.done:
-	case <-l.done:
+	case <-l.ctx.Done():
 	case <-timer.C:
 		_ = meta.proc.cmd.Process.Kill()
 	}

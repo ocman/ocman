@@ -7,7 +7,8 @@
 // session state and runs its apply callback, all in one critical section under
 // Supervisor.mu. A sequence is therefore never visible before its apply ran,
 // and streams see sequences in order without gaps. An event that fails
-// validation is neither sequenced nor applied; Publish returns the error.
+// validation is neither sequenced nor applied; Publish returns the error, and
+// publishing the same event again returns it again. Never retry a publish.
 //
 // PublishIf, BeginTurn and headless prompt replays hold the same lock from
 // their check to their last event: the condition observes every earlier apply,
@@ -33,6 +34,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sync"
 	"sync/atomic"
@@ -215,6 +217,21 @@ func parseEvent(event providerprotocol.Event) (eventMeta, error) {
 	return meta, nil
 }
 
+var errOversized = errors.New("event exceeds size limit")
+
+// checkSize bounds the encoding the stream sends as one SSE line, whose length
+// consumers bound.
+func checkSize(event providerprotocol.Event) error {
+	data, err := json.Marshal(event)
+	if err != nil {
+		return err
+	}
+	if len(data) > providerprotocol.MaxEventBytes-framingOverhead {
+		return errOversized
+	}
+	return nil
+}
+
 // commit validates event, assigns its sequence, exposes it and applies it.
 // A replay re-delivers a pending prompt under a new sequence: it does not open
 // a turn, so a prompt that outlived its turn's idle edge cannot hold the
@@ -230,13 +247,8 @@ func (s *Supervisor) commit(event providerprotocol.Event, apply func(), replay b
 	if s.seq == ^uint64(0) {
 		return fmt.Errorf("event sequence exhausted")
 	}
-	// The stream sends this encoding as one SSE line, whose length consumers bound.
-	data, err := json.Marshal(event)
-	if err != nil {
+	if err := checkSize(event); err != nil {
 		return err
-	}
-	if len(data) > providerprotocol.MaxEventBytes-framingOverhead {
-		return fmt.Errorf("event exceeds size limit")
 	}
 	// Own the payload; callers often reuse a stream-json read buffer.
 	event.Properties = append(json.RawMessage(nil), event.Properties...)

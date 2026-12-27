@@ -26,7 +26,9 @@ func (h *harness) start(id string) {
 func TestRemarksSettlementFollowsUpserts(t *testing.T) {
 	h := newHarness(t, scripted)
 	h.start("thr")
-	h.b.publishMessage("thr", map[string]any{"id": "msg_a", "sessionID": "thr", "role": "assistant"}, []map[string]any{{"id": "prt_a", "messageID": "msg_a", "sessionID": "thr", "type": "text", "text": "retained"}})
+	if err := h.b.publishMessage("thr", map[string]any{"id": "msg_a", "sessionID": "thr", "role": "assistant"}, []map[string]any{{"id": "prt_a", "messageID": "msg_a", "sessionID": "thr", "type": "text", "text": "retained"}}); err != nil {
+		t.Fatal(err)
+	}
 	h.b.settle("thr", db.StatusDone, 1)
 	h.b.settle("thr", db.StatusError, 1) // a second end of the same turn
 	h.next("message.part.updated", func(p map[string]any) bool { return part(p)["text"] == "retained" })

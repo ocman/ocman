@@ -64,7 +64,7 @@ func TestPublishPromptSuggestion(t *testing.T) {
 	}
 	PublishPromptSuggestion("", &acp.SessionPromptSuggestionsUpdate{}, nil)
 	// A hint that cannot be saved must not fail the session's prompt.
-	PublishPromptSuggestion("thread", &acp.SessionPromptSuggestionsUpdate{}, func(providerprotocol.Event, func()) error { return errors.New("disk full") })
+	PublishPromptSuggestion("thread", &acp.SessionPromptSuggestionsUpdate{}, func(providerprotocol.Event, func()) error { return errors.New("event refused") })
 }
 
 func TestSuggestionSettingReachesSupervisorsWithoutMCP(t *testing.T) {

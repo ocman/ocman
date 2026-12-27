@@ -120,109 +120,25 @@ func (l *live) armProcessIdleLocked(p *proc) {
 // stale one would let the queue drain or a routine complete with work
 // outstanding.
 //
-// An edge the spool cannot take is not lost: the session reads as failed
-// and one retry per session publishes the error status and idle edge once
-// the spool works again (unless a later turn superseded it), so the
-// supervisor's active turn, the queue, routines and /drain all settle.
+// A turn that had an event refused was already failed (publishFailed), so it
+// never ends as done.
 func (l *live) settle(id string, status db.SessionStatus, gen uint64) {
-	l.settleWithRetry(id, status, gen, false)
-}
-
-func (l *live) settleWithRetry(id string, status db.SessionStatus, gen uint64, preserveOutcome bool) {
-	err := l.trySettle(id, status, gen, true)
-	l.mu.Lock()
-	pending, has := l.unsettled[id]
-	switch {
-	case err == nil && has && pending.gen <= gen:
-		delete(l.unsettled, id) // published, or superseded by this later turn
-	case err != nil && (!has || pending.gen <= gen):
-		retryStatus := db.StatusError
-		if preserveOutcome {
-			retryStatus = status
-		}
-		l.unsettled[id] = settlement{retryStatus, gen}
-	}
-	// One worker per session retries whatever generation is unsettled.
-	start := err != nil && !l.settling[id]
-	if start {
-		l.settling[id] = true
-	}
-	l.mu.Unlock()
-	if err != nil {
-		testHook("failed", id)
-		if preserveOutcome {
-			log.WithError(err).WithField("sessionID", id).Warn("claude: a child session's end could not be spooled; retrying")
-		} else {
-			l.turnFailed(id, err, gen)
-		}
-		if start {
-			go l.settleLater(id)
-		}
-	}
-}
-
-type settlement struct {
-	status db.SessionStatus
-	gen    uint64
-}
-
-// settleLater retries the session's unsettled turn end until none is left.
-// It owns every generation: one that replaced the entry it was retrying
-// (a newer turn that also failed to publish) is retried next, never
-// abandoned, and only the entry it settled is removed.
-func (l *live) settleLater(id string) {
-	delay := time.Duration(settleRetry.Load())
-	for {
-		timer := time.NewTimer(delay)
-		select {
-		case <-timer.C:
-		case <-l.done: // the live is gone: nothing will spool this again
-			timer.Stop()
-			l.mu.Lock()
-			delete(l.settling, id)
-			l.mu.Unlock()
-			return
-		}
-		l.mu.Lock()
-		s, ok := l.unsettled[id]
-		if !ok {
-			delete(l.settling, id)
-			l.mu.Unlock()
-			return
-		}
-		l.mu.Unlock()
-		testHook("retry", id)
-		if l.trySettle(id, s.status, s.gen, false) != nil {
-			delay = min(2*delay, time.Minute)
-			continue
-		}
-		l.mu.Lock()
-		if l.unsettled[id] == s {
-			delete(l.unsettled, id)
-		}
-		l.mu.Unlock()
-		delay = time.Duration(settleRetry.Load())
-	}
-}
-
-// trySettle publishes the turn's end; nil when published or superseded.
-func (l *live) trySettle(id string, status db.SessionStatus, gen uint64, first bool) error {
 	// Settle orphaned children, but preserve independently running tasks when
 	// only the parent's foreground turn has ended.
 	l.mu.Lock()
+	if status == db.StatusDone && l.accepted[id] == gen && l.status[id].Status == db.StatusError {
+		status = db.StatusError
+	}
 	children := slices.Clone(l.subs[id])
 	l.mu.Unlock()
 	events := make([]providerprotocol.Event, 0, len(children)+2)
 	for _, child := range children {
 		l.mu.Lock()
 		childStatus := l.status[child].Status
-		_, pending := l.unsettled[child] // its own retry ends it, with its outcome
 		p := l.procs[id]
 		running := p != nil && (p.tasks[strings.TrimPrefix(child, "agent-")] || p.tasks[l.subagents[child].workflow])
 		l.mu.Unlock()
-		// Active is read after pending: a retry finishing in between has
-		// already released the child, so it cannot get a second idle edge.
-		if running || pending || !l.sup.Active(child) {
+		if running || !l.sup.Active(child) {
 			continue
 		}
 		if childStatus == db.StatusBusy {
@@ -242,19 +158,14 @@ func (l *live) trySettle(id string, status db.SessionStatus, gen uint64, first b
 	}
 	props, _ := json.Marshal(map[string]any{"sessionID": id})
 	events = append(events, providerprotocol.Event{Type: "session.idle", Properties: props})
-	if first {
-		testHook("settle", id)
-	}
+	testHook("settle", id)
 	_, err := l.sup.PublishIf(func() bool {
 		l.mu.Lock()
 		defer l.mu.Unlock()
 		p := l.procs[id]
 		current, idle := l.accepted[id] == gen, p == nil || !p.busy
-		if !first && l.unsettled[id] != (settlement{status, gen}) {
-			return false // settled meanwhile, or another generation's
-		}
 		// A prompt answer in flight (the write to claude, or the record that
-		// follows it) must be spooled before the idle edge: an acknowledged
+		// follows it) must be published before the idle edge: an acknowledged
 		// edge ahead of the record keeps the ask as a late resolution forever
 		// (pruneCut), so the spool never truncates.
 		resolving, waiting := l.resolvingLocked(id), len(l.waits[id]) > 0
@@ -266,7 +177,7 @@ func (l *live) trySettle(id string, status db.SessionStatus, gen uint64, first b
 			// that cleanup (or record) publishes this outcome (turn).
 			l.deferred[id] = status
 		default:
-			delete(l.deferred, id) // this attempt publishes the turn's end
+			delete(l.deferred, id)
 		}
 		return current && idle && !resolving && !waiting
 	}, func(e providerprotocol.Event) {
@@ -276,7 +187,9 @@ func (l *live) trySettle(id string, status db.SessionStatus, gen uint64, first b
 		_ = json.Unmarshal(e.Properties, &p)
 		l.apply(p.SessionID, "", e)
 	}, events...)
-	return err
+	if err != nil { // these events are small and valid: only an exhausted sequence refuses them
+		l.publishFailed(id, err)
+	}
 }
 
 func (l *live) errorMessage(id, text string) {
@@ -305,8 +218,8 @@ func (l *live) fail(id string, err error, gen uint64) {
 
 // testHook lets tests act inside the windows settle closes (a send landing
 // between deciding a turn is over and publishing its idle edge, or a prompt
-// decision reaching claude before its record is spooled).
-// Atomic: a background retry may outlive the test that installed it.
+// decision reaching claude before its record is published).
+// Atomic: a sender may outlive the test that installed it.
 var testHooks atomic.Pointer[func(point, id string)]
 
 func testHook(point, id string) {

@@ -341,7 +341,7 @@ func (b *backend) inventory(directory string) []db.Session {
 				updated = s.created
 			}
 			rows = append(rows, db.Session{ID: s.id, Directory: s.dir, Status: s.status, Platform: platformID,
-				TimeCreated: s.created, TimeUpdated: updated, Notice: s.stuckNotice()})
+				TimeCreated: s.created, TimeUpdated: updated})
 		}
 	}
 	return rows

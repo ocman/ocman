@@ -38,11 +38,6 @@ func (r oneAdapter) PlatformForSession(context.Context, string) (platforms.Platf
 	return r.a, true
 }
 
-func setRecordRetry(t *testing.T, d time.Duration) {
-	old := recordRetry.Swap(int64(d))
-	t.Cleanup(func() { recordRetry.Store(old) })
-}
-
 // replyHooks records the session service's success hooks, wired as the
 // server wires them: a successful reply is the user's decision.
 type replyHooks struct {
@@ -134,45 +129,5 @@ func TestConflictingReplyIsRefused(t *testing.T) {
 				t.Fatalf("provenance = %+v, want user %s", approved, c.first)
 			}
 		})
-	}
-}
-
-// An answer claude received can still be refused as an event when it exceeds
-// the event size limit. It is reported as unrecorded, not as recorded: the
-// question stays listed, a different answer or a dismissal is refused, claude
-// gets no second decision, and the turn still settles.
-func TestUnrecordableAnswerIsNotRedelivered(t *testing.T) {
-	setRecordRetry(t, time.Hour)
-	h, got := promptHarness(t, writeFixture(t, `{"direction":"stdin","message":{"type":"user"}}
-{"direction":"stdout","message":{"type":"control_request","request_id":"q1","request":{"subtype":"can_use_tool","tool_name":"AskUserQuestion","input":{"questions":[{"question":"Which?","header":"H","options":[{"label":"A"},{"label":"B"}],"multiSelect":false}]},"tool_use_id":"t1"}}}
-{"direction":"stdin","message":{"type":"control_response","response":{"subtype":"success","request_id":"q1"}}}
-{"direction":"stdout","message":{"type":"result","subtype":"success","is_error":false,"result":"done"}}
-`), nil)
-	registry := oneAdapter{providerPlatform{Adapter: h.adapter}}
-	svc := sessionsvc.New(registry, sessionsvc.Hooks{})
-	id := h.create(t)
-	h.send(t, id, "go")
-	var q []platforms.LivePrompt
-	waitFor(t, "question", func() bool { q, _ = h.adapter.ListQuestions(t.Context(), id); return len(q) == 1 })
-	qid := q[0]["id"].(string)
-	answer := func(a string) error {
-		return svc.RespondQuestion(t.Context(), string(PlatformID), platforms.RespondQuestionRequest{SessionID: id, RequestID: qid, Answers: [][]string{{a}}})
-	}
-	oversized := strings.Repeat("A", providerprotocol.MaxEventBytes)
-	if err := answer(oversized); !errors.Is(err, platforms.ErrReplyUnrecorded) {
-		t.Fatalf("unrecordable answer = %v, want it reported as unrecorded", err)
-	}
-	if err := answer("B"); !errors.Is(err, platforms.ErrUpstreamRejected) {
-		t.Fatalf("different answer = %v, want refused", err)
-	}
-	if err := svc.RejectQuestion(t.Context(), string(PlatformID), platforms.RejectQuestionRequest{SessionID: id, RequestID: qid}); !errors.Is(err, platforms.ErrUpstreamRejected) {
-		t.Fatalf("dismissal = %v, want refused", err)
-	}
-	waitFor(t, "turn idle", func() bool { _, _, n := h.events.get(id); return n == 1 })
-	if len(got.props("question.replied"))+len(got.props("question.rejected")) != 0 || len(h.live.pendingPrompts(id, true)) != 1 {
-		t.Fatal("the unrecorded question was resolved")
-	}
-	if n := strings.Count(stdinLog(t), `"control_response"`); n != 1 {
-		t.Fatalf("claude received %d decisions, want 1", n)
 	}
 }

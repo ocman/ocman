@@ -2,7 +2,6 @@ package codexprovider
 
 import (
 	"encoding/json"
-	"time"
 	"unicode/utf8"
 
 	log "github.com/sirupsen/logrus"
@@ -12,12 +11,7 @@ import (
 	"github.com/ocman/ocman/internal/providersupervisor"
 )
 
-type turnEnd struct {
-	admission uint64
-	status    db.SessionStatus
-}
-
-// Keep every encoded upsert below the spool limit, including JSON escaping.
+// Keep every encoded upsert below the event size limit, including JSON escaping.
 // A large structured payload becomes an explicit error instead of disappearing.
 func boundedEvent(id, key, typ string, props any) providerprotocol.Event {
 	event, _ := boundEvent(id, key, typ, props)
@@ -72,54 +66,30 @@ func boundStrings(value any) {
 	}
 }
 
-// emit retains the latest immutable upsert on failure. Later events and idle
-// cannot overtake it. Coalescing uses the same keys as the snapshot.
-func (b *backend) emit(id, key, typ string, props any) {
-	b.publicationMu.Lock()
-	defer b.publicationMu.Unlock()
-	b.queue(id, viewEntry{key: key, event: boundedEvent(id, key, typ, props)})
-}
-
-// queue runs under publicationMu.
-func (b *backend) queue(id string, entry viewEntry) {
-	if b.pending == nil {
-		b.pending = map[string][]viewEntry{}
-	}
-	entries := b.pending[id]
-	for i := range entries {
-		if entry.key != "" && entries[i].key == entry.key {
-			entries[i] = entry
-			b.flush(id)
-			return
-		}
-	}
-	b.pending[id] = append(entries, entry)
-	b.flush(id)
+// emit publishes an event and records it in the session's view under key.
+func (b *backend) emit(id, key, typ string, props any) error {
+	event := boundedEvent(id, key, typ, props)
+	return b.sup.Publish(event, func() { b.apply(id, key, event) })
 }
 
 // publishPart publishes a part whole when it is new or done, and only the text
-// added to the published version while it streams. Deltas are never queued:
-// coalescing would drop text, so a failed one falls back to the whole part.
-func (b *backend) publishPart(id string, part map[string]any) {
-	b.publicationMu.Lock()
-	defer b.publicationMu.Unlock()
+// added to the published version while it streams.
+func (b *backend) publishPart(id string, part map[string]any) error {
 	key := "p:" + part["id"].(string)
 	event, truncated := boundEvent(id, key, "message.part.updated", map[string]any{"part": part})
 	entry := viewEntry{key: key, event: event}
 	if !truncated { // a delta could not extend a truncated part
 		entry.part = providersupervisor.StreamedPart(part)
 	}
-	if len(b.pending[id]) == 0 && entry.part != nil {
-		published := func() map[string]any {
-			b.mu.Lock()
-			defer b.mu.Unlock()
-			return b.sessionLocked(id).viewPart(key)
-		}
-		if b.sup.PublishPart(event, part, published, func(delta bool) { b.applyPart(id, entry, delta) }) == nil {
-			return
-		}
+	if entry.part == nil {
+		return b.sup.Publish(event, func() { b.applyEntry(id, entry) })
 	}
-	b.queue(id, entry)
+	published := func() map[string]any {
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		return b.sessionLocked(id).viewPart(key)
+	}
+	return b.sup.PublishPart(event, part, published, func(delta bool) { b.applyPart(id, entry, delta) })
 }
 
 // applyPart records a published part. A delta whose part left the view
@@ -136,49 +106,12 @@ func (b *backend) applyPart(id string, entry viewEntry, delta bool) {
 	}
 }
 
-// flush runs under publicationMu. Failed writes leave the immutable payload
-// queued for the single recovery worker, with no per-failure goroutines.
-func (b *backend) flush(id string) bool {
-	for len(b.pending[id]) > 0 {
-		entry := b.pending[id][0]
-		if err := b.sup.Publish(entry.event, func() { b.applyEntry(id, entry) }); err != nil {
-			return false
-		}
-		b.pending[id] = b.pending[id][1:]
-	}
-	delete(b.pending, id)
-	return true
-}
-
+// settle ends the turn admitted as admission, unless it already ended or a
+// later one runs: its terminal status, unless done, then the idle edge.
 func (b *backend) settle(id string, status db.SessionStatus, admission uint64) {
-	b.publicationMu.Lock()
-	defer b.publicationMu.Unlock()
-	b.mu.Lock()
-	s := b.sessions[id]
-	if s == nil || !s.running || (admission != 0 && s.accepted != admission) {
-		b.mu.Unlock()
-		return
-	}
-	admission = s.accepted
-	b.mu.Unlock()
-	if b.ends == nil {
-		b.ends = map[string]turnEnd{}
-	}
-	b.ends[id] = turnEnd{admission: admission, status: status}
-	b.finish(id)
-}
-
-func (b *backend) finish(id string) {
-	if !b.flush(id) {
-		return
-	}
-	end, ok := b.ends[id]
-	if !ok {
-		return
-	}
 	var events []providerprotocol.Event
-	if end.status != db.StatusDone {
-		props, _ := json.Marshal(map[string]any{"sessionID": id, "status": map[string]any{"type": end.status}})
+	if status != db.StatusDone {
+		props, _ := json.Marshal(map[string]any{"sessionID": id, "status": map[string]any{"type": status}})
 		events = append(events, providerprotocol.Event{Type: "session.status", Properties: props})
 	}
 	props, _ := json.Marshal(map[string]any{"sessionID": id})
@@ -187,31 +120,9 @@ func (b *backend) finish(id string) {
 		b.mu.Lock()
 		defer b.mu.Unlock()
 		s := b.sessions[id]
-		return s != nil && s.running && s.accepted == end.admission
+		return s != nil && s.running && s.accepted == admission
 	}, func(e providerprotocol.Event) { b.apply(id, "", e) }, events...)
-	if err == nil {
-		delete(b.ends, id)
-	} else {
-		log.WithError(err).WithField("sessionID", id).Warn("codex: retaining turn end for spool recovery")
-	}
-}
-
-func (b *backend) recoverPublications() {
-	ticker := time.NewTicker(100 * time.Millisecond)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-b.ctx.Done():
-			return
-		case <-ticker.C:
-			b.publicationMu.Lock()
-			for id := range b.pending {
-				b.finish(id)
-			}
-			for id := range b.ends {
-				b.finish(id)
-			}
-			b.publicationMu.Unlock()
-		}
+	if err != nil { // these events are small and valid: only an exhausted sequence refuses them
+		log.WithError(err).WithField("sessionID", id).Error("codex: a turn's end was refused")
 	}
 }

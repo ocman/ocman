@@ -3,8 +3,8 @@ package providersupervisor
 import (
 	"errors"
 	"net/http"
+	"strings"
 	"testing"
-	"time"
 
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/providerprotocol"
@@ -21,13 +21,9 @@ func TestPromptStoreLifecycle(t *testing.T) {
 	sup := New(Backend{
 		Hello: providerprotocol.Hello{ProtocolVersion: providerprotocol.CurrentVersion, PlatformID: "fake"},
 	})
-	done := make(chan struct{})
-	defer close(done)
 	store := &PromptStore{
 		Sup:          sup,
 		PlatformName: "fake",
-		Done:         done,
-		RetryDelay:   func() time.Duration { return 5 * time.Millisecond },
 	}
 
 	var delivered any
@@ -59,6 +55,14 @@ func TestPromptStoreLifecycle(t *testing.T) {
 	// Wrong kind returns ErrNotFound.
 	if err := store.Answer("per_1", true, func(*Prompt) any { return nil }, "question.replied", func(*Prompt) map[string]any { return nil }); !errors.Is(err, platforms.ErrNotFound) {
 		t.Fatalf("wrong kind err=%v", err)
+	}
+
+	// An answer whose record would be refused is not delivered, and the prompt
+	// stays answerable.
+	if err := store.Answer("per_1", false, func(*Prompt) any { return "huge" }, "permission.replied", func(*Prompt) map[string]any {
+		return map[string]any{"sessionID": "s1", "requestID": "per_1", "reply": strings.Repeat("a", providerprotocol.MaxEventBytes)}
+	}); (Replies{}).ErrStatus(err) != http.StatusRequestEntityTooLarge || delivered != nil || store.HasResolving("s1") {
+		t.Fatalf("oversized answer: err=%v delivered=%v resolving=%v", err, delivered, store.HasResolving("s1"))
 	}
 
 	// Successful answer delivers and records, removing prompt and closing Resolved.

@@ -7,6 +7,8 @@ import (
 	"os"
 	"sync"
 
+	log "github.com/sirupsen/logrus"
+
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/platforms"
 	acpexec "github.com/ocman/ocman/internal/platforms/acp"
@@ -64,7 +66,6 @@ func newSupervisor(ctx context.Context, opts Options, _ string) (*providersuperv
 		Snapshot: func(_ context.Context, id string) ([]providerprotocol.Event, error) { return b.snapshot(id), nil },
 	})
 	b.sup = sup
-	go b.recoverPublications()
 	go func() {
 		<-ctx.Done()
 		b.closeClient()
@@ -81,10 +82,7 @@ type backend struct {
 	sup  *providersupervisor.Supervisor
 	acp  *acpExecution
 
-	startMu       sync.Mutex // serializes app-server starts
-	publicationMu sync.Mutex // serializes pending upserts and terminal recovery
-	pending       map[string][]viewEntry
-	ends          map[string]turnEnd
+	startMu sync.Mutex // serializes app-server starts
 
 	mu       sync.Mutex
 	client   *codexappserver.Client
@@ -281,13 +279,18 @@ func (b *backend) snapshot(id string) []providerprotocol.Event {
 }
 
 // publishMessage upserts a message and its parts.
-func (b *backend) publishMessage(id string, info map[string]any, parts []map[string]any) {
+func (b *backend) publishMessage(id string, info map[string]any, parts []map[string]any) error {
 	if info != nil {
-		b.emit(id, "m:"+info["id"].(string), "message.updated", map[string]any{"info": info})
+		if err := b.emit(id, "m:"+info["id"].(string), "message.updated", map[string]any{"info": info}); err != nil {
+			return err
+		}
 	}
 	for _, part := range parts {
-		b.publishPart(id, part)
+		if err := b.publishPart(id, part); err != nil {
+			return err
+		}
 	}
+	return nil
 }
 
 // errorMessage shows a turn failure that Codex reported outside an item.
@@ -296,5 +299,7 @@ func (b *backend) errorMessage(id, text string) {
 	info := map[string]any{"id": fmt.Sprintf("msg_err_%s_%d", id, ts), "sessionID": id, "role": "assistant",
 		"time":  map[string]any{"created": ts, "completed": ts},
 		"error": map[string]any{"name": "UnknownError", "data": map[string]any{"message": text}}}
-	b.publishMessage(id, info, nil)
+	if err := b.publishMessage(id, info, nil); err != nil {
+		log.WithError(err).WithField("sessionID", id).Error("codex: a turn's failure message was refused")
+	}
 }

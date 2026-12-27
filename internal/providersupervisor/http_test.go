@@ -25,6 +25,7 @@ func TestRepliesReply(t *testing.T) {
 		{"owned elsewhere", nil, &platforms.BusyError{Message: "owned", Cause: platforms.ErrSessionOwnedElsewhere}, http.StatusConflict, providerprotocol.CodeSessionOwnedElsewhere},
 		{"creation rejected", nil, errors.Join(platforms.ErrCreationRejected, WithStatus(http.StatusBadRequest, errors.New("bad"))), http.StatusBadRequest, providerprotocol.CodeCreationRejected},
 		{"reply unrecorded", nil, WithStatus(http.StatusServiceUnavailable, fmt.Errorf("%w: spool", platforms.ErrReplyUnrecorded)), http.StatusServiceUnavailable, providerprotocol.CodeReplyUnrecorded},
+		{"oversized", nil, fmt.Errorf("recording the answer: %w", errOversized), http.StatusRequestEntityTooLarge, ""},
 		{"plain", nil, errors.New("boom"), http.StatusInternalServerError, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

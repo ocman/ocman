@@ -77,7 +77,7 @@ func TestHostCallbacksFailClosed(t *testing.T) {
 }
 
 func TestFailedUpdateCannotCompleteSuccessfully(t *testing.T) {
-	want := errors.New("event spool unavailable")
+	want := errors.New("event refused")
 	c := startTestClient(t, "normal", Handlers{Update: func(context.Context, acp.SessionNotification) error { return want }})
 	_, err := c.Prompt(testContext(t), acp.PromptRequest{SessionId: "native-session", Prompt: []acp.ContentBlock{acp.TextBlock("hello")}})
 	if !errors.Is(err, want) {
@@ -88,7 +88,7 @@ func TestFailedUpdateCannotCompleteSuccessfully(t *testing.T) {
 // One session's recording failure must not disconnect the shared adapter and
 // fail every other session's turn.
 func TestFailedUpdateIsScopedToItsSession(t *testing.T) {
-	want := errors.New("event spool unavailable")
+	want := errors.New("event refused")
 	var fail atomic.Bool
 	fail.Store(true)
 	c := startTestClient(t, "normal", Handlers{Update: func(context.Context, acp.SessionNotification) error {
@@ -123,7 +123,7 @@ func TestFailedUpdateIsScopedToItsSession(t *testing.T) {
 // The cancellation sent after a recording failure belongs to the failed
 // prompt. It must not outlive that prompt and interrupt the session's next turn.
 func TestFailureCancellationCannotCancelSuccessor(t *testing.T) {
-	want := errors.New("event spool unavailable")
+	want := errors.New("event refused")
 	successorStarted := make(chan struct{})
 	c := startTestClient(t, "normal", Handlers{Update: func(_ context.Context, p acp.SessionNotification) error {
 		if chunk := p.Update.AgentMessageChunk; chunk != nil && chunk.Content.Text != nil {
@@ -214,7 +214,7 @@ func TestFencedAdmissionHonorsContext(t *testing.T) {
 // and a failure outside any operation must reach the next one rather than be
 // silently discarded.
 func TestRecordingFailuresReachSessionOperations(t *testing.T) {
-	want := errors.New("event spool unavailable")
+	want := errors.New("event refused")
 	c := startTestClient(t, "normal", Handlers{Update: func(_ context.Context, p acp.SessionNotification) error {
 		if chunk := p.Update.AgentMessageChunk; chunk != nil && chunk.Content.Text != nil && chunk.Content.Text.Text == "history" {
 			return want

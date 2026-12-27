@@ -33,11 +33,6 @@ share these boundaries. Only native rows count toward the page size and saved
 reading offsets. When a remote append moves a notice lookup, the hub adjusts
 its offset once. A failed notice lookup leaves native history readable. Switch
 briefs skip notice lookups entirely.
-Antigravity settlement retries go directly to live subscribers, without
-entering the spool. A leased stream also picks up a retry that began after its
-snapshot. The stream replays committed status before sending the retry so a
-lagging busy event cannot clear it. Settlement clears it. These warnings do not enter conversation
-history.
 Live and stored notices use the same event identity. The recorder keeps a short
 diagnostic and status code, not raw response bodies or stacks. It cannot recover
 failures that a runtime writes only to its process log.

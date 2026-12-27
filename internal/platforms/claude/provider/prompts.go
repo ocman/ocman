@@ -4,8 +4,6 @@ import (
 	"encoding/json"
 	"maps"
 	"strings"
-	"sync/atomic"
-	"time"
 
 	"github.com/google/uuid"
 
@@ -93,7 +91,7 @@ func (l *live) ask(p *proc, raw []byte) {
 				"subtype": "success", "request_id": meta.request, "response": response}})
 		},
 	}
-	// Only a spooled prompt exists: one no consumer can see is never
+	// Only a published prompt exists: one no consumer can see is never
 	// answerable, and publishFailed stops its child.
 	if err := l.prompts.Ask(typ, pr); err != nil {
 		l.publishFailed(p.id, err)
@@ -118,8 +116,8 @@ func v1Questions(input map[string]any) []map[string]any {
 
 func (l *live) resolvingLocked(id string) bool { return l.prompts.HasResolving(id) }
 
-// settleIfDeferred publishes the turn end trySettle held back for the
-// session's in-flight prompt record, now that the record is spooled.
+// settleIfDeferred publishes the turn end settle held back for the
+// session's in-flight prompt record, now that the record is published.
 func (l *live) settleIfDeferred(id string) {
 	l.mu.Lock()
 	status, held := l.deferred[id]
@@ -136,15 +134,6 @@ func (l *live) settleIfDeferred(id string) {
 	if held {
 		l.settle(id, status, gen)
 	}
-}
-
-// recordRetry and settleRetry are the first delays (nanoseconds) of the
-// durable-publication retries, doubling to a minute.
-var recordRetry, settleRetry atomic.Int64
-
-func init() {
-	recordRetry.Store(int64(time.Second))
-	settleRetry.Store(int64(time.Second))
 }
 
 func (l *live) replyPermission(id string, req platforms.RespondPermissionRequest) error {
