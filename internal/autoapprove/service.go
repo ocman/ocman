@@ -21,6 +21,7 @@ import (
 
 	"github.com/ocman/ocman/internal/db"
 
+	"github.com/ocman/ocman/internal/module"
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/platforms/opencode/api"
 	"github.com/ocman/ocman/internal/state"
@@ -209,6 +210,8 @@ type Service struct {
 	stop    context.CancelFunc
 	stopped bool
 	jobs    sync.WaitGroup
+	// audits runs the audit writes Shutdown joins after the judges.
+	audits module.Workers
 
 	// autoApprove tracks the per-permission state of the pipeline.
 	// Keyed by "sessionID|permissionID". See autoApproveStatus.
@@ -497,7 +500,8 @@ func (s *Service) Bind(ctx context.Context) {
 }
 
 // Shutdown cancels every background judge and waits for them; later
-// Ensure calls start none, so a reloaded composition never races one.
+// Ensure calls start none, so a reloaded composition never races one. It then
+// waits for admitted audit writes, which finish under their own timeouts.
 func (s *Service) Shutdown() {
 	s.lifeMu.Lock()
 	s.stopped = true
@@ -506,6 +510,16 @@ func (s *Service) Shutdown() {
 	}
 	s.lifeMu.Unlock()
 	s.jobs.Wait()
+	s.audits.Close()
+}
+
+// audit runs an audit write in the background, joined by Shutdown so it never
+// outlives state.db. After Shutdown it runs inline: a request still draining
+// keeps its audit row.
+func (s *Service) audit(write func()) {
+	if !s.audits.Go(func(context.Context) { write() }) {
+		write()
+	}
 }
 
 // beginJob reserves a background judge under the lifetime, or reports

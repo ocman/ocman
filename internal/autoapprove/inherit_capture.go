@@ -178,11 +178,11 @@ func (s *Service) scheduleUserReplyCapture(ctx context.Context, sessionID, permi
 	if !s.claimUserReplyCapture(sessionID, permissionID) {
 		return
 	}
-	go func() {
+	s.audit(func() {
 		persistCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), approvalPersistenceTimeout)
 		defer cancel()
 		s.captureReply(persistCtx, sessionID, permissionID, reply, state.ApprovalActorUser)
-	}()
+	})
 }
 
 func (s *Service) claimUserReplyCapture(sessionID, permissionID string) bool {

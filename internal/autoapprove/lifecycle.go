@@ -18,13 +18,13 @@ func (s *Service) persistLifecycle(asked askedPermission, sessionID, permissionI
 	update.PermissionID = permissionID
 	update.Directory = asked.directory
 	update.RequestedAt = asked.askedAt
-	go func() {
+	s.audit(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), approvalPersistenceTimeout)
 		defer cancel()
 		if err := s.deps.Store.UpsertPermissionLifecycle(ctx, update); err != nil {
 			log.WithError(err).WithFields(log.Fields{"sessionID": sessionID, "permissionID": permissionID}).Warn("autoapprove: failed to persist permission lifecycle")
 		}
-	}()
+	})
 }
 
 func (s *Service) setLifecycleMethod(asked askedPermission, sessionID, permissionID string, method state.PermissionEvaluationMethod, result state.PermissionEvaluationResult) {
