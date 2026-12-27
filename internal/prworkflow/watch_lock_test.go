@@ -306,7 +306,11 @@ func TestRefreshStoppedMeanwhileStillShowsMerge(t *testing.T) {
 		moduletest.Mount(x.m).ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/session/s1/pull-requests?refresh=true", nil))
 		body = w.Body.String()
 	})
-	x.request(t, "pull-requests", `{"action":"unwatch",`+prBody, 200)
+	finishes(t, "unwatch", func() {
+		if got := x.serve("s1", "pull-requests", `{"action":"unwatch",`+prBody); got != 200 {
+			t.Errorf("unwatch = %d, want 200", got)
+		}
+	})
 	join()
 	if !strings.Contains(body, `"status":"merged"`) || !strings.Contains(body, `"watching":false`) || len(x.sent) != 0 {
 		t.Fatalf("refresh = %s, notices %v", body, x.sent)
