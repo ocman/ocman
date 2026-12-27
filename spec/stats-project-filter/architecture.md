@@ -214,6 +214,9 @@ graph TD
   }
   ```
   The handler trims trailing slashes so `/repo/` and `/repo` behave the same.
+- **Superseded in part**: the two predicates remain, but the second compares a
+  literal, case-sensitive prefix (`substr(s.directory, 1, length(?)) = ?` on
+  `dir + "/"`). `LIKE` treated `_` and `%` in a path as wildcards.
 
 ### AD-8: Picker tree is built on the frontend, not served pre-built
 

@@ -132,6 +132,7 @@ func TestGetMetricsDashboard_DirFilter(t *testing.T) {
 // distinguishes directories.
 func TestDirFilterMatchesPathLiterally(t *testing.T) {
 	native := openTestDB(t)
+	defer native.Close()
 	now := time.Now().UnixMilli()
 	for i, dir := range []string{
 		"/repo/foo_bar", "/repo/foo_bar/sub", "/repo/foo-bar/sub", "/repo/FOO_BAR/sub",
