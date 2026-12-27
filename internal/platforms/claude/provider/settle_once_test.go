@@ -76,7 +76,7 @@ func TestTurnSettlesOnceWhateverItsOutcome(t *testing.T) {
 // A refused result belongs to the turn it ended: a turn accepted before the
 // refusal keeps its child and its own outcome.
 func TestRefusedResultLeavesTheNextTurnAlone(t *testing.T) {
-	h := startLive(t, writeFixture(t, fmt.Sprintf(`{"direction":"stdin","message":{"type":"user"}}
+	h, got := promptHarness(t, writeFixture(t, fmt.Sprintf(`{"direction":"stdin","message":{"type":"user"}}
 {"direction":"stdout","message":{"type":"result","subtype":"success","is_error":false,"result":%q}}
 {"direction":"stdin","message":{"type":"user"}}
 {"direction":"stdout","message":{"type":"result","subtype":"success","is_error":false,"result":"second"}}
@@ -105,8 +105,16 @@ func TestRefusedResultLeavesTheNextTurnAlone(t *testing.T) {
 	if status, _, idles := h.events.get(id); status != db.StatusDone || idles != 1 {
 		t.Fatalf("status = %s with %d idle edges, want the second turn done and 1", status, idles)
 	}
-	if h.procs() != 1 {
-		t.Fatal("the refusal killed the next turn's child")
+	if n := strings.Count(stdinLog(t), `"role":"user"`); n != 2 {
+		t.Fatalf("one child received %d inputs, want both turns", n)
+	}
+	for _, p := range got.props("message.updated") {
+		if info, _ := p["info"].(map[string]any); info["error"] != nil {
+			t.Fatalf("the next turn's stream shows the refusal: %v", info["error"])
+		}
+	}
+	if h.visible(id, "UnknownError") {
+		t.Fatal("the next turn's view shows the refusal")
 	}
 }
 

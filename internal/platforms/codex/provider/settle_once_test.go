@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -82,42 +83,81 @@ func TestTurnSettlesOnceWhateverItsOutcome(t *testing.T) {
 }
 
 // A refused content event is not sent again: the turn fails, and its end is
-// still published once. Codex items are truncated to fit, so the test makes the
-// turn's events invalid instead.
+// still published once.
 func TestRefusedContentFailsTheTurnOnce(t *testing.T) {
-	h, path := acpHarness(t)
-	if _, _, err := h.b.conn(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	h.fake().Handle(codexappserver.MethodThreadItems, func(json.RawMessage) (any, error) {
-		h.b.acp.mu.Lock()
-		turn := h.b.acp.turns["thr"]
-		h.b.acp.mu.Unlock()
-		if turn != nil {
-			turn.mu.Lock()
-			turn.conv.SessionID = "" // the supervisor refuses an event without one
-			turn.mu.Unlock()
-		}
-		return map[string]any{"data": acptest.ReadState(path).Items}, nil
-	})
-	createACP(t, h)
-	sendACP(t, h, platforms.SendMessageRequest{Message: "hi"})
-	h.next("session.status", func(p map[string]any) bool { return p["status"].(map[string]any)["type"] == "error" })
-	h.next("session.idle", nil)
-	time.Sleep(200 * time.Millisecond) // a retry or a second edge would follow at once
-	if len(h.events) > 0 {
-		t.Fatalf("%s after the turn ended", (<-h.events).Type)
-	}
-	for _, e := range h.b.snapshot("thr") {
-		if strings.HasPrefix(e.Type, "message.") && !strings.Contains(string(e.Properties), `"UnknownError"`) {
-			t.Fatalf("a refused event reached the view: %s", e.Properties)
-		}
-	}
-	h.b.mu.Lock()
-	running := h.b.sessions["thr"].running
-	h.b.mu.Unlock()
-	if running || h.b.sup.Active("thr") {
-		t.Fatal("the failed turn still holds its session")
+	for name, refuse := range map[string]func(*harness, string) (unseen string){
+		// The user message has no session, so the supervisor cannot route it.
+		"while seeding": func(h *harness, path string) string {
+			h.fake().Handle(codexappserver.MethodThreadItems, func(json.RawMessage) (any, error) {
+				h.b.acp.mu.Lock()
+				turn := h.b.acp.turns["thr"]
+				h.b.acp.mu.Unlock()
+				if turn != nil {
+					turn.mu.Lock()
+					turn.conv.SessionID = ""
+					turn.mu.Unlock()
+				}
+				return map[string]any{"data": acptest.ReadState(path).Items}, nil
+			})
+			return `"role":"user"`
+		},
+		// The stored reply has an ID that is too large even in the truncated
+		// form. JSON writes each control character as six bytes.
+		"at settlement": func(h *harness, path string) string {
+			name := strings.Repeat("\x01", 250<<10)
+			h.b.mu.Lock()
+			s := h.b.sessionLocked("thr")
+			s.provider, s.model = name, name
+			h.b.mu.Unlock()
+			var settling atomic.Bool // settlement alone reads the turns of a new session
+			h.fake().Handle(codexappserver.MethodThreadTurns, func(json.RawMessage) (any, error) {
+				settling.Store(true)
+				return map[string]any{"data": acptest.ReadState(path).Turns}, nil
+			})
+			h.fake().Handle(codexappserver.MethodThreadItems, func(json.RawMessage) (any, error) {
+				items := acptest.ReadState(path).Items
+				for i := range items {
+					if settling.Load() && items[i].Item.Type != codexappserver.ItemUserMessage {
+						items[i].Item.ID = strings.Repeat("\x01", providerprotocol.MaxEventBytes/6)
+						break
+					}
+				}
+				return map[string]any{"data": items}, nil
+			})
+			return `"id":"msg_\u0001`
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, path := acpHarness(t)
+			if _, _, err := h.b.conn(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			createACP(t, h)
+			unseen := refuse(h, path)
+			sendACP(t, h, platforms.SendMessageRequest{Message: "hi"})
+			h.next("session.status", func(p map[string]any) bool { return p["status"].(map[string]any)["type"] == "error" })
+			h.next("session.idle", nil)
+			time.Sleep(200 * time.Millisecond) // a retry or a second edge would follow at once
+			if len(h.events) > 0 {
+				t.Fatalf("%s after the turn ended", (<-h.events).Type)
+			}
+			reason := false
+			for _, e := range h.b.snapshot("thr") {
+				if strings.Contains(string(e.Properties), unseen) {
+					t.Fatalf("a refused %s reached the view", e.Type)
+				}
+				reason = reason || strings.Contains(string(e.Properties), "event missing sessionID") || strings.Contains(string(e.Properties), "event exceeds size limit")
+			}
+			if !reason {
+				t.Fatal("the turn did not fail because of the refusal")
+			}
+			h.b.mu.Lock()
+			running := h.b.sessions["thr"].running
+			h.b.mu.Unlock()
+			if running || h.b.sup.Active("thr") {
+				t.Fatal("the failed turn still holds its session")
+			}
+		})
 	}
 }
 

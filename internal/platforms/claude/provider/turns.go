@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -98,9 +99,10 @@ func (l *live) resultFor(p *proc, raw []byte, expected *uint64) {
 	}
 	if resultOnly {
 		// The turn is over: a refusal is its outcome, not that of a turn
-		// accepted meanwhile (settle checks gen).
+		// accepted meanwhile.
 		if err := l.resultMessage(p.id, r.Result); err != nil {
-			failed, reason = true, "claude's reply could not be published: "+err.Error()
+			l.failCurrent(p.id, fmt.Errorf("claude's reply could not be published: %w", err), gen)
+			return
 		}
 	}
 	switch {
@@ -208,11 +210,17 @@ func (l *live) settle(id string, status db.SessionStatus, gen uint64) {
 }
 
 func (l *live) errorMessage(id, text string) error {
+	key, event := errorEvent(id, text)
+	return l.sup.Publish(event, func() { l.apply(id, key, event) })
+}
+
+func errorEvent(id, text string) (key string, event providerprotocol.Event) {
 	ts := now()
 	info := map[string]any{"id": "msg_err_" + uuid.NewString(), "sessionID": id, "role": "assistant",
 		"time":  map[string]any{"created": ts, "completed": ts},
 		"error": map[string]any{"name": "UnknownError", "data": map[string]any{"message": text}}}
-	return l.tryEmit(id, "m:"+info["id"].(string), "message.updated", map[string]any{"info": info})
+	props, _ := json.Marshal(map[string]any{"info": info})
+	return "m:" + info["id"].(string), providerprotocol.Event{Type: "message.updated", Properties: props}
 }
 
 // resultMessage shows a successful turn's result text when the CLI sent no
@@ -231,6 +239,20 @@ func (l *live) resultMessage(id, text string) error {
 // fail ends a turn with a visible error message and the error status.
 func (l *live) fail(id string, err error, gen uint64) {
 	if err := l.errorMessage(id, err.Error()); err != nil { // the turn still ends as failed
+		log.WithError(err).WithField("sessionID", id).Error("claude: a turn's failure message was refused")
+	}
+	l.settle(id, db.StatusError, gen)
+}
+
+// failCurrent is fail for a turn that already released its child: once a newer
+// turn was accepted, neither the message nor the status may reach it.
+func (l *live) failCurrent(id string, err error, gen uint64) {
+	key, event := errorEvent(id, err.Error())
+	if _, err := l.sup.PublishIf(func() bool {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		return l.accepted[id] == gen
+	}, func(e providerprotocol.Event) { l.apply(id, key, e) }, event); err != nil {
 		log.WithError(err).WithField("sessionID", id).Error("claude: a turn's failure message was refused")
 	}
 	l.settle(id, db.StatusError, gen)
