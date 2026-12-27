@@ -1411,3 +1411,23 @@ func TestRestartTargets_MachineServerIsTheOnlyTarget(t *testing.T) {
 		}
 	}
 }
+
+// A hub session names its owner, so a remote listing the same path must not
+// have its runtime restarted instead.
+func TestRestartTargets_HubSessionStaysOnHubWhenRemoteHasSamePath(t *testing.T) {
+	srv, _ := newSessionsTestServer(t)
+	managed := []hostsvc.ManagedOpencode{{RepoRoot: "/src/repo"}}
+	hub, peer := &restartTestHost{managed: managed}, &restartTestHost{managed: managed}
+	srv.hostRouter = hostsvc.NewRouter(hub)
+	srv.hostRouter.RegisterRemote("peer", peer)
+	srv.hostRouter.SetDirResolver(func(string) string { return "peer" })
+	for remoteID, want := range map[string]*restartTestHost{"": hub, "local": hub, "peer": peer} {
+		targets, err := srv.sessionLifecycleModule().RestartTargets(t.Context(), "/src/repo", remoteID, false)
+		if err != nil || len(targets) != 1 || targets[0].Host != want {
+			t.Errorf("owner %q restarted the wrong machine: %+v, %v", remoteID, targets, err)
+		}
+	}
+	if _, err := srv.sessionLifecycleModule().RestartTargets(t.Context(), "/src/repo", "gone", false); err == nil {
+		t.Error("disconnected owner did not fail closed")
+	}
+}

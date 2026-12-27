@@ -2,6 +2,8 @@ package remote
 
 import (
 	"context"
+	"os"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -476,23 +478,40 @@ func (m *Manager) refreshInventory(ctx context.Context, mr *managedRemote) {
 }
 
 // resolveDir maps an absolute directory to the owning remote ID, or ""
-// for local. A dir that exactly matches a remote's known project path
-// resolves to that remote (AD-16b prefers explicit owner refs; this is
-// the ForDir inference fallback).
+// for local. A dir that exactly matches the known project path of one remote
+// resolves to that remote, unless the dir also exists on the hub or another
+// remote lists it (AD-16b prefers explicit owner refs; this is the ForDir
+// inference fallback).
 func (m *Manager) resolveDir(dir string) string {
 	if dir == "" {
 		return ""
 	}
+	owner := m.soleInventoryOwner(dir)
+	if owner == "" {
+		return ""
+	}
+	if _, err := os.Stat(dir); err == nil {
+		return ""
+	}
+	return owner
+}
+
+// soleInventoryOwner returns the only remote whose inventory lists dir, or ""
+// when none or several do.
+func (m *Manager) soleInventoryOwner(dir string) string {
 	m.invMu.RLock()
 	defer m.invMu.RUnlock()
+	owner := ""
 	for remoteID, idents := range m.inventory {
-		for _, p := range idents {
-			if p.Dir == dir {
-				return remoteID
-			}
+		if !slices.ContainsFunc(idents, func(p ProjectIdentity) bool { return p.Dir == dir }) {
+			continue
 		}
+		if owner != "" {
+			return ""
+		}
+		owner = remoteID
 	}
-	return ""
+	return owner
 }
 
 // persistHealth writes the connection outcome back to state.db.

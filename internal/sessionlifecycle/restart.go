@@ -81,14 +81,13 @@ func (m *Module) RestartTargets(ctx context.Context, dir, remoteID string, all b
 	var hosts []hostsvc.Host
 	if all {
 		hosts = append([]hostsvc.Host{m.d.Router().Local()}, mapsValues(m.d.Router().Remotes())...)
-	} else if remoteID != "" && remoteID != "local" {
+	} else {
+		// The session names its owner; never infer one from its path.
 		host, ok := m.d.Router().LookupRemote(remoteID)
 		if !ok {
 			return nil, fmt.Errorf("remote host %q is unavailable", remoteID)
 		}
 		hosts = []hostsvc.Host{host}
-	} else {
-		hosts = []hostsvc.Host{m.d.Router().ForDir(dir)}
 	}
 	seen := make(map[string]bool)
 	var targets []RestartTarget

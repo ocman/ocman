@@ -2,6 +2,7 @@ package remote
 
 import (
 	"context"
+	"path/filepath"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -196,5 +197,34 @@ func TestManager_ResolveTargets(t *testing.T) {
 	none := resolveTargets(m, "/nowhere", "", nil)
 	if len(none) != 0 {
 		t.Fatalf("expected 0 candidates, got %+v", none)
+	}
+}
+
+// Inference may only leave the hub when one remote alone can be meant:
+// running an action on the wrong machine is worse than failing locally.
+func TestManager_ResolveDirOnlyPicksAnUnambiguousRemote(t *testing.T) {
+	onHub, missing := t.TempDir(), filepath.Join(t.TempDir(), "gone")
+	for _, tc := range []struct {
+		name, dir, want string
+		inventory       map[string][]ProjectIdentity
+	}{
+		{"one remote", missing, "abc", map[string][]ProjectIdentity{"abc": {{Dir: missing}}, "def": {{Dir: "/other"}}}},
+		{"one remote listing it twice", missing, "abc", map[string][]ProjectIdentity{"abc": {{Dir: missing, Platform: "a"}, {Dir: missing, Platform: "b"}}}},
+		{"also on the hub", onHub, "", map[string][]ProjectIdentity{"abc": {{Dir: onHub}}}},
+		{"two remotes", missing, "", map[string][]ProjectIdentity{"abc": {{Dir: missing}}, "def": {{Dir: missing}}}},
+		{"no remote", missing, "", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := newInvManager(t)
+			m.inventory = tc.inventory
+			// Repeat: a map-order pick only shows up across calls.
+			got := map[string]int{}
+			for range 200 {
+				got[m.resolveDir(tc.dir)]++
+			}
+			if len(got) != 1 || got[tc.want] != 200 {
+				t.Fatalf("owners = %v, want only %q", got, tc.want)
+			}
+		})
 	}
 }
