@@ -1,5 +1,5 @@
 import { test, expect, mockSessionWithLiveConnection, makeCapabilitiesWithPort } from './fixtures';
-import { mockDraftRoutes } from './draft-routes';
+import { mockDraftRoutes, storedText } from './draft-routes';
 
 for (const width of [1280, 390]) test(`saved clone draft reloads and retries setup at ${width}px`, async ({ mockedPage: page }) => {
   await page.setViewportSize({ width, height: 844 });
@@ -50,6 +50,8 @@ for (const width of [1280, 390]) test(`saved clone draft reloads and retries set
   const composer = page.getByTestId('conversation-composer').getByRole('textbox');
   await expect(composer).toHaveValue('Continue on the build box');
   expect(starts).toHaveLength(0);
+  // The composer can show the text before the browser commits its draft write.
+  await expect.poll(async () => (await storedText(page, draftId))?.text).toBe('Continue on the build box');
   await page.reload();
   await expect(composer).toHaveValue('Continue on the build box');
   await expect(page.getByText(`On first submission, clone ${url}`, { exact: false })).toBeVisible();

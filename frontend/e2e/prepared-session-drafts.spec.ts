@@ -1,19 +1,6 @@
 import { test, expect, installDefaultRoutes, MOCK_SESSION } from './fixtures';
 import type { Page } from '@playwright/test';
-
-/** Read composer text or its draft identity's tombstone from the database. */
-function storedText(page: Page, id: string, store: 'texts' | 'drafts' = 'texts') {
-  return page.evaluate(({ key, store }) => new Promise<{ text: string; revision: number; deleted?: boolean } | undefined>((resolve, reject) => {
-    const open = indexedDB.open('ocman.drafts.v1');
-    open.onerror = () => reject(open.error);
-    open.onsuccess = () => {
-      const db = open.result;
-      const request = db.transaction(store).objectStore(store).get(key);
-      request.onsuccess = () => { db.close(); resolve(request.result); };
-      request.onerror = () => { db.close(); reject(request.error); };
-    };
-  }), { key: id, store });
-}
+import { storedText } from './draft-routes';
 
 async function prepareDraft(page: Page) {
   await page.route('**/api/sessions/prepare', (route) => route.fulfill({ json: {
