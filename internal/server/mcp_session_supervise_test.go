@@ -8,11 +8,14 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
+	"github.com/ocman/ocman/internal/convevents"
 	"github.com/ocman/ocman/internal/db"
 	internalmcp "github.com/ocman/ocman/internal/mcp"
 	"github.com/ocman/ocman/internal/platforms"
+	"github.com/ocman/ocman/internal/sessionfailure"
 	"github.com/ocman/ocman/internal/state"
 )
 
@@ -75,6 +78,15 @@ func superviseFixture(t *testing.T, platform string, status db.SessionStatus) (*
 	return srv, p
 }
 
+// waitOnFakeClock runs one wait whose timers do not depend on machine load.
+func waitOnFakeClock(t *testing.T, srv *Server, platform string, timeout time.Duration) (got internalmcp.SessionWait, err error) {
+	t.Helper()
+	synctest.Test(t, func(t *testing.T) {
+		got, err = (sessionMCPService{srv}).WaitSession(t.Context(), platform, "target", timeout)
+	})
+	return got, err
+}
+
 func TestMCPWaitSettledStates(t *testing.T) {
 	for status, want := range map[db.SessionStatus]string{
 		db.StatusWaiting: "idle", db.StatusDone: "idle", db.StatusError: "error", db.StatusInterrupted: "interrupted",
@@ -102,7 +114,7 @@ func TestMCPWaitReturnsOnIdleEvent(t *testing.T) {
 			if err != nil || got.State != "idle" || got.TimedOut {
 				t.Fatalf("wait = %#v, %v", got, err)
 			}
-			if srv.broadcastHub.hasSubscribers() || srv.sessionWaits.Load() != 0 {
+			if srv.broadcastHub.hasSubscribers() {
 				t.Fatal("wait left its subscription behind")
 			}
 		})
@@ -112,7 +124,7 @@ func TestMCPWaitReturnsOnIdleEvent(t *testing.T) {
 func TestMCPWaitTimesOutWhileRunning(t *testing.T) {
 	for _, status := range []db.SessionStatus{db.StatusBusy, db.StatusLimited} {
 		srv, _ := superviseFixture(t, "opencode", status)
-		got, err := (sessionMCPService{srv}).WaitSession(t.Context(), "opencode", "target", 50*time.Millisecond)
+		got, err := waitOnFakeClock(t, srv, "opencode", 5*time.Second)
 		if err != nil || !got.TimedOut || got.State != string(status) {
 			t.Fatalf("%s: %#v, %v", status, got, err)
 		}
@@ -123,13 +135,16 @@ func TestMCPWaitTimesOutWhileRunning(t *testing.T) {
 func TestMCPWaitIgnoresTurnThatHasNotStarted(t *testing.T) {
 	srv, p := superviseFixture(t, "opencode", db.StatusDone)
 	p.lifecycle.LatestMessageRole = "user"
-	go func() {
-		<-p.reads
-		time.Sleep(3 * waitConfirm)
-		p.set(func(p *supervisedPlatform) { p.lifecycle.Status = db.StatusBusy })
-		srv.broadcastSessionPatch("opencode", "target", nil)
-	}()
-	got, err := (sessionMCPService{srv}).WaitSession(t.Context(), "opencode", "target", 600*time.Millisecond)
+	var got internalmcp.SessionWait
+	var err error
+	synctest.Test(t, func(t *testing.T) {
+		go func() {
+			time.Sleep(3 * waitConfirm)
+			p.set(func(p *supervisedPlatform) { p.lifecycle.Status = db.StatusBusy })
+			srv.broadcastSessionPatch("opencode", "target", nil)
+		}()
+		got, err = (sessionMCPService{srv}).WaitSession(t.Context(), "opencode", "target", 600*time.Millisecond)
+	})
 	if err != nil || !got.TimedOut || got.State != "busy" {
 		t.Fatalf("wait = %#v, %v", got, err)
 	}
@@ -180,7 +195,7 @@ func TestMCPWaitLeavesAutoReviewedPermissionToTheJudge(t *testing.T) {
 	p.permissions = []platforms.LivePrompt{{"id": "per_1", "sessionID": "target", "permission": "bash"}}
 	p.observed = []platforms.LivePrompt{{"id": "per_1", "sessionID": "target", platforms.NotificationDeferredField: true}}
 	svc := sessionMCPService{srv}
-	got, err := svc.WaitSession(t.Context(), platform, "target", 80*time.Millisecond)
+	got, err := waitOnFakeClock(t, srv, platform, 5*time.Second)
 	if err != nil || !got.TimedOut || got.NeedsUser || len(got.Pending) != 1 || !got.Pending[0].AutoReview {
 		t.Fatalf("judged permission = %#v, %v", got, err)
 	}
@@ -195,7 +210,7 @@ func TestMCPWaitUnreadablePrompts(t *testing.T) {
 	srv, p := superviseFixture(t, "opencode", db.StatusBusy)
 	svc := sessionMCPService{srv}
 	p.refreshErr = platforms.ErrPlatformUnreachable
-	got, err := svc.WaitSession(t.Context(), "opencode", "target", 50*time.Millisecond)
+	got, err := waitOnFakeClock(t, srv, "opencode", 5*time.Second)
 	if err != nil || !got.TimedOut || !got.PendingUnknown {
 		t.Fatalf("running = %#v, %v", got, err)
 	}
@@ -244,16 +259,19 @@ func TestMCPWaitFailsClosedAndHonorsCancellation(t *testing.T) {
 func TestMCPWaitWithoutSubscriptionUsesBackstop(t *testing.T) {
 	srv, p := superviseFixture(t, "opencode", db.StatusBusy)
 	waitBackstop = 10 * time.Millisecond
-	srv.sessionWaits.Store(maxWaitSubscribers)
+	for range maxWaitSubscribers {
+		_, unsub := srv.subscribeWait()
+		defer unsub()
+	}
 	go func() {
 		<-p.reads
-		if srv.broadcastHub.hasSubscribers() {
+		if srv.broadcastHub.subscriberCount() != maxWaitSubscribers {
 			t.Error("wait past the cap subscribed")
 		}
 		p.set(func(p *supervisedPlatform) { p.lifecycle.Status = db.StatusError })
 	}()
 	got, err := (sessionMCPService{srv}).WaitSession(t.Context(), "opencode", "target", 10*time.Second)
-	if err != nil || got.State != "error" || srv.sessionWaits.Load() != maxWaitSubscribers {
+	if err != nil || got.State != "error" {
 		t.Fatalf("wait = %#v, %v", got, err)
 	}
 }
@@ -374,5 +392,128 @@ func TestMCPSuperviseSwitchedConversation(t *testing.T) {
 	unlock()
 	if _, err := svc.StopSession(t.Context(), "", root, verified); !errors.Is(err, internalmcp.ErrStopNotCreator) {
 		t.Fatalf("stop by another session = %v", err)
+	}
+
+	// The creator, itself switched since, stops the active execution.
+	const child = "ocm_00000000-0000-4000-8000-000000000005"
+	if _, err := s.stateDB.SQL().Exec(`INSERT INTO session_segment(root,seq,binding,platform,start_count,end_count) VALUES(?,0,?,'old',0,1),(?,1,'child-now','claudecode',0,NULL)`, child, child, child); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.stateDB.RecordSessionCreator(t.Context(), state.SessionCreator{Platform: "old", SessionID: child, CreatorPlatform: "old", CreatorSessionID: root}); err != nil {
+		t.Fatal(err)
+	}
+	var aborted []string
+	s.registry.Register(&fakePlatform{PlatformID: "claudecode", AbortFn: func(req platforms.AbortRequest) error {
+		aborted = append(aborted, req.SessionID)
+		return nil
+	}})
+	got, err := svc.StopSession(t.Context(), "", child, verified)
+	if err != nil || got != (internalmcp.StoppedSession{Platform: "claudecode", SessionID: child, Stopped: true}) || len(aborted) != 1 || aborted[0] != "child-now" {
+		t.Fatalf("stop = %#v, %v, aborted = %v", got, err, aborted)
+	}
+}
+
+// A turn that fails before any reply leaves the prompt as the newest message
+// and a finished status; only the recorded failure tells it from success.
+func TestMCPWaitReportsTurnFailedWithoutReply(t *testing.T) {
+	for _, platform := range []string{"opencode", "r-machine:opencode"} {
+		for _, test := range []struct {
+			name     string
+			occurred int64
+			want     string
+		}{{"this turn", 200, "error"}, {"an earlier turn", 50, "idle"}} {
+			t.Run(platform+" "+test.name, func(t *testing.T) {
+				srv, p := superviseFixture(t, platform, db.StatusDone)
+				p.lifecycle.LatestMessageRole, p.lifecycle.LatestMessageCreated = "user", 100
+				failure := sessionfailure.Failure{SessionID: "target", EventID: "evt", Message: "bad model", OccurredAt: test.occurred}
+				if isRemotePlatformID(platform) {
+					// The owner adds its failures to the detail it serves.
+					p.SessionFn = func(id string) (*platforms.SessionDetail, error) {
+						message, part := convevents.TurnFailureEntries(failure)
+						return &platforms.SessionDetail{Session: &db.Session{ID: id}, Messages: []db.Message{message}, Parts: []db.Part{part}}, nil
+					}
+				} else if _, err := srv.stateDB.RecordTurnFailure(t.Context(), platform, failure); err != nil {
+					t.Fatal(err)
+				}
+				got, err := (sessionMCPService{srv}).WaitSession(t.Context(), platform, "target", 10*time.Second)
+				if err != nil || got.State != test.want || got.TimedOut {
+					t.Fatalf("wait = %#v, %v", got, err)
+				}
+			})
+		}
+	}
+}
+
+// An agent that keeps calling with the shortest timeout must still learn that
+// a session whose newest message is the user's has settled.
+func TestMCPWaitShortestTimeoutSettlesUnansweredSession(t *testing.T) {
+	confirm, unanswered, backstop := waitConfirm, waitUnanswered, waitBackstop
+	srv, p := superviseFixture(t, "opencode", db.StatusInterrupted)
+	waitConfirm, waitUnanswered, waitBackstop = confirm, unanswered, backstop
+	p.lifecycle.LatestMessageRole = "user"
+	got, err := waitOnFakeClock(t, srv, "opencode", 5*time.Second)
+	if err != nil || got.TimedOut || got.State != "interrupted" {
+		t.Fatalf("wait = %#v, %v", got, err)
+	}
+}
+
+// Without a known newest message the prompt may be unanswered.
+func TestMCPWaitTreatsUnknownNewestMessageAsUnanswered(t *testing.T) {
+	srv, p := superviseFixture(t, "opencode", db.StatusDone)
+	p.lifecycle.LatestMessageRole = ""
+	got, err := waitOnFakeClock(t, srv, "opencode", waitUnanswered/2)
+	if err != nil || !got.TimedOut {
+		t.Fatalf("wait = %#v, %v", got, err)
+	}
+}
+
+// A machine lost between the lifecycle and prompt reads is not a settled
+// session, but a stopped runtime on a connected machine is.
+func TestMCPSnapshotRemoteLostDuringPromptRead(t *testing.T) {
+	srv, p := superviseFixture(t, "r-machine:opencode", db.StatusDone)
+	svc := sessionMCPService{srv}
+	target := supervisedSession{adapter: p, platform: "r-machine:opencode", id: "target", public: "target"}
+	p.refreshErr = platforms.ErrPlatformUnreachable
+	if _, err := svc.sessionSnapshot(t.Context(), target); err != nil {
+		t.Fatalf("stopped runtime = %v", err)
+	}
+	p.ListQuestionsFn = func(string) ([]platforms.LivePrompt, error) {
+		p.set(func(p *supervisedPlatform) { p.err = platforms.ErrRemoteOffline })
+		return nil, platforms.ErrRemoteOffline
+	}
+	if _, err := svc.sessionSnapshot(t.Context(), target); !errors.Is(err, platforms.ErrRemoteOffline) {
+		t.Fatalf("lost machine = %v", err)
+	}
+}
+
+func TestMCPWaitEndsOnShutdown(t *testing.T) {
+	srv, p := superviseFixture(t, "opencode", db.StatusBusy)
+	ctx, stop := context.WithCancel(t.Context())
+	srv.lifetimeCtx = ctx
+	go func() { <-p.reads; stop() }()
+	if got, err := (sessionMCPService{srv}).WaitSession(t.Context(), "opencode", "target", time.Minute); !errors.Is(err, context.Canceled) {
+		t.Fatalf("wait = %#v, %v", got, err)
+	}
+}
+
+// Agents waiting must never cost a browser its event stream.
+func TestMCPWaitsLeaveBrowserSlotsFree(t *testing.T) {
+	srv, _ := superviseFixture(t, "opencode", db.StatusBusy)
+	for range maxWaitSubscribers + 1 {
+		_, unsub := srv.subscribeWait()
+		defer unsub()
+	}
+	if got := srv.broadcastHub.subscriberCount(); got != maxWaitSubscribers {
+		t.Fatalf("waits subscribed = %d", got)
+	}
+	for i := range maxBroadcastSubscribers {
+		_, unsub, err := srv.broadcastHub.subscribeLimited()
+		if err != nil {
+			t.Fatalf("browser %d rejected: %v", i, err)
+		}
+		defer unsub()
+	}
+	if _, _, err := srv.broadcastHub.subscribeLimited(); err == nil {
+		t.Fatal("browser past the cap accepted")
 	}
 }

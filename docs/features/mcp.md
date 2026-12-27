@@ -654,9 +654,13 @@ session. Cancelling the MCP request ends the wait.
 
 `stop` ends a session's current turn, like the Stop button. It is allowed only
 when the target's saved creator is the calling session, as identified by its
-transport context. Arguments cannot supply that identity, so clients without
-transport context cannot stop sessions. The history stays and `send` can continue
-the session. Queued follow-ups are kept and can start the next turn.
+transport context and checked against the session catalogue. Arguments cannot
+supply that identity, so clients without transport context cannot stop sessions.
+The check keeps agents from stopping each other's work by mistake. It is not a
+security boundary: like other caller context, the identity is not authenticated,
+and a client with access to this MCP server could present another session's. The history stays and `send` can continue
+the session. Queued follow-ups are kept and can start the next turn. Afterwards
+the state is `idle`, `error` or `interrupted`, depending on the platform.
 
 ## Investigate this links
 

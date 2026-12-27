@@ -23,9 +23,6 @@ const (
 	maxPendingText     = 500 // runes per text
 	sessionPromptsTime = 5 * time.Second
 	sessionStopTime    = 30 * time.Second
-	// maxWaitSubscribers keeps waits a fraction of the broadcast hub's cap, so
-	// agents cannot crowd out browsers. Later waits only use the backstop.
-	maxWaitSubscribers = 16
 )
 
 // Variables so tests need not wait in real time.
@@ -35,8 +32,9 @@ var (
 	// starting after an idle edge, and auto-approve picking up a permission.
 	waitConfirm = 1500 * time.Millisecond
 	// waitUnanswered replaces waitConfirm while the newest message is the
-	// user's: its turn is probably still starting.
-	waitUnanswered = 10 * time.Second
+	// user's: its turn is probably still starting. It stays below the shortest
+	// timeout, so repeated short waits still settle.
+	waitUnanswered = 4 * time.Second
 	// waitBackstop re-reads without an event, for a lost event or a prompt
 	// raised by a subagent, whose events name the subagent.
 	waitBackstop = 5 * time.Second
@@ -55,7 +53,8 @@ type supervisedSession struct {
 // sessionSnapshot is one read of a session's turn and prompts.
 type sessionSnapshot struct {
 	status     db.SessionStatus
-	unanswered bool
+	unanswered bool  // the newest message is, or may be, the user's
+	asked      int64 // when the user's newest message was created, if known
 	prompts    internalmcp.PendingPrompts
 }
 
@@ -109,6 +108,9 @@ func (s sessionMCPService) WaitSession(ctx context.Context, platform, id string,
 		if err == nil {
 			snapshot, err = s.sessionSnapshot(waitCtx, target)
 		}
+		if err == nil && !snapshot.running() && snapshot.asked > 0 && s.turnFailed(waitCtx, target, snapshot.asked) {
+			snapshot.status, snapshot.unanswered = db.StatusError, false
+		}
 		if waitCtx.Err() != nil {
 			return waitEnded(ctx, waitCtx, last)
 		}
@@ -149,16 +151,13 @@ func waitEnded(ctx, waitCtx context.Context, last internalmcp.SessionWait) (inte
 	return last, nil
 }
 
-// subscribeWait returns a nil subscriber when too many waits already listen.
+// subscribeWait returns a nil subscriber when too many waits already listen;
+// such a wait only uses the backstop.
 func (s *Server) subscribeWait() (*broadcastSub, func()) {
 	if s.broadcastHub == nil {
 		return nil, func() {}
 	}
-	if s.sessionWaits.Add(1) > maxWaitSubscribers {
-		return nil, func() { s.sessionWaits.Add(-1) }
-	}
-	sub, unsub := s.broadcastHub.subscribe()
-	return sub, func() { unsub(); s.sessionWaits.Add(-1) }
+	return s.broadcastHub.subscribeWait()
 }
 
 // waitForChange returns true when the session may have changed or after d, and
@@ -324,9 +323,41 @@ func (s sessionMCPService) sessionSnapshot(ctx context.Context, target supervise
 	if err != nil {
 		return snapshot, err
 	}
-	snapshot.status, snapshot.unanswered = lifecycle.Status, lifecycle.LatestMessageRole == "user"
+	snapshot.status = lifecycle.Status
+	// An older remote does not report the role.
+	snapshot.unanswered = lifecycle.LatestMessageRole == "user" || lifecycle.LatestMessageRole == ""
+	if lifecycle.LatestMessageRole == "user" {
+		snapshot.asked = lifecycle.LatestMessageCreated
+	}
 	snapshot.prompts, err = s.pendingPrompts(ctx, target, snapshot.running())
 	return snapshot, err
+}
+
+// turnFailed reports whether the turn asked for at the given time failed
+// before any reply. The lifecycle calls such a turn finished. Failures are
+// stored by the owner, and a remote one adds them to the detail it serves.
+func (s sessionMCPService) turnFailed(ctx context.Context, target supervisedSession, asked int64) bool {
+	if !isRemotePlatformID(target.platform) {
+		if s.server.stateDB == nil {
+			return false
+		}
+		failures, err := s.server.stateDB.TurnFailures(ctx, target.platform, target.id, asked)
+		if err != nil && ctx.Err() == nil {
+			log.WithContext(ctx).WithError(err).WithField("session_id", target.id).Warn("could not read turn failures")
+		}
+		return len(failures) > 0
+	}
+	// An unreadable history leaves the owner's own status in place.
+	detail, err := target.adapter.Session(ctx, target.id, 1, 0)
+	if err != nil || detail == nil {
+		return false
+	}
+	return slices.ContainsFunc(detail.Parts, func(part db.Part) bool {
+		var data struct {
+			Type string `json:"type"`
+		}
+		return part.TimeCreated >= asked && json.Unmarshal(part.Data, &data) == nil && data.Type == "turn-failure"
+	})
 }
 
 // readLifecycle prefers the bounded read; an older remote only has the row.
@@ -352,15 +383,23 @@ func readLifecycle(ctx context.Context, adapter platforms.Platform, id string) (
 
 // pendingPrompts reads what the session waits for. A failed read of a running
 // session is reported as unknown, because it could hide a prompt; a settled
-// session whose process is gone waits for nobody.
+// session whose process is gone waits for nobody, unless its machine is gone.
 func (s sessionMCPService) pendingPrompts(ctx context.Context, target supervisedSession, running bool) (internalmcp.PendingPrompts, error) {
 	var out internalmcp.PendingPrompts
-	permissions, err := livePermissions(ctx, target)
-	out.PendingUnknown = err != nil && running
-	questions, err := target.adapter.ListQuestions(ctx, target.id)
-	out.PendingUnknown = out.PendingUnknown || err != nil && running
+	permissions, permissionsErr := livePermissions(ctx, target)
+	questions, questionsErr := target.adapter.ListQuestions(ctx, target.id)
 	if ctx.Err() != nil {
 		return out, ctx.Err()
+	}
+	if permissionsErr != nil || questionsErr != nil {
+		out.PendingUnknown = running
+		// A remote reports a stopped process and a lost connection alike. The
+		// lifecycle needs only the connection, so reading it tells them apart.
+		if !running && isRemotePlatformID(target.platform) {
+			if _, err := readLifecycle(ctx, target.adapter, target.id); err != nil {
+				return out, err
+			}
+		}
 	}
 	add := func(prompt internalmcp.PendingPrompt, asker string) {
 		if asker != target.id && asker != target.public {

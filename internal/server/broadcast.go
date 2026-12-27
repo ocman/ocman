@@ -79,6 +79,8 @@ type broadcastSub struct {
 	mu      sync.Mutex
 	pending map[string]broadcastEvent // key -> latest coalesced event
 	closed  bool
+
+	wait bool // an MCP session wait; set before registration
 }
 
 // broadcastHub fans out events to all connected /api/events clients.
@@ -90,6 +92,7 @@ type broadcastHub struct {
 	snapshot  []*broadcastSub // reused only while publishMu is held
 	mu        sync.Mutex
 	subs      map[*broadcastSub]struct{}
+	waits     int // members of subs that are MCP session waits
 }
 
 func newBroadcastHub() *broadcastHub {

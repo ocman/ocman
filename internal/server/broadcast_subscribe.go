@@ -26,7 +26,13 @@ import (
 // the single digits; 64 matches the client-activity endpoint's
 // maxClientActivityClients precedent and leaves room for shared
 // instances while bounding worst-case fan-out.
+//
+// MCP session waits have their own cap and do not count towards this one,
+// so agents can never take a browser's slot.
 const maxBroadcastSubscribers = 64
+
+// maxWaitSubscribers bounds MCP session waits. Waits past it poll instead.
+const maxWaitSubscribers = 16
 
 // newSub builds a subscriber and its idempotent unsubscribe func. The
 // channel is buffered so a brief consumer stall doesn't immediately
@@ -42,6 +48,9 @@ func (h *broadcastHub) newSub() (*broadcastSub, func()) {
 		once.Do(func() {
 			h.mu.Lock()
 			delete(h.subs, sub)
+			if sub.wait {
+				h.waits--
+			}
 			h.mu.Unlock()
 			sub.mu.Lock()
 			sub.closed = true
@@ -56,7 +65,7 @@ func (h *broadcastHub) newSub() (*broadcastSub, func()) {
 // unsubscribe func. This is the server-internal entry point: exempt
 // from the cap because its callers are fixed-size (one remote
 // invalidation stream per connected host). Untrusted entry points must
-// use subscribeLimited.
+// use subscribeLimited, and MCP session waits subscribeWait.
 func (h *broadcastHub) subscribe() (*broadcastSub, func()) {
 	sub, unsub := h.newSub()
 	h.mu.Lock()
@@ -74,9 +83,24 @@ func (h *broadcastHub) subscribeLimited() (*broadcastSub, func(), error) {
 	sub, unsub := h.newSub()
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if len(h.subs) >= maxBroadcastSubscribers {
+	if len(h.subs)-h.waits >= maxBroadcastSubscribers {
 		return nil, nil, fmt.Errorf("too many event subscribers: maximum is %d", maxBroadcastSubscribers)
 	}
 	h.subs[sub] = struct{}{}
 	return sub, unsub, nil
+}
+
+// subscribeWait is subscribe for MCP session waits. Past maxWaitSubscribers it
+// returns a nil subscriber and a no-op unsubscribe.
+func (h *broadcastHub) subscribeWait() (*broadcastSub, func()) {
+	sub, unsub := h.newSub()
+	sub.wait = true
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.waits >= maxWaitSubscribers {
+		return nil, func() {}
+	}
+	h.waits++
+	h.subs[sub] = struct{}{}
+	return sub, unsub
 }

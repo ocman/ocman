@@ -21,6 +21,7 @@ const (
 
 var (
 	// ErrStopUnverifiedCaller rejects a stop whose caller is not a known session.
+	// The creator check prevents mistakes; caller context is not authentication.
 	ErrStopUnverifiedCaller = errors.New("stop requires a verified calling session; only the session that created the target may stop it")
 	// ErrStopNotCreator rejects stopping a session the caller did not create.
 	ErrStopNotCreator = errors.New("the calling session did not create this session, so it may not stop it; ask the user to stop it in ocman")
@@ -183,7 +184,7 @@ func superviseError(err error) *mcplib.CallToolResult {
 
 var superviseActions = []sessionAction{
 	{name: "wait", description: "Waits, read-only, until a session settles (state idle, error or interrupted) or needs the user, or until timeout_seconds passes. timed_out true means it was still working (busy, or limited by a provider quota) or not yet confirmed settled; call wait again to keep waiting. needs_user true means the session is blocked on a permission or question listed in pending; only the user can answer it in ocman, so tell them. A pending permission with auto_review true is being decided by auto-approve and does not need the user yet. pending_unknown true means prompts could not be read. A settled session is confirmed for a moment first, so wait is safe right after create or send.", example: `{"action":"wait","session_id":"ocm_1","timeout_seconds":25}`, required: []string{"session_id"}, optional: []string{"platform", "timeout_seconds"}, output: "{platform, session_id, state, needs_user, pending?: {kind, session_id?, permission?, patterns?, auto_review?, questions?: {header?, question, options?, multiple?}[]}[], pending_truncated?, pending_unknown?, timed_out}"},
-	{name: "stop", description: "Stops the current turn of a session the calling session created, like the Stop button. Only the verified creator may stop a session; for any other session ask the user. The session and its history stay, and send can continue it. Queued follow-ups are kept and can start the next turn.", example: `{"action":"stop","session_id":"ocm_child"}`, required: []string{"session_id"}, optional: []string{"platform"}, output: "{platform, session_id, stopped: true}"},
+	{name: "stop", description: "Stops the current turn of a session the calling session created, like the Stop button. Only the verified creator may stop a session; for any other session ask the user. The session and its history stay, and send can continue it. Queued follow-ups are kept and can start the next turn. Afterwards the state is idle, error or interrupted, depending on the platform.", example: `{"action":"stop","session_id":"ocm_child"}`, required: []string{"session_id"}, optional: []string{"platform"}, output: "{platform, session_id, stopped: true}"},
 }
 
 var (
