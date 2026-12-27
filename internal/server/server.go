@@ -194,6 +194,7 @@ type Server struct {
 	sharingMod       lazy[*sharing.Module]
 	busV             lazy[*module.Bus]
 	notificationsMod lazy[*notifications.Module]
+	pushCompletions  completionCache
 	queueMod         *queuemod.Module
 	queueModOnce     sync.Once
 

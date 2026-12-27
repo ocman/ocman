@@ -111,6 +111,13 @@ func (s *Server) readPushCandidates(ctx context.Context, due map[string]bool) (c
 			return nil, err
 		}
 	}
+	versions := map[state.Key]completionVersion{}
+	if due == nil {
+		s.pushCompletions.retain(all)
+		for i := range all {
+			versions[state.Key{Platform: all[i].Platform, SessionID: all[i].ID}] = completionVersionOf(&all[i])
+		}
+	}
 	var out []notifications.Candidate
 	for _, entry := range entries {
 		id := entry.ID
@@ -171,18 +178,20 @@ func (s *Server) readPushCandidates(ctx context.Context, due map[string]bool) (c
 			continue
 		}
 		phase, started = "lifecycle", time.Now()
-		life, err := reader.SessionLifecycle(ctx, entry.executionID)
+		var life *platforms.SessionLifecycle
+		if due == nil {
+			life, err = s.pushCompletions.read(ctx, reader, versions[state.Key{Platform: entry.platform, SessionID: entry.ID}])
+		} else {
+			life, err = reader.SessionLifecycle(ctx, entry.executionID)
+		}
 		if err != nil {
 			return nil, fmt.Errorf("reading notification lifecycle for %s/%s: %w", entry.platform, entry.ID, err)
 		}
 		if life == nil {
 			return nil, fmt.Errorf("missing notification lifecycle for %s/%s", entry.platform, entry.ID)
 		}
-		if life.LatestMessageRole != "assistant" || life.LatestMessageID == "" {
+		if !pushableCompletion(life) {
 			continue
-		}
-		if life.Status != db.StatusWaiting && life.Status != db.StatusError && life.Status != db.StatusDone {
-			continue // A stale snapshot must not notify a turn that resumed.
 		}
 		action := "Finished"
 		if life.Status == db.StatusError {

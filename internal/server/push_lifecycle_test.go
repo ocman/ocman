@@ -1,0 +1,84 @@
+package server
+
+import (
+	"context"
+	"fmt"
+	"testing"
+	"time"
+
+	"github.com/ocman/ocman/internal/db"
+	"github.com/ocman/ocman/internal/platforms"
+)
+
+func TestPushSnapshotReusesUnchangedLifecycles(t *testing.T) {
+	s, reg := newSessionsTestServer(t)
+	p := newPushProbePlatform("r-owner:fake")
+	reg.Register(p)
+	now := time.Now().UnixMilli()
+	for i := range 3 {
+		p.SessionList = append(p.SessionList, db.Session{ID: fmt.Sprintf("s%d", i), Status: db.StatusWaiting, TimeUpdated: now - int64(i)})
+	}
+	snapshot := func(step string, wantReads int64, wantRows int) {
+		t.Helper()
+		p.lifecycleReads.Store(0)
+		rows, err := s.pushSnapshot(t.Context())
+		if err != nil || len(rows) != wantRows {
+			t.Fatalf("%s: %d candidates, %v, want %d", step, len(rows), err, wantRows)
+		}
+		if reads := p.lifecycleReads.Load(); reads != wantReads {
+			t.Errorf("%s: %d lifecycle reads, want %d", step, reads, wantReads)
+		}
+		if kept := len(s.pushCompletions.reads); kept > len(p.SessionList) {
+			t.Errorf("%s: cache holds %d reads for %d rows", step, kept, len(p.SessionList))
+		}
+	}
+	snapshot("first", 3, 3)
+	snapshot("unchanged", 0, 3)
+
+	p.SessionList[0].TimeUpdated++
+	snapshot("one updated", 1, 3)
+	p.SessionList[0].Status = db.StatusDone
+	snapshot("one changed status", 1, 3)
+	p.SessionList[0].LastMessageAt = now
+	snapshot("one new message", 1, 3)
+
+	// The row lags behind a resumed turn: never reuse the running state.
+	p.life = &platforms.SessionLifecycle{Status: db.StatusBusy, LatestMessageRole: "assistant", LatestMessageID: "answer"}
+	p.SessionList[0].TimeUpdated++
+	snapshot("resumed", 1, 2)
+	snapshot("still resumed", 1, 2)
+	// A send reads the owner again, so the cached answers of s1 and s2 do not count.
+	if relevant, err := s.pushRelevant(t.Context(), map[string]bool{"ocman:r-owner:fake:s1:completed:answer": true}); err != nil || len(relevant) != 0 {
+		t.Errorf("resumed turn still relevant: %v, %v", relevant, err)
+	}
+	p.life = &platforms.SessionLifecycle{Status: db.StatusWaiting, LatestMessageRole: "assistant", LatestMessageID: "next"}
+	snapshot("finished again", 1, 3)
+
+	for version, read := range s.pushCompletions.reads {
+		read.at = read.at.Add(-completionMaxAge)
+		s.pushCompletions.reads[version] = read
+	}
+	snapshot("expired", 3, 3)
+
+	p.SessionList = p.SessionList[:1]
+	snapshot("rows gone", 0, 1)
+	p.SessionList = nil
+	snapshot("no rows", 0, 0)
+}
+
+func TestPushSnapshotRetriesFailedLifecycle(t *testing.T) {
+	s, reg := newSessionsTestServer(t)
+	p := newPushProbePlatform("r-owner:fake")
+	p.SessionList = []db.Session{{ID: "s1", Status: db.StatusWaiting, TimeUpdated: time.Now().UnixMilli()}}
+	reg.Register(p)
+	p.readLife = func(context.Context, string) (*platforms.SessionLifecycle, error) {
+		return nil, platforms.ErrRemoteOffline
+	}
+	if _, err := s.pushSnapshot(t.Context()); err == nil {
+		t.Fatal("failed lifecycle read was not reported")
+	}
+	p.readLife = nil
+	if rows, err := s.pushSnapshot(t.Context()); err != nil || len(rows) != 1 {
+		t.Fatalf("recovered owner = %+v, %v", rows, err)
+	}
+}
