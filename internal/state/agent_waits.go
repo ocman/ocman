@@ -30,7 +30,7 @@ const agentUserWaitsSQL = `SELECT session_id,
 // including permissions with autoapproval disabled. Older permission lifecycle
 // records fill in history where available; safe approvals never block the user.
 func (d *DB) AgentUserWaits(ctx context.Context, platform string, since, until int64) ([]AgentWait, error) {
-	rows, err := d.db.QueryContext(ctx, agentUserWaitsSQL, until, platform, until, since, until, platform, until, since)
+	rows, err := d.reader().QueryContext(ctx, agentUserWaitsSQL, until, platform, until, since, until, platform, until, since)
 	if err != nil {
 		return nil, err
 	}

@@ -15,7 +15,7 @@ func (d *DB) SessionCreators(ctx context.Context, keys []Key) (map[Key]SessionCr
 	if err != nil {
 		return nil, err
 	}
-	return queryMap(ctx, d.db, func(s rowScanner) (Key, SessionCreator, error) {
+	return queryMap(ctx, d.reader(), func(s rowScanner) (Key, SessionCreator, error) {
 		var c SessionCreator
 		err := s.Scan(&c.Platform, &c.SessionID, &c.CreatorPlatform, &c.CreatorSessionID, &c.CreatedAt)
 		return Key{Platform: c.Platform, SessionID: c.SessionID}, c, err

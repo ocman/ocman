@@ -54,7 +54,7 @@ func TestBackgroundLifecyclesScopeAndPurges(t *testing.T) {
 			t.Fatalf("invalid override accepted: %v", err)
 		}
 	}
-	if err := s.db.Close(); err != nil {
+	if err := s.read.Close(); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.BackgroundLifecycles(t.Context(), "owner", "test", "source"); err == nil {

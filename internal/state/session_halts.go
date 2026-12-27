@@ -56,7 +56,7 @@ func (d *DB) RecordSessionHalt(ctx context.Context, sessionID, kind, requestID s
 
 // SessionHalts reads owner-local halt receipts with an indexed prefix range.
 func (d *DB) SessionHalts(ctx context.Context) (map[string]int64, error) {
-	rows, err := d.db.QueryContext(ctx, `SELECT value, MAX(updated_at) FROM setting
+	rows, err := d.reader().QueryContext(ctx, `SELECT value, MAX(updated_at) FROM setting
 		WHERE key >= ? AND key < ? GROUP BY value`, sessionHaltPrefix, "session.halt.latest/")
 	if err != nil {
 		return nil, err

@@ -92,7 +92,7 @@ func (d *DB) GetRoutineRun(ctx context.Context, id string) (RoutineRun, error) {
 }
 
 func (d *DB) ListRoutineRuns(ctx context.Context, routineID string) ([]RoutineRun, error) {
-	return d.queryRoutineRuns(ctx, `SELECT `+routineRunColumns+` FROM routine_run WHERE routine_id = ? ORDER BY created_at DESC, id DESC`, routineID)
+	return d.queryRoutineRuns(ctx, d.reader(), `SELECT `+routineRunColumns+` FROM routine_run WHERE routine_id = ? ORDER BY created_at DESC, id DESC`, routineID)
 }
 
 // RoutineRunCursor is the (created_at, id) of the oldest run already shown;
@@ -106,17 +106,17 @@ type RoutineRunCursor struct {
 // than before. Keyset paging keeps pages stable while new runs are inserted.
 func (d *DB) ListRoutineRunsPage(ctx context.Context, routineID string, limit int, before RoutineRunCursor) ([]RoutineRun, error) {
 	if before.ID == "" {
-		return d.queryRoutineRuns(ctx, `SELECT `+routineRunColumns+` FROM routine_run WHERE routine_id = ?
+		return d.queryRoutineRuns(ctx, d.reader(), `SELECT `+routineRunColumns+` FROM routine_run WHERE routine_id = ?
 			ORDER BY created_at DESC, id DESC LIMIT ?`, routineID, limit)
 	}
-	return d.queryRoutineRuns(ctx, `SELECT `+routineRunColumns+` FROM routine_run WHERE routine_id = ? AND (created_at, id) < (?, ?)
+	return d.queryRoutineRuns(ctx, d.reader(), `SELECT `+routineRunColumns+` FROM routine_run WHERE routine_id = ? AND (created_at, id) < (?, ?)
 		ORDER BY created_at DESC, id DESC LIMIT ?`, routineID, before.CreatedAt, before.ID, limit)
 }
 
 // LatestRoutineRuns maps each live routine to its newest run, one indexed
 // lookup per routine (routine_run_history_idx).
 func (d *DB) LatestRoutineRuns(ctx context.Context) (map[string]RoutineRun, error) {
-	runs, err := d.queryRoutineRuns(ctx, `SELECT `+routineRunColumns+` FROM routine_run WHERE id IN (
+	runs, err := d.queryRoutineRuns(ctx, d.reader(), `SELECT `+routineRunColumns+` FROM routine_run WHERE id IN (
 		SELECT (SELECT id FROM routine_run WHERE routine_id = routine.id ORDER BY created_at DESC, id DESC LIMIT 1)
 		FROM routine WHERE deleted = 0)`)
 	if err != nil {
@@ -129,16 +129,18 @@ func (d *DB) LatestRoutineRuns(ctx context.Context) (map[string]RoutineRun, erro
 	return latest, nil
 }
 
-func (d *DB) queryRoutineRuns(ctx context.Context, query string, args ...any) ([]RoutineRun, error) {
-	runs, err := queryAll(ctx, d.db, scanRoutineRun, query, args...)
+func (d *DB) queryRoutineRuns(ctx context.Context, q rowsQuerier, query string, args ...any) ([]RoutineRun, error) {
+	runs, err := queryAll(ctx, q, scanRoutineRun, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("listing routine runs: %w", err)
 	}
 	return runs, nil
 }
 
+// ListRunningRoutineRuns reads through the writer: settling runs and stopping
+// idle projects must wait for a claim that is still committing.
 func (d *DB) ListRunningRoutineRuns(ctx context.Context) ([]RoutineRun, error) {
-	return d.queryRoutineRuns(ctx, `SELECT `+routineRunColumns+` FROM routine_run WHERE state = 'running' ORDER BY created_at, id`)
+	return d.queryRoutineRuns(ctx, d.db, `SELECT `+routineRunColumns+` FROM routine_run WHERE state = 'running' ORDER BY created_at, id`)
 }
 
 // RoutineSessions maps each session a routine launched to its routine ID.
@@ -213,7 +215,7 @@ func (d *DB) RoutineSessionsFor(ctx context.Context, keys []Key) (map[Key]string
 }
 
 func (d *DB) scanRoutineSessions(ctx context.Context, query string, args ...any) (map[Key]string, error) {
-	sessions, err := queryMap(ctx, d.db, func(s rowScanner) (Key, string, error) {
+	sessions, err := queryMap(ctx, d.reader(), func(s rowScanner) (Key, string, error) {
 		var key Key
 		var routineID string
 		err := s.Scan(&key.Platform, &key.SessionID, &routineID)

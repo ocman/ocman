@@ -11,7 +11,7 @@ func (s *Store) FindLegacyBinding(ctx context.Context, owner, platform, native s
 	if !nonempty(owner) || !nonempty(platform) || !nonempty(native) || IsID(native) {
 		return Session{}, ErrInvalid
 	}
-	rows, err := s.db.QueryContext(ctx, legacyBindingQuery, owner, platform, native)
+	rows, err := s.read.QueryContext(ctx, legacyBindingQuery, owner, platform, native)
 	if err != nil {
 		return Session{}, err
 	}

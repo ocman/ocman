@@ -30,7 +30,7 @@ func (s *Store) BackgroundLifecycleRevision() uint64 { return s.state.Background
 
 // BackgroundLifecycles returns native-keyed overrides for exactly one source.
 func (s *Store) BackgroundLifecycles(ctx context.Context, owner, platform, source string) (map[string]map[string]string, error) {
-	rows, err := s.db.QueryContext(ctx, backgroundLifecyclesQuery, owner, platform, source)
+	rows, err := s.read.QueryContext(ctx, backgroundLifecyclesQuery, owner, platform, source)
 	if err != nil {
 		return nil, err
 	}

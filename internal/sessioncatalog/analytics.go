@@ -11,7 +11,7 @@ func (s *Store) AnalyticsOrigins(ctx context.Context, keys [][3]string) (map[[3]
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.db.QueryContext(ctx, `WITH keys AS (SELECT json_extract(value,'$[0]') owner_id,json_extract(value,'$[1]') platform,json_extract(value,'$[2]') id FROM json_each(?))
+	rows, err := s.read.QueryContext(ctx, `WITH keys AS (SELECT json_extract(value,'$[0]') owner_id,json_extract(value,'$[1]') platform,json_extract(value,'$[2]') id FROM json_each(?))
  SELECT owner_id,platform,id,origin FROM keys JOIN session_catalog USING(owner_id,platform,id)
  UNION ALL SELECT owner_id,platform,id,origin FROM keys JOIN session_remote_metadata USING(owner_id,platform,id) WHERE purged=0`, string(raw))
 	if err != nil {

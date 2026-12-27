@@ -112,7 +112,7 @@ func (d *DB) ListRoutines(ctx context.Context, includeDeleted bool) ([]Routine, 
 	if !includeDeleted {
 		query += ` WHERE deleted = 0`
 	}
-	routines, err := queryAll(ctx, d.db, scanRoutine, query+` ORDER BY deleted, name COLLATE NOCASE, id`)
+	routines, err := queryAll(ctx, d.reader(), scanRoutine, query+` ORDER BY deleted, name COLLATE NOCASE, id`)
 	if err != nil {
 		return nil, fmt.Errorf("listing routines: %w", err)
 	}

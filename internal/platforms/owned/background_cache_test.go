@@ -39,23 +39,25 @@ func TestBackgroundReaderCancelsWhileRefreshIsBlocked(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	conn, err := core.SQL().Conn(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	// Hold every read connection so the refresh has to wait for one.
+	pool := core.ReadOnlySQL()
 	var workers sync.WaitGroup
-	defer func() {
-		_ = conn.Close()
-		workers.Wait()
-	}()
-	poolWaits := core.SQL().Stats().WaitCount
+	defer workers.Wait()
+	for range pool.Stats().MaxOpenConnections {
+		conn, err := pool.Conn(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close()
+	}
+	poolWaits := pool.Stats().WaitCount
 	workers.Go(func() {
 		if _, err := a.backgroundSnapshot(ctx); err != nil {
 			t.Error(err)
 		}
 	})
-	testutil.WaitFor(t, 5*time.Second, "refresh waiting for the catalogue's only connection", func() bool {
-		return core.SQL().Stats().WaitCount > poolWaits
+	testutil.WaitFor(t, 5*time.Second, "refresh waiting for a catalogue read connection", func() bool {
+		return pool.Stats().WaitCount > poolWaits
 	})
 
 	reader, cancel := context.WithCancel(ctx)

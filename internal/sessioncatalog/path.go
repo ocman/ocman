@@ -6,6 +6,6 @@ import "context"
 func (s *Store) FilePath(ctx context.Context) (string, error) {
 	var sequence int
 	var name, path string
-	err := s.db.QueryRowContext(ctx, `PRAGMA database_list`).Scan(&sequence, &name, &path)
+	err := s.read.QueryRowContext(ctx, `PRAGMA database_list`).Scan(&sequence, &name, &path)
 	return path, err
 }

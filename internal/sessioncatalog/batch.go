@@ -16,7 +16,7 @@ func (s *Store) GetMany(ctx context.Context, ids []string) (map[string]Session, 
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT `+columns+` FROM session_catalog
+	rows, err := s.read.QueryContext(ctx, `SELECT `+columns+` FROM session_catalog
 		WHERE id IN (SELECT value FROM json_each(?))`, string(raw))
 	if err != nil {
 		return nil, err
@@ -47,7 +47,7 @@ func (s *Store) FindBindings(ctx context.Context, source Source, nativeIDs []str
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT `+columns+` FROM session_catalog
+	rows, err := s.read.QueryContext(ctx, `SELECT `+columns+` FROM session_catalog
 		WHERE owner_id=? AND platform=? AND source_key=? AND native_id<>''
 			AND native_id IN (SELECT value FROM json_each(?))`, source.OwnerID, source.Platform, source.SourceKey, string(raw))
 	if err != nil {

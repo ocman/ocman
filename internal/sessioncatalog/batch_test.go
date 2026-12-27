@@ -35,7 +35,7 @@ func TestGetManyMatchesIndividualLookups(t *testing.T) {
 			t.Fatalf("cancelled batch: %v", err)
 		}
 	}
-	if err := s.db.Close(); err != nil {
+	if err := s.read.Close(); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.GetMany(t.Context(), []string{first.ID}); err == nil {
@@ -78,7 +78,7 @@ func TestFindBindingsMatchesIndividualLookups(t *testing.T) {
 			t.Fatalf("cancelled batch: %v", err)
 		}
 	}
-	if err := s.db.Close(); err != nil {
+	if err := s.read.Close(); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.FindBindings(t.Context(), source, []string{"one"}); err == nil {

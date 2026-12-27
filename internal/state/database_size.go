@@ -28,7 +28,7 @@ func (d *DB) RecordDatabaseSizeSamples(ctx context.Context, samples []DatabaseSi
 }
 
 func (d *DB) DatabaseSizeSamples(ctx context.Context, since int64) ([]DatabaseSizeSample, error) {
-	samples, err := queryAll(ctx, d.db, func(s rowScanner) (DatabaseSizeSample, error) {
+	samples, err := queryAll(ctx, d.reader(), func(s rowScanner) (DatabaseSizeSample, error) {
 		var sample DatabaseSizeSample
 		err := s.Scan(&sample.Database, &sample.SampledAt, &sample.SizeBytes)
 		return sample, err

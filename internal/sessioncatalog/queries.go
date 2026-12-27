@@ -13,7 +13,7 @@ func New(db *state.DB) (*Store, error) {
 	if db == nil {
 		return nil, ErrInvalid
 	}
-	return &Store{db: db.SQL(), state: db}, nil
+	return &Store{db: db.SQL(), read: db.ReadOnlySQL(), state: db}, nil
 }
 
 const columns = `id,owner_id,platform,directory,title,COALESCE(parent_id,''),parent_native_id,purged,origin,origin_id,
@@ -46,21 +46,21 @@ func findBinding(ctx context.Context, q queryer, b Binding) (Session, error) {
 }
 
 func (s *Store) Get(ctx context.Context, id string) (Session, error) {
-	return get(ctx, s.db, id)
+	return get(ctx, s.read, id)
 }
 
 func (s *Store) FindBinding(ctx context.Context, b Binding) (Session, error) {
 	if !b.valid() {
 		return Session{}, ErrInvalid
 	}
-	return findBinding(ctx, s.db, b)
+	return findBinding(ctx, s.read, b)
 }
 
 func (s *Store) List(ctx context.Context, ownerID string, limit, offset int) ([]Session, error) {
 	if !nonempty(ownerID) || limit < 1 || limit > 500 || offset < 0 {
 		return nil, ErrInvalid
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT `+columns+` FROM session_catalog
+	rows, err := s.read.QueryContext(ctx, `SELECT `+columns+` FROM session_catalog
 		WHERE owner_id=? ORDER BY created_at DESC,id LIMIT ? OFFSET ?`, ownerID, limit, offset)
 	if err != nil {
 		return nil, err
@@ -79,7 +79,7 @@ func (s *Store) List(ctx context.Context, ownerID string, limit, offset int) ([]
 
 // IDsByOrigin returns canonical session IDs for owner-scoped filtering of retained history.
 func (s *Store) IDsByOrigin(ctx context.Context, ownerID string, origin Origin) ([]string, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id FROM session_catalog WHERE owner_id=? AND origin=?`, ownerID, origin)
+	rows, err := s.read.QueryContext(ctx, `SELECT id FROM session_catalog WHERE owner_id=? AND origin=?`, ownerID, origin)
 	if err != nil {
 		return nil, err
 	}
