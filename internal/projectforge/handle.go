@@ -40,6 +40,10 @@ type handleRequest struct {
 	Action    string `json:"action,omitempty"` // "handle" (default) | a prActions key (pr only)
 	FetchHead bool   `json:"fetchHead,omitempty"`
 	Intent    string `json:"intent,omitempty"`
+
+	// requireItem refuses the launch when the item cannot be read. Agents can
+	// pass any number, while the dashboard only offers listed items.
+	requireItem bool
 }
 
 // handleHandle launches a new OpenCode session (or worktree-scoped session)
@@ -58,6 +62,10 @@ func (m *Module) handleHandle(w http.ResponseWriter, r *http.Request) {
 	if !httpx.ReadJSON(w, r, httpx.MaxRequestBody, &req) {
 		return
 	}
+	m.launch(w, r, req)
+}
+
+func (m *Module) launch(w http.ResponseWriter, r *http.Request, req handleRequest) {
 	if err := req.validate(); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
@@ -89,9 +97,14 @@ func (m *Module) handleHandle(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	// An unreadable item still launches, with a minimal prompt: the user
-	// can recover inside the agent.
+	// An unreadable item still launches from the dashboard, with a minimal
+	// prompt: the user can recover inside the agent.
 	prompt, vars, pr, err := m.renderPrompt(r.Context(), f, rem, req)
+	if err != nil && req.requireItem {
+		log.WithError(err).WithFields(log.Fields{"host": rem.Host, "repo": rem.Repo, "number": req.Number}).Warn("handle: item unreadable; launch refused")
+		writeListError(w, http.StatusBadGateway, req.Type+"_unreadable", fmt.Sprintf("Could not read %s #%d on %s/%s. Nothing was started. Check the number and the forge connection, then retry.", req.Type, req.Number, rem.Host, rem.Repo))
+		return
+	}
 	if err != nil {
 		log.WithError(err).Warn("handle: render prompt; falling back to minimal")
 		prompt = markUntrusted(fallbackPrompt(req, rem, vars))

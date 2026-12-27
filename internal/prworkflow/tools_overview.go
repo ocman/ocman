@@ -2,6 +2,7 @@ package prworkflow
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -112,7 +113,9 @@ func (m *Module) overviewTool(ctx context.Context, req mcplib.CallToolRequest) *
 	}
 	list, err := m.readOverview(ctx, filter.refresh)
 	if err != nil {
-		log.WithContext(ctx).WithError(err).Error("pull_requests tool: reading the overview failed")
+		if !errors.Is(err, context.Canceled) {
+			log.WithContext(ctx).WithError(err).Error("pull_requests tool: reading the overview failed")
+		}
 		return mcplib.NewToolResultError("could not load the pull request overview; retry later")
 	}
 	names, connected := map[string]string{}, map[string]bool{state.LocalRemoteID: true}

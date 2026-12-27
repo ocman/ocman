@@ -219,7 +219,8 @@ The `pull_requests` tool exposes these workflows to local agents. Start with
   `unavailableMachines` names machines whose PRs may be missing. Like the page,
   it answers from saved statuses and rereads outdated ones in the background;
   `refreshing: true` means a later call returns newer values. Optional
-  `remote_id`, `host` and `repo` narrow the list. A `remote_id` that isn't
+  `remote_id`, `host` and `repo` narrow the list, and `refresh: true` rereads
+  sooner. A `remote_id` that isn't
   connected returns an error.
 - `upstreams`, `list`, `checks`, `mergeability` read project forge information.
   Supply an absolute `directory` and explicit `remote_id`, using `local` for
@@ -286,12 +287,15 @@ as the project actions above.
 
 - `list` returns one page of issues with `pagination.hasMore`. Optional `state`
   is `open`, `closed` or `all`; `mine` is a forge login and keeps issues that
-  login wrote or is assigned to. `mine` filters each page after it is read, so a
-  page can be empty while `hasMore` is true. Descriptions are left out unless
+  login wrote or is assigned to. `mine` filters each page after it is read,
+  and pull requests are dropped from GitHub pages, so a page can be empty while
+  `hasMore` is true. Descriptions are left out unless
   `detail` is `true`.
 - `launch` does what **Handle** does in the dashboard, with the same prompt
   template. Supply `number`, `platform` and `mode`: `session` starts in the
-  project directory, `worktree` on a new `issue/<number>-<title>` branch.
+  project directory, `worktree` on a new `issue/<number>-<title>` branch. Unlike
+  the dashboard, it refuses to start when the issue can't be read, for example
+  because the number belongs to a pull request.
 
 The tool never creates, edits, comments on or closes issues. Launches need user
 authorization, and disconnected owners fail closed.

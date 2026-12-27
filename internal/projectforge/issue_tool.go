@@ -1,7 +1,6 @@
 package projectforge
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -139,7 +138,7 @@ func (m *Module) issueToolList(ctx context.Context, args issueArgs) *mcplib.Call
 		Pagination json.RawMessage `json:"pagination"`
 		RateLimit  json.RawMessage `json:"rateLimit"`
 	}
-	if failed := callIssueRoute(ctx, m.handleIssues, http.MethodGet, "/api/project/issues?"+q.Encode(), nil, &list); failed != nil {
+	if failed := callIssueRoute(ctx, m.handleIssues, http.MethodGet, "/api/project/issues?"+q.Encode(), &list); failed != nil {
 		return failed
 	}
 	result := map[string]any{"pagination": list.Pagination, "rateLimit": list.RateLimit}
@@ -163,13 +162,11 @@ func (m *Module) issueToolList(ctx context.Context, args issueArgs) *mcplib.Call
 }
 
 func (m *Module) issueToolLaunch(ctx context.Context, args issueArgs) *mcplib.CallToolResult {
-	body, err := json.Marshal(handleRequest{Type: "issue", Action: "handle", Dir: args.text["directory"], RemoteID: args.text["remote_id"],
-		Remote: args.text["remote"], Platform: args.text["platform"], Mode: args.text["mode"], Number: args.number})
-	if err != nil {
-		return mcplib.NewToolResultError("invalid issue request")
-	}
+	req := handleRequest{Type: "issue", Action: "handle", Dir: args.text["directory"], RemoteID: args.text["remote_id"],
+		Remote: args.text["remote"], Platform: args.text["platform"], Mode: args.text["mode"], Number: args.number, requireItem: true}
+	launch := func(w http.ResponseWriter, r *http.Request) { m.launch(w, r, req) }
 	var launched map[string]any
-	if failed := callIssueRoute(ctx, m.handleHandle, http.MethodPost, "/api/project/handle", body, &launched); failed != nil {
+	if failed := callIssueRoute(ctx, launch, http.MethodPost, "/api/project/handle", &launched); failed != nil {
 		return failed
 	}
 	return internalmcp.ToolResultJSON(launched)
@@ -177,12 +174,11 @@ func (m *Module) issueToolLaunch(ctx context.Context, args issueArgs) *mcplib.Ca
 
 // callIssueRoute runs a dashboard handler after MCP authentication, so owner
 // resolution and validation stay in one place.
-func callIssueRoute(ctx context.Context, handler http.HandlerFunc, method, path string, body []byte, out any) *mcplib.CallToolResult {
-	r, err := http.NewRequestWithContext(ctx, method, path, bytes.NewReader(body))
+func callIssueRoute(ctx context.Context, handler http.HandlerFunc, method, path string, out any) *mcplib.CallToolResult {
+	r, err := http.NewRequestWithContext(ctx, method, path, nil)
 	if err != nil {
 		return mcplib.NewToolResultError("invalid issue request")
 	}
-	r.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 	handler(w, r)
 	if w.Code >= http.StatusBadRequest {
@@ -199,8 +195,8 @@ func issueToolHelp() map[string]any {
 		"actions":    []string{"help", "list", "launch"},
 		"inputs":     "list and launch require an absolute directory, its owner's explicit remote_id (local for this machine) and the upstream remote name. Use the projects tool to find directory, remote_id and platform, and pull_requests action upstreams to find remote.",
 		"validation": "A validation error lists every missing field at once.",
-		"list":       "Returns issues, pagination (page, hasMore) and rateLimit. Each issue has number, title, state, url, author, labels, assignees and updatedAt. Optional state: open|closed|all (default open), mine: forge login (author or assignee), page: positive integer, refresh: boolean. mine filters each page after it is read, so a page can be short or empty while hasMore is true; request the next page. detail: true returns the full issues, including their descriptions.",
-		"launch":     "Requires number, platform and mode. Starts a new agent session on the issue with the user's issue prompt template, as Handle does in the dashboard. mode session starts in the project directory; mode worktree creates a branch named issue/<number>-<title> in a new worktree. Returns childSessionId, platform, remoteId, mode and, for a worktree, worktreePath and branch. promptError means the session exists but its first prompt was not sent; do not launch again.",
+		"list":       "Returns issues, pagination (page, hasMore) and rateLimit. Each issue has number, title, state, url, author, labels, assignees and updatedAt. Optional state: open|closed|all (default open), mine: forge login (author or assignee), page: positive integer, refresh: boolean. mine filters each page after it is read, and pull requests are dropped from GitHub pages, so a page can be short or empty while hasMore is true; request the next page. detail: true returns the full issues, including their descriptions.",
+		"launch":     "Requires number, platform and mode. Starts a new agent session on the issue with the user's issue prompt template, as Handle does in the dashboard. mode session starts in the project directory; mode worktree creates a branch named issue/<number>-<title> in a new worktree. Returns childSessionId, platform, remoteId, mode and, for a worktree, worktreePath and branch. promptError means the session exists but its first prompt was not sent; do not launch again. An issue that cannot be read, or a number that is a pull request, is refused before anything starts.",
 		"examples": []map[string]any{
 			{"action": "list", "directory": "/src/project", "remote_id": "local", "remote": "origin", "state": "open"},
 			{"action": "launch", "directory": "/src/project", "remote_id": "local", "remote": "origin", "platform": "opencode", "number": 7, "mode": "worktree"},
