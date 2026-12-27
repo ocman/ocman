@@ -4,6 +4,9 @@ import (
 	"encoding/json"
 	"maps"
 	"time"
+
+	"github.com/ocman/ocman/internal/providerprotocol"
+	"github.com/ocman/ocman/internal/providersupervisor"
 )
 
 // Stream converts one --include-partial-messages stream_event and returns
@@ -112,7 +115,48 @@ func (l *live) publish(id string, info map[string]any, parts []map[string]any) {
 		l.emit(id, "m:"+info["id"].(string), "message.updated", map[string]any{"info": info})
 	}
 	for _, part := range parts {
-		l.emit(id, "p:"+part["id"].(string), "message.part.updated", map[string]any{"part": part})
+		l.publishPart(id, part)
+	}
+}
+
+// publishPart publishes a part whole when it is new or done, and only the text
+// added to the published version while it streams. The view always keeps the
+// whole part.
+func (l *live) publishPart(id string, part map[string]any) {
+	data, err := json.Marshal(map[string]any{"part": part})
+	if err != nil {
+		return
+	}
+	entry := viewEntry{key: "p:" + part["id"].(string), part: providersupervisor.StreamedPart(part),
+		event: providerprotocol.Event{Type: "message.part.updated", Properties: data}}
+	l.mu.Lock()
+	event, streaming := providersupervisor.PartDelta(l.viewPartLocked(id, entry.key), part)
+	l.mu.Unlock()
+	if !streaming {
+		event = entry.event
+	}
+	if err := l.sup.Publish(event, func() { l.applyPart(id, entry, streaming) }); err != nil {
+		l.publishFailed(id, err)
+	}
+}
+
+func (l *live) viewPartLocked(id, key string) map[string]any {
+	for _, v := range l.view[id] {
+		if v.key == key {
+			return v.part
+		}
+	}
+	return nil
+}
+
+// applyPart records a published part. A delta whose part a new turn dropped
+// from the view meanwhile leaves it out, so the next chunk publishes the part
+// whole and no snapshot reader gets a delta it cannot place.
+func (l *live) applyPart(id string, entry viewEntry, delta bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if !delta || l.viewPartLocked(id, entry.key) != nil {
+		l.recordLocked(id, entry)
 	}
 }
 

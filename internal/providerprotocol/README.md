@@ -115,8 +115,11 @@ within a supervisor lifetime. The runtime must create a fresh adapter when it
 replaces the supervisor. Comment heartbeats keep an idle stream alive.
 Frames are limited to 8 MiB. A replay must retain the initializing
 `message.part.updated` before a part's deltas, so replay reconstructs the part
-rather than appending to the browser's REST snapshot. Event properties are the existing OpenCode v1 shapes
-for `message.updated`, `message.part.updated`, `message.part.delta`,
+rather than appending to the browser's REST snapshot. While a part streams,
+backends publish only the added text as a delta and keep the whole part in their
+snapshot. They publish the whole part when it is new and when it completes. A
+delta extends the last published version, not the last chunk, so a publish that
+failed loses no text. Event properties are the existing OpenCode v1 shapes for `message.updated`, `message.part.updated`, `message.part.delta`,
 `session.status`, `session.idle`, `permission.asked`, `permission.replied`,
 `question.asked`, `question.replied` and `question.rejected`. Status also allows
 `limited` with `resetsAt` in Unix milliseconds. Interrupted prompts are removed

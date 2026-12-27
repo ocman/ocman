@@ -111,6 +111,7 @@ type live struct {
 type viewEntry struct {
 	key   string
 	event providerprotocol.Event
+	part  map[string]any // a streamed part as published, see publishPart
 }
 
 func newLive(idx *Index, opts Options, version string) *live {
@@ -210,16 +211,19 @@ func (l *live) apply(id, key string, event providerprotocol.Event) {
 		}
 		l.reclaimChildLocked(id)
 	}
-	if key == "" {
-		return
+	if key != "" {
+		l.recordLocked(id, viewEntry{key: key, event: event})
 	}
+}
+
+func (l *live) recordLocked(id string, entry viewEntry) {
 	for i, v := range l.view[id] {
-		if v.key == key {
-			l.view[id][i].event = event
+		if v.key == entry.key {
+			l.view[id][i] = entry
 			return
 		}
 	}
-	l.view[id] = append(l.view[id], viewEntry{key: key, event: event})
+	l.view[id] = append(l.view[id], entry)
 }
 
 // clearViewLocked drops this session's previous turn, not its children's views.

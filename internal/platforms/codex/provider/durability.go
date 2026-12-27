@@ -9,7 +9,12 @@ import (
 
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/providerprotocol"
+	"github.com/ocman/ocman/internal/providersupervisor"
 )
+
+// maxStreamedText is the longest text extended by deltas. JSON escaping grows
+// text at most sixfold, so boundedEvent never truncates a part this short.
+const maxStreamedText = providerprotocol.MaxEventBytes / 16
 
 type turnEnd struct {
 	admission uint64
@@ -70,21 +75,59 @@ func boundStrings(value any) {
 func (b *backend) emit(id, key, typ string, props any) {
 	b.publicationMu.Lock()
 	defer b.publicationMu.Unlock()
+	b.queue(id, viewEntry{key: key, event: boundedEvent(id, key, typ, props)})
+}
+
+// queue runs under publicationMu.
+func (b *backend) queue(id string, entry viewEntry) {
 	if b.pending == nil {
 		b.pending = map[string][]viewEntry{}
 	}
-	event := boundedEvent(id, key, typ, props)
 	entries := b.pending[id]
 	for i := range entries {
-		if key != "" && entries[i].key == key {
-			entries[i].event = event
-			b.pending[id] = entries
+		if entry.key != "" && entries[i].key == entry.key {
+			entries[i] = entry
 			b.flush(id)
 			return
 		}
 	}
-	b.pending[id] = append(entries, viewEntry{key: key, event: event})
+	b.pending[id] = append(entries, entry)
 	b.flush(id)
+}
+
+// publishPart publishes a part whole when it is new or done, and only the text
+// added to the published version while it streams. Deltas are never queued:
+// coalescing would drop text, so a failed one falls back to the whole part.
+func (b *backend) publishPart(id string, part map[string]any) {
+	b.publicationMu.Lock()
+	defer b.publicationMu.Unlock()
+	key := "p:" + part["id"].(string)
+	entry := viewEntry{key: key}
+	// boundedEvent may truncate a longer part, which a delta could not extend.
+	if text, _ := part["text"].(string); len(text) <= maxStreamedText {
+		entry.part = providersupervisor.StreamedPart(part)
+	}
+	entry.event = boundedEvent(id, key, "message.part.updated", map[string]any{"part": part})
+	if len(b.pending[id]) == 0 && entry.part != nil {
+		b.mu.Lock()
+		delta, streaming := providersupervisor.PartDelta(b.sessionLocked(id).viewPart(key), part)
+		b.mu.Unlock()
+		if streaming && b.sup.Publish(delta, func() { b.applyDelta(id, entry) }) == nil {
+			return
+		}
+	}
+	b.queue(id, entry)
+}
+
+// applyDelta records a part extended by a delta. When a new turn dropped the
+// part from the view meanwhile it stays out, so the next chunk publishes it
+// whole and no snapshot reader gets a delta it cannot place.
+func (b *backend) applyDelta(id string, entry viewEntry) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if s := b.sessionLocked(id); s.viewPart(entry.key) != nil {
+		s.record(entry)
+	}
 }
 
 // flush runs under publicationMu. Failed writes leave the immutable payload
@@ -92,7 +135,7 @@ func (b *backend) emit(id, key, typ string, props any) {
 func (b *backend) flush(id string) bool {
 	for len(b.pending[id]) > 0 {
 		entry := b.pending[id][0]
-		if err := b.sup.Publish(entry.event, func() { b.apply(id, entry.key, entry.event) }); err != nil {
+		if err := b.sup.Publish(entry.event, func() { b.applyEntry(id, entry) }); err != nil {
 			return false
 		}
 		b.pending[id] = b.pending[id][1:]

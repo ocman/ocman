@@ -110,6 +110,7 @@ type session struct {
 type viewEntry struct {
 	key   string
 	event providerprotocol.Event
+	part  map[string]any // a streamed part as published, see publishPart
 }
 
 func cliVersion(opts Options) string {
@@ -197,6 +198,11 @@ func (b *backend) retire(gen uint64, _ error) {
 // apply runs under the supervisor's publishing lock, so snapshots and the
 // event stream agree.
 func (b *backend) apply(id, key string, event providerprotocol.Event) {
+	b.applyEntry(id, viewEntry{key: key, event: event})
+}
+
+func (b *backend) applyEntry(id string, entry viewEntry) {
+	event := entry.event
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	s := b.sessionLocked(id)
@@ -218,16 +224,28 @@ func (b *backend) apply(id, key string, event providerprotocol.Event) {
 			s.status = db.StatusDone
 		}
 	}
-	if key == "" {
-		return
+	if entry.key != "" {
+		s.record(entry)
 	}
+}
+
+func (s *session) record(entry viewEntry) {
 	for i, v := range s.view {
-		if v.key == key {
-			s.view[i].event = event
+		if v.key == entry.key {
+			s.view[i] = entry
 			return
 		}
 	}
-	s.view = append(s.view, viewEntry{key: key, event: event})
+	s.view = append(s.view, entry)
+}
+
+func (s *session) viewPart(key string) map[string]any {
+	for _, v := range s.view {
+		if v.key == key {
+			return v.part
+		}
+	}
+	return nil
 }
 
 func (b *backend) sessionLocked(id string) *session {
@@ -268,7 +286,7 @@ func (b *backend) publishMessage(id string, info map[string]any, parts []map[str
 		b.emit(id, "m:"+info["id"].(string), "message.updated", map[string]any{"info": info})
 	}
 	for _, part := range parts {
-		b.emit(id, "p:"+part["id"].(string), "message.part.updated", map[string]any{"part": part})
+		b.publishPart(id, part)
 	}
 }
 

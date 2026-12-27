@@ -31,6 +31,8 @@ type harness struct {
 	fakes []*codextest.Server
 	setup func(*codextest.Server)
 	fail  error // returned by the next start
+
+	socket string
 }
 
 func newHarness(t *testing.T, setup func(*codextest.Server), options ...Options) *harness {
@@ -68,6 +70,7 @@ func newHarness(t *testing.T, setup func(*codextest.Server), options ...Options)
 	}
 	h.b = b
 	socket := filepath.Join(dir, "s")
+	h.socket = socket
 	served := make(chan struct{})
 	go func() { _ = sup.Serve(ctx, socket); close(served) }()
 	h.client = &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {

@@ -13,20 +13,24 @@ import (
 	"github.com/ocman/ocman/internal/providerprotocol"
 )
 
-// liveParts returns the last upsert of every streamed part, by part id.
+// liveParts returns every streamed part as last published, by part id.
 func liveParts(got *seen) map[string]map[string]any {
 	got.mu.Lock()
 	defer got.mu.Unlock()
 	parts := map[string]map[string]any{}
 	for _, e := range got.events {
-		if e.Type != "message.part.updated" {
-			continue
-		}
 		var p struct {
-			Part map[string]any `json:"part"`
+			Part   map[string]any `json:"part"`
+			PartID string         `json:"partID"`
+			Delta  string         `json:"delta"`
 		}
 		_ = json.Unmarshal(e.Properties, &p)
-		parts[p.Part["id"].(string)] = p.Part
+		switch e.Type {
+		case "message.part.updated":
+			parts[p.Part["id"].(string)] = p.Part
+		case "message.part.delta":
+			parts[p.PartID]["text"] = parts[p.PartID]["text"].(string) + p.Delta
+		}
 	}
 	return parts
 }
