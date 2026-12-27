@@ -78,7 +78,6 @@
   "src/pages/session-detail/SessionModelComposer.tsx": 1,
   "src/pages/session-detail/SidebarConversationDrafts.tsx": 1,
   "src/pages/session-detail/SidebarRestoreButton.tsx": 1,
-  "src/pages/session-detail/useMessageBookmarks.ts": 1,
   "src/pages/session-detail/useModelCatalog.ts": 1,
   "src/pages/session-detail/usePromptHandlers.ts": 1,
   "src/pages/session-detail/useSession.ts": 1,

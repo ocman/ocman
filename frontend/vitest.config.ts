@@ -23,7 +23,7 @@ import { workerExecArgv } from './test/workerExecArgv.ts';
 const compiledInTests = [
   /\/src\/components\/RelativeTime\.tsx$/,
   /\/src\/components\/Plugin(Configuration|Settings|SettingsCard)\.tsx$/,
-  /\/src\/pages\/session-detail\/(SessionSidebar|useStableDraftSidebar|useSidebar(DraftGroups|Drawers|ProjectFilter))\.tsx?$/,
+  /\/src\/pages\/session-detail\/(SessionSidebar|useMessageBookmarks|useStableDraftSidebar|useSidebar(DraftGroups|Drawers|ProjectFilter))\.tsx?$/,
 ];
 
 const maxWorkers = vitestMaxWorkers(process.env);

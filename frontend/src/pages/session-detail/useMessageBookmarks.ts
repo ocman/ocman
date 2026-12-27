@@ -44,8 +44,7 @@ export function useMessageBookmarks({
 
   const [messageBookmarkStorageTick, setMessageBookmarkStorageTick] = useState(0);
   const loadedMessageBookmarks = useMemo(
-    () => loadMessageBookmarks(id),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- messageBookmarkStorageTick invalidates localStorage reads
+    () => loadMessageBookmarks(id, messageBookmarkStorageTick),
     [id, messageBookmarkStorageTick],
   );
   const [messageBookmarkState, setMessageBookmarkState] = useState<MessageBookmarkState>(() => ({

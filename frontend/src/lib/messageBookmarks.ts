@@ -98,7 +98,9 @@ export function buildMessageBookmarks(
   }));
 }
 
-export function loadMessageBookmarks(sessionId: string | undefined): MessageBookmark[] {
+/** Callers that memoize the read pass `storageTick` and bump it to read again. */
+export function loadMessageBookmarks(sessionId: string | undefined, storageTick?: number): MessageBookmark[] {
+  void storageTick;
   if (!sessionId) return [];
   try {
     const storage = messageBookmarkStorage();
