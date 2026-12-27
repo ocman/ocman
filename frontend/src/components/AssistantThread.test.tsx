@@ -494,6 +494,48 @@ describe('AssistantThread pagination', () => {
 });
 
 describe('AssistantThread message jumps', () => {
+  it('serves a message jump once, across paging and a return to the session', () => {
+    const scrollTo = vi.spyOn(Element.prototype, 'scrollTo').mockImplementation(() => {});
+    const served = { current: 0 };
+    const thread = (tick: number, paging: { hasMore: boolean; loadingMore: boolean }) => (
+      <AssistantThread scrollToMessageId="assistant-1" scrollToMessageTick={tick} servedMessageJumpRef={served} onLoadMore={vi.fn()} {...paging} />
+    );
+    try {
+      const { rerender, unmount } = render(thread(1, { hasMore: true, loadingMore: false }));
+      expect(scrollTo).toHaveBeenCalledTimes(1);
+      const target = document.querySelector('.oc-msg-scroll-highlight');
+      expect(target).toBeInTheDocument();
+
+      rerender(thread(1, { hasMore: true, loadingMore: true }));
+      rerender(thread(1, { hasMore: false, loadingMore: false }));
+      expect(scrollTo).toHaveBeenCalledTimes(1);
+      expect(target).toHaveClass('oc-msg-scroll-highlight');
+
+      unmount();
+      const revisit = render(thread(1, { hasMore: true, loadingMore: false }));
+      expect(scrollTo).toHaveBeenCalledTimes(1);
+
+      revisit.rerender(thread(2, { hasMore: true, loadingMore: false }));
+      expect(scrollTo).toHaveBeenCalledTimes(2);
+    } finally {
+      scrollTo.mockRestore();
+    }
+  });
+
+  it('pages back until the jump target is loaded', () => {
+    const served = { current: 0 };
+    const onLoadMore = vi.fn();
+    const thread = (id: string, loadingMore: boolean) => (
+      <AssistantThread scrollToMessageId={id} scrollToMessageTick={1} servedMessageJumpRef={served} onLoadMore={onLoadMore} hasMore loadingMore={loadingMore} />
+    );
+    const { rerender } = render(thread('missing', false));
+    expect(onLoadMore).toHaveBeenCalledTimes(1);
+    rerender(thread('missing', true));
+    rerender(thread('missing', false));
+    expect(onLoadMore).toHaveBeenCalledTimes(2);
+    expect(served.current).toBe(0);
+  });
+
 
   it('disables the library scroll-to-bottom-on-run-start latch', () => {
     // `autoScroll={false}` does not cover this one: the library checks it

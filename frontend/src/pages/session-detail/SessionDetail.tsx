@@ -148,6 +148,7 @@ export function SessionDetail({ id }: SessionDetailProps) {
   const factoryEnabled = useBetaFeatures((s) => s.factory);
   const factoryEpicID = factoryEnabled ? searchParams.get('factoryEpic') ?? '' : '';
   const [scrollToMessageBookmark, setScrollToMessageBookmark] = useState<{ sessionId: string; id: string; tick: number } | null>(null);
+  const servedMessageJumpRef = useRef(0);
   const sidebarScope = `${id ?? ''}:${searchParams.get('platform') ?? ''}`;
   const [sidebarScroll, setSidebarScroll] = useState({ scope: sidebarScope, tick: 0 });
   if (sidebarScroll.scope !== sidebarScope) setSidebarScroll({ scope: sidebarScope, tick: 0 });
@@ -918,6 +919,7 @@ export function SessionDetail({ id }: SessionDetailProps) {
                   onToggleMessageBookmark={handleToggleMessageBookmark}
                   scrollToMessageId={scrollToMessageBookmark?.sessionId === session.id ? scrollToMessageBookmark.id : null}
                   scrollToMessageTick={scrollToMessageBookmark?.sessionId === session.id ? scrollToMessageBookmark.tick : 0}
+                  servedMessageJumpRef={servedMessageJumpRef}
                   scrollToToolCall={commitSourceJump?.sessionId === session.id && commitSourceJump.platformId === session.platform ? commitSourceJump : null}
                   empty={launchTimeline?.empty || startHandoff && <StartProgress platform={session.platform} prompt={startHandoff.prompt} images={startHandoff.images} steps={startHandoff.steps} />}
                   composer={(

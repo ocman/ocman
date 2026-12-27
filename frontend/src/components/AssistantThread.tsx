@@ -377,6 +377,7 @@ export function AssistantThread({
   onToggleMessageBookmark,
   scrollToMessageId,
   scrollToMessageTick,
+  servedMessageJumpRef,
   scrollToBottomTick,
   scrollToToolCall,
   scrollToAside,
@@ -400,6 +401,9 @@ export function AssistantThread({
   onToggleMessageBookmark?: (messageId: string) => void;
   scrollToMessageId?: string | null;
   scrollToMessageTick?: number;
+  /** Tick of the last message jump that landed. The caller keeps it so that
+   *  returning to the session does not repeat the jump. */
+  servedMessageJumpRef?: React.RefObject<number>;
   scrollToBottomTick?: number;
   scrollToToolCall?: { messageId: string; toolCallId: string; tick: number } | null;
   /** Bring this side question into view, e.g. right after asking it. */
@@ -537,7 +541,8 @@ export function AssistantThread({
   };
 
   useEffect(() => {
-    if (!scrollToMessageId || !scrollToMessageTick) return;
+    // Later paging must not pull the reader back to a target already shown.
+    if (!scrollToMessageId || !scrollToMessageTick || servedMessageJumpRef?.current === scrollToMessageTick) return;
     const viewport = viewportRef.current;
     if (!viewport) return;
     const target = findActivityTarget(viewport, scrollToMessageId);
@@ -550,13 +555,12 @@ export function AssistantThread({
     const viewportTop = threadJumpTop(viewport);
     const targetTop = target.getBoundingClientRect().top - viewportTop + viewport.scrollTop;
     scrollToHistory(Math.max(0, targetTop - 12));
+    if (servedMessageJumpRef) servedMessageJumpRef.current = scrollToMessageTick;
+    // No cleanup: the jump runs once, and paging right after it must not cut
+    // the highlight short.
     target.classList.add('oc-msg-scroll-highlight');
-    const timeout = setTimeout(() => target.classList.remove('oc-msg-scroll-highlight'), 1200);
-    return () => {
-      clearTimeout(timeout);
-      target.classList.remove('oc-msg-scroll-highlight');
-    };
-  }, [scrollToMessageId, scrollToMessageTick, hasMore, loadingMore, onLoadMore, scrollToHistory]);
+    setTimeout(() => target.classList.remove('oc-msg-scroll-highlight'), 1200);
+  }, [scrollToMessageId, scrollToMessageTick, servedMessageJumpRef, hasMore, loadingMore, onLoadMore, scrollToHistory]);
 
   useEffect(() => {
     if (!scrollToToolCall) return;
