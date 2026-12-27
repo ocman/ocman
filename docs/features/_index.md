@@ -212,7 +212,7 @@ and worktree conversations. Existing conversations keep their current permission
 
 At widths of 640px and below, **Sessions**, **Projects**, **Inbox**, and **More**
 sit in a bottom tab bar. More opens a sheet containing the other destinations,
-including Factory, Routines, Artifacts, Usage, and Settings. Conversations hide
+including Factory, Pull requests, Routines, Artifacts, Usage, and Settings. Conversations hide
 the tab bar to leave room for the composer and retain their session-list and
 details controls in the header.
 

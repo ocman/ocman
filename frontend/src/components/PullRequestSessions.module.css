@@ -1,0 +1,15 @@
+.single, .trigger { display: inline-flex; align-items: baseline; gap: 6px; max-width: 100%; min-width: 0; padding: 0; font-size: 13px; text-align: left; }
+.single, .trigger.trigger { color: var(--accent); }
+.single { text-decoration: none; }
+.single:hover { text-decoration: underline; }
+.single > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.popover { padding: 0; }
+.list { margin: 0; padding: 0; list-style: none; }
+.list li + li { border-top: 1px solid var(--border); }
+.list a { display: grid; gap: 3px; padding: 9px 12px; color: var(--text); text-decoration: none; overflow-wrap: anywhere; }
+.list a:hover, .list a:focus-visible { background: var(--bg-hover); }
+.list small { display: flex; align-items: center; gap: 8px; color: var(--subtext0); font-size: 12px; }
+@media (max-width: 700px) {
+  .single, .trigger { min-height: 44px; align-items: center; }
+  .list a { min-height: 44px; }
+}

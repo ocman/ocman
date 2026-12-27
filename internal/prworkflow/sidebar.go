@@ -151,7 +151,11 @@ func (m *Module) sidebarLinksOperation(w http.ResponseWriter, r *http.Request, p
 	for _, l := range links {
 		l.PR.Body = "" // the linked card doesn't render the description
 		l.Remote.URL = ""
-		result = append(result, platforms.PullRequestSidebarLink{SessionID: l.SessionID, Directory: l.Directory,
+		title := ""
+		if m.d.SessionTitle != nil && l.PR.Status != "merged" && l.PR.Status != "closed" {
+			title = m.d.SessionTitle(r.Context(), l.Platform, l.SessionID)
+		}
+		result = append(result, platforms.PullRequestSidebarLink{Title: title, SessionID: l.SessionID, Directory: l.Directory,
 			Remote: l.Remote, Number: l.Number, PR: l.PR, Watching: l.Watching, LastError: l.LastError})
 	}
 	httpx.WriteJSON(w, result)

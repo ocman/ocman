@@ -17,6 +17,7 @@ import { PluginPageNav, PluginPageTitle } from '../components/PluginPageNav';
 // the registry itself (read by the nav and header on every page) stays small.
 const PluginRoute = lazyComponent(() => import('../pages/PluginRoute').then((m) => m.PluginRoute));
 const BackgroundTasks = lazyComponent(() => import('../pages/BackgroundTasks').then((m) => m.BackgroundTasks));
+const PullRequests = lazyComponent(() => import('../pages/PullRequests').then((m) => m.PullRequests));
 const Routines = lazyComponent(() => import('../pages/Routines').then((m) => m.Routines));
 const Artifacts = lazyComponent(() => import('../pages/Artifacts').then((m) => m.Artifacts));
 const ArtifactDetail = lazyComponent(() => import('../pages/ArtifactDetail').then((m) => m.ArtifactDetail));
@@ -85,6 +86,11 @@ export const FEATURES: Feature[] = [
   {
     id: 'background-tasks',
     routes: [{ path: '/background-tasks', element: <BackgroundTasks />, layout: 'dashboard', title: 'Background tasks' }],
+  },
+  {
+    id: 'pull-requests',
+    routes: [{ path: '/pull-requests', element: <PullRequests />, layout: 'dashboard', title: 'Pull requests' }],
+    nav: { to: '/pull-requests', label: 'Pull requests', icon: 'bi-git' },
   },
   {
     id: 'routines',

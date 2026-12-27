@@ -70,6 +70,7 @@ const CLOSED_PROJECT_BROWSER: ProjectBrowserState = {
 const NAV_ITEMS: NavItem[] = [
   { kind: 'nav', id: 'nav.sessions', label: 'Sessions', path: '/' },
   { kind: 'nav', id: 'nav.projects', label: 'Projects', path: '/projects' },
+  { kind: 'nav', id: 'nav.pull-requests', label: 'Pull requests', path: '/pull-requests' },
   { kind: 'nav', id: 'nav.analytics', label: 'Analytics', path: '/analytics/overview' },
   { kind: 'nav', id: 'nav.artifacts', label: 'Artifacts', path: '/artifacts' },
 ];

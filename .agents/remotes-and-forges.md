@@ -91,5 +91,9 @@ launches, using the owner's compound platform. Keep archive/quick settings in
 - `prworkflow`'s `pr-status` worker refreshes the saved status of open and draft,
   unwatched links on their owner. Keep it off the shared GitHub cache context:
   revalidation there spends the dashboard's hourly allowance.
+- `GET /api/pull-requests` (the Pull requests page) must answer from saved links
+  and remote snapshots without waiting for a forge. Forge reads belong in its
+  single bounded background run, which honors host pauses. Report machines whose
+  links are unavailable instead of silently leaving them out.
 - Launch prompts use customizable Settings templates persisted in state.db's
   `setting` table, not hard-coded client prompts.

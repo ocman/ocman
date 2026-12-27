@@ -99,7 +99,7 @@ describe('phone navigation', () => {
     const more = screen.getByRole('button', { name: 'More' });
     await user.click(more);
     const dialog = screen.getByRole('dialog', { name: 'More destinations' });
-    for (const label of ['Routines', 'Artifacts', 'Analytics', 'Settings', 'Home']) {
+    for (const label of ['Pull requests', 'Routines', 'Artifacts', 'Analytics', 'Settings', 'Home']) {
       expect(within(dialog).getByRole('link', { name: label })).toBeInTheDocument();
     }
     await user.keyboard('{Escape}');

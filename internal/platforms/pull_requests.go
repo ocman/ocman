@@ -41,6 +41,8 @@ type PullRequestSidebarLink struct {
 	PR        forge.PR     `json:"pr"`
 	Watching  bool         `json:"watching"`
 	LastError string       `json:"lastError,omitempty"`
+	// Title is empty for merged and closed PRs and from older owners.
+	Title string `json:"title,omitempty"`
 }
 
 type PullRequestSidebarStatus string

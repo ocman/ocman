@@ -1,0 +1,65 @@
+import { fetchJSON } from './api';
+import type { PRLink } from './prWorkflowApi';
+import type { CIState, PR, Upstream } from './upstreamApi';
+
+export interface PullRequestSession {
+  platform: string; sessionId: string; title: string; directory: string;
+  remoteId: string; remoteName?: string; watching: boolean;
+}
+export interface PullRequestChecks { state: CIState; failed: string[]; total: number; done: number }
+/** One unfinished PR with every session linked to it. */
+export interface PullRequestRow {
+  remote: Upstream; number: number; pr: PR;
+  /** Absent until the checks of the current head have been read. */
+  checks?: PullRequestChecks;
+  sessions: PullRequestSession[];
+}
+export interface PullRequestsResponse {
+  pullRequests: PullRequestRow[];
+  unavailableMachines: string[];
+  /** Outdated rows are being reread; an ocman.pr.metadata event follows. */
+  refreshing: boolean;
+}
+
+export const pullRequestsApi = {
+  list: (signal?: AbortSignal, refresh = false) => fetchJSON<PullRequestsResponse>(`/api/pull-requests${refresh ? '?refresh=true' : ''}`, signal),
+};
+
+export const pullRequestKey = (row: PullRequestRow) => `${row.remote.host}/${row.remote.repo}#${row.number}`;
+
+/** The link of one of the row's sessions, for the shared linked-PR state. */
+export const pullRequestLink = (row: PullRequestRow, session: PullRequestSession): PRLink => ({
+  platform: session.platform, sessionId: session.sessionId, remoteId: session.remoteId, directory: session.directory,
+  remote: row.remote, number: row.number, pr: row.pr, watching: session.watching,
+});
+
+export type NextStep = 'needs' | 'ready' | 'waiting' | 'stale';
+export const NEXT_STEPS: { id: NextStep; label: string; hint: string; icon: string }[] = [
+  { id: 'needs', label: 'Needs you', hint: 'Failing checks or merge conflicts', icon: 'bi-exclamation-circle' },
+  { id: 'ready', label: 'Ready to merge', hint: 'Checks passed and no conflicts', icon: 'bi-check-circle' },
+  { id: 'waiting', label: 'Waiting', hint: 'Checks running, drafts or no check result', icon: 'bi-hourglass-split' },
+  { id: 'stale', label: 'Stale', hint: 'No activity for two weeks', icon: 'bi-moon' },
+];
+const STALE_AFTER_MS = 14 * 86_400_000;
+
+export function nextStep({ pr, checks }: PullRequestRow, now: number): NextStep {
+  if (now - Date.parse(pr.updatedAt) > STALE_AFTER_MS) return 'stale';
+  if (pr.mergeable === false || checks?.state === 'failure') return 'needs';
+  return pr.status === 'open' && pr.mergeable === true && checks?.state === 'success' ? 'ready' : 'waiting';
+}
+
+export interface PullRequestStatus { tone: 'bad' | 'good' | 'busy' | 'quiet'; label: string; detail?: string }
+
+/** What decides the next step first, then what else is known. */
+export function pullRequestStatus({ pr, checks }: PullRequestRow, refreshing: boolean): PullRequestStatus {
+  const draft = pr.status === 'draft' && 'Draft';
+  const join = (...parts: (string | false | undefined)[]) => parts.filter(Boolean).join(' · ') || undefined;
+  const failing = checks?.state === 'failure' && `${checks.failed.length} ${checks.failed.length === 1 ? 'check' : 'checks'} failing`;
+  if (pr.mergeable === false) return { tone: 'bad', label: 'Merge conflict', detail: join(failing, draft) };
+  if (failing) return { tone: 'bad', label: failing, detail: join(checks.failed.join(', '), draft) };
+  if (checks?.state === 'pending') return { tone: 'busy', label: 'Checks running', detail: join(`${checks.done} of ${checks.total} done`, draft) };
+  const result = !checks ? refreshing ? 'Loading checks…' : 'Checks unavailable' : checks.state === 'success' ? 'Checks passed' : checks.total === 0 ? 'No checks' : 'Check result unknown';
+  if (draft) return { tone: 'quiet', label: draft, detail: result };
+  if (checks?.state !== 'success') return { tone: 'quiet', label: result };
+  return { tone: 'good', label: result, detail: pr.mergeable === true ? undefined : 'Merge status unknown' };
+}

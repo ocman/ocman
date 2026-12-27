@@ -75,6 +75,34 @@ session. It never starts an agent.
 PR, delete its branch or archive the session. PRs opened independently by an
 agent or outside ocman must be linked manually.
 
+## Find open pull requests
+
+**Pull requests** in the main navigation (`/pull-requests`) lists every open or
+draft PR linked to a session on this machine or a connected one. Each PR appears
+once, grouped by its next step:
+
+- **Needs you**: checks failed or the branch has merge conflicts.
+- **Ready to merge**: the PR is open, checks passed and the forge reports no
+  conflicts. **Merge** asks for confirmation and verifies the checks again. It
+  does not look at required reviews, so the forge can still refuse the merge.
+- **Waiting**: checks are running, the PR is a draft, or its checks or merge
+  status are not known.
+- **Stale**: no activity for two weeks, whatever its status.
+
+Select the title to open the PR on the forge, or the session name to continue
+working on it. When several sessions share a PR, the row shows how many. Hover
+or select that count to list them. Search matches PR titles, numbers, branches
+and session names. Search, repository and machine filters are kept in the URL.
+
+The list opens from saved statuses and rereads outdated ones in the background
+while the page is open, most recently updated first and up to 40 PRs at a time.
+**Refresh** rereads them sooner. A warning names machines whose PRs may be
+missing because they are offline, still syncing or running an older version.
+
+Only linked PRs appear. A PR opened outside ocman must be
+[linked to a session](#link-a-pr-to-a-session) first. New review comments are not
+shown here; [watch a PR](#watch-checks-and-feedback) to have them sent to its session.
+
 ## Watch checks and feedback
 
 **Watch PR** asks for confirmation because background follow-ups can use model

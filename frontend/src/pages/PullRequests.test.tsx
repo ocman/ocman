@@ -1,0 +1,175 @@
+// @vitest-environment jsdom
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter, useLocation } from 'react-router-dom';
+import { prWorkflowApi } from '../lib/prWorkflowApi';
+import { nextStep, pullRequestLink, pullRequestStatus, pullRequestsApi, type PullRequestRow, type PullRequestsResponse } from '../lib/pullRequestsApi';
+import { PullRequests } from './PullRequests';
+
+const mocks = vi.hoisted(() => ({ confirm: vi.fn(), updated: [] as (() => void)[] }));
+vi.mock('../lib/headerContext', () => ({ usePageTitle: vi.fn() }));
+vi.mock('../lib/useConfirm', () => ({ useConfirm: () => mocks.confirm }));
+vi.mock('../lib/useGlobalEvents', async (original) => ({ ...(await original<typeof import('../lib/useGlobalEvents')>()), onPRMetadataUpdated: (cb: () => void) => { mocks.updated.push(cb); return () => undefined; } }));
+
+const session = (sessionId: string, over = {}) => ({ platform: 'opencode', sessionId, title: `Work ${sessionId}`, directory: '/code/viewer', remoteId: 'local', watching: false, ...over });
+const passed = { state: 'success' as const, failed: [], total: 3, done: 3 };
+function pr(number: number, over: Partial<PullRequestRow> = {}, meta = {}): PullRequestRow {
+  return {
+    remote: { remote: 'origin', host: 'github.com', type: 'github', repo: 'acme/viewer' }, number, checks: passed, sessions: [session(`s${number}`)], ...over,
+    pr: { number, title: `Change ${number}`, status: 'open', author: 'me', url: `https://github.com/acme/viewer/pull/${number}`, createdAt: '', updatedAt: new Date().toISOString(), labels: null, mergeable: true, headSha: 'abc', branch: `branch-${number}`, ...meta } as unknown as PullRequestRow['pr'],
+  };
+}
+const failing = { state: 'failure' as const, failed: ['lint'], total: 3, done: 3 };
+const old = new Date(Date.now() - 30 * 86_400_000).toISOString();
+const reply = (pullRequests: PullRequestRow[], over: Partial<PullRequestsResponse> = {}): PullRequestsResponse => ({ pullRequests, unavailableMachines: [], refreshing: false, ...over });
+
+function Location() { const l = useLocation(); return <output data-testid="location">{l.pathname}{l.search}</output>; }
+function show(entry = '/pull-requests') {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<QueryClientProvider client={client}><MemoryRouter initialEntries={[entry]}><Location /><PullRequests /></MemoryRouter></QueryClientProvider>);
+  return client;
+}
+const list = vi.spyOn(pullRequestsApi, 'list');
+const change = vi.spyOn(prWorkflowApi, 'change');
+
+beforeEach(() => { vi.clearAllMocks(); mocks.updated.length = 0; mocks.confirm.mockResolvedValue(true); });
+
+describe('PullRequests', () => {
+  it('groups PRs by next step and only offers a merge when ready', async () => {
+    list.mockResolvedValue(reply([pr(1), pr(2, { checks: failing }), pr(3, {}, { status: 'draft' }), pr(4, {}, { updatedAt: old })]));
+    show();
+    for (const [step, number] of [['Needs you', 2], ['Ready to merge', 1], ['Waiting', 3], ['Stale', 4]] as const) {
+      expect(within(await screen.findByRole('region', { name: step })).getByRole('link', { name: `Change ${number}` })).toHaveAttribute('href', `https://github.com/acme/viewer/pull/${number}`);
+    }
+    expect(screen.getAllByRole('region').map((region) => region.getAttribute('aria-label'))).toEqual(['Needs you', 'Ready to merge', 'Waiting', 'Stale']);
+    expect(screen.getAllByRole('button', { name: /^Merge/ })).toHaveLength(1);
+    expect(screen.getByText('4 open across 1 repository')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Work s1' })).toHaveAttribute('href', '/session/s1?platform=opencode');
+    expect(screen.queryByLabelText('Machine')).not.toBeInTheDocument();
+  });
+
+  it('merges after confirming and removes the PR at once', async () => {
+    list.mockResolvedValue(reply([pr(1), pr(2)]));
+    change.mockResolvedValue({ ...pullRequestLink(pr(1), session('s1')), pr: { ...pr(1).pr, status: 'merged' } });
+    show();
+    mocks.confirm.mockResolvedValueOnce(false);
+    await userEvent.click(await screen.findByRole('button', { name: 'Merge acme/viewer#1' }));
+    expect(change).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: 'Merge acme/viewer#1' }));
+    expect(change).toHaveBeenCalledWith('s1', 'opencode', { action: 'merge', number: 1, host: 'github.com', repo: 'acme/viewer', headSha: 'abc' });
+    await waitFor(() => expect(screen.queryByRole('link', { name: 'Change 1' })).not.toBeInTheDocument());
+    expect(screen.getByRole('link', { name: 'Change 2' })).toBeInTheDocument();
+  });
+
+  it('reports a failed merge and keeps the row', async () => {
+    list.mockResolvedValue(reply([pr(1)]));
+    change.mockRejectedValue(new Error('Checks are no longer passing.'));
+    show();
+    await userEvent.click(await screen.findByRole('button', { name: 'Merge acme/viewer#1' }));
+    expect(await screen.findByText('Could not merge acme/viewer#1. Checks are no longer passing.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Merge acme/viewer#1' })).toBeEnabled();
+  });
+
+  it('filters by PR, session, repository and machine through the URL', async () => {
+    const other = pr(3, { sessions: [session('s3', { remoteId: 'box', remoteName: 'Box' })] });
+    other.remote = { ...other.remote, repo: 'acme/api' };
+    list.mockResolvedValue(reply([pr(1), pr(2, { sessions: [session('x', { title: 'Tile cache' })] }), other]));
+    show('/pull-requests?q=tile');
+    expect(await screen.findByRole('link', { name: 'Change 2' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Change 1' })).not.toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText('Search pull requests'), 'zzz');
+    await userEvent.click(await screen.findByRole('button', { name: 'Clear filters' }));
+    expect(screen.getByTestId('location')).toHaveTextContent(/^\/pull-requests$/);
+    await userEvent.selectOptions(screen.getByLabelText('Repository'), 'acme/api');
+    await userEvent.selectOptions(screen.getByLabelText('Machine'), 'Box');
+    expect(screen.getByTestId('location')).toHaveTextContent('repo=acme%2Fapi&machine=Box');
+    expect(screen.getAllByRole('link', { name: /^Change/ })).toHaveLength(1);
+    await userEvent.selectOptions(screen.getByLabelText('Machine'), 'This machine');
+    expect(screen.getByText('No matching pull requests')).toBeInTheDocument();
+  });
+
+  it('refreshes on request and when checks have been read', async () => {
+    list.mockResolvedValueOnce(reply([pr(1, { checks: undefined })], { refreshing: true })).mockResolvedValue(reply([pr(1)]));
+    show();
+    expect(await screen.findByText('Loading checks…')).toBeInTheDocument();
+    act(() => mocks.updated.forEach((cb) => cb()));
+    expect(await screen.findByText('Checks passed')).toBeInTheDocument();
+    list.mockResolvedValue(reply([pr(1, { checks: failing })]));
+    await userEvent.click(screen.getByRole('button', { name: 'Refresh pull requests' }));
+    expect(await screen.findByText('1 check failing')).toBeInTheDocument();
+    expect(list).toHaveBeenLastCalledWith(undefined, true);
+    list.mockRejectedValue(new Error('offline'));
+    await userEvent.click(screen.getByRole('button', { name: 'Refresh pull requests' }));
+    expect(await screen.findByText(/Could not refresh pull requests. offline/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Change 1' })).toBeInTheDocument();
+  });
+
+  it('explains an empty list, missing machines and a failed first load', async () => {
+    list.mockRejectedValueOnce(new Error('offline')).mockResolvedValue(reply([], { unavailableMachines: ['Box', 'Old'] }));
+    show();
+    expect(await screen.findByText('Pull requests are unavailable')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /retry|try again/i }));
+    expect(await screen.findByText('No open pull requests')).toBeInTheDocument();
+    expect(screen.getByText(/Pull requests from Box, Old may be missing/)).toBeInTheDocument();
+  });
+});
+
+describe('sessions of one PR', () => {
+  const shared = () => pr(1, { sessions: [session('a', { watching: true }), session('b', { platform: 'r-box:claude', remoteId: 'box', remoteName: 'Box', title: '' })] });
+  const open = async () => { list.mockResolvedValue(reply([shared()])); show(); return screen.findByRole('button', { name: '2 sessions for acme/viewer#1' }); };
+  const dialog = () => screen.queryByRole('dialog', { name: 'Sessions for acme/viewer#1' });
+
+  it('lists every session on click and closes on Escape and on a second click', async () => {
+    const trigger = await open();
+    await userEvent.click(trigger);
+    const links = within(dialog()!).getAllByRole('link');
+    expect(links.map((link) => link.getAttribute('href'))).toEqual(['/session/a?platform=opencode', '/session/b?platform=r-box%3Aclaude']);
+    expect(links[1]).toHaveTextContent('Untitled session');
+    expect(screen.getByText('Watching')).toBeInTheDocument();
+    await userEvent.keyboard('{Escape}');
+    expect(dialog()).not.toBeInTheDocument();
+    await userEvent.click(trigger);
+    await userEvent.click(trigger);
+    expect(dialog()).not.toBeInTheDocument();
+    await userEvent.click(trigger);
+    await userEvent.click(within(dialog()!).getAllByRole('link')[1]);
+    expect(screen.getByTestId('location')).toHaveTextContent('/session/b?platform=r-box%3Aclaude');
+  });
+
+  it('opens on hover, stays while the pointer is inside and closes after leaving or scrolling', async () => {
+    const trigger = await open();
+    fireEvent.mouseEnter(trigger);
+    await waitFor(() => expect(dialog()).toBeInTheDocument());
+    fireEvent.mouseLeave(trigger);
+    fireEvent.mouseEnter(within(dialog()!).getByRole('list'));
+    await act(() => new Promise((resolve) => { setTimeout(resolve, 250); }));
+    fireEvent.scroll(within(dialog()!).getByRole('list'));
+    expect(dialog()).toBeInTheDocument();
+    fireEvent.mouseLeave(within(dialog()!).getByRole('list'));
+    await waitFor(() => expect(dialog()).not.toBeInTheDocument());
+    await userEvent.click(trigger);
+    expect(dialog()).toBeInTheDocument();
+    fireEvent.scroll(document);
+    expect(dialog()).not.toBeInTheDocument();
+  });
+});
+
+describe('next step and status', () => {
+  it.each([
+    ['conflict wins over checks', pr(1, { checks: failing }, { mergeable: false }), 'needs', 'Merge conflict', '1 check failing'],
+    ['failing draft', pr(1, { checks: failing }, { status: 'draft' }), 'needs', '1 check failing', 'lint · Draft'],
+    ['running', pr(1, { checks: { state: 'pending', failed: [], total: 3, done: 1 } }), 'waiting', 'Checks running', '1 of 3 done'],
+    ['draft', pr(1, {}, { status: 'draft' }), 'waiting', 'Draft', 'Checks passed'],
+    ['no checks', pr(1, { checks: { state: 'unknown', failed: [], total: 0, done: 0 } }), 'waiting', 'No checks', undefined],
+    ['unclear checks', pr(1, { checks: { state: 'unknown', failed: [], total: 2, done: 2 } }), 'waiting', 'Check result unknown', undefined],
+    ['unread checks', pr(1, { checks: undefined }), 'waiting', 'Checks unavailable', undefined],
+    ['unknown merge state', pr(1, {}, { mergeable: null }), 'waiting', 'Checks passed', 'Merge status unknown'],
+    ['ready', pr(1), 'ready', 'Checks passed', undefined],
+  ] as const)('%s', (_, row, step, label, detail) => {
+    expect(nextStep(row, Date.now())).toBe(step);
+    expect(pullRequestStatus(row, false)).toMatchObject({ label });
+    expect(pullRequestStatus(row, false).detail).toBe(detail);
+  });
+});

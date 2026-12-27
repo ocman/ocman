@@ -623,6 +623,10 @@ Feature-specific designs live with their feature documentation:
   Checks and due feedback are refreshed too; forge rate-limit deadlines still apply.
   A separate owner-local worker rereads unfinished, unwatched PRs in small
   batches so saved statuses do not go stale.
+  The Pull requests page reads `GET /api/pull-requests`, which merges local links
+  with the hub's remote snapshots and answers from saved state. It then rereads
+  outdated statuses and checks in one bounded background run and announces the
+  result with `ocman.pr.metadata`.
   Owner-local invalidations cross the authenticated `StreamSessionChanges`
   gRPC stream before the hub publishes them with connection-qualified identity.
   A newly loaded link missing from its matching project PR list triggers one

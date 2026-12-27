@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"net/http"
@@ -30,6 +31,8 @@ func (s *Server) prWorkflowModule() *prworkflow.Module {
 			Remote:       s.remotePRWorkflow,
 			SidebarLinks: s.cachedPRSidebarLinks,
 			Conversation: s.prConversation,
+			Machines:     s.prMachines,
+			SessionTitle: s.prSessionTitle,
 			AdmitChange: func(ctx context.Context, id string) (func(), error) {
 				_, release, err := s.admitConversation(ctx, id)
 				return release, err
@@ -50,6 +53,39 @@ func (s *Server) prWorkflowModule() *prworkflow.Module {
 			},
 		})
 	})
+}
+
+func (s *Server) prSessionTitle(ctx context.Context, platform, id string) string {
+	if row, err := s.sessionMetadata(ctx, platform, id); err == nil && row != nil {
+		return row.Title
+	}
+	return ""
+}
+
+// prMachines includes enabled remotes that are disconnected, so the overview
+// can say whose pull requests are missing.
+func (s *Server) prMachines(ctx context.Context) ([]prworkflow.Machine, error) {
+	if s.stateDB == nil {
+		return nil, nil
+	}
+	remotes, err := s.stateDB.ListRemotes(ctx)
+	if err != nil {
+		return nil, err
+	}
+	served := map[string][]string{}
+	for _, entry := range s.registry.Entries() {
+		if owner, _ := platforms.SplitPlatformID(string(entry.Key)); owner != "" {
+			served[owner] = append(served[owner], string(entry.Key))
+		}
+	}
+	var machines []prworkflow.Machine
+	for _, r := range remotes {
+		if r.Enabled {
+			name := cmp.Or(r.DisplayName, r.RemoteID, r.Address)
+			machines = append(machines, prworkflow.Machine{ID: r.RemoteID, Name: name, Platforms: served[r.RemoteID]})
+		}
+	}
+	return machines, nil
 }
 
 // broadcastPRMetadataUpdated tells clients that a slow sidebar PR lookup

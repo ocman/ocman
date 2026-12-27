@@ -29,6 +29,7 @@ describe('feature registry', () => {
 
   it.each([
     ['/background-tasks', 'Background tasks'],
+    ['/pull-requests', 'Pull requests'],
     ['/routines', 'Routines'],
     ['/artifacts/abc', 'Artifacts'],
     ['/sessions', undefined],

@@ -165,7 +165,7 @@ func (m *Module) statusForge(ctx context.Context, l Link) forge.Forge {
 // statusFailed schedules a PR's retry and reports whether to leave its host
 // alone for the rest of this run.
 func (m *Module) statusFailed(key, host string, err error) bool {
-	if errors.Is(err, forge.ErrRateLimited) {
+	if isRateLimited(err) {
 		m.pauseHost(host, err)
 		return true
 	}
@@ -174,8 +174,14 @@ func (m *Module) statusFailed(key, host string, err error) bool {
 	retry.at = m.now().Add(min(statusRefreshAge<<min(retry.failures, 6), statusRetryMax))
 	m.statusRetry[key] = retry
 	// A deleted PR or repository says nothing about the host's other PRs.
+	return !isNotFound(err)
+}
+
+func isRateLimited(err error) bool { return errors.Is(err, forge.ErrRateLimited) }
+
+func isNotFound(err error) bool {
 	var response *forgehttp.ResponseError
-	return !errors.As(err, &response) || response.Status != http.StatusNotFound
+	return errors.As(err, &response) && response.Status == http.StatusNotFound
 }
 
 func (m *Module) pauseHost(host string, err error) {

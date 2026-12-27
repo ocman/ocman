@@ -134,3 +134,64 @@ func TestPRMetadataEventCarriesNoIdentifiers(t *testing.T) {
 		t.Fatal("no event published")
 	}
 }
+
+func TestPRMachinesIncludeDisconnectedRemotes(t *testing.T) {
+	s := testServer(t)
+	s.registry.Register(&fakePlatform{PlatformID: "r-box:fake"})
+	for i, name := range []string{"Box", "", "Disabled"} {
+		id, err := s.stateDB.AddRemote(t.Context(), "host:"+string(rune('1'+i)), "token", name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		switch name {
+		case "Box":
+			err = s.stateDB.SetRemoteHealth(t.Context(), id, "box", "ok", "", 1, 1)
+		case "Disabled":
+			err = s.stateDB.UpdateRemoteConfig(t.Context(), id, name, "host:3", false, nil)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := s.prMachines(t.Context())
+	if err != nil || len(got) != 2 {
+		t.Fatalf("machines=%+v err=%v", got, err)
+	}
+	byName := map[string]prworkflow.Machine{got[0].Name: got[0], got[1].Name: got[1]}
+	if box := byName["Box"]; box.ID != "box" || len(box.Platforms) != 1 || box.Platforms[0] != "r-box:fake" {
+		t.Fatalf("connected: %+v", got)
+	}
+	if off, ok := byName["host:2"]; !ok || len(off.Platforms) != 0 {
+		t.Fatalf("never connected: %+v", got)
+	}
+}
+
+func TestPRMachinesWithoutState(t *testing.T) {
+	if got, err := (&Server{}).prMachines(t.Context()); got != nil || err != nil {
+		t.Fatal(got, err)
+	}
+	s := testServer(t)
+	if err := s.stateDB.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.prMachines(t.Context()); err == nil {
+		t.Fatal("unreadable remotes must be reported")
+	}
+}
+
+func TestPRSessionTitle(t *testing.T) {
+	s := testServer(t)
+	p := &fakePlatform{PlatformID: "fake", SessionFn: func(id string) (*platforms.SessionDetail, error) {
+		if id != "s1" {
+			return nil, errors.New("missing")
+		}
+		return &platforms.SessionDetail{Session: &db.Session{ID: id, Title: "Fix login"}}, nil
+	}}
+	s.registry.Register(p)
+	if got := s.prSessionTitle(t.Context(), "fake", "s1"); got != "Fix login" {
+		t.Fatalf("title=%q", got)
+	}
+	if got := s.prSessionTitle(t.Context(), "fake", "gone"); got != "" {
+		t.Fatalf("missing session title=%q", got)
+	}
+}

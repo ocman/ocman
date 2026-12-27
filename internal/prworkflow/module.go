@@ -64,6 +64,10 @@ type Deps struct {
 	// Remote resolves only remote session owners. Local targets return nil.
 	Remote       func(Target) (platforms.PullRequestWorkflow, error)
 	SidebarLinks func(platform string) ([]platforms.PullRequestSidebarLink, platforms.PullRequestSidebarStatus)
+	// Machines lists the enabled remote owners for the overview.
+	Machines func(context.Context) ([]Machine, error)
+	// SessionTitle names a session owned by this instance, or returns "".
+	SessionTitle func(ctx context.Context, platform, id string) string
 	// Conversation maps a local platform and session ID to the platform the
 	// conversation is active on and its Ocman ID, which keys its links,
 	// without opening the session. Nil leaves the pair unchanged.
@@ -92,11 +96,12 @@ type Module struct {
 	sidebar *sidebarLookups
 	// statusRetry delays PRs whose background status read failed. Only the
 	// status refresh worker uses it.
-	statusRetry map[string]statusRetry
+	statusRetry   map[string]statusRetry
+	overviewState *overviewState
 }
 
 func New(d Deps) *Module {
-	return &Module{d: d, paused: make(map[string]time.Time), starts: make(map[*watchStart]struct{}), sidebar: newSidebarLookups(), statusRetry: make(map[string]statusRetry)}
+	return &Module{d: d, paused: make(map[string]time.Time), starts: make(map[*watchStart]struct{}), sidebar: newSidebarLookups(), statusRetry: make(map[string]statusRetry), overviewState: newOverviewState()}
 }
 
 type watchStart struct {
@@ -115,6 +120,7 @@ func (m *Module) stopStarts(l Link) {
 
 func (*Module) Name() string { return "pr-workflow" }
 func (m *Module) Routes(r module.Router) {
+	r.Local("GET /api/pull-requests", m.overview)
 	r.Local("GET /api/session/{id}/pull-requests", m.list)
 	r.Local("GET /api/session/{id}/pull-request-checks", m.checks)
 	r.Local("POST /api/session/{id}/pull-requests", m.change)
