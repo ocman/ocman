@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	logtest "github.com/sirupsen/logrus/hooks/test"
+
 	"github.com/ocman/ocman/internal/forge"
 	"github.com/ocman/ocman/internal/forge/forgehttp"
 	"github.com/ocman/ocman/internal/platforms"
@@ -311,5 +313,94 @@ func TestRunRefreshesUnwatchedStatuses(t *testing.T) {
 	<-done
 	if got := x.saved(t, "s1").Status; got != "merged" {
 		t.Fatalf("status=%q", got)
+	}
+}
+
+// A PR reopened during the lookup must not be saved as closed: closed PRs are
+// never reread, so the row would stay wrong.
+func TestStatusRefreshDropsASupersededObservation(t *testing.T) {
+	t.Parallel()
+	x := newRefreshFixture(t)
+	x.store(t, "s1", 1)
+	x.forge.prs[1] = refreshPR(1, "closed")
+	reopened := refreshPR(1, "open")
+	reopened.Title = "Reopened"
+	link := x.only(t)
+	x.forge.onFetch = func(int) {
+		if saved, err := savePRStatus(t.Context(), x.m.d.DB.SQL(), link, reopened, x.now.Add(time.Second)); err != nil || !saved {
+			t.Errorf("saved=%v err=%v", saved, err)
+		}
+	}
+	x.m.refreshStatuses(t.Context())
+	if got := x.saved(t, "s1"); got.Status != "open" {
+		t.Fatalf("superseded response saved: %+v", got)
+	}
+	x.forge.looked = nil
+	x.now = x.now.Add(statusRefreshInterval)
+	x.m.refreshStatuses(t.Context())
+	if got := x.saved(t, "s1"); got.Title != "Reopened" || len(x.forge.looked) != 0 {
+		t.Fatalf("winning observation not saved: %+v lookups=%v", got, x.forge.looked)
+	}
+}
+
+func TestStatusRefreshSavesACachedMergeDuringBackoff(t *testing.T) {
+	t.Parallel()
+	x := newRefreshFixture(t)
+	x.store(t, "s1", 1)
+	x.forge.errs[1] = errors.New("timeout")
+	x.m.refreshStatuses(t.Context())
+	if _, err := savePRStatus(t.Context(), x.m.d.DB.SQL(), x.only(t), refreshPR(1, "merged"), x.now); err != nil {
+		t.Fatal(err)
+	}
+	x.forge.looked = nil
+	x.now = x.now.Add(statusRefreshInterval)
+	x.m.refreshStatuses(t.Context())
+	if got := x.saved(t, "s1").Status; got != "merged" || len(x.forge.looked) != 0 {
+		t.Fatalf("status=%q lookups=%v", got, x.forge.looked)
+	}
+}
+
+// Not parallel: it reads the global logger.
+func TestStatusRefreshLogsStorageFailures(t *testing.T) {
+	x := newRefreshFixture(t)
+	x.store(t, "s1", 1)
+	link := x.only(t)
+	hook := logtest.NewGlobal()
+	defer hook.Reset()
+	warnings := func() (n int) {
+		for _, e := range hook.AllEntries() {
+			if e.Message == "save refreshed PR status" || e.Message == "read linked PRs for status refresh" {
+				n++
+			}
+		}
+		hook.Reset()
+		return n
+	}
+	merged := refreshPR(1, "merged")
+	if _, err := x.m.d.DB.SQL().Exec(`CREATE TRIGGER fail_update BEFORE UPDATE ON session_pull_request BEGIN SELECT RAISE(ABORT, 'disk full'); END`); err != nil {
+		t.Fatal(err)
+	}
+	x.m.saveStatus(t.Context(), []Link{link}, merged)
+	if n := warnings(); n != 1 {
+		t.Fatalf("failed write logged %d times", n)
+	}
+	cancelled, cancel := context.WithCancel(t.Context())
+	cancel()
+	x.m.saveStatus(cancelled, []Link{link}, merged)
+	x.m.refreshStatuses(cancelled)
+	if err := x.m.remove(t.Context(), link); err != nil {
+		t.Fatal(err)
+	}
+	x.m.saveStatus(t.Context(), []Link{link}, merged)
+	if n := warnings(); n != 0 {
+		t.Fatalf("cancellation or unlinking logged %d times", n)
+	}
+	if _, err := x.m.d.DB.SQL().Exec(`DROP TABLE session_pull_request`); err != nil {
+		t.Fatal(err)
+	}
+	x.m.refreshStatuses(t.Context())
+	x.m.saveStatus(t.Context(), []Link{link}, merged)
+	if n := warnings(); n != 2 {
+		t.Fatalf("failed reads logged %d times", n)
 	}
 }

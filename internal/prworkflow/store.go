@@ -95,8 +95,26 @@ func (m *Module) put(ctx context.Context, l Link) error {
 // switching back to its first platform records that platform in its links,
 // and a copy read before then must not restore the one it ran on.
 func (m *Module) update(ctx context.Context, l Link) error {
-	return m.save(ctx, l, `UPDATE session_pull_request SET payload=json_set(?5, '$.platform', COALESCE(json_extract(payload, '$.platform'), json_extract(?5, '$.platform')))
-		WHERE session_id=?1 AND host=?2 AND repo=?3 AND number=?4`)
+	return m.save(ctx, l, updateLinkSQL)
+}
+
+const updateLinkSQL = `UPDATE session_pull_request SET payload=json_set(?5, '$.platform', COALESCE(json_extract(payload, '$.platform'), json_extract(?5, '$.platform')))
+	WHERE session_id=?1 AND host=?2 AND repo=?3 AND number=?4`
+
+// updateStatus is update for a PR status read earlier. It writes nothing and
+// returns errLinkGone when the status cache holds another observation, because
+// that one won the race. A merge is final, so it is always written.
+func (m *Module) updateStatus(ctx context.Context, l Link) error {
+	if l.PR.Status == "merged" {
+		return m.update(ctx, l)
+	}
+	observed := l.PR
+	observed.Body = "" // as savePRStatus stores it
+	metadata, err := json.Marshal(observed)
+	if err != nil {
+		return err
+	}
+	return m.save(ctx, l, updateLinkSQL+` AND NOT EXISTS (SELECT 1 FROM pr_status_cache WHERE url=?6 AND metadata<>?7)`, prStatusURL(l), string(metadata))
 }
 
 // saveMergedLinks changes all matching rows on this owner in one transaction.
@@ -155,7 +173,7 @@ func (m *Module) saveMergedLinks(ctx context.Context, link Link, pr forge.PR) er
 	return nil
 }
 
-func (m *Module) save(ctx context.Context, l Link, query string) error {
+func (m *Module) save(ctx context.Context, l Link, query string, extra ...any) error {
 	if m.d.DB == nil {
 		return sql.ErrConnDone
 	}
@@ -167,7 +185,8 @@ func (m *Module) save(ctx context.Context, l Link, query string) error {
 		return err
 	}
 	err = m.retiringNotice(ctx, l, l.Notice, func(tx *sql.Tx) (sql.Result, error) {
-		return tx.ExecContext(ctx, query, l.SessionID, l.Remote.Host, l.Remote.Repo, l.Number, string(b))
+		args := append([]any{l.SessionID, l.Remote.Host, l.Remote.Repo, l.Number, string(b)}, extra...)
+		return tx.ExecContext(ctx, query, args...)
 	})
 	if err == nil {
 		m.changed(ctx, l)

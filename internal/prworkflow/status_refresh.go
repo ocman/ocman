@@ -11,6 +11,7 @@ import (
 
 	"github.com/ocman/ocman/internal/forge"
 	"github.com/ocman/ocman/internal/forge/forgehttp"
+	log "github.com/sirupsen/logrus"
 )
 
 const (
@@ -44,6 +45,9 @@ func (m *Module) refreshStatuses(ctx context.Context) {
 	}
 	links, err := m.readLinks(ctx, "")
 	if err != nil {
+		if ctx.Err() == nil {
+			log.WithError(err).Warn("read linked PRs for status refresh")
+		}
 		return
 	}
 	hosts := map[string]forge.Forge{} // nil: skip the host for this run
@@ -103,9 +107,6 @@ func (m *Module) dueStatuses(ctx context.Context, links []Link) []*statusGroup {
 	due := make([]*statusGroup, 0, len(groups))
 	now := m.now()
 	for _, g := range groups {
-		if m.statusRetry[g.key].at.After(now) {
-			continue
-		}
 		if g.links = m.ownedHere(ctx, g.links); len(g.links) == 0 {
 			continue
 		}
@@ -115,6 +116,10 @@ func (m *Module) dueStatuses(ctx context.Context, links []Link) []*statusGroup {
 				m.saveStatus(ctx, g.links, entry.pr)
 				continue
 			}
+		}
+		// Only forge reads back off; what others observed is saved above.
+		if m.statusRetry[g.key].at.After(now) {
+			continue
 		}
 		due = append(due, g)
 	}
@@ -232,7 +237,11 @@ func (m *Module) saveLinkStatus(ctx context.Context, l Link, pr forge.PR) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	stored, err := m.storedLink(ctx, l)
-	if err != nil || stored.Watching || stored.PR.Status == "merged" {
+	if err != nil {
+		logStatusSave(ctx, l, err)
+		return
+	}
+	if stored.Watching || stored.PR.Status == "merged" {
 		return
 	}
 	if pr.Status != "merged" && pr.UpdatedAt.Before(stored.PR.UpdatedAt) {
@@ -240,5 +249,13 @@ func (m *Module) saveLinkStatus(ctx context.Context, l Link, pr forge.PR) {
 	}
 	stored.PR = pr
 	// A failed write is retried from the status cache on the next run.
-	_ = m.update(ctx, stored)
+	logStatusSave(ctx, l, m.updateStatus(ctx, stored))
+}
+
+// logStatusSave stays quiet when the link was removed or a newer observation
+// won: both are ordinary races.
+func logStatusSave(ctx context.Context, l Link, err error) {
+	if err != nil && ctx.Err() == nil && !errors.Is(err, errLinkGone) {
+		log.WithError(err).WithFields(log.Fields{"platform": l.Platform, "sessionID": l.SessionID, "url": prStatusURL(l)}).Warn("save refreshed PR status")
+	}
 }
