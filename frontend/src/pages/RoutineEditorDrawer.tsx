@@ -116,6 +116,11 @@ export function RoutineEditorForm({ routine, inboxes, onClose, onSaved, onRefres
   const machinePlatforms = useMachinePlatforms(form.remoteId || 'local');
   const namedCatalog = useNamedModelCatalog(form.sessionMode === 'existing' ? '' : form.directory, form.remoteId || 'local', catalog.models);
   const modelEntries = form.sessionMode === 'existing' ? catalog.models : namedCatalog.entries;
+  // A session's catalog may name its models by native tool, by connection or not
+  // at all. Its rows carry the session's platform, so give the saved model the same.
+  const sessionPlatform = form.sessionMode === 'existing' ? catalog.platform : '';
+  const sessionKind = machinePlatforms.find((p) => basePlatform(p.id) === sessionPlatform)?.kind;
+  const shownModel = sessionPlatform && modelRefPlatform(form.model) === sessionKind ? qualifyModelRef(sessionPlatform, splitModelRef(form.model).model) : form.model;
   const modelPlatform = machinePlatforms.find((p) => basePlatform(p.id) === modelRefPlatform(form.model))?.id;
   useEffect(() => {
     let active = true;
@@ -127,7 +132,7 @@ export function RoutineEditorForm({ routine, inboxes, onClose, onSaved, onRefres
       if (form.sessionMode === 'existing') {
         const source = sessions.find((session) => session.id === form.sessionId) ?? sessions.find((session) => session.directory === form.directory && (session.remoteId || 'local') === (form.remoteId || 'local') && !session.parentId && !session.stale);
         loading = !source ? Promise.resolve(done([], [])) : Promise.all([api.agents(source.id, undefined, source.platform), api.sessionModels(source.id, source.platform)]).then(
-          ([agents, models]) => done(agents.map((agent) => agent.name), models.models.filter((model) => !model.hidden && (!models.hasProviders || model.isAvailable !== false))));
+          ([agents, models]) => done(agents.map((agent) => agent.name), models.models.filter((model) => !model.hidden && (!models.hasProviders || model.isAvailable !== false)).map((model) => ({ ...model, platform: basePlatform(source.platform) })), basePlatform(source.platform)));
       } else {
         loading = api.prepareSession({ directory: form.directory, remoteId: form.remoteId || 'local', platform: modelPlatform }).then((prepared) => done(
           prepared.agents.filter((agent) => agent.mode !== 'subagent').map((agent) => agent.name),
@@ -206,7 +211,7 @@ export function RoutineEditorForm({ routine, inboxes, onClose, onSaved, onRefres
               if (session) setForm({ ...form, sessionId: session.id, remoteId: session.remoteId || 'local' });
             }} /></div>}
             <div className={styles.field}><span>Agent</span><SearchSelect value={form.agent} options={agentOptions} ariaLabel="Agent" placeholder="Default agent" searchLabel="Search agents" disabled={busy || catalogLoading || !form.directory} onChange={(agent) => setForm({ ...form, agent })} /></div>
-            <div className={styles.field}><span>Model</span><ModelSelect value={form.model} models={[]} modelEntries={modelEntries} disabled={busy || catalogLoading || namedCatalog.loading || !form.directory} onChange={(model) => setForm({ ...form, model, reasoning: model === form.model ? form.reasoning : '', agent: !model || !catalog.platform || modelRefPlatform(model) === basePlatform(catalog.platform) ? form.agent : '' })}
+            <div className={styles.field}><span>Model</span><ModelSelect value={shownModel} models={[]} modelEntries={modelEntries} disabled={busy || catalogLoading || namedCatalog.loading || !form.directory} onChange={(model) => setForm({ ...form, model, reasoning: model === shownModel ? form.reasoning : '', agent: !model || !catalog.platform || modelRefPlatform(model) === basePlatform(catalog.platform) ? form.agent : '' })}
               reasoning={{ value: form.reasoning, onChange: (reasoning) => setForm({ ...form, reasoning }) }} />{namedCatalog.error && <small role="alert">Some platform model catalogs could not be loaded.</small>}</div>
           </div>
         </details>

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"net/url"
+	"strings"
 	"time"
 
 	mcplib "github.com/mark3labs/mcp-go/mcp"
@@ -201,7 +202,7 @@ func routineHelp() map[string]any {
 	help["links"] = "Routine and run results include a root-relative url with url_scope=serving_dashboard. List, get, run, and history link to run history; create, update, and patch link to settings. Use it as a clickable Markdown link only on the serving dashboard or with that dashboard's known origin. Do not guess its origin or use the hub origin for a remote routine."
 	help["launch_defaults"] = "Omitted platform uses the target machine's configured default connection. New sessions resolve omitted model and agent from that connection's directory catalog before allocation. Patch preserves the saved connection unless platform is supplied."
 	help["errors"] = []string{"action is required", "unknown action", "invalid routine", "routine not found", "routine name already exists", "routine already has an active shared-session run", "routine request failed"}
-	help["rules"] = []string{"directory must be absolute when set; omit it to choose a known project at launch. Unbound routines require session_mode=new and schedule_kind=none", "reasoning is a level the selected model reports, such as high; omit it for the model's default. When patching model, also patch reasoning", "session_mode is new, reuse, or existing; existing requires session_id", "schedule_kind is none, timeout, once, or cron", "timeout_ms is a positive millisecond delay", "at is a future Unix timestamp in milliseconds", "cron is a five-field expression and timezone is an IANA timezone", `permission_rules is a JSON array of {permission, pattern, action} objects; action is "allow", "deny", or "ask"; omit or pass [] for platform defaults`}
+	help["rules"] = []string{"directory must be absolute when set; omit it to choose a known project at launch. Unbound routines require session_mode=new and schedule_kind=none", "reasoning is a level the selected model reports, such as high; omit it for the model's default. It requires model, and patching a different model without reasoning clears it", "session_mode is new, reuse, or existing; existing requires session_id", "schedule_kind is none, timeout, once, or cron", "timeout_ms is a positive millisecond delay", "at is a future Unix timestamp in milliseconds", "cron is a five-field expression and timezone is an IANA timezone", `permission_rules is a JSON array of {permission, pattern, action} objects; action is "allow", "deny", or "ask"; omit or pass [] for platform defaults`}
 	return help
 }
 
@@ -246,6 +247,10 @@ func patchRoutineInput(existing state.Routine, req mcplib.CallToolRequest, argum
 		if has(name) {
 			*field = req.GetString(name, "")
 		}
+	}
+	// Levels belong to a model, so a stored one doesn't survive a model change.
+	if !has("reasoning") && strings.TrimSpace(input.Model) != existing.Model {
+		input.Reasoning = ""
 	}
 	for name, field := range map[string]*bool{"enabled": &input.Enabled, "delete_after_success": &input.DeleteAfterSuccess, "archive_session_after_success": &input.ArchiveSessionAfterSuccess, "notify_on_success": &input.NotifyOnSuccess, "worktree": &input.Worktree, "cleanup_worktree": &input.CleanupWorktree} {
 		if has(name) {

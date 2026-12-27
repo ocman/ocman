@@ -308,6 +308,15 @@ func TestDefaultsConflictsAndMissingOperations(t *testing.T) {
 	}
 }
 
+func TestRoutineReasoningRequiresModel(t *testing.T) {
+	h := newHarness(t)
+	input := validInput()
+	input.Model, input.Reasoning = " ", "high"
+	if _, err := h.svc.Create(t.Context(), input); !errors.Is(err, ErrValidation) {
+		t.Fatalf("Create error = %v, want validation", err)
+	}
+}
+
 func TestManualAndDueDispatchShareAtomicClaim(t *testing.T) {
 	h := newHarness(t)
 	input := validInput()

@@ -34,12 +34,12 @@ export function draftDefaultModel(catalog: DraftCatalog | undefined, remembered:
     || (providerDefault ? modelRef(providerDefault) : '');
 }
 
-/** The project's reasoning level, which applies only to the project's default model. */
+/** The project's reasoning level, which applies only to its default model, and only when the prepared model advertises it. */
 export function draftDefaultReasoning(catalog: DraftCatalog | undefined, model: string): string {
   const { model: defaultModel, reasoning } = catalog?.defaults ?? {};
   if (!reasoning || model !== defaultModel) return '';
-  const levels = catalog?.models.models.find((entry) => modelRef(entry) === model)?.reasoning;
-  return levels && !levels.includes(reasoning) ? '' : reasoning;
+  const entry = catalog?.models.models.find((candidate) => matchesRemembered(catalog, candidate, model));
+  return entry?.reasoning?.includes(reasoning) ? reasoning : '';
 }
 
 export function prepareDraftCatalog(result: PrepareSessionResponse, settings: CachedProjectSettings): DraftCatalog {

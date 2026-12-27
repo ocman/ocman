@@ -99,6 +99,22 @@ describe('NewConversation', () => {
   });
 
   it.each([
+    ['unadvertised level', 'prov/big', { provider: 'prov', model: 'big', reasoning: ['low'] }, undefined],
+    ['model without levels', 'prov/big', { provider: 'prov', model: 'big' }, undefined],
+    ['named account', 'cnx_work:openai/big', { platform: 'codex', provider: 'openai', model: 'big', reasoning: ['high'] }, 'high'],
+    ['named account without the level', 'cnx_work:openai/big', { platform: 'codex', provider: 'openai', model: 'big', reasoning: ['low'] }, undefined],
+  ])('inherits the project effort only when the prepared model advertises it: %s', async (_name, model, entry, reasoning) => {
+    const platform = model.startsWith('cnx_') ? 'r-machine:cnx_work' : 'r-machine:opencode';
+    mocks.settings.mockResolvedValue({ models: [], off: false, defaultAgent: 'build', defaults: { model, reasoning: 'high', agent: '', worktree: '' } });
+    mocks.prepare.mockResolvedValue({ platform, agents: [], commands: [], models: { hasProviders: true, models: [entry] } });
+    mount({ directory: '/repo', remoteId: 'machine', platform });
+    await ready();
+    expect(composer.selectedReasoning).toBe(reasoning ?? '');
+    await act(() => composer.onSend!('Fix login'));
+    expect(mocks.start).toHaveBeenCalledWith(expect.objectContaining({ send: expect.objectContaining({ model, reasoning }) }));
+  });
+
+  it.each([
     ['the project default', () => {}, 'prov/big', 'high'],
     ['an explicit effort', () => composer.onReasoningChange!('low'), 'prov/big', 'low'],
     ['an explicit platform default', () => composer.onReasoningChange!(''), 'prov/big', undefined],
@@ -106,6 +122,7 @@ describe('NewConversation', () => {
     ['another model and effort together', () => { composer.onModelChange!('prov/other'); composer.onReasoningChange!('low'); }, 'prov/other', 'low'],
   ])('starts with the project reasoning effort unless overridden: %s', async (_name, choose, model, reasoning) => {
     mocks.settings.mockResolvedValue({ models: [], off: false, defaultAgent: 'build', defaults: { model: 'prov/big', reasoning: 'high', agent: '', worktree: '' } });
+    mocks.prepare.mockResolvedValue({ platform: 'r-machine:opencode', agents: [], commands: [], models: { hasProviders: true, models: [{ provider: 'prov', model: 'big', reasoning: ['low', 'high'] }] } });
     mount();
     await ready();
     expect(composer.selectedReasoning).toBe('high');

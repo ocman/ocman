@@ -214,6 +214,22 @@ func TestRoutineToolPatchKeepsUnspecifiedFields(t *testing.T) {
 		t.Fatalf("schedule patch = %q, input = %#v", testutil.ResultText(r), svc.input.Schedule)
 	}
 
+	for _, test := range []struct {
+		args map[string]any
+		want string
+	}{
+		{map[string]any{"model": "openai/other"}, ""},
+		{map[string]any{"model": ""}, ""},
+		{map[string]any{"model": "openai/gpt-5.4"}, "high"},
+		{map[string]any{"model": "openai/other", "reasoning": "low"}, "low"},
+		{map[string]any{"reasoning": ""}, ""},
+	} {
+		test.args["action"], test.args["routine_id"] = "patch", "routine-1"
+		if r := testutil.CallTool(t, srv, "routines", test.args); r.IsError || svc.input.Reasoning != test.want {
+			t.Fatalf("patch %v: reasoning = %q, want %q (%s)", test.args, svc.input.Reasoning, test.want, testutil.ResultText(r))
+		}
+	}
+
 	stored.ScheduleKind, stored.ScheduleConfigJSON = ScheduleTimeout, `{"dueAt":1}`
 	for _, test := range []struct {
 		args map[string]any

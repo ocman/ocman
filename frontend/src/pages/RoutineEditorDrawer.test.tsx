@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, expect, it, vi } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import { renderWithQuery } from '../test/renderWithQuery';
 import userEvent from '@testing-library/user-event';
 import { api, type Routine } from '../lib/api';
@@ -116,4 +116,25 @@ it('edits the reasoning effort and drops it when another model is picked', async
   await user.click(screen.getByRole('combobox', { name: 'Model' }));
   await user.click(screen.getByRole('option', { name: 'p/other' }));
   expect(screen.getByRole('radio', { name: 'default' })).toBeChecked();
+});
+
+it.each([
+  ['codex', 'openai/gpt', undefined],
+  ['codex', 'codex:openai/gpt', undefined],
+  ['cnx_work', 'openai/gpt', 'codex'],
+  ['cnx_work', 'codex:openai/gpt', 'codex'],
+  ['r-local:cnx_work', 'cnx_work:openai/gpt', 'codex'],
+])('offers the live levels when reopening an existing-session routine: %s %s', async (platform, model, entryPlatform) => {
+  vi.mocked(useMachinePlatforms).mockReturnValue([{ id: 'codex', kind: 'codex' }, { id: 'cnx_work', kind: 'codex' }] as never);
+  vi.mocked(api.sessions).mockResolvedValue([{ id: 's', platform, directory: '/repo', title: 'Session' }] as never);
+  vi.mocked(api.agents).mockResolvedValue([]);
+  vi.mocked(api.sessionModels).mockResolvedValue({ hasProviders: true, models: [{ platform: entryPlatform, provider: 'openai', model: 'gpt', isAvailable: true, reasoning: ['low', 'high'] }] } as never);
+  const user = userEvent.setup();
+  editor({ ...routine, platform, model, reasoning: 'low', sessionMode: 'existing', sessionId: 's' });
+  await user.click(screen.getByText('Session and model'));
+  await waitFor(() => expect(api.sessionModels).toHaveBeenCalled());
+  await waitFor(() => expect(screen.getByRole('combobox', { name: 'Model' })).not.toBeDisabled());
+  await user.click(screen.getByRole('combobox', { name: 'Model' }));
+  expect((await screen.findAllByRole('radio')).map((level) => level.textContent)).toEqual(['default', 'low', 'high']);
+  expect(within(screen.getByRole('listbox')).getAllByRole('option')).toHaveLength(2);
 });

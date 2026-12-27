@@ -3,7 +3,7 @@ import type { SessionTarget } from '../../components/assistant/ComposerSelectorR
 import type { DraftCatalog } from './draftCatalog';
 import { basePlatform, splitModelRef } from '../../lib/modelRef';
 
-export interface Ready { catalog: DraftCatalog; canWorktree: boolean; worktrees: { path: string }[]; platform?: string; model: string }
+export interface Ready { catalog: DraftCatalog; canWorktree: boolean; worktrees: { path: string }[]; platform?: string; model: string; reasoning: string }
 export interface Submission {
   model: string;
   send?: StartSessionRequest['send'];

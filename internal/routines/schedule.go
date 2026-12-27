@@ -47,6 +47,9 @@ func buildRoutine(input Input, now time.Time) (state.Routine, error) {
 	if input.CleanupWorktree && !input.Worktree {
 		return state.Routine{}, fmt.Errorf("cleanup requires a routine worktree: %w", ErrValidation)
 	}
+	if strings.TrimSpace(input.Reasoning) != "" && strings.TrimSpace(input.Model) == "" {
+		return state.Routine{}, fmt.Errorf("reasoning requires a model: %w", ErrValidation)
+	}
 	var config string
 	var due int64
 	if !input.KeepSchedule {
