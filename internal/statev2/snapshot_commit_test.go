@@ -289,3 +289,35 @@ func BenchmarkCompleteCommit(b *testing.B) {
 	}
 	b.ReportMetric(float64(changes()-before)/float64(b.N), "rows/op")
 }
+
+// BenchmarkCompleteCommitRemoval commits a snapshot that drops half of a long
+// session, as a revert does.
+func BenchmarkCompleteCommitRemoval(b *testing.B) {
+	for _, n := range []int{1000, 2000, 4000} {
+		b.Run(fmt.Sprint(n), func(b *testing.B) {
+			d, err := Open(b.TempDir() + "/conversation.db")
+			if err != nil {
+				b.Fatal(err)
+			}
+			defer d.Close()
+			if err := d.RegisterInstance(b.Context(), Instance{ID: "first", OwnerID: "owner", Platform: "opencode", SourceKey: "fixture"}); err != nil {
+				b.Fatal(err)
+			}
+			full := snapshotFixture(n)
+			half := full
+			half.Messages, half.Parts = full.Messages[:n/2], full.Parts[:n]
+			for i := range b.N {
+				b.StopTimer()
+				full.ExpectedRevision = int64(2 * i)
+				if _, err := d.Commit(b.Context(), full); err != nil {
+					b.Fatal(err)
+				}
+				b.StartTimer()
+				half.ExpectedRevision = int64(2*i + 1)
+				if _, err := d.Commit(b.Context(), half); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}

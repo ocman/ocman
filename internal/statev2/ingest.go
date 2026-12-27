@@ -113,10 +113,13 @@ func markSnapshotContent(ctx context.Context, tx *sql.Tx, batch Batch) error {
 		stmt string
 		ids  any
 	}{
-		{`UPDATE message SET source_deleted=1 WHERE instance_id=? AND session_id=? AND source_deleted=0
-			AND id NOT IN (SELECT value FROM json_each(?))`, messages},
-		{`UPDATE part SET source_deleted=1 WHERE instance_id=? AND session_id=? AND source_deleted=0
-			AND (message_id,id) NOT IN (SELECT json_extract(value,'$[0]'),json_extract(value,'$[1]') FROM json_each(?))`, parts},
+		{`UPDATE message SET source_deleted=1 WHERE instance_id=?1 AND session_id=?2 AND source_deleted=0
+			AND id NOT IN (SELECT value FROM json_each(?3))`, messages},
+		// A miss on a two-column NOT IN scans the whole list, so a large
+		// removal would be quadratic. Resolve listed parts to rowids instead.
+		{`UPDATE part SET source_deleted=1 WHERE instance_id=?1 AND session_id=?2 AND source_deleted=0
+			AND rowid NOT IN (SELECT p.rowid FROM json_each(?3) e CROSS JOIN part p
+				ON p.instance_id=?1 AND p.session_id=?2 AND p.message_id=json_extract(e.value,'$[0]') AND p.id=json_extract(e.value,'$[1]'))`, parts},
 	} {
 		ids, err := json.Marshal(mark.ids)
 		if err != nil {
