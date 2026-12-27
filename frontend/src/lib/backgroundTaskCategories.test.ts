@@ -10,7 +10,7 @@ it.each([
     'session-reference-recovery', 'snooze', 'managed-runtime-health', 'machine-supervisor', 'opencode-version']],
   ['Notifications and plugins', ['web-push', 'web-push-delivery', 'inbox-reconcile', 'plugin-conversation-delivery',
     'plugin-session-delivery', 'plugin-conversation-reconcile', 'plugin-session-reconcile']],
-  ['Scheduled automation and synchronization', ['routines', 'pr-watch', 'webhook-poll.inbox', 'remote-project-inventory', 'projects-index']],
+  ['Scheduled automation and synchronization', ['routines', 'pr-watch', 'pr-status', 'webhook-poll.inbox', 'remote-project-inventory', 'projects-index']],
   ['Metrics and accounting', ['llm-metrics', 'subscription-usage', 'stats-metrics', 'database-size']],
 ])('classifies %s jobs by kind rather than presentation titles', (label, jobs) => {
   for (const job of jobs) expect(backgroundTaskCategory(`schedule.${job}`)).toBe(label);

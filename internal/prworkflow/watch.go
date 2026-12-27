@@ -294,16 +294,7 @@ func (m *Module) applyWatch(ctx context.Context, l *Link, read *watchRead) bool 
 	}
 	if read.err != nil {
 		if errors.Is(read.err, forge.ErrRateLimited) {
-			until := m.now().Add(2 * time.Minute)
-			var response *forgehttp.ResponseError
-			if errors.As(read.err, &response) && response.RateLimit.ResetAt.After(until) {
-				until = response.RateLimit.ResetAt
-			}
-			// Another read of this host may have learned a later deadline.
-			if paused := m.paused[host]; paused.After(until) {
-				until = paused
-			}
-			m.paused[host] = until
+			until := m.pauseHostLocked(host, read.err)
 			l.NextAt, l.LastError = until.UnixMilli(), "Forge rate limited. Watching will resume after the retry deadline."
 			_ = m.update(ctx, *l)
 			return true

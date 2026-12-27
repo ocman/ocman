@@ -12,6 +12,7 @@ func ScheduleTitle(name string) string {
 		"snooze":                        "Wake snoozed sessions",
 		"projects-index":                "Refresh the project index",
 		"pr-watch":                      "Check watched pull requests",
+		"pr-status":                     "Refresh linked pull request statuses",
 		"routines":                      "Check scheduled routines",
 		"idle-projects":                 "Check idle project runtimes",
 		"queue-sweep":                   "Deliver queued session messages",

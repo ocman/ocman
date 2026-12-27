@@ -9,7 +9,7 @@ const categories = [
     'queue-sweep', 'session-reference-recovery', 'snooze', 'managed-runtime-health', 'machine-supervisor', 'opencode-version'] },
   { label: 'Notifications and plugins', jobs: ['web-push', 'web-push-delivery', 'inbox-reconcile',
     'plugin-conversation-delivery', 'plugin-session-delivery', 'plugin-conversation-reconcile', 'plugin-session-reconcile'] },
-  { label: 'Scheduled automation and synchronization', jobs: ['routines', 'pr-watch', 'webhook-poll',
+  { label: 'Scheduled automation and synchronization', jobs: ['routines', 'pr-watch', 'pr-status', 'webhook-poll',
     'remote-project-inventory', 'projects-index'] },
   { label: 'Metrics and accounting', jobs: ['llm-metrics', 'subscription-usage', 'stats-metrics', 'database-size'] },
   { label: 'History synchronization', jobs: [] },

@@ -64,6 +64,13 @@ the forge `host`, `repo` in `owner/name` format, and PR `number`. The relationsh
 stays attached to the originating session without moving it to another project.
 The host must be supported by a configured hub forge client.
 
+Ocman also rereads the status of unfinished linked PRs in the background, so a
+PR merged or closed on the forge does not stay saved as open. Each open or draft
+PR is reread about every 30 minutes, in small batches; a large backlog catches up
+over several runs. Merged and closed PRs are not polled, and watched PRs follow
+their own schedule. This needs forge credentials on the machine that owns the
+session. It never starts an agent.
+
 **Unlink** removes the relationship and stops its watch. It does not close the
 PR, delete its branch or archive the session. PRs opened independently by an
 agent or outside ocman must be linked manually.

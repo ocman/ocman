@@ -90,10 +90,13 @@ type Module struct {
 	// unlink can stop them even though the link is not watched yet.
 	starts  map[*watchStart]struct{}
 	sidebar *sidebarLookups
+	// statusRetry delays PRs whose background status read failed. Only the
+	// status refresh worker uses it.
+	statusRetry map[string]statusRetry
 }
 
 func New(d Deps) *Module {
-	return &Module{d: d, paused: make(map[string]time.Time), starts: make(map[*watchStart]struct{}), sidebar: newSidebarLookups()}
+	return &Module{d: d, paused: make(map[string]time.Time), starts: make(map[*watchStart]struct{}), sidebar: newSidebarLookups(), statusRetry: make(map[string]statusRetry)}
 }
 
 type watchStart struct {
@@ -483,5 +486,9 @@ func (m *Module) Run(ctx context.Context) {
 		<-ctx.Done()
 		return
 	}
+	// Separate from the watch sweep, so a backlog never delays a notice.
+	var status sync.WaitGroup
+	defer status.Wait()
+	status.Go(func() { module.Every(ctx, "pr-status", statusRefreshInterval, m.refreshStatuses) })
 	module.Every(ctx, "pr-watch", 2*time.Minute, func(ctx context.Context) { m.sweep(ctx) })
 }

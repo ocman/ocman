@@ -88,5 +88,8 @@ launches, using the owner's compound platform. Keep archive/quick settings in
 - A merge confirmed through a linked PR is final in every view and for every
   owner. Read PR rows through `useCurrentForgePR` and link previews through
   `useSharedPreview`, which apply it, rather than showing a fetched status.
+- `prworkflow`'s `pr-status` worker refreshes the saved status of open and draft,
+  unwatched links on their owner. Keep it off the shared GitHub cache context:
+  revalidation there spends the dashboard's hourly allowance.
 - Launch prompts use customizable Settings templates persisted in state.db's
   `setting` table, not hard-coded client prompts.
