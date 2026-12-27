@@ -154,6 +154,7 @@ in `tools.ocman` calls; variables and computed values are not evaluated for disp
 | `sessions` | Session listing, search, detail inspection, creation, messaging, waiting, stopping, and archiving. Use `action: "help"` for schemas and examples. `list`, `search`, `get`, and `wait` are read-only; search matches all available session IDs, titles, directories, platforms, and host names, and hides plugin sessions unless `origin` names `plugin`. With `content: true` it also searches user and assistant message text shown in the conversation (not tool output or hidden messages) in sessions updated in the last `since_days` (default 7). Each hit returns up to five `{partId, messageId, role, snippet}` matches. Content search reads this machine's retained conversation history across platforms and never covers remote owners. Results depend on history ingestion progress. `get` and `send` need the recipient's `session_id`; pass `platform` when that ID is ambiguous. `create` starts a new session. `send` delivers `prompt` to an existing session, or holds it until the current turn ends with `queue: true`; `queued` lists held messages and `cancel_queued` drops one the caller queued. `archive` and `unarchive` take a `session_id` and optional `platform` and resolve the session's update time on the server. An idle session is archived immediately. A busy session on this machine, including one archiving itself, returns `deferred: true` and is archived when its current turn finishes, because activity after the archive time would resurface it; a restart before then drops the deferred archive. A busy remote session is rejected. `wait` returns when a session settles, needs the user or a timeout passes, and `stop` ends the current turn of a session the caller created; see [Wait for and stop sessions](#wait-for-and-stop-sessions). |
 | `investigate_link` | Prepare an [Investigate this link](#investigate-this-links). Requires `problem`, `project` (an absolute project directory), and `parent_session_id`. Optional `platform`, `model`, and `remote_id`. Returns `url` and `markdown`. |
 | `projects` | Find projects and machines, and the identifiers other tools take. Read-only. `list` returns each project's `name`, `project_id`, `directory`, `remote_id`, `machine` and `last_activity`, newest first, with optional `query`, `remote_id`, `include_archived` and `limit` (default 50, maximum 500). `machines` returns this machine (`local`) and every configured remote with its connection `status` and exact `platform` IDs. Unreachable machines are reported, never skipped. See [Find projects and machines](#find-projects-and-machines). |
+| `usage` | Look up spend and remaining subscription quota on this machine. Read-only. `summary` returns cost, tokens and session counts for a period, optionally for one project `directory`, split by `model`, `day` or `project`. `quota` returns each account's used and remaining quota, reset times and the age of the reading. See [Check usage and quota](#check-usage-and-quota). |
 | `models` | Read the model catalog for an absolute `directory`, with optional `platform`. Pass the target's compound platform ID for a remote machine; omit it only when one platform is available. Returns `platform`, `models`, defaults, `hasProviders`, and `liveConnection`. Each model includes `provider`, `model`, `isAvailable`, and any reasoning variants. Use `provider/model` with `sessions` creation. Reads an existing instance without launching one; historical entries remain visible when live provider data is unavailable. |
 | `embed_file` | Make a file on disk viewable to the user in the ocman UI. Takes an absolute `path` (plus an optional `label`) and returns a signed URL and a markdown snippet the agent pastes into its reply. Images and SVGs render inline, videos play inline, and STL files offer an interactive 3D preview; PDFs and other types open or download in the browser. See [Embedding generated assets](#embedding-generated-assets). |
 | `render_ui` | Render a structured result directly below the tool call using A2UI v0.9.1 and Ocman's custom catalog. Call `action: "help"` for the catalog, schemas and examples, then `action: "render"` with `title`, `summary` and `messages`. Supports text, layouts, sortable tables, charts, stat tiles, text fields, checkboxes and buttons. See [Agent-generated results](#agent-generated-results). |
@@ -246,6 +247,32 @@ don't know:
   means the platform can't start sessions now.
 - Machine rows never include addresses or tokens. A machine without a
   `remote_id` can't be addressed, for example because it has never connected.
+
+## Check usage and quota
+
+Use `usage` to see what a project cost, or which account still has quota:
+
+```json
+{"action":"summary","directory":"/absolute/project/path","days":7,"group_by":"day","intent":"Check this week's cost"}
+```
+
+- `summary` covers calendar days in the machine's time zone: the last `days`
+  (default 7, maximum 366), or `from` and `to` as `YYYY-MM-DD`. It returns at
+  most `limit` rows (default 10, maximum 100). `total` covers every row.
+- `directory` includes subdirectories and managed worktrees.
+- Figures cover this machine only. Run `usage` through ocman on a remote machine
+  for its figures.
+- `cost_usd.reported` comes from the platform. `cost_usd.estimated` is tokens at
+  public API prices for requests without a reported cost, not what a
+  subscription charges.
+- `null` means unknown or nothing recorded. `unknown` counts requests and tokens
+  the figures leave out. `history_complete: false` means the history import is
+  unfinished or partly failed, so figures may be too low.
+- `{"action":"quota"}` returns the same cached readings as the dashboard.
+  `quota_known: false` means the remaining quota is unknown, not exhausted. A
+  window that reset after its reading has `null` percentages.
+- Quota results never include credentials or email addresses. An account whose
+  name contains an email address is shown by its connection ID.
 
 ## Agent-generated results
 

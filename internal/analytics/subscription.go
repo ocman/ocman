@@ -39,22 +39,32 @@ type subscriptionAccountReader interface {
 }
 
 func (m *Module) handleSubscriptionUsage(w http.ResponseWriter, r *http.Request) {
-	ctx, cancel := context.WithTimeout(r.Context(), subscriptionResponseBudget)
-	defer cancel()
-	sources, err := m.subscriptionSources(ctx)
-	if err != nil {
-		httpx.ServerError(w, "failed to read platform connections", err)
-		return
-	}
 	var typeSafe subscriptionRefresh
 	if m.deps.Store != nil && m.deps.TypeSafeConfigured != nil {
 		typeSafe = m.fetchTypeSafeUsage
 	}
-	usage := m.subscriptionCache.get(ctx, sources, typeSafe)
+	usage, err := m.readSubscriptionUsage(r.Context(), typeSafe)
+	if err != nil {
+		httpx.ServerError(w, "failed to read platform connections", err)
+		return
+	}
 	if httpx.WriteCancellation(w, "provider usage", r.Context().Err()) {
 		return
 	}
 	httpx.WriteJSON(w, usage)
+}
+
+// readSubscriptionUsage returns cached account readings and refreshes expired
+// ones. Every caller shares the cache, so more readers never mean more
+// provider requests.
+func (m *Module) readSubscriptionUsage(ctx context.Context, typeSafe subscriptionRefresh) (subscriptionUsageResponse, error) {
+	ctx, cancel := context.WithTimeout(ctx, subscriptionResponseBudget)
+	defer cancel()
+	sources, err := m.subscriptionSources(ctx)
+	if err != nil {
+		return subscriptionUsageResponse{}, err
+	}
+	return m.subscriptionCache.get(ctx, sources, typeSafe), nil
 }
 
 func fetchPlatformSubscription(ctx context.Context, p platforms.Platform, reader subscriptionAccountReader) (subscriptionProviderUsage, bool) {

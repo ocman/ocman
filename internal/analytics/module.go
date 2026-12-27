@@ -2,8 +2,9 @@
 // Usage endpoints (/api/stats, /api/metrics*, /api/metric-logs,
 // /api/analytics/*, /api/activity, /api/models, /api/hourly*,
 // /api/permission-stats, /api/cost/calc), UI-usage recording, subscription
-// usage, and the background work behind them: database-size and subscription
-// sampling, the OTel stats gauges and the LLM-turn scanner.
+// usage, the read-only usage MCP tool, and the background work behind them:
+// database-size and subscription sampling, the OTel stats gauges and the
+// LLM-turn scanner.
 //
 // Queries stay in internal/db (OpenCode, read-only) and internal/state;
 // the session snapshot and the server's own OTel instruments (HTTP, SSE,
@@ -58,9 +59,10 @@ type Module struct {
 	helperCursor            int64 // side question usage already counted; used only by the LLM metrics loop
 	getNewAssistantMessages func(context.Context, db.LLMMessageCursor) ([]db.LLMMessageRow, db.LLMMessageCursor, error)
 	getStats                func(context.Context) (*db.Stats, error)
-	now                     func() time.Time // clock of the LLM metrics loop
+	now                     func() time.Time // clock of the LLM metrics loop and usage tool
 	statsRefreshEvery       time.Duration
 	subscriptionSampleEvery time.Duration
+	prices                  db.CostCalculator // of the usage tool
 
 	// statsSnapshot is the last good stats computation, read by the gauges.
 	statsMu       sync.Mutex
