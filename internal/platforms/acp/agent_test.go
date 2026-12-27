@@ -136,6 +136,10 @@ func TestACPAgentProcess(t *testing.T) {
 				continue
 			}
 			if m.Method == "session/load" {
+				if mode == "history-load-error" {
+					rpcError(-32603, "could not load test session")
+					continue
+				}
 				if mode == "history" {
 					sid := acp.SessionId(params.SessionId)
 					if sid == "ses-1" {

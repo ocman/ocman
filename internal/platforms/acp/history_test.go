@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -184,7 +185,7 @@ func TestHistoryReaderDropsClientOnLoadFailure(t *testing.T) {
 		PlatformID:  "antigravity",
 		SourceKey:   "acp:load-fail",
 		Name:        "Antigravity",
-		Options:     testOptions(t, "history"),
+		Options:     testOptions(t, "history-load-error"),
 		IdleTimeout: time.Minute,
 	})
 	t.Cleanup(func() { _ = reader.Close() })
@@ -192,11 +193,8 @@ func TestHistoryReaderDropsClientOnLoadFailure(t *testing.T) {
 	if _, err := reader.HistoryInventory(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	// Cancel context before LoadSession to force a LoadSession failure.
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-	if _, err := reader.HistorySnapshot(ctx, "ses-1"); err == nil {
-		t.Fatal("expected error from cancelled HistorySnapshot")
+	if _, err := reader.HistorySnapshot(t.Context(), "ses-1"); err == nil || !strings.Contains(err.Error(), "could not load test session") {
+		t.Fatalf("HistorySnapshot = %v, want the fixture's load error", err)
 	}
 	reader.mu.Lock()
 	cached := reader.client
