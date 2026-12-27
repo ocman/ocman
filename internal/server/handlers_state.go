@@ -285,7 +285,7 @@ func (s *Server) applySessionStateFor(ctx context.Context, sessions []db.Session
 			session.FactoryAttemptID = s.sessionAssociationID(factorySessions, session.Platform, session.ParentID)
 		}
 	}
-	return s.applyUserFlags(ctx, sessions, conversations, write)
+	return s.applyUserFlags(ctx, sessions, conversations, nil, write)
 }
 
 // applyNotifySessionState overlays user state without the full list's routine
@@ -298,7 +298,7 @@ func (s *Server) applyNotifySessionState(ctx context.Context, sessions []db.Sess
 	if err := s.overlayPRWatchTasks(ctx, sessions, conversations); err != nil {
 		return err
 	}
-	return s.applyUserFlags(ctx, sessions, conversations, true)
+	return s.applyUserFlags(ctx, sessions, conversations, nil, true)
 }
 
 // applyUserFlags sets each row's seen, pin, snooze and archive state from the
@@ -310,15 +310,20 @@ func (s *Server) applyNotifySessionState(ctx context.Context, sessions []db.Sess
 //
 // Notifications apply it to sidebar rows too: that read never writes, and for
 // a local row it matches project archives without folding worktrees to their
-// project.
-func (s *Server) applyUserFlags(ctx context.Context, sessions []db.Session, conversations map[string]state.Key, write bool) error {
+// project. They pass the state platforms resolved before that read; any other
+// platform is resolved now.
+func (s *Server) applyUserFlags(ctx context.Context, sessions []db.Session, conversations map[string]state.Key, statePlatforms map[string]string, write bool) error {
 	// Notifications run this for nearly every session event: read the flags of
 	// the listed sessions only, not of every session ever seen or archived.
 	listed := newSidebarFlagKeys(conversations)
 	for _, row := range sessions {
 		key, ok := conversations[row.ID]
 		if !ok {
-			key = state.Key{Platform: s.sessionStatePlatform(row.Platform), SessionID: row.ID}
+			platform, resolved := statePlatforms[row.Platform]
+			if !resolved {
+				platform = s.sessionStatePlatform(row.Platform)
+			}
+			key = state.Key{Platform: platform, SessionID: row.ID}
 		}
 		listed.add(row, key)
 	}

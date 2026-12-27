@@ -14,7 +14,15 @@ import (
 // watchedRemote lists sessions and answers PR watch counts for its owner.
 type watchedRemote struct {
 	*ownerWatchPlatform
-	rows []db.Session
+	rows   []db.Session
+	onRead func() // runs while the hub reads watch counts
+}
+
+func (p *watchedRemote) PullRequestOperation(ctx context.Context, req platforms.PullRequestRequest) (platforms.PullRequestResponse, error) {
+	if p.onRead != nil {
+		p.onRead()
+	}
+	return p.ownerWatchPlatform.PullRequestOperation(ctx, req)
 }
 
 func (p *watchedRemote) SidebarSessions(context.Context, platforms.SidebarQuery) ([]db.Session, error) {
@@ -188,5 +196,24 @@ func TestDisconnectAfterSidebarReadKeepsSessionsSilent(t *testing.T) {
 	}
 	if err != nil || len(entries) != 0 {
 		t.Fatalf("disconnect alerted for read or archived sessions: %+v, %v", entries, err)
+	}
+}
+
+func TestRestoreDuringNotificationReadKeepsDuePush(t *testing.T) {
+	s, reg := newSessionsTestServer(t)
+	now := time.Now().UnixMilli()
+	p := newWatchedRemote([]db.Session{{ID: "s1", Status: db.StatusWaiting, TimeUpdated: now}}, nil)
+	p.onRead = func() {
+		if err := s.stateDB.UnarchiveSession(t.Context(), "r-box:test", "s1"); err != nil {
+			t.Error(err)
+		}
+	}
+	reg.Register(p)
+	if err := s.stateDB.ArchiveSession(t.Context(), "r-box:test", "s1", now); err != nil {
+		t.Fatal(err)
+	}
+	const due = "ocman:r-box:test:s1:completed:answer"
+	if relevant, err := s.pushRelevant(t.Context(), map[string]bool{due: true}); err != nil || !relevant[due] {
+		t.Fatalf("restored session lost its due push: %v, %v", relevant, err)
 	}
 }
