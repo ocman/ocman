@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
+import { Chart } from 'chart.js';
 import { describe, it, expect, vi } from 'vitest';
+import '../pages/dashboard/chartSetup';
 import {
   BAR_OPTIONS_TOKS,
   BAR_OPTIONS_DURATION,
@@ -8,6 +10,7 @@ import {
   BAR_OPTIONS_COST_BY_MODEL,
   BAR_OPTIONS_TOKENS_BY_MODEL,
   LINE_OPTIONS_CACHE,
+  LINE_OPTIONS_DATABASE_SIZE,
 } from './chartConfig';
 
 describe('chartConfig', () => {
@@ -45,6 +48,21 @@ describe('chartConfig', () => {
 
   it('caps cache-efficiency line chart at 100', () => {
     expect(LINE_OPTIONS_CACHE.scales.y.max).toBe(100);
+  });
+
+  it('keys line charts with a stroke in the line colour and dash', () => {
+    const { labels } = LINE_OPTIONS_DATABASE_SIZE.plugins.legend;
+    const chart = {
+      data: { datasets: [{ label: 'Previous' }] },
+      legend: { options: { labels } },
+      _getSortedDatasetMetas: () => [{
+        index: 0, visible: true,
+        controller: { getStyle: (index?: number) => index === 0 ? { borderWidth: 1, borderColor: 'red' } : { borderWidth: 3, borderDash: [5, 4] } },
+      }],
+    } as unknown as Chart;
+    expect(labels.generateLabels(chart)).toMatchObject([
+      { text: 'Previous', pointStyle: 'line', strokeStyle: 'red', lineDash: [5, 4], lineWidth: 2 },
+    ]);
   });
 
   it('shows the stacked total in tooltips', () => {

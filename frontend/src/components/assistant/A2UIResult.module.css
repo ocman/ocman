@@ -187,6 +187,11 @@
   border-radius: 2px;
 }
 
+.lineKey {
+  width: 22px;
+  height: 2px;
+}
+
 .dataTable {
   margin-top: 8px;
 }

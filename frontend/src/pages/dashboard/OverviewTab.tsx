@@ -6,7 +6,7 @@ import { money, compareRows } from './spend';
 import './chartSetup';
 import { Line } from 'react-chartjs-2';
 import { InlineAlert } from '../../components/InlineAlert';
-import { LINE_INTERACTION, CHART_COLORS, TIME_X } from '../../lib/chartConfig';
+import { LINE_INTERACTION, LINE_LEGEND_LABELS, CHART_COLORS, TIME_X } from '../../lib/chartConfig';
 import { formatNumber } from '../../lib/format';
 import { useActivity, useMetrics } from '../../lib/queries';
 import { sessionStarts } from './sessionStarts';
@@ -173,6 +173,7 @@ export function OverviewTab() {
               options={{
                 maintainAspectRatio: false,
                 interaction: { ...LINE_INTERACTION, axis: 'xy' },
+                plugins: { legend: { labels: LINE_LEGEND_LABELS } },
                 scales: { x: TIME_X, y: { beginAtZero: true } },
                 onClick: (_, items) => {
                   if (items.length !== 1) return;

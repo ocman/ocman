@@ -1,3 +1,5 @@
+import { defaults } from 'chart.js';
+import type { Chart } from 'chart.js';
 import { formatCompactNumber, formatCost, formatCurrency, formatSeconds } from './format';
 
 // responsive, maintainAspectRatio and animation are set once on
@@ -42,6 +44,15 @@ export const STOP_REASON_COLORS = [
 
 const LEGEND_COLOR = token('--subtext1');
 const baseLegendLabels = { color: LEGEND_COLOR, boxWidth: 12, padding: 12 } as const;
+/** Legend keys drawn as a short stroke in each line's own colour and dash, for line charts. */
+export const LINE_LEGEND_LABELS = {
+  usePointStyle: true,
+  pointStyle: 'line',
+  pointStyleWidth: 22,
+  // Chart.js takes the key's width from the points, which is thinner than the line.
+  generateLabels: (chart: Chart) =>
+    defaults.plugins.legend.labels.generateLabels(chart).map((item) => ({ ...item, lineWidth: 2 })),
+} as const;
 const stackedInteraction = { mode: 'index' as const, intersect: false } as const;
 export const LINE_INTERACTION = { mode: 'nearest', axis: 'x', intersect: false } as const;
 type TooltipTotalItem = { parsed: { x?: number | null; y?: number | null } };
@@ -150,7 +161,7 @@ export const LINE_OPTIONS_CACHE = {
 
 export const LINE_OPTIONS_DATABASE_SIZE = {
   interaction: LINE_INTERACTION,
-  plugins: { legend: { position: 'bottom' as const, labels: baseLegendLabels } },
+  plugins: { legend: { position: 'bottom' as const, labels: { ...baseLegendLabels, ...LINE_LEGEND_LABELS } } },
   scales: {
     x: TIME_X,
     y: { type: 'logarithmic' as const, ticks: { callback: (v: string | number) => `${formatCompactNumber(Number(v))} MiB` } },

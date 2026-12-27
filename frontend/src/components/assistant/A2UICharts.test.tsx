@@ -3,6 +3,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { A2UIResult } from './A2UIResult';
 import { chartResult } from '../../test/a2uiFixture';
+import styles from './A2UIResult.module.css';
 
 type Captured = { type: string; props: Record<string, any> }; // eslint-disable-line @typescript-eslint/no-explicit-any
 const charts = vi.hoisted(() => [] as Captured[]);
@@ -51,6 +52,11 @@ describe('A2UI charts', () => {
     expect(within(line).getAllByRole('columnheader').map(th => th.querySelector('button span')?.textContent)).toEqual(['Date', 'worker', 'api']);
     expect(lineRows[1]).toHaveTextContent('Nov 1, 2026');
     expect(lineRows[2]).toHaveTextContent('Nov 2, 20263 cores');
+
+    // Line series are keyed by a stroke, filled shapes by a swatch.
+    const keys = (figure: HTMLElement) => [...within(figure).getByRole('list', { name: 'Legend' }).querySelectorAll('span')].map(key => key.className);
+    expect(keys(line)).toEqual([styles.lineKey, styles.lineKey]);
+    expect(new Set(keys(pie))).toEqual(new Set([styles.swatch]));
 
     // A single-series chart needs no legend.
     const single = chartResult();

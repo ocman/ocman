@@ -70,20 +70,20 @@ function options<T extends 'bar' | 'line' | 'doughnut' | 'scatter'>(callbacks: T
   } as ChartOptions<T>;
 }
 
-function Legend({ names, slots }: { names: string[]; slots: number[] }) {
+function Legend({ names, slots, lines }: { names: string[]; slots: number[]; lines?: boolean }) {
   return <ul className={styles.legend} aria-label="Legend">{names.map((name, i) => <li key={name}>
-    <span className={styles.swatch} style={{ background: slotColor(slots[i]) }} aria-hidden="true" />{name}
+    <span className={lines ? styles.lineKey : styles.swatch} style={{ background: slotColor(slots[i]) }} aria-hidden="true" />{name}
   </li>)}</ul>;
 }
 
-function Figure({ label, names, slots, columns, rows, formatCell, children }: {
-  label: string; names: string[]; slots: number[]; columns: string[]; rows: Scalar[][];
+function Figure({ label, names, slots, lines, columns, rows, formatCell, children }: {
+  label: string; names: string[]; slots: number[]; lines?: boolean; columns: string[]; rows: Scalar[][];
   formatCell?: (value: Scalar, column: number) => string; children: ReactNode;
 }) {
   return <figure className={styles.chart}>
     <figcaption>{label}</figcaption>
     {children}
-    {names.length >= 2 && <Legend names={names} slots={slots} />}
+    {names.length >= 2 && <Legend names={names} slots={slots} lines={lines} />}
     <details className={styles.dataTable}>
       <summary>Data table</summary>
       <ResultTable columns={columns} rows={rows} formatCell={formatCell} />
@@ -163,7 +163,7 @@ function LineView({ chart, names, slots, colors, value }: Of<'LineChart'>) {
   const formatX = x.type === 'date' ? dateFormatter(x.values) : x.type === 'number' ? (v: number) => v.toLocaleString() : undefined;
   const xs = x.type === 'date' ? x.values.map(parseChartDate) : x.values;
   const points = x.values.length <= 24;
-  return <Figure label={chart.label} names={names} slots={slots} columns={[chart.xLabel ?? (x.type === 'date' ? 'Date' : 'X'), ...names]}
+  return <Figure label={chart.label} names={names} slots={slots} lines columns={[chart.xLabel ?? (x.type === 'date' ? 'Date' : 'X'), ...names]}
     rows={x.values.map((xv, i) => [xv, ...chart.series.map(s => s.values[i])])}
     formatCell={(v, column) => column > 0 ? value(Number(v)) : x.type === 'date' ? formatX!(parseChartDate(String(v))) : String(v)}>
     <div className={styles.canvas}>
