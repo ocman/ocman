@@ -161,9 +161,23 @@ func (m *Module) toolList(ctx context.Context, req mcplib.CallToolRequest) *mcpl
 	if problem != "" {
 		return mcplib.NewToolResultError(problem)
 	}
+	before, err := m.d.Machines(ctx)
+	if err != nil {
+		return lookupFailed(ctx, "machines", err)
+	}
+	projects, err := m.List(ctx)
+	if err != nil {
+		return lookupFailed(ctx, "projects", err)
+	}
+	// A machine that connected or dropped while the projects were read may be
+	// missing from them, so only one loaded both before and after counts.
 	machines, err := m.d.Machines(ctx)
 	if err != nil {
 		return lookupFailed(ctx, "machines", err)
+	}
+	loaded := map[string]bool{}
+	for _, machine := range before {
+		loaded[machine.RemoteID] = loaded[machine.RemoteID] || machine.Connected && machine.ProjectsLoaded
 	}
 	result := projectListResult{Projects: []projectLocation{}}
 	names, connected := map[string]string{}, map[string]bool{}
@@ -172,7 +186,7 @@ func (m *Module) toolList(ctx context.Context, req mcplib.CallToolRequest) *mcpl
 			names[machine.RemoteID] = machine.Name
 			connected[machine.RemoteID] = machine.Connected
 		}
-		if machine.Connected && machine.ProjectsLoaded {
+		if machine.Connected && machine.ProjectsLoaded && loaded[machine.RemoteID] {
 			continue
 		}
 		status := machine.Status
@@ -190,16 +204,12 @@ func (m *Module) toolList(ctx context.Context, req mcplib.CallToolRequest) *mcpl
 		// Only the requested machine can hide matches.
 		result.UnavailableMachines = slices.DeleteFunc(result.UnavailableMachines, func(machine unavailableMachine) bool { return machine.RemoteID != filter.remoteID })
 	}
-	projects, err := m.List(ctx)
-	if err != nil {
-		return lookupFailed(ctx, "projects", err)
-	}
 	for _, row := range projectLocations(projects) {
-		row.Machine = names[row.RemoteID]
-		if row.Machine == "" {
-			// Connected after the machines were read; its name may be an address.
-			row.Machine = row.RemoteID
+		// A dropped machine's cached projects can outlive its connection.
+		if !connected[row.RemoteID] {
+			continue
 		}
+		row.Machine = names[row.RemoteID]
 		if row.matches(filter) {
 			result.Projects = append(result.Projects, row)
 		}
@@ -316,7 +326,7 @@ func lookupHelp() map[string]any {
 			"directory":      "Pass as directory, or as project for investigate_link. It exists only on the machine named by the row's remote_id.",
 			"remote_id":      "Pass unchanged as remote_id; local is this machine.",
 			"platforms[].id": "Pass unchanged as platform. Use an entry from the machine that owns the directory, with available true.",
-			"project_id":     "Groups rows into one project. The routines run action also accepts it as project.",
+			"project_id":     "Shows which rows are one project. To target a checkout, pass its directory and remote_id instead.",
 		},
 		"rules": []string{
 			"total counts matches before limit; narrow query or raise limit when it exceeds the rows returned",

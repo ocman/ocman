@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -13,7 +14,6 @@ import (
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/hostsvc"
 	hostlocal "github.com/ocman/ocman/internal/hostsvc/local"
-	"github.com/ocman/ocman/internal/platformconnections"
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/platforms/platformtest"
 	"github.com/ocman/ocman/internal/projectsmod"
@@ -39,7 +39,7 @@ func TestRemoteProjectMachinesKeepEveryConfiguredRemote(t *testing.T) {
 		{LocalID: 2, RemoteID: "box", Hostname: "clone", Enabled: true, Health: string(remote.HealthDuplicateID)},
 		{LocalID: 3, RemoteID: "pi", Hostname: "pi", Enabled: true, Health: connected},
 		{LocalID: 4, Address: "secret:8230", Enabled: true},
-		{LocalID: 5, RemoteID: "off", DisplayName: "secret:8231", Address: "secret:8231", Hostname: "attic", Health: connected},
+		{LocalID: 5, RemoteID: "off", DisplayName: "secret:8231", Address: "grpcs://secret:8231", Hostname: "attic", Health: connected},
 		{LocalID: 6, RemoteID: "old", Hostname: "swapped", Enabled: true, Health: connected},
 		{LocalID: 7, RemoteID: "locked", Hostname: "locked", Enabled: true, Health: string(remote.HealthAuthFailed)},
 		{LocalID: 9, RemoteID: "sick", Hostname: "sick", Enabled: true, Health: string(remote.HealthOffline)},
@@ -60,49 +60,61 @@ func TestRemoteProjectMachinesKeepEveryConfiguredRemote(t *testing.T) {
 }
 
 func TestMachinePlatformsUseRoutingIDs(t *testing.T) {
-	core := statetest.Open(t, ModuleSchemas()...)
-	store := platformconnections.New(core)
-	if _, err := store.Initialize(t.Context(), platformconnections.Seed{ExistingInstallation: true, Connections: []platformconnections.Input{{Kind: "claudecode", Name: "Personal", Configuration: "existing", Directory: t.TempDir(), Enabled: true}}, DefaultKind: "claudecode"}); err != nil {
-		t.Fatal(err)
-	}
-	create := func(name string, enabled bool) platforms.ID {
-		c, err := store.Create(t.Context(), platformconnections.Input{Kind: "claudecode", Name: name, Configuration: "isolated", Directory: t.TempDir(), Enabled: enabled})
-		if err != nil {
-			t.Fatal(err)
-		}
-		return platforms.ID(c.ID)
-	}
-	work, disabled := create("Work", true), create("Disabled", false)
-	reg := platforms.NewRegistry()
-	unavailable := false
+	s := New(nil, statetest.Open(t, ModuleSchemas()...), "127.0.0.1:0", platforms.NewRegistry(), nil)
+	// Every adapter is Available, as it is with only retained history.
 	for id, p := range map[platforms.ID]platforms.Platform{
-		work:            &platformtest.Fake{PlatformID: "claudecode", Availability: &unavailable},
-		disabled:        &platformtest.Fake{PlatformID: "claudecode"},
+		"cnx_work":      &platformtest.Fake{PlatformID: "claudecode"},
+		"cnx_signedout": &platformtest.Fake{PlatformID: "claudecode"},
+		"cnx_disabled":  &platformtest.Fake{PlatformID: "claudecode"},
 		"cnx_removed":   &platformtest.Fake{PlatformID: "claudecode"},
 		"r-box:cnx_far": &createNamedRemote{Fake: &platformtest.Fake{PlatformID: "r-box:cnx_far"}, kind: "codex"},
 	} {
-		if err := reg.RegisterConnection(id, p); err != nil {
+		if err := s.registry.RegisterConnection(id, p); err != nil {
 			t.Fatal(err)
 		}
 	}
-	s := New(nil, core, "127.0.0.1:0", reg, nil)
-	s.connectionStore = store
+	host := &createConnectionOwner{inventory: hostsvc.ConnectionInventory{Supported: true, Connections: []hostsvc.ConnectionView{
+		{ID: "cnx_work", Name: "Work", Kind: "claudecode", Enabled: true, Status: "ready"},
+		{ID: "cnx_signedout", Name: "Signed out", Kind: "claudecode", Enabled: true, Status: "sign-in-required"},
+		{ID: "cnx_disabled", Name: "Disabled", Kind: "claudecode", Status: "ready"},
+	}}}
+	s.hostRouter = hostsvc.NewRouter(host)
 	local, err := s.machinePlatforms(t.Context(), "local")
-	if err != nil || len(local) != 1 || local[0] != (projectsmod.MachinePlatform{ID: string(work), Name: "Work", Kind: "claudecode"}) {
+	slices.SortFunc(local, func(a, b projectsmod.MachinePlatform) int { return strings.Compare(a.ID, b.ID) })
+	if want := []projectsmod.MachinePlatform{
+		{ID: "cnx_signedout", Name: "Signed out", Kind: "claudecode"},
+		{ID: "cnx_work", Name: "Work", Kind: "claudecode", Available: true},
+	}; err != nil || !slices.Equal(local, want) {
 		t.Fatalf("local = %+v, %v", local, err)
 	}
 	box, err := s.machinePlatforms(t.Context(), "box")
 	if err != nil || len(box) != 1 || box[0].ID != "r-box:cnx_far" || box[0].Kind != "codex" || !box[0].Available {
 		t.Fatalf("remote = %+v, %v", box, err)
 	}
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-	if _, err := s.machinePlatforms(ctx, "local"); err == nil {
-		t.Fatal("unreadable connections must not look like an empty list")
+	host.inventoryErr = errors.New("unreadable")
+	if _, err := s.machinePlatforms(t.Context(), "local"); err == nil {
+		t.Fatal("unreadable accounts must not look like an empty list")
 	}
 	s.registry = nil
 	if got, err := s.machinePlatforms(t.Context(), "local"); got != nil || err != nil {
 		t.Fatalf("no registry = %v, %v", got, err)
+	}
+}
+
+type stoppedRuntime struct{ *platformtest.Fake }
+
+func (stoppedRuntime) RuntimeAvailable() bool { return false }
+
+func TestMachinePlatformsWithoutNamedAccounts(t *testing.T) {
+	s := New(nil, statetest.Open(t, ModuleSchemas()...), "127.0.0.1:0", platforms.NewRegistry(), nil)
+	s.registry.Register(&platformtest.Fake{PlatformID: "opencode"})
+	s.registry.Register(stoppedRuntime{&platformtest.Fake{PlatformID: "codex"}})
+	for name, host := range map[string]hostsvc.Host{"unsupported": &createConnectionOwner{}, "no accounts": machineTestHost{}} {
+		s.hostRouter = hostsvc.NewRouter(host)
+		got, err := s.machinePlatforms(t.Context(), "local")
+		if err != nil || len(got) != 2 || got[0].ID != "opencode" || !got[0].Available || got[1].Available {
+			t.Errorf("%s = %+v, %v", name, got, err)
+		}
 	}
 }
 

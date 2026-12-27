@@ -143,7 +143,7 @@ func TestProjectLocationsArchiveWholeProjects(t *testing.T) {
 }
 
 func TestProjectsToolReportsUnavailableMachines(t *testing.T) {
-	f := newLookupFixture(t, []db.ProjectStats{{Directory: "/src/web", LastUsed: 2}}, []db.ProjectStats{{Directory: "/late", RemoteID: "newcomer", RemoteName: "10.0.0.9:8230", LastUsed: 1}})
+	f := newLookupFixture(t, []db.ProjectStats{{Directory: "/src/web", LastUsed: 2}}, []db.ProjectStats{{Directory: "/cached", RemoteID: "pi", LastUsed: 1}})
 	f.machines = append(f.machines[:1],
 		Machine{Name: "pi", RemoteID: "pi", Status: MachineOffline},
 		Machine{Name: "clone", Status: "duplicate-identity"},
@@ -153,8 +153,8 @@ func TestProjectsToolReportsUnavailableMachines(t *testing.T) {
 	if want := []unavailableMachine{{"pi", "pi", MachineOffline}, {"clone", "", "duplicate-identity"}, {"fresh", "fresh", machineProjectsPending}}; len(got.UnavailableMachines) != 3 || got.UnavailableMachines[0] != want[0] || got.UnavailableMachines[1] != want[1] || got.UnavailableMachines[2] != want[2] {
 		t.Fatalf("unavailable = %+v", got.UnavailableMachines)
 	}
-	if len(got.Projects) != 2 || got.Projects[1].Machine != "newcomer" {
-		t.Fatalf("a remote name may be an address: %+v", got.Projects)
+	if locations(got.Projects) != "local:/src/web" {
+		t.Fatalf("offline machine still contributes cached rows: %+v", got.Projects)
 	}
 	if got := f.lookup(t, map[string]any{"remote_id": "local"}); got.UnavailableMachines != nil {
 		t.Fatalf("local listing blames other machines: %+v", got)
@@ -167,6 +167,27 @@ func TestProjectsToolReportsUnavailableMachines(t *testing.T) {
 	}
 	if got := f.lookupError(t, map[string]any{"action": "list", "remote_id": "nope"}); !strings.Contains(got, "unknown remote_id") {
 		t.Fatal(got)
+	}
+}
+
+func TestProjectsToolReportsMachinesThatChangeDuringTheRead(t *testing.T) {
+	f := newLookupFixture(t, nil, nil)
+	online, offline := f.machines[1], Machine{Name: "buildbox", RemoteID: "box", Status: MachineOffline}
+	for name, tc := range map[string]struct {
+		reads [2]Machine
+		want  string
+	}{
+		"dropped":   {[2]Machine{online, offline}, MachineOffline},
+		"connected": {[2]Machine{offline, online}, machineProjectsPending},
+	} {
+		calls := 0
+		f.m.d.Machines = func(context.Context) ([]Machine, error) {
+			calls++
+			return []Machine{f.machines[0], tc.reads[(calls-1)%2]}, nil
+		}
+		if got := f.lookup(t, map[string]any{}); len(got.UnavailableMachines) != 1 || got.UnavailableMachines[0].Status != tc.want {
+			t.Errorf("%s = %+v", name, got.UnavailableMachines)
+		}
 	}
 }
 

@@ -1,9 +1,10 @@
 // Package projectsmod owns the project list and the project bookkeeping
 // routes: listing and identity resolution, archive, manual merge and the
-// per-project settings, plus the read-only projects MCP tool. Projects are listed from this machine's host plus
-// the remote inventory, then archive state, worktree folding, upstream
-// grouping and saved merges are applied. Archive, merge and settings rows
-// remain in internal/state; the projects index stays in the server.
+// per-project settings, plus the read-only projects MCP tool. Projects are
+// listed from this machine's host plus the remote inventory, then archive
+// state, worktree folding, upstream grouping and saved merges are applied.
+// Archive, merge and settings rows remain in internal/state; the projects
+// index stays in the server.
 package projectsmod
 
 import (
