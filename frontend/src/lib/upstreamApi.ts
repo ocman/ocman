@@ -108,6 +108,9 @@ export interface ErrorEnvelope {
   };
 }
 
+/** Everything but 'handle' is for PRs only. */
+export type LaunchAction = 'handle' | 'review' | 'feedback' | 'checks' | 'conflicts';
+
 // HandleRequest is the body of POST /api/project/handle.
 export interface HandleRequest {
   dir: string;
@@ -117,7 +120,7 @@ export interface HandleRequest {
   type: 'pr' | 'issue';
   number: number;
   mode: 'session' | 'worktree';
-  action?: 'handle' | 'review';
+  action?: LaunchAction;
   fetchHead?: boolean;
   intent?: string;
   /** Platform to launch on; omitted uses the owner's default. */
@@ -139,6 +142,9 @@ export interface PromptTemplates {
   pr: string;
   issue: string;
   review: string;
+  feedback: string;
+  checks: string;
+  conflicts: string;
 }
 
 // fetchUpstreams returns the supported forge remotes for the project

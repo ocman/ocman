@@ -179,6 +179,20 @@ owner saves the merged status and stops watches for every link to that PR on
 that machine. Other owners still reconcile their own watches with the forge.
 This action is dashboard-only, not an MCP tool action.
 
+## Launch work from a PR or issue
+
+Expand a row under **PRs** or **Issues** to start an agent on it. An issue offers
+**Handle**, in a new session or a new worktree. A PR offers **Review** and, while
+it is open, **Address feedback**, **Fix failing checks** and **Resolve conflicts**.
+
+PR actions start in a new worktree on the PR's source branch. If the project
+directory already has that branch checked out, they start a new session there
+instead. A PR from a fork asks before fetching its head. Reviews of merged or
+closed PRs start in a session by default, as the branch may be gone.
+
+Each action has its own prompt under **Settings → Sessions → Launch prompt
+templates**.
+
 ## Prepare a feedback task
 
 **Address feedback**, **Fix failing checks**, and **Resolve conflicts** fetch fresh
@@ -200,8 +214,8 @@ The `pull_requests` tool exposes these workflows to local agents. Start with
   commit unless `sha` is given and returns it as `sha`. Project checks keep
   requiring `sha`.
 - `launch` starts a PR session or worktree. Supply the project inputs plus
-  `number`, `platform`, `mode` (`session` or `worktree`) and `task` (`handle` or
-  `review`). It does not create a PR. Cross-fork fetch confirmation stays in
+  `number`, `platform`, `mode` (`session` or `worktree`) and `task` (`handle`,
+  `review`, `feedback`, `checks` or `conflicts`). It does not create a PR. Cross-fork fetch confirmation stays in
   the dashboard.
 - `linked`, `link`, `unlink`, `watch`, `unwatch` manage session PR links and
   watches. Supply `session_id` and `platform`, including its remote owner prefix

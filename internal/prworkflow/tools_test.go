@@ -232,3 +232,13 @@ func TestPRToolLinkRejectsMissingReceipt(t *testing.T) {
 		})
 	}
 }
+
+func TestPRToolLaunchTasks(t *testing.T) {
+	for task, valid := range map[string]bool{"handle": true, "review": true, "feedback": true, "checks": true, "conflicts": true, "merge": false, "": false} {
+		args := map[string]any{"action": "launch", "directory": "/src/a", "remote_id": "local", "remote": "origin", "platform": "opencode", "number": float64(42), "mode": "worktree", "task": task}
+		_, _, body, err := prToolRequest("launch", toolRequest(args))
+		if (err == nil) != valid || (valid && !strings.Contains(string(body), `"action":"`+task+`"`)) {
+			t.Errorf("task %q: body = %s, err = %v", task, body, err)
+		}
+	}
+}

@@ -70,8 +70,9 @@ launches, using the owner's compound platform. Keep archive/quick settings in
 - Keep the pane available with an empty state if no supported remote exists.
   Forgejo classification uses configured hub hosts. Auth uses `GITHUB_TOKEN`,
   `FORGEJO_TOKEN`/`GITEA_TOKEN`, falling back to `gh auth token` or tea config.
-- Row expansion shows Markdown and a launch split-button. Default creates a
-  session in the project; the menu creates a worktree on the PR source branch.
+- Row expansion shows Markdown and a launch split-button. Issues default
+  to a session in the project. PR actions default to a worktree on the PR source
+  branch, or a session when the project directory is already on that branch.
   Cross-fork PRs fetch the head into `ocman/pr-<n>` only after confirmation.
 - Carry owner through upstream lists, checks, forge identity, branch highlighting
   and optimistic session seeding. Cache successful forge identities across tab

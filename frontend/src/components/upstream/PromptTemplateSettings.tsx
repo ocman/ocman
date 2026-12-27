@@ -44,8 +44,53 @@ Review the changes on this branch: read the diff against the base branch,
 assess correctness, tests, and style, and summarise your findings as a
 list of actionable review comments. Do not modify any files.`;
 
+const DEFAULT_FEEDBACK_TEMPLATE = `Please address the review feedback on PR #{number}: {title}
+
+Author: {author}
+Link: {url}
+Branch: {branch}
+
+Description:
+{body}
+
+Make sure this checkout matches the latest head of the PR. Read the reviews and
+unresolved comments on the forge, and check which ones are actionable and not
+yet addressed. Fix those, run the relevant tests, and summarise what you changed
+and what you left alone. Do not merge or force-push without my authorization.`;
+
+const DEFAULT_CHECKS_TEMPLATE = `Please fix the failing checks on PR #{number}: {title}
+
+Author: {author}
+Link: {url}
+Branch: {branch}
+
+Description:
+{body}
+
+Make sure this checkout matches the latest head of the PR. Read the logs of the
+failing checks on the forge, fix the causes, run the relevant tests, and
+summarise what you changed. Do not merge or force-push without my
+authorization.`;
+
+const DEFAULT_CONFLICTS_TEMPLATE = `Please resolve the merge conflicts on PR #{number}: {title}
+
+Author: {author}
+Link: {url}
+Branch: {branch}
+Base branch: {base}
+
+Description:
+{body}
+
+Make sure this checkout matches the latest head of the PR. Fetch the current
+base branch and resolve the conflicts using the repository's history policy.
+Do not discard unrelated changes. Run the relevant tests and summarise the
+resolution. Do not merge the PR or force-push without my authorization.`;
+
+const PR_PLACEHOLDERS = 'Placeholders: {number} {title} {body} {url} {branch} {base} {author} {host} {repo}';
+
 /**
- * PromptTemplateSettings is the settings-page editor for the two
+ * PromptTemplateSettings is the settings-page editor for the
  * prompt templates used by the PR/Issue sidebar's launch action.
  *
  * Saves on blur (so the user doesn't have to hit a submit button)
@@ -57,6 +102,9 @@ export function PromptTemplateSettings() {
     pr: DEFAULT_PR_TEMPLATE,
     issue: DEFAULT_ISSUE_TEMPLATE,
     review: DEFAULT_REVIEW_TEMPLATE,
+    feedback: DEFAULT_FEEDBACK_TEMPLATE,
+    checks: DEFAULT_CHECKS_TEMPLATE,
+    conflicts: DEFAULT_CONFLICTS_TEMPLATE,
   });
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -102,14 +150,6 @@ export function PromptTemplateSettings() {
   return (
     <div className="settings-prompt-templates" data-testid="prompt-templates-settings">
       <TemplateEditor
-        label="PR template"
-        value={templates.pr}
-        onSave={(v) => save({ pr: v })}
-        onReset={() => save({ pr: DEFAULT_PR_TEMPLATE })}
-        placeholdersNote="Placeholders: {number} {title} {body} {url} {branch} {author} {host} {repo}"
-        testId="pr-template"
-      />
-      <TemplateEditor
         label="Issue template"
         value={templates.issue}
         onSave={(v) => save({ issue: v })}
@@ -122,8 +162,40 @@ export function PromptTemplateSettings() {
         value={templates.review}
         onSave={(v) => save({ review: v })}
         onReset={() => save({ review: DEFAULT_REVIEW_TEMPLATE })}
-        placeholdersNote="Placeholders: {number} {title} {body} {url} {branch} {author} {host} {repo}"
+        placeholdersNote={PR_PLACEHOLDERS}
         testId="review-template"
+      />
+      <TemplateEditor
+        label="PR feedback template"
+        value={templates.feedback}
+        onSave={(v) => save({ feedback: v })}
+        onReset={() => save({ feedback: DEFAULT_FEEDBACK_TEMPLATE })}
+        placeholdersNote={PR_PLACEHOLDERS}
+        testId="feedback-template"
+      />
+      <TemplateEditor
+        label="PR failing checks template"
+        value={templates.checks}
+        onSave={(v) => save({ checks: v })}
+        onReset={() => save({ checks: DEFAULT_CHECKS_TEMPLATE })}
+        placeholdersNote={PR_PLACEHOLDERS}
+        testId="checks-template"
+      />
+      <TemplateEditor
+        label="PR conflicts template"
+        value={templates.conflicts}
+        onSave={(v) => save({ conflicts: v })}
+        onReset={() => save({ conflicts: DEFAULT_CONFLICTS_TEMPLATE })}
+        placeholdersNote={PR_PLACEHOLDERS}
+        testId="conflicts-template"
+      />
+      <TemplateEditor
+        label="General PR template"
+        value={templates.pr}
+        onSave={(v) => save({ pr: v })}
+        onReset={() => save({ pr: DEFAULT_PR_TEMPLATE })}
+        placeholdersNote={`Used when an agent launches a PR session with the "handle" task. ${PR_PLACEHOLDERS}`}
+        testId="pr-template"
       />
       {error && <div className="settings-prompt-templates-error">{error}</div>}
     </div>

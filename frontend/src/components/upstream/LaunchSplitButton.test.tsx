@@ -22,87 +22,46 @@ describe('LaunchSplitButton', () => {
     await user.keyboard('{ArrowDown}{End}{Enter}');
     expect(spy).toHaveBeenCalledExactlyOnceWith({
       dir: '/repo', remoteId: 'box', remote: 'origin', type: 'pr', number: 42,
-      mode: 'session', action: 'review', fetchHead: false,
+      mode: 'worktree', action: 'conflicts', fetchHead: false,
     });
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
     expect(screen.getByTestId('launch-default')).toBeDisabled();
     expect(screen.getByRole('button', { name: 'More launch options' })).toBeDisabled();
-    finish({ childSessionId: 'review-1', mode: 'session', platform: 'r-box:opencode', remoteId: 'box' });
+    finish({ childSessionId: 'fix-1', mode: 'worktree', platform: 'r-box:opencode', remoteId: 'box' });
     await waitFor(() => expect(screen.getByTestId('launch-default')).toBeEnabled());
-    expect(getSidebarSessions()[0]?.id).toBe('review-1');
   });
 
-  it('preserves review mode through cross-fork confirmation', async () => {
+  it('preserves the action through cross-fork confirmation', async () => {
     const spy = vi.spyOn(api, 'postHandle')
       .mockRejectedValueOnce(new api.UpstreamApiError({
         error: { code: 'requires_fetch', message: 'Fetch required', fetchTarget: 'ocman/pr-42' },
       }, 409))
-      .mockResolvedValue({ childSessionId: 'review-worktree', mode: 'worktree', platform: 'opencode', remoteId: 'local' });
+      .mockResolvedValue({ childSessionId: 'fix-worktree', mode: 'worktree', platform: 'opencode', remoteId: 'local' });
     render(<LaunchSplitButton directory="/repo" remoteId="local" remote="origin" type="pr" number={42} crossFork />);
-    fireEvent.keyDown(screen.getByRole('button', { name: 'More launch options' }), { key: 'ArrowDown' });
-    fireEvent.click(screen.getByTestId('launch-review-worktree'));
+    await userEvent.click(screen.getByRole('button', { name: 'More launch options' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: /^Address feedback in new worktree/ }));
     fireEvent.click(await screen.findByRole('button', { name: 'Confirm' }));
     await waitFor(() => expect(spy).toHaveBeenLastCalledWith(expect.objectContaining({
-      mode: 'worktree', action: 'review', fetchHead: true,
+      mode: 'worktree', action: 'feedback', fetchHead: true,
     })));
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
   });
 
-  it('does not seed a session for worktree mode', async () => {
-    vi.spyOn(api, 'postHandle').mockResolvedValue({
-      childSessionId: 'child-2',
-      mode: 'worktree',
-      platform: 'opencode',
-      remoteId: 'local',
-    });
-
-    render(
-      <LaunchSplitButton
-        directory="/repo"
-        remoteId="local"
-        remote="origin"
-        type="pr"
-        number={7}
-        crossFork={false}
-      />,
-    );
-
-    fireEvent.keyDown(screen.getByTestId('launch-menu-toggle'), { key: 'ArrowDown' });
-    fireEvent.click(screen.getByTestId('launch-worktree'));
-
-    await waitFor(() => {
-      expect(api.postHandle).toHaveBeenCalled();
-    });
-    expect(getSidebarSessions()).toHaveLength(0);
-  });
-
-  it('offers review options for a PR and sends action:review', async () => {
-    const spy = vi.spyOn(api, 'postHandle').mockResolvedValue({
-      childSessionId: 'child-3',
-      mode: 'worktree',
-      platform: 'opencode',
-      remoteId: 'local',
-    });
-
-    render(
-      <LaunchSplitButton
-        directory="/repo"
-        remoteId="local"
-        remote="origin"
-        type="pr"
-        number={11}
-        crossFork={false}
-      />,
-    );
-
-    fireEvent.keyDown(screen.getByTestId('launch-menu-toggle'), { key: 'ArrowDown' });
-    fireEvent.click(screen.getByTestId('launch-review-worktree'));
-
-    await waitFor(() => {
-      expect(spy).toHaveBeenCalledWith(
-        expect.objectContaining({ type: 'pr', number: 11, mode: 'worktree', action: 'review' }),
-      );
-    });
+  const fixes = (mode: string) => ['Address feedback', 'Fix failing checks', 'Resolve conflicts'].map((label) => `${label} in new ${mode}`);
+  it.each([
+    { name: 'an issue', props: { type: 'issue' as const }, main: 'Handle in new session', menu: ['Handle in new worktree'], sent: { mode: 'session', action: 'handle' } },
+    { name: 'a PR', props: { type: 'pr' as const }, main: 'Review in new worktree', menu: ['Review in new session', ...fixes('worktree')], sent: { mode: 'worktree', action: 'review' } },
+    { name: 'a PR on the checked-out branch', props: { type: 'pr' as const, onBranch: true }, main: 'Review in new session', menu: ['Review in new worktree', ...fixes('session')], sent: { mode: 'session', action: 'review' } },
+    { name: 'a closed PR', props: { type: 'pr' as const, open: false }, main: 'Review in new session', menu: ['Review in new worktree'], sent: { mode: 'session', action: 'review' } },
+  ])('offers the actions for $name', async ({ props, main, menu, sent }) => {
+    const spy = vi.spyOn(api, 'postHandle').mockResolvedValue({ childSessionId: 'child', mode: 'session', platform: 'opencode', remoteId: 'local' });
+    render(<LaunchSplitButton directory="/repo" remoteId="local" remote="origin" number={7} crossFork={false} {...props} />);
+    await userEvent.click(screen.getByRole('button', { name: 'More launch options' }));
+    expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(menu);
+    await userEvent.keyboard('{Escape}');
+    await userEvent.click(screen.getByRole('button', { name: main }));
+    expect(spy).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(sent));
+    await waitFor(() => expect(getSidebarSessions()).toHaveLength(sent.mode === 'session' ? 1 : 0));
   });
 
   it('surfaces an error when the handle fails', async () => {

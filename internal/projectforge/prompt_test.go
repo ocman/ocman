@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ocman/ocman/internal/forge"
 	"github.com/ocman/ocman/internal/state/statetest"
 )
 
@@ -128,5 +129,46 @@ func TestPromptTemplatesWithoutStore(t *testing.T) {
 	}
 	if got, err := m.promptTemplateFor(t.Context(), "issue", ""); err != nil || got != DefaultIssuePromptTemplate {
 		t.Fatalf("template without store = %q, %v", got, err)
+	}
+}
+
+func TestPRActionPrompts(t *testing.T) {
+	for action, want := range map[string]struct{ template, fallback string }{
+		"":          {DefaultPRPromptTemplate, "Please handle pr #7"},
+		"handle":    {DefaultPRPromptTemplate, "Please handle pr #7"},
+		"review":    {DefaultReviewPromptTemplate, "Please review (without modifying any files) pr #7"},
+		"feedback":  {DefaultFeedbackPromptTemplate, "Please address the review feedback on pr #7"},
+		"checks":    {DefaultChecksPromptTemplate, "Please fix the failing checks on pr #7"},
+		"conflicts": {DefaultConflictsPromptTemplate, "Please resolve the merge conflicts on pr #7"},
+	} {
+		t.Run(action, func(t *testing.T) {
+			m := newStoreModule(t)
+			req := handleRequest{Dir: "/repo", RemoteID: "local", Remote: "origin", Type: "pr", Number: 7, Mode: "worktree", Action: action}
+			if err := req.validate(); err != nil {
+				t.Fatal(err)
+			}
+			if got, err := m.promptTemplateFor(t.Context(), "pr", action); err != nil || got != want.template {
+				t.Errorf("template = %q, %v", got, err)
+			}
+			if got := fallbackPrompt(req, forge.Remote{Host: "github.com", Repo: "a/b"}, nil); !strings.HasPrefix(got, want.fallback) {
+				t.Errorf("fallback = %q", got)
+			}
+			if _, ok := prActions[action]; !ok {
+				return
+			}
+			rr := httptest.NewRecorder()
+			m.handlePromptTemplates(rr, httptest.NewRequest(http.MethodPost, "/api/settings/prompt-templates", strings.NewReader(`{"`+action+`":"custom {base}"}`)))
+			if got, err := m.promptTemplateFor(t.Context(), "pr", action); err != nil || got != "custom {base}" {
+				t.Errorf("saved template = %q, %v", got, err)
+			}
+			req.Type = "issue"
+			if req.validate() == nil {
+				t.Error("accepted a PR action for an issue")
+			}
+		})
+	}
+	got := forge.RenderPrompt(DefaultConflictsPromptTemplate, map[string]string{"base": "main"})
+	if !strings.Contains(got, "Base branch: main") {
+		t.Errorf("base branch not rendered: %q", got)
 	}
 }

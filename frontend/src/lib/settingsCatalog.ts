@@ -273,7 +273,7 @@ export const SETTINGS = {
   'launch-prompt-templates': {
     group: 'sessions',
     title: 'Launch prompt templates',
-    description: 'The prompt sent to a new agent session when you click "Handle this PR/Issue" in the sidebar. Edit the templates below; placeholders are substituted at launch time.',
+    description: 'The prompt sent to a new agent session when you launch a PR or issue from the sidebar. Edit the templates below; placeholders are substituted at launch time.',
     example: '"Review PR #{{number}}: {{title}}. Read the diff and leave comments." becomes a concrete prompt for the PR you picked.',
     keywords: 'pull request issue forge github forgejo placeholder',
   },

@@ -37,7 +37,7 @@ type handleRequest struct {
 	Type      string `json:"type"`             // "pr" | "issue"
 	Number    int    `json:"number"`           // PR or Issue number
 	Mode      string `json:"mode"`             // "session" | "worktree"
-	Action    string `json:"action,omitempty"` // "handle" (default) | "review" (pr only)
+	Action    string `json:"action,omitempty"` // "handle" (default) | a prActions key (pr only)
 	FetchHead bool   `json:"fetchHead,omitempty"`
 	Intent    string `json:"intent,omitempty"`
 }
@@ -243,14 +243,14 @@ func (r handleRequest) validate() error {
 	case r.Mode != "session" && r.Mode != "worktree":
 		return errors.New("mode must be 'session' or 'worktree'")
 	}
-	switch r.Action {
-	case "", "handle":
-	case "review":
-		if r.Type != "pr" {
-			return errors.New("action 'review' is only valid for type 'pr'")
-		}
-	default:
-		return errors.New("action must be 'handle' or 'review'")
+	if r.Action == "" || r.Action == "handle" {
+		return nil
+	}
+	if _, ok := prActions[r.Action]; !ok {
+		return errors.New("action must be 'handle', 'review', 'feedback', 'checks' or 'conflicts'")
+	}
+	if r.Type != "pr" {
+		return fmt.Errorf("action '%s' is only valid for type 'pr'", r.Action)
 	}
 	return nil
 }

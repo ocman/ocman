@@ -1,8 +1,8 @@
 import { useContext, useState } from 'react';
 import { LaunchPlatformContext } from './launchPlatform';
-import { postHandle, UpstreamApiError } from '../../lib/upstreamApi';
+import { postHandle, UpstreamApiError, type LaunchAction } from '../../lib/upstreamApi';
 import { useApiStore } from '../../lib/apiStore';
-import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from '../DropdownMenu';
+import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator } from '../DropdownMenu';
 import './LaunchSplitButton.css';
 
 interface LaunchSplitButtonProps {
@@ -14,17 +14,36 @@ interface LaunchSplitButtonProps {
   type: 'pr' | 'issue';
   number: number;
   crossFork: boolean;
+  /** `directory` already has the PR's source branch checked out. */
+  onBranch?: boolean;
+  /** Open or draft; the PR fix actions need it. */
+  open?: boolean;
 }
 
 type Mode = 'session' | 'worktree';
-type Action = 'handle' | 'review';
+
+const PR_FIXES: { action: LaunchAction; label: string }[] = [
+  { action: 'feedback', label: 'Address feedback' },
+  { action: 'checks', label: 'Fix failing checks' },
+  { action: 'conflicts', label: 'Resolve conflicts' },
+];
 
 /**
- * LaunchSplitButton renders the "Handle this PR/Issue" control:
+ * LaunchSplitButton renders the launch control of a PR or issue:
  *
- *   [ Handle in new session ▾ ]
- *     ├─ Handle in new session   (default; same project dir)
+ *   [ Handle in new session ▾ ]      issue
  *     └─ Handle in new worktree
+ *
+ *   [ Review in new worktree ▾ ]     PR
+ *     ├─ Review in new session
+ *     ├─ Address feedback in new worktree
+ *     ├─ Fix failing checks in new worktree
+ *     └─ Resolve conflicts in new worktree
+ *
+ * PR work needs the PR's branch, so it defaults to a worktree. When the
+ * project directory is already on that branch, git refuses a second checkout
+ * and a session there is the default instead. A closed PR's branch may be
+ * gone, so it also defaults to a session and offers no fixes.
  *
  * On worktree-mode for a cross-fork PR, the server returns 409
  * `requires_fetch`; we surface a confirmation dialog and re-post
@@ -38,6 +57,8 @@ export function LaunchSplitButton({
   type,
   number,
   crossFork,
+  onBranch = false,
+  open = true,
 }: LaunchSplitButtonProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -48,11 +69,18 @@ export function LaunchSplitButton({
   const platform = useContext(LaunchPlatformContext);
 
   // Track the mode/action to retry with after a cross-fork fetch confirm.
-  const [pendingAction, setPendingAction] = useState<Action>('handle');
+  const [pendingAction, setPendingAction] = useState<LaunchAction>('handle');
 
   const disabled = busy || !directory;
+  const isPR = type === 'pr';
+  const mainAction: LaunchAction = isPR ? 'review' : 'handle';
+  const mainLabel = isPR ? 'Review' : 'Handle';
+  const mainMode: Mode = isPR && open && !onBranch ? 'worktree' : 'session';
+  const otherMode: Mode = mainMode === 'session' ? 'worktree' : 'session';
+  const fetchHint = (mode: Mode) =>
+    crossFork && mode === 'worktree' && <span className="oc-upstream-launch-hint"> (fetches PR ref)</span>;
 
-  const run = async (mode: Mode, action: Action = 'handle', fetchHead = false) => {
+  const run = async (mode: Mode, action: LaunchAction, fetchHead = false) => {
     if (!directory) return;
     setBusy(true);
     setError(null);
@@ -127,10 +155,10 @@ export function LaunchSplitButton({
         type="button"
         className="oc-upstream-launch-main"
         disabled={disabled}
-        onClick={() => void run('session', 'handle')}
+        onClick={() => void run(mainMode, mainAction)}
         data-testid="launch-default"
       >
-        {busy ? 'Launching…' : launched ? 'Launched ✓' : 'Handle in new session'}
+        {busy ? 'Launching…' : launched ? 'Launched ✓' : `${mainLabel} in new ${mainMode}`}
       </button>
       <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
         <DropdownMenuTrigger
@@ -145,29 +173,26 @@ export function LaunchSplitButton({
         <DropdownMenuContent data-testid="launch-menu">
           <DropdownMenuItem
             disabled={disabled}
-            onSelect={() => void run('worktree', 'handle')}
-            data-testid="launch-worktree"
+            onSelect={() => void run(otherMode, mainAction)}
+            data-testid={`launch-${otherMode}`}
           >
-            Handle in new worktree
-            {crossFork && <span className="oc-upstream-launch-hint"> (fetches PR ref)</span>}
+            {mainLabel} in new {otherMode}
+            {fetchHint(otherMode)}
           </DropdownMenuItem>
-          {type === 'pr' && (
+          {isPR && open && (
             <>
-              <DropdownMenuItem
-                disabled={disabled}
-                onSelect={() => void run('worktree', 'review')}
-                data-testid="launch-review-worktree"
-              >
-                Review in new worktree
-                {crossFork && <span className="oc-upstream-launch-hint"> (fetches PR ref)</span>}
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                disabled={disabled}
-                onSelect={() => void run('session', 'review')}
-                data-testid="launch-review-session"
-              >
-                Review in new session
-              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              {PR_FIXES.map(({ action, label }) => (
+                <DropdownMenuItem
+                  key={action}
+                  disabled={disabled}
+                  onSelect={() => void run(mainMode, action)}
+                  data-testid={`launch-${action}`}
+                >
+                  {label} in new {mainMode}
+                  {fetchHint(mainMode)}
+                </DropdownMenuItem>
+              ))}
             </>
           )}
         </DropdownMenuContent>

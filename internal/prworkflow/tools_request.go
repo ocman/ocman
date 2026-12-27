@@ -6,6 +6,7 @@ import (
 	"math"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -13,6 +14,9 @@ import (
 )
 
 const sessionIdentityField = "session_id and platform (or directory for automatic session lookup)"
+
+// launchTasks are the actions projectforge accepts for a PR launch.
+var launchTasks = []string{"handle", "review", "feedback", "checks", "conflicts"}
 
 // sessionChecks reports whether checks targets a linked PR (host, repo and
 // number, like link and watch) rather than a project commit (remote and sha).
@@ -122,8 +126,8 @@ func prToolRequest(action string, req mcplib.CallToolRequest) (method, path stri
 			payload[field] = value
 		}
 	}
-	if action == "launch" && (q.Get("action") != "handle" && q.Get("action") != "review") {
-		err = fmt.Errorf("task must be handle or review")
+	if action == "launch" && !slices.Contains(launchTasks, q.Get("action")) {
+		err = fmt.Errorf("task must be one of %s", strings.Join(launchTasks, ", "))
 		return
 	}
 	for _, key := range []string{"number", "page"} {

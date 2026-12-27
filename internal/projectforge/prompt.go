@@ -14,9 +14,12 @@ import (
 // Setting keys of the prompt templates in state.db's `setting` table
 // (schema v12).
 const (
-	settingPRPromptTemplate     = "pr_prompt_template"
-	settingIssuePromptTemplate  = "issue_prompt_template"
-	settingReviewPromptTemplate = "review_prompt_template"
+	settingPRPromptTemplate        = "pr_prompt_template"
+	settingIssuePromptTemplate     = "issue_prompt_template"
+	settingReviewPromptTemplate    = "review_prompt_template"
+	settingFeedbackPromptTemplate  = "feedback_prompt_template"
+	settingChecksPromptTemplate    = "checks_prompt_template"
+	settingConflictsPromptTemplate = "conflicts_prompt_template"
 )
 
 // DefaultPRPromptTemplate is used when the user hasn't customised the PR
@@ -55,10 +58,73 @@ Review the changes on this branch: read the diff against the base branch,
 assess correctness, tests, and style, and summarise your findings as a
 list of actionable review comments. Do not modify any files.`
 
+// DefaultFeedbackPromptTemplate is used for "Address feedback".
+const DefaultFeedbackPromptTemplate = `Please address the review feedback on PR #{number}: {title}
+
+Author: {author}
+Link: {url}
+Branch: {branch}
+
+Description:
+{body}
+
+Make sure this checkout matches the latest head of the PR. Read the reviews and
+unresolved comments on the forge, and check which ones are actionable and not
+yet addressed. Fix those, run the relevant tests, and summarise what you changed
+and what you left alone. Do not merge or force-push without my authorization.`
+
+// DefaultChecksPromptTemplate is used for "Fix failing checks".
+const DefaultChecksPromptTemplate = `Please fix the failing checks on PR #{number}: {title}
+
+Author: {author}
+Link: {url}
+Branch: {branch}
+
+Description:
+{body}
+
+Make sure this checkout matches the latest head of the PR. Read the logs of the
+failing checks on the forge, fix the causes, run the relevant tests, and
+summarise what you changed. Do not merge or force-push without my
+authorization.`
+
+// DefaultConflictsPromptTemplate is used for "Resolve conflicts".
+const DefaultConflictsPromptTemplate = `Please resolve the merge conflicts on PR #{number}: {title}
+
+Author: {author}
+Link: {url}
+Branch: {branch}
+Base branch: {base}
+
+Description:
+{body}
+
+Make sure this checkout matches the latest head of the PR. Fetch the current
+base branch and resolve the conflicts using the repository's history policy.
+Do not discard unrelated changes. Run the relevant tests and summarise the
+resolution. Do not merge the PR or force-push without my authorization.`
+
 type promptTemplates struct {
-	PR     string `json:"pr"`
-	Issue  string `json:"issue"`
-	Review string `json:"review"`
+	PR        string `json:"pr"`
+	Issue     string `json:"issue"`
+	Review    string `json:"review"`
+	Feedback  string `json:"feedback"`
+	Checks    string `json:"checks"`
+	Conflicts string `json:"conflicts"`
+}
+
+// prAction is a launch action that only applies to PRs.
+type prAction struct {
+	setting, template string
+	// request completes "Please ..." in the fallback prompt.
+	request string
+}
+
+var prActions = map[string]prAction{
+	"review":    {settingReviewPromptTemplate, DefaultReviewPromptTemplate, "review (without modifying any files)"},
+	"feedback":  {settingFeedbackPromptTemplate, DefaultFeedbackPromptTemplate, "address the review feedback on"},
+	"checks":    {settingChecksPromptTemplate, DefaultChecksPromptTemplate, "fix the failing checks on"},
+	"conflicts": {settingConflictsPromptTemplate, DefaultConflictsPromptTemplate, "resolve the merge conflicts on"},
 }
 
 // handlePromptTemplates serves /api/settings/prompt-templates.
@@ -78,10 +144,14 @@ func (m *Module) handlePromptTemplates(w http.ResponseWriter, r *http.Request) {
 }
 
 func (m *Module) writePromptTemplates(w http.ResponseWriter, r *http.Request) {
-	out := promptTemplates{PR: DefaultPRPromptTemplate, Issue: DefaultIssuePromptTemplate, Review: DefaultReviewPromptTemplate}
+	out := promptTemplates{
+		PR: DefaultPRPromptTemplate, Issue: DefaultIssuePromptTemplate, Review: DefaultReviewPromptTemplate,
+		Feedback: DefaultFeedbackPromptTemplate, Checks: DefaultChecksPromptTemplate, Conflicts: DefaultConflictsPromptTemplate,
+	}
 	if m.Store != nil {
 		for key, dst := range map[string]*string{
 			settingPRPromptTemplate: &out.PR, settingIssuePromptTemplate: &out.Issue, settingReviewPromptTemplate: &out.Review,
+			settingFeedbackPromptTemplate: &out.Feedback, settingChecksPromptTemplate: &out.Checks, settingConflictsPromptTemplate: &out.Conflicts,
 		} {
 			if v, ok, err := m.Store.GetSetting(r.Context(), key); err == nil && ok {
 				*dst = v
@@ -94,9 +164,12 @@ func (m *Module) writePromptTemplates(w http.ResponseWriter, r *http.Request) {
 func (m *Module) setPromptTemplates(w http.ResponseWriter, r *http.Request) {
 	// Pointers distinguish an absent field from an explicit empty string.
 	var body struct {
-		PR     *string `json:"pr"`
-		Issue  *string `json:"issue"`
-		Review *string `json:"review"`
+		PR        *string `json:"pr"`
+		Issue     *string `json:"issue"`
+		Review    *string `json:"review"`
+		Feedback  *string `json:"feedback"`
+		Checks    *string `json:"checks"`
+		Conflicts *string `json:"conflicts"`
 	}
 	if !httpx.ReadJSON(w, r, httpx.MaxRequestBody, &body) {
 		return
@@ -112,6 +185,9 @@ func (m *Module) setPromptTemplates(w http.ResponseWriter, r *http.Request) {
 		{settingPRPromptTemplate, "pr", body.PR},
 		{settingIssuePromptTemplate, "issue", body.Issue},
 		{settingReviewPromptTemplate, "review", body.Review},
+		{settingFeedbackPromptTemplate, "feedback", body.Feedback},
+		{settingChecksPromptTemplate, "checks", body.Checks},
+		{settingConflictsPromptTemplate, "conflicts", body.Conflicts},
 	} {
 		if f.value == nil {
 			continue
@@ -126,15 +202,14 @@ func (m *Module) setPromptTemplates(w http.ResponseWriter, r *http.Request) {
 }
 
 // promptTemplateFor returns the template for an item type and action,
-// falling back to the defaults when nothing is stored. action "review"
-// (PR only) selects the review template.
+// falling back to the defaults when nothing is stored. The actions in
+// prActions select their own template, for PRs only.
 func (m *Module) promptTemplateFor(ctx context.Context, itemType, action string) (string, error) {
 	def, key := DefaultPRPromptTemplate, settingPRPromptTemplate
-	switch {
-	case itemType == "pr" && action == "review":
-		def, key = DefaultReviewPromptTemplate, settingReviewPromptTemplate
-	case itemType == "issue":
+	if itemType == "issue" {
 		def, key = DefaultIssuePromptTemplate, settingIssuePromptTemplate
+	} else if a, ok := prActions[action]; ok {
+		def, key = a.template, a.setting
 	}
 	if m.Store == nil {
 		return def, nil
@@ -165,6 +240,7 @@ func (m *Module) renderPrompt(ctx context.Context, f forge.Forge, rem forge.Remo
 			return "", vars, nil, err
 		}
 		vars["title"], vars["body"], vars["url"], vars["author"], vars["branch"] = pr.Title, pr.Body, pr.URL, pr.Author, pr.Branch
+		vars["base"] = pr.BaseBranch
 		return markUntrusted(forge.RenderPrompt(tmpl, vars)), vars, &pr, nil
 	case "issue":
 		issue, err := f.LookupIssue(ctx, rem.Repo, req.Number)
@@ -185,7 +261,11 @@ func markUntrusted(prompt string) string {
 // or rendered, so a user-initiated launch still points at something.
 func fallbackPrompt(req handleRequest, rem forge.Remote, vars map[string]string) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "Please handle %s #%d on %s/%s.\n", req.Type, req.Number, rem.Host, rem.Repo)
+	request := "handle"
+	if a, ok := prActions[req.Action]; ok {
+		request = a.request
+	}
+	fmt.Fprintf(&b, "Please %s %s #%d on %s/%s.\n", request, req.Type, req.Number, rem.Host, rem.Repo)
 	if title := vars["title"]; title != "" {
 		fmt.Fprintf(&b, "Title: %s\n", title)
 	}

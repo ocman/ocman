@@ -21,8 +21,8 @@ func TestFileConfigPromptTemplatesPreserveExactText(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			text := tc.text
 			store := statetest.Open(t)
-			want := promptTemplates{PR: text, Issue: text, Review: text}
-			for _, key := range []string{settingPRPromptTemplate, settingIssuePromptTemplate, settingReviewPromptTemplate} {
+			want := promptTemplates{PR: text, Issue: text, Review: text, Feedback: text, Checks: text, Conflicts: text}
+			for _, key := range []string{settingPRPromptTemplate, settingIssuePromptTemplate, settingReviewPromptTemplate, settingFeedbackPromptTemplate, settingChecksPromptTemplate, settingConflictsPromptTemplate} {
 				if err := store.SetSetting(t.Context(), key, text); err != nil {
 					t.Fatal(err)
 				}

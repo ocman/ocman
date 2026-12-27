@@ -15,6 +15,7 @@ var SupportedPlaceholders = []string{
 	"body",
 	"url",
 	"branch",
+	"base",
 	"author",
 	"host",
 	"repo",
