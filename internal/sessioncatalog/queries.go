@@ -51,7 +51,7 @@ func findBinding(ctx context.Context, q queryer, b Binding) (Session, error) {
 // on that answer, so it is confirmed on the writer.
 func (s *Store) lookup(find func(queryer) (Session, error)) (Session, error) {
 	row, err := find(s.read)
-	if errors.Is(err, ErrNotFound) || err == nil && row.CreationState != Ready {
+	if errors.Is(err, ErrNotFound) || row.CreationState == Creating || row.CreationState == Configuring {
 		return find(s.db)
 	}
 	return row, err
