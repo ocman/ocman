@@ -48,6 +48,13 @@ export function regressions(results, baseline) {
     ].join('\n'));
 }
 
+/** Lists baseline entries that allow more skips than remain, so they can be tightened. */
+export function staleAllowances(results, baseline) {
+  const skipped = new Map(results.map((result) => [result.file, result.skipped.length]));
+  return Object.entries(baseline).filter(([file, allowed]) => (skipped.get(file) ?? 0) < allowed)
+    .map(([file, allowed]) => `${file}: baseline allows ${allowed}, ${skipped.get(file) ?? 0} skipped`);
+}
+
 async function sources() {
   const entries = await readdir(path.join(ROOT, 'src'), { recursive: true });
   return entries.map((entry) => path.posix.join('src', entry.split(path.sep).join('/')))
@@ -71,6 +78,9 @@ async function main() {
     return;
   }
   const baseline = JSON.parse(await readFile(path.join(ROOT, BASELINE), 'utf8'));
+  // Not a failure: branches that each remove skips would otherwise break main when both merge.
+  const stale = staleAllowances(results, baseline);
+  if (stale.length) console.warn(`Run "pnpm lint:compiler --update" to lower the baseline:\n${stale.join('\n')}`);
   const failures = regressions(results, baseline);
   // Nothing compiled and nothing skipped means the compiler did not run.
   if (compiled === 0) failures.push('The React Compiler compiled nothing.');

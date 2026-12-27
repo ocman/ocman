@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { compileFile, regressions } from './check-react-compiler.mjs';
+import { compileFile, regressions, staleAllowances } from './check-react-compiler.mjs';
 
 describe('compileFile', () => {
   it('compiles a component with a defaulted prop', async () => {
@@ -42,4 +42,10 @@ describe('regressions', () => {
         'src/new.tsx: 1 skipped, baseline allows 0\n    line 2: first',
       ]);
   });
+});
+
+it('reports allowances left behind by removed skips and files', () => {
+  const skipped = [{ line: 2, reason: 'first' }];
+  expect(staleAllowances([{ file: 'src/a.tsx', skipped }, { file: 'src/b.tsx', skipped }], { 'src/a.tsx': 1, 'src/b.tsx': 2, 'src/gone.tsx': 1 }))
+    .toEqual(['src/b.tsx: baseline allows 2, 1 skipped', 'src/gone.tsx: baseline allows 1, 0 skipped']);
 });
