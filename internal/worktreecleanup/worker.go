@@ -38,11 +38,19 @@ type inventoryBlocker struct {
 // inventory fails an entire owner closed if any of its adapters cannot provide
 // a complete inventory. A disconnected remote never falls back to local paths.
 func (m *Module) inventory(ctx context.Context) (map[string][]session, map[string][]inventoryBlocker) {
+	return m.inventoryOf(ctx, "")
+}
+
+// inventoryOf reads only the named owner's adapters; empty reads every owner's.
+func (m *Module) inventoryOf(ctx context.Context, only string) (map[string][]session, map[string][]inventoryBlocker) {
 	owners, failed := map[string][]session{}, map[string][]inventoryBlocker{}
 	for _, entry := range m.d.Entries() {
 		p, id := entry.Platform, string(entry.Key)
 		remote, _ := platforms.SplitPlatformID(id)
 		owner := state.NormalizeRemoteID(remote)
+		if only != "" && owner != only {
+			continue
+		}
 		if m.d.Ready != nil && !m.d.Ready(id) {
 			failed[owner] = append(failed[owner], inventoryBlocker{id, "initial_import_pending"})
 			continue

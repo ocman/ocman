@@ -2,6 +2,7 @@ package remote
 
 import (
 	"context"
+	"errors"
 
 	"github.com/ocman/ocman/internal/hostsvc"
 	"github.com/ocman/ocman/internal/platforms"
@@ -204,6 +205,24 @@ var callHandlers = map[string]callHandler{
 			return platforms.ErrUnsupported
 		}
 		return host.RestoreWorktree(ctx, a)
+	}),
+	"InspectWorktrees": handleHostRead(func(s *Server, ctx context.Context, a dirArg) (any, error) {
+		host, ok := s.host.(hostsvc.GuardedWorktrees)
+		if !ok {
+			return nil, status.Error(codes.Unimplemented, "owner cannot inspect worktrees")
+		}
+		return notFoundStatus(host.InspectWorktrees(ctx, a.Dir))
+	}),
+	"RemoveGuardedWorktree": handleHostRead(func(s *Server, ctx context.Context, a hostsvc.WorktreeRemovalRequest) (any, error) {
+		host, ok := s.host.(hostsvc.GuardedWorktrees)
+		if !ok {
+			return nil, status.Error(codes.Unimplemented, "owner cannot enforce worktree removal guards")
+		}
+		out, err := host.RemoveGuardedWorktree(ctx, a)
+		if errors.Is(err, platforms.ErrUnsupported) {
+			return nil, status.Error(codes.Unimplemented, "owner cannot enforce worktree removal guards")
+		}
+		return notFoundStatus(out, err)
 	}),
 	"EnsureProjectOpencode":  (*Server).EnsureProjectOpencode,
 	"EnsureRuntime": handleHostRead(func(s *Server, ctx context.Context, a struct {

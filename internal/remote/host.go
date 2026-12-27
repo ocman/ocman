@@ -353,6 +353,25 @@ func (h *remoteHost) RestoreWorktree(ctx context.Context, checkpoint hostsvc.Wor
 	return hostExec(ctx, h.conn, "RestoreWorktree", checkpoint)
 }
 
+func (h *remoteHost) InspectWorktrees(ctx context.Context, dir string) ([]hostsvc.WorktreeDetail, error) {
+	out, err := hostCall[[]hostsvc.WorktreeDetail](ctx, h.conn, "InspectWorktrees", dirArg{Dir: dir})
+	return out, unsupportedAs(notFoundAs(err, git.ErrNotARepo))
+}
+
+// RemoveGuardedWorktree has its own method, so an owner that predates the
+// guards rejects it instead of removing the checkout without them.
+func (h *remoteHost) RemoveGuardedWorktree(ctx context.Context, req hostsvc.WorktreeRemovalRequest) (*hostsvc.WorktreeRemoval, error) {
+	out, err := hostCall[hostsvc.WorktreeRemoval](ctx, h.conn, "RemoveGuardedWorktree", req)
+	return ptr(out, unsupportedAs(notFoundAs(err, git.ErrNotARepo)))
+}
+
+func unsupportedAs(err error) error {
+	if status.Code(err) == codes.Unimplemented {
+		return errors.Join(platforms.ErrUnsupported, err)
+	}
+	return err
+}
+
 // Resources reads the owner's managed process tree. Session links are added
 // by the hub against its own catalogue, so the owner's raw sample is enough.
 func (h *remoteHost) Resources(ctx context.Context) (hostsvc.ResourceSnapshot, error) {

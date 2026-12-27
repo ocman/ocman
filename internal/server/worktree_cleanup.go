@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/hostsvc"
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/worktreecleanup"
@@ -23,6 +24,12 @@ func (s *Server) worktreeCleanupModule() *worktreecleanup.Module {
 				return fmt.Errorf("owner has pending background tasks")
 			}
 			return nil
+		},
+		Caller: func(ctx context.Context, kind, reference string) (*db.Session, error) {
+			if s.sessions == nil {
+				return nil, platforms.ErrHistoryUnavailable
+			}
+			return s.sessions.LookupLocalCaller(ctx, kind, reference)
 		},
 		Ready: func(id string) bool {
 			remote, _ := platforms.SplitPlatformID(id)
@@ -50,4 +57,12 @@ func (s *Server) admitWorktreeRollback(ctx context.Context, path string) (contex
 
 func (s *Server) admitWorktreeCleanup(ctx context.Context, req hostsvc.CleanupWorktreeRequest) (context.Context, func(), error) {
 	return s.worktreeCleanupModule().AdmitCleanup(ctx, req)
+}
+
+func (s *Server) admitWorktreeRemoval(ctx context.Context, req hostsvc.WorktreeRemovalRequest) (context.Context, func(), error) {
+	return s.worktreeCleanupModule().AdmitRemoval(ctx, req)
+}
+
+func (s *Server) recordWorktreeRemoval(ctx context.Context, checkpoint hostsvc.WorktreeCheckpoint, remove func() error) error {
+	return s.worktreeCleanupModule().RecordRemoval(ctx, checkpoint, remove)
 }

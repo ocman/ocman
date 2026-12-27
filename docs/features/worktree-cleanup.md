@@ -94,6 +94,12 @@ Session work waits while a removal holds that fence, so automatic removal gets
 leave a partly deleted checkout. Removing a worktree yourself does not hold the
 fence and gets two minutes.
 
+Agents can also remove a worktree when you ask them to, through the
+[`worktrees` MCP tool](../mcp/#list-and-remove-worktrees). It uses the same file,
+Git, terminal and session checks and the same 15-second limit. It doesn't require
+archived sessions or the seven-day wait, and it accepts a detached HEAD whose
+commit is on a branch.
+
 ## Resuming a cleaned session
 
 The next session mutation or terminal launch recreates its checkout at the

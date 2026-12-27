@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/ocman/ocman/internal/db"
+	"github.com/ocman/ocman/internal/git"
 	"github.com/ocman/ocman/internal/hostsvc"
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/state"
@@ -38,7 +40,7 @@ func (m *Module) AdmitRollback(ctx context.Context, path string) (context.Contex
 	if err != nil {
 		return ctx, nil, fmt.Errorf("waiting for other work to settle: %w", err)
 	}
-	if err := m.verifyRuntimeInventory(ctx, path, nil); err != nil {
+	if err := m.verifyRuntimeInventory(ctx, path, nil, within); err != nil {
 		release()
 		return ctx, nil, err
 	}
@@ -65,7 +67,7 @@ func (m *Module) verifyOwner(ctx context.Context, req hostsvc.CleanupWorktreeReq
 	for _, s := range req.Sessions {
 		expected[state.Key{Platform: s.Platform, SessionID: s.SessionID}] = s.TimeUpdated
 	}
-	if err := m.verifyRuntimeInventory(ctx, req.Path, expected); err != nil {
+	if err := m.verifyRuntimeInventory(ctx, req.Path, expected, within); err != nil {
 		return err
 	}
 	owners, failed := m.inventory(ctx)
@@ -89,54 +91,8 @@ func (m *Module) verifyOwner(ctx context.Context, req hostsvc.CleanupWorktreeReq
 		if at+retention.Milliseconds() > m.now().UnixMilli() {
 			return fmt.Errorf("recent owner-local session activity")
 		}
-		queued, err := m.hasQueuedWork(ctx, s)
-		if err != nil {
+		if err := m.verifySessionWork(ctx, s); err != nil {
 			return err
-		}
-		if queued {
-			return fmt.Errorf("session has queued work")
-		}
-		var p platforms.Platform
-		for _, entry := range m.d.Entries() {
-			if string(entry.Key) == s.route {
-				p = entry.Platform
-				break
-			}
-		}
-		if p == nil {
-			return fmt.Errorf("session adapter disappeared")
-		}
-		reader, ok := p.(platforms.LifecycleReader)
-		if !ok {
-			return fmt.Errorf("owner cannot verify session lifecycle")
-		}
-		life, err := reader.SessionLifecycle(ctx, s.ID)
-		if err != nil {
-			return err
-		}
-		if life == nil || life.ReadOnly || (life.Status != s.Status) {
-			return fmt.Errorf("session lifecycle changed or is externally managed")
-		}
-		if live := p.LiveStatus(s.ID); live != nil && (live.Status == "busy" || live.PendingPermission || live.PendingQuestion || live.BackgroundTaskCount != 0 || live.BackgroundServiceCount != 0) {
-			return fmt.Errorf("session has live work")
-		}
-		if background, ok := p.(platforms.BackgroundTaskManager); ok {
-			snapshot, err := background.BackgroundTasks(ctx, s.ID)
-			if err != nil && !errors.Is(err, platforms.ErrUnsupported) {
-				return err
-			}
-			if snapshot != nil && snapshot.Count != 0 {
-				return fmt.Errorf("session has background work")
-			}
-		}
-		if queue, ok := p.(platforms.NativeQueue); ok {
-			held, err := queue.NativeQueued(ctx, s.ID)
-			if err != nil && !errors.Is(err, platforms.ErrUnsupported) {
-				return err
-			}
-			if len(held) != 0 {
-				return fmt.Errorf("session has native queued work")
-			}
 		}
 	}
 	if seen != len(expected) {
@@ -145,7 +101,73 @@ func (m *Module) verifyOwner(ctx context.Context, req hostsvc.CleanupWorktreeReq
 	return nil
 }
 
-func (m *Module) verifyRuntimeInventory(ctx context.Context, path string, expected map[state.Key]int64) error {
+// verifySessionWork asks the owning adapter itself, because the stored inventory
+// can lag behind a turn, a queue or background work that just started.
+func (m *Module) verifySessionWork(ctx context.Context, s session) error {
+	queued, err := m.hasQueuedWork(ctx, s)
+	if err != nil {
+		return err
+	}
+	if queued {
+		return refuseSession(s.ID, git.GuardSessionQueued, "session has queued work")
+	}
+	var p platforms.Platform
+	for _, entry := range m.d.Entries() {
+		if string(entry.Key) == s.route {
+			p = entry.Platform
+			break
+		}
+	}
+	if p == nil {
+		return fmt.Errorf("session adapter disappeared")
+	}
+	reader, ok := p.(platforms.LifecycleReader)
+	if !ok {
+		return fmt.Errorf("owner cannot verify session lifecycle")
+	}
+	life, err := reader.SessionLifecycle(ctx, s.ID)
+	if err != nil {
+		return err
+	}
+	switch {
+	case life == nil:
+		return refuseSession(s.ID, git.GuardUnverified, "session lifecycle is unknown")
+	case life.ReadOnly:
+		return refuseSession(s.ID, git.GuardSessionExternal, "session is externally managed")
+	case life.Status == db.StatusWaiting:
+		return refuseSession(s.ID, git.GuardSessionWaiting, "session is waiting on the user")
+	case life.Status != s.Status:
+		return refuseSession(s.ID, git.GuardSessionBusy, "session is active or its lifecycle changed")
+	}
+	if live := p.LiveStatus(s.ID); live != nil && (live.Status == "busy" || live.PendingPermission || live.PendingQuestion || live.BackgroundTaskCount != 0 || live.BackgroundServiceCount != 0) {
+		return refuseSession(s.ID, git.GuardSessionBusy, "session has live work")
+	}
+	if background, ok := p.(platforms.BackgroundTaskManager); ok {
+		snapshot, err := background.BackgroundTasks(ctx, s.ID)
+		if err != nil && !errors.Is(err, platforms.ErrUnsupported) {
+			return err
+		}
+		if snapshot != nil && snapshot.Count != 0 {
+			return refuseSession(s.ID, git.GuardSessionBusy, "session has background work")
+		}
+	}
+	if queue, ok := p.(platforms.NativeQueue); ok {
+		held, err := queue.NativeQueued(ctx, s.ID)
+		if err != nil && !errors.Is(err, platforms.ErrUnsupported) {
+			return err
+		}
+		if len(held) != 0 {
+			return refuseSession(s.ID, git.GuardSessionQueued, "session has native queued work")
+		}
+	}
+	return nil
+}
+
+func refuseSession(id, guard, reason string) error {
+	return &git.WorktreeRefusal{Guard: guard, Reason: reason, SessionID: id}
+}
+
+func (m *Module) verifyRuntimeInventory(ctx context.Context, path string, expected map[state.Key]int64, uses func(root, dir string) bool) error {
 	for _, entry := range m.d.Entries() {
 		if remote, _ := platforms.SplitPlatformID(string(entry.Key)); remote != "" {
 			continue
@@ -159,19 +181,19 @@ func (m *Module) verifyRuntimeInventory(ctx context.Context, path string, expect
 			return err
 		}
 		for _, row := range rows {
-			if !within(path, row.Directory) {
+			if !uses(path, row.Directory) {
 				continue
 			}
 			updated, ok := expected[state.Key{Platform: string(entry.Key), SessionID: row.ID}]
 			if !ok {
-				return fmt.Errorf("new native session uses this checkout")
+				return refuseSession(row.ID, git.GuardUnverified, "new native session uses this checkout")
 			}
 			life, err := reader.GetSessionLifecycle(ctx, row.ID)
 			if err != nil {
 				return err
 			}
 			if life.Directory != row.Directory || life.Status == "busy" || life.Status == "waiting" || life.LatestMessageCreated > updated {
-				return fmt.Errorf("native session is active or moved")
+				return refuseSession(row.ID, git.GuardSessionBusy, "native session is active or moved")
 			}
 		}
 	}

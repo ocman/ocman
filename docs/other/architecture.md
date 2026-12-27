@@ -775,6 +775,9 @@ worker uses persisted archive/activity timestamps, owner-side safety checks and
 the shared session mutation fence. Dedicated Host/gRPC cleanup and restoration
 operations retain branches and conversation history. See
 [archived worktree cleanup](../features/worktree-cleanup.md).
+The module also serves the `worktrees` MCP tool. Its removals run through a
+separate Host/gRPC operation that has no force option, so an owner too old to
+check the guards rejects them.
 Session/terminal directory admission records an owner-scoped directory watermark
 without reading platform inventories. The sweep and final owner-side removal
 check apply that watermark under the same fence.

@@ -1,11 +1,13 @@
 // Package worktreecleanup removes safe managed checkouts seven days after
-// archive and subsequent activity. Session history and branches are retained.
+// archive and subsequent activity, and on request through the worktrees MCP
+// tool. Session history and branches are retained.
 package worktreecleanup
 
 import (
 	"context"
 	"time"
 
+	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/hostsvc"
 	"github.com/ocman/ocman/internal/module"
 	"github.com/ocman/ocman/internal/platforms"
@@ -22,6 +24,8 @@ type Deps struct {
 	Ready   func(string) bool
 	Now     func() time.Time
 	Idle    func(context.Context) error
+	// Caller resolves the session calling the worktrees tool. Nil disables the tool.
+	Caller func(ctx context.Context, kind, reference string) (*db.Session, error)
 }
 
 type Module struct{ d Deps }

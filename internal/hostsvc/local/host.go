@@ -74,6 +74,12 @@ type Deps struct {
 	// a session uses it. Nil means nothing else can.
 	AdmitWorktreeRollback func(context.Context, string) (context.Context, func(), error)
 	WorktreeLease         func(context.Context) (context.Context, func())
+	// AdmitWorktreeRemoval fences a checkout someone asked to remove and refuses
+	// when a session needs it. RecordWorktreeRemoval runs the removal it is given
+	// between writing and settling the receipt that lets idle sessions resume.
+	// Without both, guarded removal is unsupported.
+	AdmitWorktreeRemoval  func(context.Context, hostsvc.WorktreeRemovalRequest) (context.Context, func(), error)
+	RecordWorktreeRemoval func(context.Context, hostsvc.WorktreeCheckpoint, func() error) error
 
 	ConnectionStore          *platformconnections.Store
 	ConnectionLifecycle      hostsvc.ConnectionLifecycle
