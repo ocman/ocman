@@ -1130,7 +1130,8 @@ flowchart TD
   success. Authentication and permanent client errors require explicit retry.
   A busy conversation with no content events for five seconds reconciles history
   even if transport keepalives continue. Content resets this timer; waiting and
-  terminal states stop it. These repairs only read history, never resend input.
+  terminal states stop it. A hidden page holds this check, and only this one,
+  until it is visible again. These repairs only read history, never resend input.
   Stored history is ingested after the live stream, so the browser-facing hub
   composes conversation reads; the browser never merges the two by guesswork:
 

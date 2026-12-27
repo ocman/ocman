@@ -74,7 +74,7 @@ function recover(view: SessionView, action: RecoverAction): SessionView {
 // survives it for the same session.
 function afterLoad(view: SessionView, next: SessionView, action: LoadAction): SessionView {
   const same = view.sessionId === next.sessionId;
-  const loaded = { ...next, _stale: undefined, _live: same ? view._live : undefined };
+  const loaded = next === view && !view._stale ? view : { ...next, _stale: undefined, _live: same ? view._live : undefined };
   // Events after the read's cursor are newer than the read; they win again.
   return same && action.sinceFence?.length ? reduceConversation(loaded, fencedReplay(action.sinceFence, !!loaded._live)) : loaded;
 }
@@ -86,6 +86,7 @@ export function reduceLiveSessionView(view: SessionView, action: LiveSessionActi
       (out) => [out.messages.length, out.parts.length]);
   }
   const next = reduceSessionView(view, action);
-  if (action.type !== 'load' || next === view) return next;
+  // An accepted read that changed nothing still has its bookkeeping to do.
+  if (action.type !== 'load' || (next === view && action.view.sessionId !== view.sessionId)) return next;
   return afterLoad(view, next, action);
 }

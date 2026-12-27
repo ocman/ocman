@@ -102,12 +102,21 @@ describe('createConversationStream', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(calls.reconcile).toBe(3);
 
+    // Overdue, but the throttled timer has not fired yet: read once, now.
+    setHidden(true);
+    vi.setSystemTime(Date.now() + PROGRESS_RECONCILE_MS);
+    setHidden(false);
+    setHidden(false);
+    expect(calls.reconcile).toBe(4);
+    await vi.advanceTimersByTimeAsync(PROGRESS_RECONCILE_MS - 1);
+    expect(calls.reconcile).toBe(4);
+
     setHidden(true);
     await vi.advanceTimersByTimeAsync(PROGRESS_RECONCILE_MS);
     stream.dispose();
     setHidden(false);
     await vi.advanceTimersByTimeAsync(PROGRESS_RECONCILE_MS);
-    expect(calls.reconcile).toBe(3);
+    expect(calls.reconcile).toBe(4);
   });
 
   it('ignores malformed, foreign and wrong-version frames', () => {

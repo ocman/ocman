@@ -48,28 +48,32 @@ function createProgressWatch(options: ProgressOptions) {
   let busy = false;
   let progressTimer: ReturnType<typeof setTimeout> | undefined;
   let progressGeneration = 0;
-  // A repair fell due while the page was hidden, where nobody sees the result.
-  let deferred = false;
+  let dueAt = Infinity;
   const page = typeof document === 'undefined' ? undefined : document;
 
   const watchProgress = () => {
     clearTimeout(progressTimer);
-    deferred = false;
+    dueAt = Infinity;
     const generation = ++progressGeneration;
     if (!busy || disposed) return;
+    dueAt = Date.now() + PROGRESS_RECONCILE_MS;
     progressTimer = setTimeout(() => { void repair(generation); }, PROGRESS_RECONCILE_MS);
   };
   const repair = async (generation: number) => {
     if (disposed || generation !== progressGeneration) return;
     if (options.isBusy?.() === false) { busy = false; return; }
-    deferred = !!page?.hidden;
-    if (deferred) return;
+    // Nobody sees a repair while the page is hidden; it stays due until then.
+    if (page?.hidden) return;
+    dueAt = Infinity;
     // Await the repair so a slow read is not repeatedly aborted by polling.
     await options.reconcile();
     if (!disposed && generation === progressGeneration) watchProgress();
   };
   const onVisibility = () => {
-    if (deferred && !page?.hidden) void repair(progressGeneration);
+    if (page?.hidden || Date.now() < dueAt) return;
+    // Hidden timers are throttled, so an overdue one may not have fired yet.
+    clearTimeout(progressTimer);
+    void repair(progressGeneration);
   };
   page?.addEventListener('visibilitychange', onVisibility);
   const observe = (e: OceEnvelope['event']) => {

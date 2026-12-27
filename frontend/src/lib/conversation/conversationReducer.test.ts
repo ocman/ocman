@@ -25,6 +25,31 @@ const part = (id: string, data: Record<string, unknown>, final = false): OceEven
 });
 const dataOf = (view: SessionView, id: string) => decode(view.parts.find((p) => p.id === id)!);
 
+describe('a reconcile read that changes nothing', () => {
+  const settled = () => fold(seed(), part('p', { type: 'text', text: 'Hi' }));
+  const read = (view: SessionView) => ({ type: 'load', mode: 'reconcile', view: structuredClone({
+    ...seed(), session: view.session, messages: view.messages, parts: view.parts,
+  }) } as const);
+
+  it('keeps the view, but still clears stale parts and replays newer events', () => {
+    const base = settled();
+    const view = reduceLiveSessionView(base, read(base));
+    expect(reduceLiveSessionView(view, read(view))).toBe(view);
+
+    // Otherwise the stale timer starts a recovery that drops older loaded pages.
+    const stale = { ...view, _stale: new Set(['p']) };
+    expect(reduceLiveSessionView(stale, read(view))._stale).toBeUndefined();
+
+    const replayed = reduceLiveSessionView(view, { ...read(view), sinceFence: [env(part('p', { type: 'text', text: 'Hi there' }))] });
+    expect(dataOf(replayed, 'p').text).toBe('Hi there');
+  });
+
+  it('ignores a read for another session', () => {
+    const view = { ...settled(), _stale: new Set(['p']) };
+    expect(reduceLiveSessionView(view, { type: 'load', mode: 'reconcile', view: seedView('other') })).toBe(view);
+  });
+});
+
 describe('reduceConversation', () => {
   it('returns the same view for an empty, foreign or stateless batch', () => {
     const view = seedView('s');
