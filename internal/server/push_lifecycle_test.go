@@ -2,11 +2,18 @@ package server
 
 import (
 	"context"
+	"crypto/ecdh"
+	"crypto/rand"
+	"encoding/base64"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/ocman/ocman/internal/db"
+	"github.com/ocman/ocman/internal/module/moduletest"
 	"github.com/ocman/ocman/internal/platforms"
 )
 
@@ -80,5 +87,34 @@ func TestPushSnapshotRetriesFailedLifecycle(t *testing.T) {
 	p.readLife = nil
 	if rows, err := s.pushSnapshot(t.Context()); err != nil || len(rows) != 1 {
 		t.Fatalf("recovered owner = %+v, %v", rows, err)
+	}
+}
+
+// The native read can have a newer answer than the row lists. A first device
+// must start from it, or that answer would be sent once the row catches up.
+func TestFirstDeviceBaselineIgnoresEarlierLifecycleReads(t *testing.T) {
+	s, reg := newSessionsTestServer(t)
+	p := newPushProbePlatform("r-owner:fake")
+	p.SessionList = []db.Session{{ID: "s1", Status: db.StatusWaiting, TimeUpdated: time.Now().UnixMilli()}}
+	reg.Register(p)
+	if _, err := s.pushSnapshot(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	key, err := ecdh.P256().GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := fmt.Sprintf(`{"endpoint":"https://fcm.googleapis.com/fcm/send/device","keys":{"p256dh":%q,"auth":%q}}`,
+		base64.RawURLEncoding.EncodeToString(key.PublicKey().Bytes()), base64.RawURLEncoding.EncodeToString(make([]byte, 16)))
+	p.lifecycleReads.Store(0)
+	w := httptest.NewRecorder()
+	r := httptest.NewRequest(http.MethodPost, "https://ocman.test/api/notifications/subscribe", strings.NewReader(body))
+	r.Header.Set("Origin", "https://ocman.test")
+	moduletest.Mount(s.notificationsModule()).ServeHTTP(w, r)
+	if w.Code >= http.StatusBadRequest {
+		t.Fatalf("subscribe: %d %s", w.Code, w.Body)
+	}
+	if reads := p.lifecycleReads.Load(); reads != 1 {
+		t.Fatalf("baseline made %d lifecycle reads, want 1", reads)
 	}
 }

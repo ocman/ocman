@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -133,6 +134,29 @@ func TestFailedInitialSnapshotRecoveryDoesNotReplayHistory(t *testing.T) {
 	if err != nil || len(rows) != 0 {
 		t.Fatal("historical alert enqueued on recovery")
 	}
+}
+
+func TestBaselineForgetsEarlierReads(t *testing.T) {
+	m := fixture(t)
+	ctx := t.Context()
+	var calls []string
+	m.d.Forget = func() { calls = append(calls, "forget") }
+	m.d.Snapshot = func(context.Context) ([]Candidate, error) {
+		calls = append(calls, "snapshot")
+		return nil, nil
+	}
+	step := func(name string, run func() error, want ...string) {
+		t.Helper()
+		calls = nil
+		if err := run(); err != nil || !slices.Equal(calls, want) {
+			t.Errorf("%s = %v, %v, want %v", name, calls, err, want)
+		}
+	}
+	step("no device", func() error { return m.tick(ctx) })
+	step("first device", func() error { return m.activate(ctx, subscription(t)) }, "forget", "snapshot")
+	step("ordinary check", func() error { return m.tick(ctx) }, "snapshot")
+	m.baseline = nil // After a restart.
+	step("first check", func() error { return m.tick(ctx) }, "forget", "snapshot")
 }
 
 func TestSeenSessionDoesNotGetRetriedPush(t *testing.T) {

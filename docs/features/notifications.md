@@ -88,8 +88,8 @@ While devices are subscribed, the backend checks the same notification
 snapshot as the dashboard about a second after a session changes, and at least
 every two minutes. Eligibility is push-specific for completed shell envelopes.
 If ocman misses a change, for example while its connection to an agent is
-interrupted, the next successful check sends the alert if it still needs
-attention. Incomplete or stale owner reads preserve the previous
+interrupted, a later successful check, normally within two minutes, sends the
+alert if it still needs attention. Incomplete or stale owner reads preserve the previous
 baseline. A separate joined worker delivers alerts, so slow push services do not
 delay observation. The first snapshot after startup
 or after subscribing the first device is a baseline, so existing completed

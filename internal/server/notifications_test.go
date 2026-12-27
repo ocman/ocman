@@ -192,6 +192,8 @@ func TestPushSnapshotOwnerIdentityAndSessionContext(t *testing.T) {
 		t.Fatal("permission details leaked")
 	}
 	p.SessionList[0].PendingPermission = false
+	// Another update each time: only an unchanged row reuses its last answer.
+	p.SessionList[0].TimeUpdated++
 	p.life.Status = db.StatusBusy
 	rows, err = s.pushSnapshot(t.Context())
 	if err != nil || len(rows) != 0 {
@@ -199,6 +201,7 @@ func TestPushSnapshotOwnerIdentityAndSessionContext(t *testing.T) {
 	}
 	p.life.Status = db.StatusWaiting
 	p.life.LatestMessageRole = "user"
+	p.SessionList[0].TimeUpdated++
 	rows, err = s.pushSnapshot(t.Context())
 	if err != nil || len(rows) != 0 {
 		t.Fatalf("user message notified as completion: %+v %v", rows, err)

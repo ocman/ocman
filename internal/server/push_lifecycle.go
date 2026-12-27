@@ -10,8 +10,8 @@ import (
 )
 
 // completionMaxAge bounds how long a change that no listed field shows can go
-// unnoticed.
-const completionMaxAge = 10 * time.Minute
+// unnoticed. It is below the snapshot backstop, so a backstop always reads again.
+const completionMaxAge = time.Minute
 
 // completionVersion names one finished turn as its owner lists it. Any new
 // activity changes it.
@@ -27,7 +27,7 @@ func completionVersionOf(row *db.Session) completionVersion {
 }
 
 type completionRead struct {
-	life *platforms.SessionLifecycle
+	life platforms.SessionLifecycle
 	at   time.Time
 }
 
@@ -38,6 +38,13 @@ type completionRead struct {
 type completionCache struct {
 	mu    sync.Mutex
 	reads map[completionVersion]completionRead
+}
+
+// forget makes the next snapshot read every lifecycle again.
+func (c *completionCache) forget() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.reads = nil
 }
 
 // retain drops every read that the current rows do not list.
@@ -59,7 +66,7 @@ func (c *completionCache) read(ctx context.Context, reader platforms.LifecycleRe
 	read, ok := c.reads[version]
 	c.mu.Unlock()
 	if ok && time.Since(read.at) < completionMaxAge {
-		return read.life, nil
+		return &read.life, nil
 	}
 	life, err := reader.SessionLifecycle(ctx, version.executionID)
 	// Only a finished answer is settled: a running turn, or one without an
@@ -72,7 +79,7 @@ func (c *completionCache) read(ctx context.Context, reader platforms.LifecycleRe
 	if c.reads == nil {
 		c.reads = map[completionVersion]completionRead{}
 	}
-	c.reads[version] = completionRead{life: life, at: time.Now()}
+	c.reads[version] = completionRead{life: *life, at: time.Now()}
 	return life, nil
 }
 

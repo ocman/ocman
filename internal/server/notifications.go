@@ -17,7 +17,7 @@ import (
 func (s *Server) notificationsModule() *notifications.Module {
 	return s.notificationsMod.get(func() *notifications.Module {
 		return notifications.New(notifications.Deps{
-			Store: s.stateDB, Snapshot: s.pushSnapshot, Relevant: s.pushRelevant,
+			Store: s.stateDB, Snapshot: s.pushSnapshot, Forget: s.pushCompletions.forget, Relevant: s.pushRelevant,
 		})
 	})
 }
@@ -99,7 +99,8 @@ func (s *Server) readPushCandidates(ctx context.Context, due map[string]bool) (c
 		return nil, err
 	}
 	phase, started = "notification-entries", time.Now()
-	entries, err := s.notificationEntriesForSessions(ctx, sortAndLimitSessions(all, 500), true, true)
+	all = sortAndLimitSessions(all, 500)
+	entries, err := s.notificationEntriesForSessions(ctx, all, true, true)
 	if err != nil {
 		return nil, err
 	}

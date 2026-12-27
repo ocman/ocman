@@ -34,6 +34,8 @@ type Candidate struct {
 type Deps struct {
 	Store    *state.DB
 	Snapshot func(context.Context) ([]Candidate, error)
+	// Forget, if set, drops reads that Snapshot kept from earlier calls.
+	Forget func()
 	// Relevant must read current state for the requested event keys. A read
 	// failure must return an error, not an empty result (which drops alerts).
 	Relevant func(context.Context, map[string]bool) (map[string]bool, error)
@@ -148,6 +150,7 @@ func (m *Module) activate(ctx context.Context, sub webpush.Subscription) error {
 	defer m.snapshotMu.Unlock()
 	var next map[string]bool
 	if m.baseline == nil {
+		m.forget()
 		candidates, err := m.d.Snapshot(ctx)
 		if err != nil {
 			return fmt.Errorf("%w: %w", errBaselineUnavailable, err)
@@ -166,6 +169,14 @@ func (m *Module) activate(ctx context.Context, sub webpush.Subscription) error {
 	return nil
 }
 
+// forget keeps an earlier read from standing in for the baseline: an alert
+// missing there would later be sent as new.
+func (m *Module) forget() {
+	if m.d.Forget != nil {
+		m.d.Forget()
+	}
+}
+
 func (m *Module) tick(ctx context.Context) error {
 	m.snapshotMu.Lock()
 	defer m.snapshotMu.Unlock()
@@ -176,6 +187,9 @@ func (m *Module) tick(ctx context.Context) error {
 	if n == 0 {
 		m.baseline = nil
 		return nil
+	}
+	if m.baseline == nil {
+		m.forget()
 	}
 	candidates, err := m.d.Snapshot(ctx)
 	if err != nil {
