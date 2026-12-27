@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/ocman/ocman/internal/gitexec"
 )
@@ -147,12 +148,16 @@ func RestoreCleanupWorktree(ctx context.Context, project, path, branch, head str
 	if err != nil || strings.TrimSpace(current) != head {
 		return fmt.Errorf("retained branch is missing or changed")
 	}
-	_, err = cleanupGit(ctx, project, "worktree", "add", "--", path, branch)
+	_, err = cleanupGitWithin(ctx, worktreeCheckoutTimeout, project, "worktree", "add", "--", path, branch)
 	return err
 }
 
 func cleanupGit(ctx context.Context, dir string, args ...string) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, worktreeCommandTimeout)
+	return cleanupGitWithin(ctx, worktreeCommandTimeout, dir, args...)
+}
+
+func cleanupGitWithin(ctx context.Context, timeout time.Duration, dir string, args ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	out, err := gitexec.Command(ctx, append([]string{"-C", dir}, args...)...).CombinedOutput()
 	if err != nil {

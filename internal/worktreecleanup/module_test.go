@@ -171,6 +171,19 @@ func (f *fixture) sweep(t *testing.T, want int) {
 	}
 }
 
+// Removing a large checkout gets git's two minutes. The sweep must not end it
+// sooner, or it leaves a half-deleted checkout behind.
+func TestCleanupAllowsASlowRemoval(t *testing.T) {
+	f := newFixture(t)
+	f.h.beforeRemove = func(ctx context.Context, _ hostsvc.CleanupWorktreeRequest) error {
+		if deadline, ok := ctx.Deadline(); !ok || time.Until(deadline) <= 2*time.Minute {
+			t.Errorf("removal has %s left, want more than 2m", time.Until(deadline).Round(time.Second))
+		}
+		return nil
+	}
+	f.sweep(t, 1)
+}
+
 func TestArchiveCleanupDeadlineAndRecovery(t *testing.T) {
 	f := newFixture(t)
 	f.archive(t, "s1", f.now)

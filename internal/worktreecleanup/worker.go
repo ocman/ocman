@@ -303,8 +303,12 @@ func managedCheckout(dir string) string {
 	return filepath.Join(parent, strings.Split(rel, string(filepath.Separator))[0])
 }
 
+// cleanTimeout covers the checks around a removal plus the two minutes git gets
+// to delete a large checkout. Ending that early leaves it half deleted.
+const cleanTimeout = 3 * time.Minute
+
 func (m *Module) clean(ctx context.Context, host hostsvc.Host, maintenance hostsvc.WorktreeMaintenance, owner, path string, rows []session) (bool, error) {
-	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	ctx, cancel := context.WithTimeout(ctx, cleanTimeout)
 	defer cancel()
 	ctx, release := m.d.Store.WorktreeMaintenance(ctx)
 	defer release()

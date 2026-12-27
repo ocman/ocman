@@ -66,7 +66,7 @@ func (h *Host) checkWorktreeTerminals(ctx context.Context, worktree string) erro
 }
 
 // rollbackTimeout bounds how long a failed launch waits for other sessions'
-// admitted work before it leaves its checkout in place.
+// admitted work and checks its checkout before it leaves that in place.
 const rollbackTimeout = 10 * time.Second
 
 // checkoutHeadTimeout bounds reading what a new checkout started from.
@@ -95,12 +95,16 @@ func (h *Host) rollbackWorktree(ctx context.Context, repoRoot string, created *g
 	} else if head == "" || now != head {
 		return fmt.Errorf("worktree moved to another branch or commit")
 	}
+	// The wait is over. Removal has its own, longer limit.
+	ctx = context.WithoutCancel(ctx)
 	if err := git.RemoveWorktree(ctx, repoRoot, created.Path, false); err != nil {
 		return err
 	}
 	if !deleteBranch {
 		return nil
 	}
+	ctx, cancel = context.WithTimeout(ctx, rollbackTimeout)
+	defer cancel()
 	return git.DeleteBranch(ctx, repoRoot, created.Branch)
 }
 

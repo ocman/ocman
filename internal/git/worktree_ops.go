@@ -17,6 +17,8 @@ const worktreeCommandTimeout = 15 * time.Second
 
 // A full checkout can take much longer on large repositories or slow disks,
 // including filters and post-checkout hooks after file progress reaches 100%.
+// Removing one deletes as many files; killing it halfway leaves a partly
+// deleted checkout that is still registered.
 // Keep it bounded without applying the short metadata-command budget.
 const worktreeCheckoutTimeout = 2 * time.Minute
 
@@ -313,7 +315,7 @@ func RemoveWorktree(ctx context.Context, repoRoot, path string, force bool) erro
 	}
 	args = append(args, "--", path)
 
-	cctx, cancel := context.WithTimeout(ctx, worktreeCommandTimeout)
+	cctx, cancel := context.WithTimeout(ctx, worktreeCheckoutTimeout)
 	defer cancel()
 	out, err := gitexec.Command(cctx, args...).CombinedOutput()
 	if err == nil {
