@@ -281,7 +281,8 @@ flowchart LR
   case folding and returning UTF-8-safe snippets. It takes candidates from the
   session search index. Queries under three characters, very common phrases and
   an unfinished index backfill scan the stored text instead, with the same
-  results.
+  results. Upgrading to history schema v36 repeats the backfill once, so stores
+  with a finished index also scan until it completes.
   Project refreshes use committed history while ingestion catches up and use the owner's
   durable history-change watermark to invalidate cached statistics after stored
   commits, even when no native event reaches the application.
