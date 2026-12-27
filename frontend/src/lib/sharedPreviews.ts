@@ -11,6 +11,9 @@ export function previewPRContext(preview: PreviewResult, url: string) {
   return { host: new URL(url).host, repo, number: Number(number), headSha: preview.headSha, updatedAt: preview.updatedAt ?? '', status } as const;
 }
 
+/** A merge is terminal, so it stays current even on a cached preview. */
+export const previewStatusIsStale = (preview: PreviewResult) => !!preview.stale && preview.status !== 'Merged';
+
 export function previewChecksKeys(preview: PreviewResult, url: string, owner: string) {
   const { host, repo, headSha = '' } = previewPRContext(preview, url);
   return [prChecksCacheKey(host, repo, headSha), `${owner}\0${url}\0${headSha}`] as const;

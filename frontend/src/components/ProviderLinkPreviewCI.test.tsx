@@ -9,6 +9,8 @@ import { InlinePreviewStatus } from './InlinePreviewStatus';
 import { ProviderPreview } from './ProviderLinkPreview';
 import { CI_POLL_MS, cachePRChecks, clearPRChecksCache, getCachedPRChecks, prChecksCacheKey } from '../lib/prChecksCache';
 import * as previews from '../lib/previews';
+import { publishConfirmedMerge } from '../lib/forgeItemStatus';
+import { queryClient } from '../lib/queryClient';
 
 beforeEach(() => { vi.spyOn(previews, 'fetchPreviewPRStatus').mockResolvedValue({ mergeable: true, approved: false }); });
 afterEach(() => { clearPRChecksCache(); vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.useRealTimers(); });
@@ -106,9 +108,20 @@ it.each([
   expect(settled).toHaveAttribute('data-ci-state', result === 'error' ? 'unknown' : 'success');
 });
 
-it.each([['Open', 'unverified'], ['Merged', 'merged']])('marks a stale %s GitLab link as last known', (status, tone) => {
-  render(<InlinePreviewStatus preview={{ ...preview, provider: 'gitlab:code.example', status, stale: true }} />);
-  expect(screen.getByRole('img', { name: `PR status: ${status}, Last known` })).toHaveAttribute('data-pr-tone', tone);
+it('marks a stale GitLab link as last known', () => {
+  render(<InlinePreviewStatus preview={{ ...preview, provider: 'gitlab:code.example', status: 'Open', stale: true }} />);
+  expect(screen.getByRole('img', { name: 'PR status: Open, Last known' })).toHaveAttribute('data-pr-tone', 'unverified');
+});
+
+it('shows a confirmed merge as current on stale previews', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockReturnValue(new Promise(() => {})));
+  const current = { ...preview, id: 'o/r#77', url: 'https://code.example/o/r/pulls/77', status: 'Open', stale: true };
+  render(<><InlinePreviewStatus preview={current} /><ProviderPreview providers={[]} preview={current} /></>);
+  expect(screen.getAllByRole('img', { name: /Last known/ })).toHaveLength(2);
+  await act(async () => publishConfirmedMerge(queryClient, { host: 'code.example', repo: 'o/r', number: 77 }));
+  const badges = screen.getAllByRole('img', { name: /PR status: Merged/ });
+  expect(badges.map(badge => badge.dataset.prTone)).toEqual(['merged', 'merged']);
+  for (const badge of badges) expect(badge).not.toHaveAccessibleName(/Last known/);
 });
 
 it('does not settle rate-limited stale checks and retries errors', async () => {
