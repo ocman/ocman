@@ -150,8 +150,9 @@ func (s *Module) OnSessionIdle(platformID, sessionID string) {
 	if ctx.Err() != nil {
 		return // Keep the payload held when quota detection did not finish.
 	}
-	if p, ok := s.fallAborted.LoadAndDelete(fallKey(platformID, sessionID)); ok && cooled == "" {
-		cooled = p.(string)
+	parked, wasParked := s.fallAborted.Load(fallKey(platformID, sessionID))
+	if wasParked && cooled == "" {
+		cooled = parked.(string)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -160,7 +161,9 @@ func (s *Module) OnSessionIdle(platformID, sessionID string) {
 	}
 	// Pre-send reads remain cancellable; the queue service detaches only
 	// admitted delivery and receipt work, which Run joins before DB teardown.
+	// The marker goes only once its replacement is visible to Continuation.
 	s.expectContinuation(platformID, sessionID, messageID, cooled)
+	s.fallAborted.Delete(fallKey(platformID, sessionID))
 	s.queueFlushWorker().Enqueue(queueFlush{ctx: lifetime, platformID: platformID, sessionID: sessionID, cooled: cooled, messageID: messageID})
 }
 

@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"testing"
 
@@ -134,6 +135,36 @@ func TestParkedRetryContinuesBeforeOlderKindQueue(t *testing.T) {
 	}
 	if n, err := s.stateDB.CountQueuedMessages(t.Context(), "claudecode", id); err != nil || n != 1 {
 		t.Fatalf("held message left the queue: %d, %v", n, err)
+	}
+}
+
+// The abort that parks a retry looks like a person's stop. When the switch to
+// the next model then fails, plugins still learn the quota ended the turn,
+// also when they name the session by its platform kind.
+func TestFailedSwitchAfterParkedRetryIsAQuotaFailure(t *testing.T) {
+	s, reg := newSessionsTestServer(t)
+	p := eventConnection(t, reg, "cnx_expected", "local", "exact")
+	id := eventCatalogueRow(t, s, "local", "exact")
+	if err := s.stateDB.SetProjectSettings(t.Context(), "/src/foo", state.ProjectSettings{Models: []string{"a/x", "b/y"}}); err != nil {
+		t.Fatal(err)
+	}
+	last := db.Message{ID: "m1", Data: []byte(runningAssistant)}
+	p.AbortFn = func(platforms.AbortRequest) error { return nil }
+	p.SendMessageFn = func(platforms.SendMessageRequest) error { return errors.New("refused") }
+	p.SessionFn = func(id string) (*platforms.SessionDetail, error) {
+		return &platforms.SessionDetail{Session: &db.Session{ID: id, Directory: "/src/foo", Status: db.StatusDone}, Messages: []db.Message{last}}, nil
+	}
+	s.onSessionRetry("claudecode", id, autoapprove.SessionStatus{Type: "retry", ActionReason: "free_tier_limit"})
+	last.Data = []byte(`{"role":"assistant","providerID":"a","error":{"name":"MessageAbortedError","data":{}}}`)
+	if held, quota := s.turnContinuation(t.Context(), "claudecode", id, last); !held || !quota {
+		t.Fatalf("before the switch = %v %v", held, quota)
+	}
+	s.onSessionIdle("claudecode", id)
+	if err := s.queueFlushWorker().Drain(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if held, quota := s.turnContinuation(t.Context(), "claudecode", id, last); held || !quota {
+		t.Fatalf("after the refused switch = %v %v", held, quota)
 	}
 }
 

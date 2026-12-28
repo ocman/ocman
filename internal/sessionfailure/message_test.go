@@ -8,6 +8,9 @@ func TestFromMessage(t *testing.T) {
 		aborted      bool
 	}{
 		{`{"error":{"name":"APIError","data":{"message":"Key rejected: sk-abcdefghijklmnop"}}}`, "Key rejected: [redacted]", false},
+		{`{"error":{"message":"bad OPENAI_API_KEY=abc123"}}`, "bad [redacted]", false},
+		{`{"error":{"message":"bad github_pat_11ABCDEFGHIJKL"}}`, "bad [redacted]", false},
+		{`{"error":{"message":"bad client_secret=abc123"}}`, "bad [redacted]", false},
 		{`{"error":{"message":"out of credits\nstack"}}`, "out of credits", false},
 		{`{"error":{"name":"APIError"}}`, "", false},
 		{`{"error":true}`, "", false},

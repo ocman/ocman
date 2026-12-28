@@ -148,11 +148,11 @@ func TestContinuedTurnIsNotReported(t *testing.T) {
 		}
 		continues := true
 		m := failedModule(t, plugins.ErrorSessionCapability, Deps{Adapter: detailAdapter(detail),
-			Continues: func(_ context.Context, platform, session string, message db.Message) bool {
+			Continuation: func(_ context.Context, platform, session string, message db.Message) (bool, bool) {
 				if platform != "test" || session != "session-a" || message.ID != "m1" || string(message.Data) != outOfCredits {
 					t.Fatalf("asked about %s %s %+v", platform, session, message)
 				}
-				return continues
+				return continues, true
 			}})
 		b := &sessionToolBinding{plugin: "org.example.results", platform: "test", session: "session-a", token: "token", cancel: func() {}, done: make(chan struct{})}
 		m.sessionTools.Store(b.token, b)
@@ -283,4 +283,60 @@ func TestSessionFollowupAfterFailedTurn(t *testing.T) {
 			}
 		})
 	}
+}
+
+// ocman aborted this turn to switch models and the switch failed. A person's
+// abort looks the same in the transcript but is not a failure.
+func TestFailedModelSwitchIsReported(t *testing.T) {
+	const aborted = `{"role":"assistant","error":{"name":"MessageAbortedError","data":{"message":"Aborted"}}}`
+	for _, text := range []string{"", "Partial"} {
+		detail := &platforms.SessionDetail{Session: &db.Session{Status: db.StatusError}, Messages: []db.Message{{ID: "m1", Data: json.RawMessage(aborted)}}}
+		if text != "" {
+			detail.Parts = []db.Part{{MessageID: "m1", Data: mustPartText(t, text)}}
+		}
+		m := failedModule(t, plugins.ErrorSessionCapability, Deps{Adapter: detailAdapter(detail),
+			Continuation: func(context.Context, string, string, db.Message) (bool, bool) { return false, true }})
+		m.replyToSession(t.Context(), "test", "session-a")
+		wantTurns(t, m, "session-a:m1|"+text+"|"+quotaFailure)
+	}
+}
+
+// The next model took the prompt and failed before replying. The earlier
+// partial text must not arrive as a successful reply.
+func TestFailedContinuationDoesNotReportPartialReply(t *testing.T) {
+	now := time.Now().UnixMilli()
+	for _, tt := range []struct {
+		name    string
+		failure []sessionfailure.Failure
+		behind  bool
+		want    []string
+	}{
+		{"settling", []sessionfailure.Failure{{Message: "model not found", OccurredAt: now}}, true, nil},
+		{"failed", []sessionfailure.Failure{{Message: "model not found", OccurredAt: now - 30_000}}, false, []string{"session-a:p2||model not found"}},
+		{"no failure recorded", nil, true, []string{"session-a:m1|Partial|out of credits"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			detail := &platforms.SessionDetail{Session: &db.Session{Status: db.StatusDone}, Messages: []db.Message{
+				{ID: "m1", TimeCreated: now - 60_000, Data: json.RawMessage(outOfCredits)},
+				{ID: "p2", TimeCreated: now - 40_000, Data: json.RawMessage(`{"role":"user"}`)},
+			}, Parts: []db.Part{{MessageID: "m1", Data: mustPartText(t, "Partial")}}}
+			m := failedModule(t, plugins.ErrorSessionCapability, Deps{Adapter: detailAdapter(detail),
+				TurnFailures: func(context.Context, string, string, int64) ([]sessionfailure.Failure, error) { return tt.failure, nil }})
+			if behind := m.replyToSession(t.Context(), "test", "session-a"); behind != tt.behind {
+				t.Fatalf("behind = %v, want %v", behind, tt.behind)
+			}
+			wantTurns(t, m, tt.want...)
+		})
+	}
+}
+
+// A paused plugin is owed its failures too, however long the pause lasts.
+func TestFailureIsRecordedWhilePluginIsDisabled(t *testing.T) {
+	detail := &platforms.SessionDetail{Session: &db.Session{Status: db.StatusError}, Messages: []db.Message{{ID: "m1", Data: json.RawMessage(outOfCredits)}}}
+	m := failedModule(t, plugins.ErrorSessionCapability, Deps{Adapter: detailAdapter(detail)})
+	if err := m.store.SetPluginEnabled(t.Context(), "org.example.results", false, nil); err != nil {
+		t.Fatal(err)
+	}
+	m.replyToSession(t.Context(), "test", "session-a")
+	wantTurns(t, m, "session-a:m1||out of credits")
 }

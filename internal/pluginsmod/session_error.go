@@ -19,6 +19,10 @@ import (
 // be before it ends the turn: that message can still be on its way.
 const unansweredFailureDelay = 5 * time.Second
 
+// quotaFailure stands in for the reason when ocman aborted a turn its provider
+// had parked on a quota: the stored message then only says it was aborted.
+const quotaFailure = "The model provider ran out of quota."
+
 func migratePluginSessionError(tx *sql.Tx) error {
 	_, err := tx.Exec(`ALTER TABLE plugin_session_outbox ADD COLUMN error TEXT NOT NULL DEFAULT ''`)
 	return err
@@ -27,6 +31,7 @@ func migratePluginSessionError(tx *sql.Tx) error {
 // endedTurn is one turn to record, keyed by the message that ended it.
 type endedTurn struct {
 	message db.Message
+	quota   bool // a provider quota ended the turn
 	sessionTurn
 }
 
@@ -38,31 +43,52 @@ func (m *Module) endedTurns(ctx context.Context, platformID, sessionID string, d
 	}
 	last := detail.Messages[len(detail.Messages)-1]
 	if last.ID == reply.message.ID {
-		reply.failure = m.failedTurn(ctx, platformID, sessionID, detail.Session.Status, last)
+		reply.failure = m.failedTurn(ctx, platformID, sessionID, detail.Session.Status, reply)
 		return []endedTurn{reply}
 	}
 	var data db.MessageData
 	if json.Unmarshal(last.Data, &data) != nil || data.Role != "user" {
 		return []endedTurn{reply}
 	}
+	// The session's status now describes the prompt, so only the reply's own
+	// error can say that it failed.
+	replyFailure, aborted := sessionfailure.FromMessage(reply.message.Data)
+	if aborted {
+		replyFailure = ""
+	}
+	if replyFailure == "" && reply.quota {
+		replyFailure = quotaFailure
+	}
 	failure := m.recordedFailure(ctx, platformID, sessionID, last.TimeCreated)
-	if failure.Message == "" || time.Since(time.UnixMilli(failure.OccurredAt)) < unansweredFailureDelay {
+	if failure.Message == "" {
+		reply.failure = plugins.SessionErrorText(replyFailure)
 		return []endedTurn{reply}
 	}
-	return []endedTurn{reply, {message: last, sessionTurn: sessionTurn{failure: plugins.SessionErrorText(failure.Message)}}}
+	// The prompt failed too, so a failed reply is no longer the outcome.
+	turns := []endedTurn{reply}
+	if replyFailure != "" {
+		turns = nil
+	}
+	if time.Since(time.UnixMilli(failure.OccurredAt)) < unansweredFailureDelay {
+		return turns
+	}
+	return append(turns, endedTurn{message: last, sessionTurn: sessionTurn{failure: plugins.SessionErrorText(failure.Message)}})
 }
 
 // failedTurn returns why the turn that ended with the session's newest message
 // failed, or empty. A turn someone stopped did not fail.
-func (m *Module) failedTurn(ctx context.Context, platformID, sessionID string, status db.SessionStatus, last db.Message) string {
-	if status != db.StatusError {
+func (m *Module) failedTurn(ctx context.Context, platformID, sessionID string, status db.SessionStatus, turn endedTurn) string {
+	if status != db.StatusError && !turn.quota {
 		return ""
 	}
-	reason, aborted := sessionfailure.FromMessage(last.Data)
+	reason, aborted := sessionfailure.FromMessage(turn.message.Data)
+	if aborted && turn.quota {
+		return quotaFailure
+	}
 	if aborted {
 		return ""
 	}
-	for _, text := range []string{reason, m.recordedFailure(ctx, platformID, sessionID, last.TimeCreated).Message} {
+	for _, text := range []string{reason, m.recordedFailure(ctx, platformID, sessionID, turn.message.TimeCreated).Message} {
 		if text = plugins.SessionErrorText(text); text != "" {
 			return text
 		}
@@ -87,13 +113,14 @@ func (m *Module) recordedFailure(ctx context.Context, platformID, sessionID stri
 }
 
 // deliverable reports whether the plugin can receive the turn. A turn without
-// text needs session 1.11, and an old one is not news: a plugin that upgrades
+// text needs session 1.11. A paused plugin still gets the row, like any other
+// turn: delivery waits until it is enabled again. An old failure is not news: a plugin that upgrades
 // must not receive every failure its earlier version could not represent.
 func (m *Module) deliverable(ctx context.Context, pluginID string, detail *platforms.SessionDetail, turn endedTurn) bool {
 	if turn.text != "" {
 		return true
 	}
-	if turn.failure == "" || !m.sessionCallbackAllowed(ctx, pluginID, plugins.SessionErrorAllowed) {
+	if turn.failure == "" || m.failuresUnsupported(ctx, pluginID) {
 		return false
 	}
 	ended := turn.message.TimeCreated
@@ -110,16 +137,8 @@ func (m *Module) skipUndeliverableFailure(ctx context.Context, completion Plugin
 	if completion.Text != "" || completion.Error == "" {
 		return false, nil
 	}
-	unsupported := false
-	err := m.sessionCallbackAuthorization(ctx, completion.PluginID, func(d plugins.Description, grants []string) error {
-		if err := plugins.SessionAllowed(d, grants); err != nil {
-			return err
-		}
-		unsupported = plugins.SessionErrorAllowed(d, grants) != nil
-		return nil
-	})
-	if err != nil || !unsupported {
-		return false, nil // normal delivery reports or retries this
+	if !m.failuresUnsupported(ctx, completion.PluginID) {
+		return false, nil
 	}
 	result, err := m.plugins.db.ExecContext(ctx, `UPDATE plugin_session_outbox
 		SET status='done',last_error='the plugin does not support failed turns',updated_at=?
@@ -129,4 +148,18 @@ func (m *Module) skipUndeliverableFailure(ctx context.Context, completion Plugin
 	}
 	n, err := result.RowsAffected()
 	return n == 1, err
+}
+
+// failuresUnsupported reports an enabled, granted plugin whose session version
+// has no errors. Anything else is not known and decided at delivery.
+func (m *Module) failuresUnsupported(ctx context.Context, pluginID string) bool {
+	unsupported := false
+	err := m.sessionCallbackAuthorization(ctx, pluginID, func(d plugins.Description, grants []string) error {
+		if err := plugins.SessionAllowed(d, grants); err != nil {
+			return err
+		}
+		unsupported = plugins.SessionErrorAllowed(d, grants) != nil
+		return nil
+	})
+	return err == nil && unsupported
 }

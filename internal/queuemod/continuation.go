@@ -11,44 +11,51 @@ import (
 // continuationGrace bounds two short gaps in which a stored failure is not the
 // session's last word: before its idle edge is handled, and between an accepted
 // continuation prompt and the status turning busy. A lost edge or a prompt that
-// never starts therefore delays the failure instead of hiding it.
-const continuationGrace = 30 * time.Second
+// never starts therefore delays the failure instead of hiding it. It stays
+// within the plugin module's completed-turn retries, which report it afterwards.
+const continuationGrace = 20 * time.Second
 
 // continuation is what follows the turn that ended with messageID. A settled
 // one with a past deadline means nothing follows.
 type continuation struct {
-	messageID string
-	pending   bool // the idle edge's flush has not decided yet
+	messageID string // empty when the idle edge could not read it
+	pending   bool   // the idle edge's flush has not decided yet
 	until     time.Time
 }
 
-// Continues reports whether ocman is moving the session to another model after
-// the turn that ended with message, so that turn must not be reported as final.
-func (s *Module) Continues(ctx context.Context, platformID, sessionID string, message db.Message) bool {
+// Continuation reports what quota handling did with the turn that ended with
+// message. While continues is set, ocman is moving the session to another model
+// and the turn is not final. quota means the provider ended the turn, even when
+// ocman's own abort of a parked retry is all the message shows.
+func (s *Module) Continuation(ctx context.Context, platformID, sessionID string, message db.Message) (continues, quota bool) {
 	key := fallKey(platformID, sessionID)
 	if c, ok := s.continuation(key, message.ID); ok {
-		return c.holds()
+		return c.holds(), true
 	}
 	var data assistantMessage
 	_ = json.Unmarshal(message.Data, &data)
 	if _, parked := s.fallAborted.Load(key); !parked && !data.quotaFailed() {
-		return false
+		return false, false
 	}
 	if s.d.Sessions == nil || s.d.Sessions() == nil {
-		return false
+		return false, true
 	}
 	if model, _, ok := s.d.Sessions().Fallthrough(ctx, platformID, sessionID); !ok || model == "" {
-		return false
+		return false, true
 	}
 	// The idle edge has not been handled yet; it replaces this entry.
 	s.continuationMu.Lock()
 	defer s.continuationMu.Unlock()
 	c, ok := s.continuations[key]
-	if !ok || c.messageID != message.ID {
+	if !ok || !c.follows(message.ID) {
 		c = continuation{messageID: message.ID, until: time.Now().Add(continuationGrace)}
 		s.setContinuationLocked(key, c)
 	}
-	return c.holds()
+	return c.holds(), true
+}
+
+func (c continuation) follows(messageID string) bool {
+	return c.messageID == "" || c.messageID == messageID
 }
 
 func (c continuation) holds() bool { return c.pending || time.Now().Before(c.until) }
@@ -57,7 +64,7 @@ func (s *Module) continuation(key, messageID string) (continuation, bool) {
 	s.continuationMu.Lock()
 	defer s.continuationMu.Unlock()
 	c, ok := s.continuations[key]
-	return c, ok && c.messageID == messageID
+	return c, ok && c.follows(messageID)
 }
 
 func (s *Module) setContinuationLocked(key string, c continuation) {

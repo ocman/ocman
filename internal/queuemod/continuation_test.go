@@ -38,7 +38,7 @@ func (s fallSessions) Fallthrough(context.Context, string, string) (string, time
 }
 func (fallSessions) RecordCooldown(context.Context, string, time.Duration) {}
 
-func TestContinuesFollowsTheIdleEdge(t *testing.T) {
+func TestContinuationFollowsTheIdleEdge(t *testing.T) {
 	for _, tt := range []struct {
 		name, data, model string
 		ok                bool
@@ -56,7 +56,7 @@ func TestContinuesFollowsTheIdleEdge(t *testing.T) {
 			message := db.Message{ID: "m1", Data: []byte(tt.data)}
 			undecided := false
 			sessions := fallSessions{model: tt.model, ok: tt.ok}
-			sessions.calls = func() { undecided = m.Continues(t.Context(), "opencode", "s1", message) }
+			sessions.calls = func() { undecided, _ = m.Continuation(t.Context(), "opencode", "s1", message) }
 			m = NewModule(Deps{
 				Store: statetest.Open(t), Sessions: func() Sessions { return sessions },
 				Adapter: func(context.Context, string, string) (platforms.Platform, bool) {
@@ -75,10 +75,11 @@ func TestContinuesFollowsTheIdleEdge(t *testing.T) {
 			if tt.data == quotaFailure && !undecided {
 				t.Fatal("failure was final while the flush was still deciding")
 			}
-			if got := m.Continues(t.Context(), "opencode", "s1", message); got != tt.want {
-				t.Fatalf("Continues = %v, want %v", got, tt.want)
+			got, quota := m.Continuation(t.Context(), "opencode", "s1", message)
+			if got != tt.want || quota != (tt.data == quotaFailure) {
+				t.Fatalf("Continuation = %v %v, want %v", got, quota, tt.want)
 			}
-			if m.Continues(t.Context(), "claudecode", "s1", db.Message{ID: "m1", Data: []byte(`{}`)}) {
+			if held, _ := m.Continuation(t.Context(), "claudecode", "s1", db.Message{ID: "m1", Data: []byte(`{}`)}); held {
 				t.Fatal("another platform's session continues")
 			}
 		})
@@ -87,32 +88,61 @@ func TestContinuesFollowsTheIdleEdge(t *testing.T) {
 
 // Polls can see the failure before its idle edge does. A lost edge or a
 // continuation that never starts only delays the failure.
-func TestContinuesHoldIsBounded(t *testing.T) {
+func TestContinuationHoldIsBounded(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		m := NewModule(Deps{Sessions: func() Sessions { return fallSessions{model: "q/next", ok: true} }})
 		message := db.Message{ID: "m1", Data: []byte(quotaFailure)}
-		if !m.Continues(t.Context(), "opencode", "s1", message) {
+		if held, _ := m.Continuation(t.Context(), "opencode", "s1", message); !held {
 			t.Fatal("failure reported before its idle edge was handled")
 		}
 		time.Sleep(continuationGrace)
-		if m.Continues(t.Context(), "opencode", "s1", message) {
+		if held, _ := m.Continuation(t.Context(), "opencode", "s1", message); held {
 			t.Fatal("a lost idle edge hid the failure")
 		}
 	})
 }
 
 // A turn ocman aborted to switch models carries an abort, not a quota error.
-func TestContinuesAfterParkedAbort(t *testing.T) {
+func TestContinuationAfterParkedAbort(t *testing.T) {
 	m := NewModule(Deps{Sessions: func() Sessions { return fallSessions{model: "q/next", ok: true} }})
 	aborted := db.Message{ID: "m1", Data: []byte(`{"role":"assistant","error":{"name":"MessageAbortedError"}}`)}
-	if m.Continues(t.Context(), "opencode", "s1", aborted) {
+	if held, _ := m.Continuation(t.Context(), "opencode", "s1", aborted); held {
 		t.Fatal("a user's abort was held")
 	}
 	m.fallAborted.Store(fallKey("opencode", "s1"), "p")
-	if !m.Continues(t.Context(), "opencode", "s1", aborted) {
+	if held, _ := m.Continuation(t.Context(), "opencode", "s1", aborted); !held {
 		t.Fatal("an abort for a model switch was not held")
 	}
-	if NewModule(Deps{}).Continues(t.Context(), "opencode", "s1", db.Message{ID: "m1", Data: []byte(quotaFailure)}) {
+	if held, _ := NewModule(Deps{}).Continuation(t.Context(), "opencode", "s1", db.Message{ID: "m1", Data: []byte(quotaFailure)}); held {
 		t.Fatal("held without a sessions service")
+	}
+}
+
+// When the switch after ocman's own abort fails, only quota still tells the
+// turn apart from one a person stopped.
+func TestParkedAbortWithoutContinuationIsAQuotaFailure(t *testing.T) {
+	const aborted = `{"role":"assistant","error":{"name":"MessageAbortedError"}}`
+	message := db.Message{ID: "m1", Data: []byte(aborted)}
+	m := NewModule(Deps{
+		Store: statetest.Open(t), Sessions: func() Sessions { return fallSessions{ok: true} },
+		Adapter: func(context.Context, string, string) (platforms.Platform, bool) {
+			return failedPlatform{data: aborted}, true
+		},
+		Broadcast: func(string, []byte) {}, SessionChanged: func(string, string) {},
+	})
+	m.fallAborted.Store(fallKey("opencode", "s1"), "p")
+	if held, quota := m.Continuation(t.Context(), "opencode", "s1", message); held || !quota {
+		t.Fatalf("before the idle edge = %v %v", held, quota)
+	}
+	m.OnSessionIdle("opencode", "s1")
+	if err := m.Drain(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if held, quota := m.Continuation(t.Context(), "opencode", "s1", message); held || !quota {
+		t.Fatalf("after the idle edge = %v %v", held, quota)
+	}
+	m.OnSessionIdle("opencode", "s1") // a later turn a person stopped
+	if held, quota := m.Continuation(t.Context(), "opencode", "s1", message); held || quota {
+		t.Fatalf("a user's abort = %v %v", held, quota)
 	}
 }

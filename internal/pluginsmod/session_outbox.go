@@ -124,10 +124,14 @@ func (m *Module) checkSessionCompletion(ctx context.Context, platformID, session
 			reply.message = message
 		}
 	}
-	// Another model is taking the turn over: neither its partial text nor its
-	// failure is the outcome, and the run still needs its tools.
-	if messageID != "" && m.deps.Continues != nil && m.deps.Continues(ctx, platformID, sessionID, reply.message) {
-		return true, nil
+	if messageID != "" && m.deps.Continuation != nil {
+		var continues bool
+		continues, reply.quota = m.deps.Continuation(ctx, platformID, sessionID, reply.message)
+		if continues {
+			// Another model is taking the turn over: neither its partial text nor
+			// its failure is the outcome, and the run still needs its tools.
+			return true, nil
+		}
 	}
 	turns := []endedTurn{reply}
 	if !trailing { // otherwise the error belongs to a message not stored yet
@@ -135,7 +139,9 @@ func (m *Module) checkSessionCompletion(ctx context.Context, platformID, session
 	}
 	for _, turn := range turns {
 		if turn.failure != "" {
-			behind = false
+			if turn.message.ID == detail.Messages[len(detail.Messages)-1].ID {
+				behind = false
+			}
 			// A failed turn can leave text the protocol rejects.
 			if (plugins.SessionCompleted{SessionID: "s", Text: turn.text}).Validate() != nil {
 				turn.text = ""

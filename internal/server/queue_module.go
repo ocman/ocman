@@ -58,6 +58,11 @@ func (s *Server) cooldownTimes(ctx context.Context) (time.Duration, time.Duratio
 func (s *Server) onSessionRetry(platform, id string, st autoapprove.SessionStatus) {
 	s.queueModule().OnSessionRetry(s.sessionRoute(platform, id), id, st.Next, st.ActionReason)
 }
+
+// turnContinuation resolves the route first: quota state is kept per route.
+func (s *Server) turnContinuation(ctx context.Context, platform, id string, message db.Message) (continues, quota bool) {
+	return s.queueModule().Continuation(ctx, s.sessionRoute(platform, id), id, message)
+}
 func (s *Server) applyFallNotice(platform string, sess *db.Session) {
 	s.queueModule().ApplyFallNotice(platform, sess)
 }

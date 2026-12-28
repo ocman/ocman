@@ -17,7 +17,7 @@ type Failure struct {
 	StatusCode int    `json:"statusCode,omitempty"`
 }
 
-var secret = regexp.MustCompile(`(?i)(?:\b(?:bearer|basic)\s+[^\s,;]+|\b(?:api[_ -]?key|access[_ -]?token|refresh[_ -]?token|password|authorization)["']?\s*[:=]\s*["']?(?:(?:bearer|basic)\s+)?[^\s,;]+|\b(?:sk-|gh[pousr]_)[\w-]{10,})`)
+var secret = regexp.MustCompile(`(?i)(?:\b(?:bearer|basic)\s+[^\s,;]+|\b[\w-]*(?:api[_ -]?key|access[_ -]?token|refresh[_ -]?token|client[_ -]?secret|password|authorization)["']?\s*[:=]\s*["']?(?:(?:bearer|basic)\s+)?[^\s,;]+|\b(?:sk-|gh[pousr]_|github_pat_)[\w-]{10,})`)
 
 // Parse keeps a bounded diagnostic line, never response bodies or stacks.
 func Parse(raw []byte) (Failure, bool) {

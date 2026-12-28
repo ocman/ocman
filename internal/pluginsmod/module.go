@@ -73,9 +73,11 @@ type Deps struct {
 	Binding func(ctx context.Context, platformID, sessionID string) (SessionBinding, error)
 	// Adapter resolves the platform that owns a session.
 	Adapter func(ctx context.Context, platformID, sessionID string) (platforms.Platform, bool)
-	// Continues reports whether the turn that ended with message is being
-	// continued on another model, so its failure is not final; nil never does.
-	Continues func(ctx context.Context, platformID, sessionID string, message db.Message) bool
+	// Continuation reports whether the turn that ended with message is being
+	// continued on another model, so it is not final, and whether a provider
+	// quota ended it, which an aborted message alone does not show; nil means
+	// neither.
+	Continuation func(ctx context.Context, platformID, sessionID string, message db.Message) (continues, quota bool)
 	// TurnFailures lists failures recorded outside the transcript at or after a
 	// time, oldest first; nil records none.
 	TurnFailures func(ctx context.Context, platformID, sessionID string, after int64) ([]sessionfailure.Failure, error)

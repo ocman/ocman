@@ -769,7 +769,8 @@ only when it has text, without the error.
 - A turn someone stopped is not a failure. Its text, if any, is delivered
   without `error`.
 - When ocman continues a quota failure on the project's next model, only the
-  final outcome is delivered. The run keeps its tools meanwhile.
+  final outcome is delivered. The run keeps its tools meanwhile. If no other
+  model takes over, the quota failure is delivered.
 - `send` accepts the completion of a failed turn, so a plugin can ask the same
   session to try again.
 - A failure without text that is over 24 hours old is not delivered, so
@@ -781,9 +782,10 @@ only when it has text, without the error.
 - The detail depends on the platform. OpenCode reports the provider's message,
   also when a turn fails before any reply. Codex and Claude report the message
   their stored history holds; Claude can write it as the reply, so it can also
-  be in `text`. Antigravity gives only a general reason. A Claude or Codex
-  failure that is shown live but never stored is not delivered, so keep a
-  deadline for every run.
+  be in `text`. Antigravity gives only a general reason, and may not
+  report a failure before any reply. When Claude or Codex shows a reason only
+  live, a stored partial reply arrives with a general reason, and a turn without
+  a stored reply is not delivered. Keep a deadline for every run.
 
 Completion delivery is at-least-once while pending. A crash after the consumer
 acts but before ocman acknowledges replays the same operation ID, including

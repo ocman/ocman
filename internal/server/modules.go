@@ -331,11 +331,9 @@ func (s *Server) pluginsModule() *pluginsmod.Module {
 			Enqueue: func(ctx context.Context, platform string, forceQueue bool, req platforms.SendMessageRequest) error {
 				return s.enqueueConversation(ctx, platform, forceQueue, req)
 			},
-			Binding: s.pluginSessionBinding,
-			Adapter: s.adapterForSession,
-			Continues: func(ctx context.Context, platform, id string, message db.Message) bool {
-				return s.queueModule().Continues(ctx, s.sessionRoute(platform, id), id, message)
-			},
+			Binding:      s.pluginSessionBinding,
+			Adapter:      s.adapterForSession,
+			Continuation: s.turnContinuation,
 			TurnFailures: s.sessionTurnFailures,
 			Remotes: func() pluginsmod.Remotes {
 				if s.remotes == nil {
