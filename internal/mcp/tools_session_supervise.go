@@ -57,7 +57,8 @@ type PendingPrompt struct {
 type PendingPrompts struct {
 	NeedsUser bool            `json:"needs_user"`
 	Pending   []PendingPrompt `json:"pending,omitempty"`
-	// PendingTruncated means more prompts are pending than listed.
+	// PendingTruncated means prompts, or patterns, questions or options of
+	// one, were left out.
 	PendingTruncated bool `json:"pending_truncated,omitempty"`
 	// PendingUnknown means a prompt read failed, so one may be hidden.
 	PendingUnknown bool `json:"pending_unknown,omitempty"`

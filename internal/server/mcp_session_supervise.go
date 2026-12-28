@@ -462,12 +462,12 @@ func (s sessionMCPService) pendingPrompts(ctx context.Context, target supervised
 		out.NeedsUser = out.NeedsUser || !deferred
 		add(internalmcp.PendingPrompt{
 			Kind: "permission", Permission: clipText(prompt.StringField("permission")),
-			Patterns: clipTexts(prompt.StringsField("patterns")), AutoReview: deferred,
+			Patterns: clipTexts(prompt.StringsField("patterns"), &out.PendingTruncated), AutoReview: deferred,
 		}, prompt.StringField("sessionID"))
 	}
 	for _, prompt := range questions {
 		out.NeedsUser = true
-		add(internalmcp.PendingPrompt{Kind: "question", Questions: pendingQuestions(prompt)}, prompt.StringField("sessionID"))
+		add(internalmcp.PendingPrompt{Kind: "question", Questions: pendingQuestions(prompt, &out.PendingTruncated)}, prompt.StringField("sessionID"))
 	}
 	return out, nil
 }
@@ -500,15 +500,15 @@ func livePermissions(ctx context.Context, target supervisedSession) ([]platforms
 	return live, observedErr
 }
 
-func pendingQuestions(prompt platforms.LivePrompt) []internalmcp.PendingQuestion {
+func pendingQuestions(prompt platforms.LivePrompt, cut *bool) []internalmcp.PendingQuestion {
 	raw, err := json.Marshal(prompt["questions"])
 	if err != nil {
 		return nil
 	}
 	var out []internalmcp.PendingQuestion
-	for _, item := range clipList(v1map.QuestionItems(raw)) {
+	for _, item := range clipList(v1map.QuestionItems(raw), cut) {
 		question := internalmcp.PendingQuestion{Header: clipText(item.Header), Question: clipText(item.Question), Multiple: item.Multiple}
-		for _, option := range clipList(item.Options) {
+		for _, option := range clipList(item.Options, cut) {
 			question.Options = append(question.Options, clipText(option.Label))
 		}
 		out = append(out, question)
@@ -516,11 +516,18 @@ func pendingQuestions(prompt platforms.LivePrompt) []internalmcp.PendingQuestion
 	return out
 }
 
-func clipList[T any](values []T) []T { return values[:min(len(values), maxPendingListed)] }
+// clipList sets cut when it drops values.
+func clipList[T any](values []T, cut *bool) []T {
+	if len(values) > maxPendingListed {
+		*cut = true
+		return values[:maxPendingListed]
+	}
+	return values
+}
 
-func clipTexts(values []string) []string {
+func clipTexts(values []string, cut *bool) []string {
 	var out []string
-	for _, value := range clipList(values) {
+	for _, value := range clipList(values, cut) {
 		out = append(out, clipText(value))
 	}
 	return out

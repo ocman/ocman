@@ -18,6 +18,7 @@ type gotTool struct {
 	Name, Title, Status, Error string
 	Input, Output              any
 	Files                      []string
+	OutputExpired              bool `json:"output_expired"`
 }
 
 type gotMessage struct {
@@ -44,6 +45,8 @@ type gotSession struct {
 	Message           gotMessage
 	MessagesOmitted   int  `json:"messages_omitted"`
 	HistoryIncomplete bool `json:"history_incomplete"`
+	MessagesOlder     int  `json:"messages_older"`
+	Warnings          []string
 	Truncated         bool
 }
 
@@ -279,7 +282,7 @@ func TestGetSessionReadsOneMessage(t *testing.T) {
 	if m := got.Message; svc.limit != 100 || m.ID != "m1" || m.Text != "Checking" || m.Tools[0].Output != output || m.Tools[0].Input.(map[string]any)["command"] != "make" || got.Truncated || strings.Count(text, output) != 1 {
 		t.Fatalf("message = %.500s", text)
 	}
-	if got, text = callGet(t, svc, map[string]any{"message_id": "m2"}); len(got.Message.Tools[0].Files) != 6 || got.Message.Tools[0].Files[5] != "1 more files" || !got.Truncated || strings.Contains(text, "base64") {
+	if got, text = callGet(t, svc, map[string]any{"message_id": "m2"}); len(got.Message.Tools[0].Files) != 6 || got.Message.Tools[0].Files[5] != "1 more file(s)" || !got.Truncated || strings.Contains(text, "base64") {
 		t.Fatalf("attachments = %.500s", text)
 	}
 
@@ -302,7 +305,7 @@ func TestGetSessionReadsOneMessage(t *testing.T) {
 	svc.detail = newDetail(t).message("m1", "assistant", parts...).detail
 	got, text = callGet(t, svc, map[string]any{"message_id": "m1"})
 	tools := got.Message.Tools
-	if len(text) > 90_000 || !got.Truncated || !got.Message.Truncated || !strings.Contains(got.Note, "detail true") || got.Message.ToolsOmitted != 10 || len(tools) != 50 || got.Message.Text != "Short" || tools[0].Output != "small" {
+	if len(text) > 70_000 || !got.Truncated || !got.Message.Truncated || !strings.Contains(got.Note, "detail true") || got.Message.ToolsOmitted != 10 || len(tools) != 50 || got.Message.Text != "Short" || tools[0].Output != "small" {
 		t.Fatalf("bounded message is %d bytes: %.500s", len(text), text)
 	}
 	for _, cut := range []any{tools[47].Output, tools[48].Input, tools[49].Error} {
@@ -349,6 +352,56 @@ func TestGetSessionListsBlockedSubagentsFirst(t *testing.T) {
 	b.detail.SessionTree = append(b.detail.SessionTree, db.Session{ID: "blocked", ParentID: "root", Status: db.StatusWaiting, PendingPermission: true})
 	if got, _ := callGet(t, &fakeSessionDetail{detail: b.detail}, map[string]any{}); got.Subagents.Sessions[0].ID != "blocked" || got.Subagents.Running != 12 {
 		t.Fatalf("subagents = %+v", got.Subagents)
+	}
+}
+
+// Retention deletes the output of old tool calls. A failed command must not
+// look as if it had printed nothing.
+func TestGetSessionMarksExpiredToolOutput(t *testing.T) {
+	b := newDetail(t).message("m1", "assistant", map[string]any{"type": "tool", "tool": "bash", "state": map[string]any{
+		"status": "error", "input": map[string]any{"command": "make"}, "metadata": map[string]any{"ocmanOutputExpired": true},
+	}}, bashPart("Run", "kept"))
+	got, text := callGet(t, &fakeSessionDetail{detail: b.detail}, map[string]any{"message_id": "m1"})
+	if tools := got.Message.Tools; !tools[0].OutputExpired || tools[1].OutputExpired || got.Truncated || !strings.Contains(got.Note, "30 days") || strings.Contains(got.Note, "detail true") {
+		t.Fatalf("expired output = %s", text)
+	}
+}
+
+func TestGetSessionReportsWarningsAndOlderMessages(t *testing.T) {
+	b := newDetail(t).message("m1", "user", textPart("Hi"), map[string]any{"type": "text", "text": 4})
+	b.detail.TotalMessages = 7
+	for i := range 6 {
+		b.detail.Warnings = append(b.detail.Warnings, platforms.SessionWarning{Kind: "k", Message: fmt.Sprint("Warning ", i)})
+	}
+	svc := &fakeSessionDetail{detail: b.detail}
+	got, text := callGet(t, svc, map[string]any{})
+	if len(got.Warnings) != 5 || got.Warnings[0] != "Warning 0" || got.MessagesOlder != 6 || !got.Truncated || !got.Messages[0].Truncated {
+		t.Fatalf("session = %s", text)
+	}
+	retry := 1
+	b.detail.HistoryRetryOffset = &retry
+	result := testutil.CallTool(t, detailServer(t, svc), "sessions", map[string]any{"action": "get", "session_id": "root", "message_id": "gone"})
+	if text := testutil.ResultText(result); !result.IsError || !strings.Contains(text, "retry later") {
+		t.Fatalf("unreadable message = %q", text)
+	}
+}
+
+// Titles and file names count towards the size of one message too.
+func TestGetSessionBoundsLabelsOfOneMessage(t *testing.T) {
+	name := strings.Repeat("n", 400)
+	files := make([]any, 6)
+	for i := range files {
+		files[i] = map[string]any{"filename": name, "mime": "image/png"}
+	}
+	var parts []map[string]any
+	for range 50 {
+		part := bashPart(name, strings.Repeat("o", 5_000))
+		part["state"].(map[string]any)["attachments"] = files
+		parts = append(parts, part)
+	}
+	got, text := callGet(t, &fakeSessionDetail{detail: newDetail(t).message("m1", "assistant", parts...).detail}, map[string]any{"message_id": "m1"})
+	if len(text) > 70_000 || !got.Truncated || len(got.Message.Tools) != 50 {
+		t.Fatalf("message is %d bytes", len(text))
 	}
 }
 

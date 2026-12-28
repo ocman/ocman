@@ -192,6 +192,32 @@ func TestMCPWaitReportsPendingPrompts(t *testing.T) {
 	}
 }
 
+func TestMCPPendingMarksShortenedLists(t *testing.T) {
+	long := make([]any, maxPendingListed+1)
+	options := make([]any, maxPendingListed+1)
+	questions := make([]any, maxPendingListed+1)
+	for i := range long {
+		long[i] = fmt.Sprint("p", i)
+		options[i] = map[string]any{"label": fmt.Sprint("o", i)}
+		questions[i] = map[string]any{"question": fmt.Sprint("q", i), "options": []any{}}
+	}
+	for name, prompt := range map[string]platforms.LivePrompt{
+		"patterns":  {"id": "1", "sessionID": "target", "permission": "bash", "patterns": long},
+		"options":   {"id": "1", "sessionID": "target", "questions": []any{map[string]any{"question": "Which?", "options": options}}},
+		"questions": {"id": "1", "sessionID": "target", "questions": questions},
+	} {
+		srv, p := superviseFixture(t, "opencode", db.StatusBusy)
+		if name == "patterns" {
+			p.permissions = []platforms.LivePrompt{prompt}
+		} else {
+			p.ListQuestionsFn = func(string) ([]platforms.LivePrompt, error) { return []platforms.LivePrompt{prompt}, nil }
+		}
+		if got, err := (sessionMCPService{srv}).SessionPrompts(t.Context(), "opencode", "target"); err != nil || len(got.Pending) != 1 || !got.PendingTruncated {
+			t.Errorf("%s: %#v, %v", name, got, err)
+		}
+	}
+}
+
 // The remote owner's judge decision only travels with its observed list.
 func TestMCPWaitLeavesAutoReviewedPermissionToTheJudge(t *testing.T) {
 	const platform = "r-machine:opencode"

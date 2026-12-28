@@ -704,7 +704,8 @@ the user:
 
 The default response has the same row fields as `list`, plus `model`, `creator`,
 turn timestamps, `needs_user`, `pending`, `subagents`, `totalMessages` and the
-latest `messages`. Each message has its role, time, visible text, attachment
+latest `messages`. `warnings` lists conditions such as the session being open in
+another instance. Each message has its role, time, visible text, attachment
 names and any error. Tool calls are reduced to name, title and status. `model`
 and each assistant message's `model` name what actually ran. `subagents` counts
 all descendants and lists up to ten, blocked and running ones first.
@@ -719,14 +720,17 @@ kept; otherwise older messages are dropped first. Nothing is cut silently:
 - `truncated: true` marks a shortened message, and the response as a whole.
 - `messages_omitted`, `tools_omitted`, `files_omitted` and `subagents.omitted`
   count what was left out, and `note` says how to read more.
+- `messages_older` counts the messages before `message_limit`.
 - `history_incomplete: true` means older messages could not be read right now,
   for example from before a platform switch.
 
 To read more:
 
 - `message_id` returns one of the latest 100 messages with its tool input and
-  output. Text, input and output share about 60 KB, and only the largest fields
-  are shortened.
+  output, limited to about 60 KB. Only the largest fields are shortened.
+  `output_expired: true` marks an old tool call whose output, error and long
+  input ocman deleted because the session was idle for over 30 days. It does not
+  mean the call printed nothing.
 - `detail: true` returns the full record: every message part including reasoning,
   token counts and `sessionTree`. It holds tool output twice and images inline,
   so a few messages can exceed a megabyte. Combine it with `message_id` to get
@@ -754,7 +758,8 @@ The response is `{platform, session_id, state, needs_user, pending?, timed_out}`
 - `needs_user: true` means a permission or question blocks the session.
   `pending` lists up to ten, with the permission and its patterns or the
   questions and their options. `session_id` on an entry names the subagent that
-  asked. `pending_truncated: true` means there are more.
+  asked. `pending_truncated: true` means there are more prompts, or more than
+  ten patterns, questions or options in one.
 - A permission that auto-approve is still deciding has `auto_review: true` and
   does not set `needs_user`.
 - `pending_unknown: true` means prompts could not be read, so one may be hidden.
