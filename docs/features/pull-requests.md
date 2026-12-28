@@ -346,6 +346,8 @@ authorization, and disconnected owners fail closed.
 flowchart LR
     UI[Setup and session PR pane] --> Setup[sourcecontrol]
     UI --> Workflow[prworkflow]
+    Overview[Pull requests page] -->|saved links, checks and merge| Workflow
+    Overview -->|fix: linked owner, project, repository and options| Launch
     Preview[Session popover] -->|saved links, then cached metadata| Workflow
     MCP[Agent pull_requests tool] -->|session and optional explicit repository| Workflow
     MCP --> Launch
@@ -375,6 +377,10 @@ flowchart LR
   two-minute watch worker. It persists snapshots and pending notices separately
   from conversations. The hub reads forge metadata; owner disconnection never
   routes checkout or session work to another machine.
+- A fix started from the Pull requests page goes to `projectforge` with the linked
+  session's machine and project directory, and the PR's repository. The owning
+  machine finds the git remote for that repository, then reuses or creates the
+  checkout. The launch is refused when the project has no such remote.
 - The session popover reads saved links from the local database or the hub's
   synced remote snapshot. If there are links, it follows with a cached forge
   metadata read that does not take the watch lock or trigger watch processing.

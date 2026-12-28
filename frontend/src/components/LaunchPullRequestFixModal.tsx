@@ -4,6 +4,7 @@ import { api } from '../lib/api';
 import { shortPath } from '../lib/format';
 import type { PullRequestRow } from '../lib/pullRequestsApi';
 import { postHandle, PR_FIXES, UpstreamApiError, type HandleResponse, type PRFixAction } from '../lib/upstreamApi';
+import { useMachinePlatforms } from '../lib/useCapabilities';
 import { useNamedModelCatalog } from '../lib/useNamedModelCatalog';
 import { projectRootForDirectory } from '../lib/worktrees';
 import { Button, SelectField, TextareaField } from './Control';
@@ -39,8 +40,10 @@ export function LaunchPullRequestFixModal({ row, action, onClose, onLaunched }: 
   const project = projects.find(({ key }) => key === projectKey);
   const directory = project?.directory ?? '', remoteId = project?.remoteId ?? 'local';
 
+  // Named accounts load their own catalogs below.
+  const named = useMachinePlatforms(remoteId).some((platform) => !!platform.kind);
   const prepared = useQuery({
-    queryKey: ['pull-request-fix-models', remoteId, directory, project?.platform], enabled: !!project, retry: false, staleTime: 60_000,
+    queryKey: ['pull-request-fix-models', remoteId, directory, project?.platform], enabled: !!project && !named, retry: false, staleTime: 60_000,
     queryFn: ({ signal }) => api.prepareSession({ directory, remoteId, platform: project?.platform }, signal),
   });
   const catalog = useNamedModelCatalog(directory, remoteId, (prepared.data?.models.models ?? []).filter((entry) =>

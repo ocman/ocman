@@ -88,10 +88,11 @@ describe('fixing a PR from the list', () => {
     expect(prepare).toHaveBeenLastCalledWith({ directory: '/srv/viewer', remoteId: 'box', platform: 'r-box:opencode' }, expect.anything());
     await userEvent.click(model);
     await userEvent.click(screen.getByRole('option', { name: /smart/ }));
+    await userEvent.click(screen.getByRole('radio', { name: 'high' }));
     await userEvent.click(model);
     await userEvent.type(screen.getByLabelText('Additional instructions'), ' Keep the API. ');
     await start();
-    expect(handle).toHaveBeenCalledExactlyOnceWith({ dir: '/srv/viewer', remoteId: 'box', repository, type: 'pr', number: 7, mode: 'worktree', action: 'conflicts', fetchHead: false, model: 'acme/smart', reasoning: '', intent: 'Keep the API.' });
+    expect(handle).toHaveBeenCalledExactlyOnceWith({ dir: '/srv/viewer', remoteId: 'box', repository, type: 'pr', number: 7, mode: 'worktree', action: 'conflicts', fetchHead: false, model: 'acme/smart', reasoning: 'high', intent: 'Keep the API.' });
   });
 
   it('asks before fetching a fork', async () => {
@@ -138,6 +139,7 @@ describe('fixing a PR from the list', () => {
     await choose('Fix failing checks');
     const model = screen.getByRole('combobox', { name: 'Model' });
     await waitFor(() => expect(model).toBeEnabled());
+    expect(prepare).toHaveBeenCalledExactlyOnceWith({ directory: '/code/viewer', remoteId: 'local', platform: 'cnx_work', selectedOnly: true }, expect.anything());
     await userEvent.click(model);
     await userEvent.click(screen.getByRole('option', { name: /fast/ }));
     await start();
