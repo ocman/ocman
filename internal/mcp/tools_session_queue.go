@@ -70,7 +70,7 @@ var (
 	cancelQueuedAction = sessionAction{name: "cancel_queued", description: "Cancels a held message that this session queued with send and queue true, by the message_id from send or queued. Messages queued by the user, by ocman or by another session are refused.", example: `{"action":"cancel_queued","session_id":"ocm_recipient","message_id":"q_1"}`, required: []string{"session_id", "message_id"}, optional: []string{"platform"}, output: "{platform, session_id, message_id, cancelled: true}"}
 
 	queueArgument     = mcplib.WithBoolean("queue", mcplib.Description("send: hold the prompt until the recipient's current turn ends instead of delivering it mid-turn."))
-	messageIDArgument = mcplib.WithString("message_id", mcplib.Description("cancel_queued: the held message's ID."))
+	messageIDArgument = mcplib.WithString("message_id", mcplib.Description("cancel_queued: the held message's ID. fork: copy the history before this message."))
 
 	queueRules = []string{
 		"send with queue: sent true means the recipient's platform accepted the prompt; queued true means ocman holds it under message_id and delivers it when the current turn ends. Never send a queued prompt again: ocman retries it, then sets it aside as blocked after repeated failures (see queued)",
@@ -114,9 +114,9 @@ func (t *sessionTools) sendQueued(ctx context.Context, req mcplib.CallToolReques
 }
 
 func (t *sessionTools) queued(ctx context.Context, req mcplib.CallToolRequest) *mcplib.CallToolResult {
-	platform, id, refusal := queueTarget(req)
-	if refusal != nil {
-		return refusal
+	platform, id, err := sessionTargetArgs(req)
+	if err != nil {
+		return mcplib.NewToolResultError(err.Error())
 	}
 	return t.withQueue(req, func(q sessionQueuer, caller *SessionCaller) (any, error) {
 		return q.HeldSessionMessages(ctx, caller, platform, id)
@@ -124,9 +124,9 @@ func (t *sessionTools) queued(ctx context.Context, req mcplib.CallToolRequest) *
 }
 
 func (t *sessionTools) cancelQueued(ctx context.Context, req mcplib.CallToolRequest) *mcplib.CallToolResult {
-	platform, id, refusal := queueTarget(req)
-	if refusal != nil {
-		return refusal
+	platform, id, err := sessionTargetArgs(req)
+	if err != nil {
+		return mcplib.NewToolResultError(err.Error())
 	}
 	messageID := strings.TrimSpace(req.GetString("message_id", ""))
 	if messageID == "" {
@@ -135,17 +135,6 @@ func (t *sessionTools) cancelQueued(ctx context.Context, req mcplib.CallToolRequ
 	return t.withQueue(req, func(q sessionQueuer, caller *SessionCaller) (any, error) {
 		return q.CancelHeldMessage(ctx, caller, platform, id, messageID)
 	})
-}
-
-func queueTarget(req mcplib.CallToolRequest) (platform, id string, refusal *mcplib.CallToolResult) {
-	if id = strings.TrimSpace(req.GetString("session_id", "")); id == "" {
-		return "", "", mcplib.NewToolResultError("session_id is required")
-	}
-	platform, err := req.RequireString("platform")
-	if _, present := req.GetArguments()["platform"]; present && err != nil {
-		return "", "", mcplib.NewToolResultError("platform must be a string")
-	}
-	return strings.TrimSpace(platform), id, nil
 }
 
 func (t *sessionTools) withQueue(req mcplib.CallToolRequest, run func(sessionQueuer, *SessionCaller) (any, error)) *mcplib.CallToolResult {

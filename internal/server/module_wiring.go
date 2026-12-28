@@ -64,6 +64,7 @@ func (s *Server) snoozeModule() *snooze.Module {
 		Store:     s.stateDB,
 		Validate:  s.validateSnooze,
 		Broadcast: s.broadcastSnooze,
+		Supersede: s.deferredArchives.supersede,
 	})
 }
 

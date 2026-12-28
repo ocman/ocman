@@ -164,7 +164,7 @@ func superviseError(err error) *mcplib.CallToolResult {
 	if errors.As(err, &ambiguous) {
 		return mcplib.NewToolResultError(ambiguous.Error())
 	}
-	for _, refusal := range []error{ErrStopUnverifiedCaller, ErrStopNotCreator, ErrSessionChanging} {
+	for _, refusal := range append([]error{ErrStopUnverifiedCaller, ErrStopNotCreator, ErrSessionChanging}, UpkeepRefusals...) {
 		if errors.Is(err, refusal) {
 			return mcplib.NewToolResultError(refusal.Error())
 		}

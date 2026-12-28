@@ -214,37 +214,11 @@ func (t supervisedSession) changedBy(ev broadcastEvent) bool {
 // creator saved at launch decides; platform and session arguments never do.
 func (s sessionMCPService) StopSession(ctx context.Context, platform, id string, caller *internalmcp.SessionCaller) (result internalmcp.StoppedSession, err error) {
 	defer func() { logSuperviseError(ctx, "stopping session", platform, id, err) }()
-	if caller == nil || s.server.stateDB == nil {
-		return internalmcp.StoppedSession{}, internalmcp.ErrStopUnverifiedCaller
-	}
-	row, err := s.server.sessions.LookupLocalCaller(ctx, caller.Kind, caller.SessionID)
-	if err != nil {
-		if ctx.Err() != nil {
-			return internalmcp.StoppedSession{}, ctx.Err()
-		}
-		return internalmcp.StoppedSession{}, internalmcp.ErrStopUnverifiedCaller
-	}
-	// The conversation lock keeps a platform switch from moving the turn
-	// between the check and the abort.
-	ctx, route, execution, _, release, err := s.activeBinding(ctx, platform, id)
-	if errors.Is(err, errSessionMutationInProgress) {
-		return internalmcp.StoppedSession{}, internalmcp.ErrSessionChanging
-	}
+	ctx, target, release, err := s.createdTarget(ctx, platform, id, caller, creatorRule{unverified: internalmcp.ErrStopUnverifiedCaller, notCreator: internalmcp.ErrStopNotCreator})
 	if err != nil {
 		return internalmcp.StoppedSession{}, err
 	}
 	defer release()
-	target, err := s.superviseTarget(ctx, route, execution)
-	if err != nil {
-		return internalmcp.StoppedSession{}, err
-	}
-	created, err := s.createdBy(ctx, target, row.ID)
-	if err != nil {
-		return internalmcp.StoppedSession{}, err
-	}
-	if !created {
-		return internalmcp.StoppedSession{}, internalmcp.ErrStopNotCreator
-	}
 	// As for the Stop button, a dropped connection must not cancel the stop.
 	stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), sessionStopTime)
 	defer cancel()
@@ -252,6 +226,61 @@ func (s sessionMCPService) StopSession(ctx context.Context, platform, id string,
 		return internalmcp.StoppedSession{}, err
 	}
 	return internalmcp.StoppedSession{Platform: target.platform, SessionID: target.public, Stopped: true}, nil
+}
+
+// creatorRule holds an action's refusals. A nil self applies the creator rule to
+// the calling session too.
+type creatorRule struct{ unverified, notCreator, self error }
+
+// createdTarget resolves a session only its verified creator may change. The
+// returned release ends the conversation lock, which keeps a platform switch
+// from moving the session between the check and the change.
+func (s sessionMCPService) createdTarget(ctx context.Context, platform, id string, caller *internalmcp.SessionCaller, rule creatorRule) (context.Context, supervisedSession, func(), error) {
+	if caller == nil || s.server.stateDB == nil {
+		return ctx, supervisedSession{}, nil, rule.unverified
+	}
+	row, err := s.server.sessions.LookupLocalCaller(ctx, caller.Kind, caller.SessionID)
+	if err != nil {
+		return ctx, supervisedSession{}, nil, cmp.Or(ctx.Err(), rule.unverified)
+	}
+	ctx, target, release, err := s.lockedTarget(ctx, platform, id)
+	if err != nil {
+		return ctx, supervisedSession{}, nil, err
+	}
+	if rule.self != nil {
+		var root string
+		if root, err = s.conversationRoot(ctx, row.ID); err == nil && root == target.public {
+			err = rule.self
+		}
+	}
+	if err == nil {
+		var created bool
+		if created, err = s.createdBy(ctx, target, row.ID); err == nil && !created {
+			err = rule.notCreator
+		}
+	}
+	if err != nil {
+		release()
+		return ctx, supervisedSession{}, nil, err
+	}
+	return ctx, target, release, nil
+}
+
+// lockedTarget resolves a session's active execution under its conversation lock.
+func (s sessionMCPService) lockedTarget(ctx context.Context, platform, id string) (context.Context, supervisedSession, func(), error) {
+	ctx, route, execution, _, release, err := s.activeBinding(ctx, platform, id)
+	if errors.Is(err, errSessionMutationInProgress) {
+		err = internalmcp.ErrSessionChanging
+	}
+	if err != nil {
+		return ctx, supervisedSession{}, nil, err
+	}
+	target, err := s.superviseTarget(ctx, route, execution)
+	if err != nil {
+		release()
+		return ctx, supervisedSession{}, nil, err
+	}
+	return ctx, target, release, nil
 }
 
 // createdBy reports whether callerID, a session on this machine, created the
@@ -510,10 +539,10 @@ func logSuperviseError(ctx context.Context, operation, platform, id string, err 
 	if err == nil || ctx.Err() != nil {
 		return
 	}
-	for _, expected := range []error{
+	for _, expected := range append([]error{
 		internalmcp.ErrStopUnverifiedCaller, internalmcp.ErrStopNotCreator, internalmcp.ErrSessionChanging, context.Canceled,
 		platforms.ErrNotFound, platforms.ErrRemoteOffline, platforms.ErrPlatformUnreachable, platforms.ErrUnsupported,
-	} {
+	}, internalmcp.UpkeepRefusals...) {
 		if errors.Is(err, expected) {
 			return
 		}

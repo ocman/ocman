@@ -1048,6 +1048,8 @@ flowchart TD
 - **Snooze** (`internal/snooze`). Owns `POST /api/session/snooze` and a joined
   minute-interval worker that wakes expired conversations immediately on startup
   and during operation. Validation and SSE broadcasting are injected from core.
+  The MCP `sessions` tool calls the same mutation. A new snooze supersedes an
+  archive still waiting for its session's turn to end.
   Archive rows, snooze deadlines and auto-archive protection remain in
   `internal/state`, shared with manual archive and unarchive operations.
 - **Favorites** (`internal/favorites`). Owns `/api/favorites`, the per-platform

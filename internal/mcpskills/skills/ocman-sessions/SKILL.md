@@ -1,6 +1,6 @@
 ---
 name: ocman-sessions
-description: Use when linking checkout files in ocman replies, creating a pull request in an ocman session, watching or babysitting a PR, waiting for CI, monitoring review comments or merge conflicts, handing a watched PR or review feedback back to the user, inspecting, searching, starting, messaging, waiting for, or stopping ocman sessions, or delegating work to an OpenCode subagent with an explicit model. Prefer ocman's persistent PR watch over CLI polling when available.
+description: Use when linking checkout files in ocman replies, creating a pull request in an ocman session, watching or babysitting a PR, waiting for CI, monitoring review comments or merge conflicts, handing a watched PR or review feedback back to the user, inspecting, searching, starting, messaging, waiting for, stopping, compacting, forking, or snoozing ocman sessions, or delegating work to an OpenCode subagent with an explicit model. Prefer ocman's persistent PR watch over CLI polling when available.
 ---
 
 # Ocman Sessions
@@ -128,6 +128,9 @@ schemas, limits, examples, and errors. Its actions:
 - `stop` — end the current turn of a session you created.
 - `archive` / `unarchive` — hide or restore a session by `session_id`, with
   optional `platform`.
+- `compact` — summarize the history of a session you created.
+- `fork` — copy a session's history into a new session.
+- `snooze` / `unsnooze` — hide a session until a time, or bring it back.
 
 `list`, `search`, `get`, `queued`, and `wait` are read-only.
 When presenting a session to the user, use the returned `url` as a clickable
@@ -175,6 +178,25 @@ sessions you created; for others, ask the user to stop them. The session keeps
 its history, and queued follow-ups can still start the next turn.
 
 `{"action":"stop","intent":"Stop the review of an outdated branch","session_id":"ocm_child"}`
+
+Use `compact` to free the context of a session you created, once its turn has
+finished. You cannot compact yourself; ask the user. `compacting: true` means it
+started, so call `wait` before sending more work.
+
+`{"action":"compact","intent":"Free context before the next review round","session_id":"ocm_child"}`
+
+Use `fork` when the user wants to branch a conversation. It starts no turn;
+continue with `send`. Optional `message_id`, from `get`, copies only the history
+before that message. Do not fork again after an uncertain result.
+
+`{"action":"fork","intent":"Try another approach","session_id":"ocm_1"}`
+
+Use `snooze` only when the user asks to hide a session for a while. `until` needs
+an RFC 3339 time with a UTC offset, so check the current time first. You may
+snooze yourself. Activity does not bring a snoozed session back early; `unsnooze`
+does.
+
+`{"action":"snooze","intent":"Hide this until tomorrow morning","session_id":"ocm_1","until":"2030-01-31T09:00:00+01:00"}`
 
 Use `create` only when the user asks for a separate session. OpenCode and managed
 Claude/Codex calls carry caller identity outside the agent's arguments. Do not

@@ -51,6 +51,14 @@ func (d *deferredArchives) cancelLocked(platform, sessionID string) bool {
 	return pending
 }
 
+// supersede drops a pending archive that a snooze replaces. Applied at the next
+// idle edge, it would cancel the snooze.
+func (d *deferredArchives) supersede(platform, sessionID string) func() {
+	unlock := d.lock()
+	d.cancelLocked(platform, sessionID)
+	return unlock
+}
+
 // SetSessionArchived archives or unarchives a session for the MCP sessions
 // tool through the same mutation as POST /api/session/archive. A busy
 // session's own activity would resurface an immediate archive, so a busy

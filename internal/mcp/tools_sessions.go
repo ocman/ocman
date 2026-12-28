@@ -76,19 +76,19 @@ var sessionActions = append([]sessionAction{
 	{name: "archive", description: "Archives a session, hiding it from the sidebar, for example after its pull request merged. session_id identifies the target, which may be the calling session. An idle session is archived immediately. A busy session on this machine is archived when its current turn finishes (deferred: true), because activity after the archive time resurfaces it; this covers a session archiving itself. A deferred archive is held in memory and dropped if ocman restarts first. A busy session on a remote machine is rejected; retry after its turn finishes. Later activity, such as a new prompt, resurfaces an archived session.", example: `{"action":"archive","session_id":"ocm_1"}`, required: []string{"session_id"}, optional: []string{"platform"}, output: "{platform, session_id, archived, deferred?}"},
 	{name: "unarchive", description: "Unarchives a session and cancels any pending deferred archive for it.", example: `{"action":"unarchive","session_id":"ocm_1"}`, required: []string{"session_id"}, optional: []string{"platform"}, output: "{platform, session_id, archived: false}"},
 	{name: "create", description: "Starts a new top-level session and sends it prompt. Render the returned url as a clickable Markdown link for the user. OpenCode request metadata and managed Claude/Codex MCP configuration supply caller context automatically. Other clients supply their own platform and session_id, or explicit platform, model and absolute directory. When model is omitted, the caller's current model is inherited only if the catalog for the target platform and directory confirms it is available; otherwise project and platform defaults apply. An omitted directory uses the caller's project root. Explicit destination fields never remove the creator link. Omitted agent uses the configured default. Omitted worktree creates a fresh worktree when eligible, otherwise uses the current checkout; set worktree false to use the given directory.", example: `{"action":"create","prompt":"Review the open PR"}`, required: []string{"prompt"}, optional: []string{"model", "agent", "worktree", "title", "directory", "platform", "session_id"}, output: "{platform, session_id, directory, url}"},
-}, superviseActions...)
+}, append(superviseActions, upkeepActions...)...)
 
 func sessionServerTools(tools *sessionTools) []server.ServerTool {
 	if tools == nil || tools.svc == nil {
 		return nil
 	}
 	return []server.ServerTool{{Tool: mcplib.NewTool("sessions",
-		mcplib.WithDescription("Inspect, search, create, message, wait for, stop, and archive sessions (actions: help, list, search, get, create, send, queued, cancel_queued, wait, stop, archive, unarchive). When presenting sessions from list, search, get, or create, use the returned url as a clickable Markdown link for the user. Use action help for schemas and examples."),
+		mcplib.WithDescription("Inspect, search, create, message, wait for, stop, compact, fork, archive, and snooze sessions (actions: help, list, search, get, create, send, queued, cancel_queued, wait, stop, archive, unarchive, compact, fork, snooze, unsnooze). When presenting sessions from list, search, get, or create, use the returned url as a clickable Markdown link for the user. Use action help for schemas and examples."),
 		mcplib.WithString("action", mcplib.Required()), mcplib.WithString("session_id"), mcplib.WithString("platform"),
 		mcplib.WithString("directory"), mcplib.WithString("query"), mcplib.WithNumber("limit"), mcplib.WithNumber("message_limit"),
 		mcplib.WithString("prompt"), mcplib.WithString("model", mcplib.Description("provider/model")), mcplib.WithString("agent"), mcplib.WithString("title"),
 		mcplib.WithBoolean("worktree", mcplib.Description("Override automatic worktree selection; false uses the current checkout.")),
-		queueArgument, messageIDArgument,
+		queueArgument, messageIDArgument, untilArgument,
 		mcplib.WithBoolean("content"), mcplib.WithNumber("since_days"), mcplib.WithNumber("timeout_seconds", mcplib.Description("wait: seconds to wait, 5-50 (default 25).")),
 		mcplib.WithString("origin", mcplib.Description("list and search: comma-separated origins to include, e.g. user, routine, plugin or external. Naming plugin here is the only way to see plugin sessions.")),
 		mcplib.WithString("exclude_origin", mcplib.Description("list and search: comma-separated origins to exclude, e.g. routine. Plugin sessions are always excluded unless origin is set.")),
@@ -207,6 +207,8 @@ func (t *sessionTools) handle(ctx context.Context, req mcplib.CallToolRequest) (
 		return t.stop(ctx, req), nil
 	case "archive", "unarchive":
 		return t.archive(ctx, req, action == "archive"), nil
+	case "compact", "fork", "snooze", "unsnooze":
+		return t.upkeep(ctx, req, action), nil
 	}
 	return mcplib.NewToolResultError("unknown action"), nil
 }
@@ -244,6 +246,8 @@ func sessionHelp() map[string]any {
 	help["errors"] = append(help["errors"].([]string), queueErrors...)
 	help["rules"] = append(help["rules"].([]string), superviseRules...)
 	help["errors"] = append(help["errors"].([]string), superviseErrors...)
+	help["rules"] = append(help["rules"].([]string), upkeepRules...)
+	help["errors"] = append(help["errors"].([]string), upkeepErrors...)
 	return help
 }
 

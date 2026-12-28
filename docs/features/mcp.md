@@ -151,7 +151,7 @@ in `tools.ocman` calls; variables and computed values are not evaluated for disp
 | `webhooks` | Create and inspect owner-local webhook inboxes, subscribe or unsubscribe routines, inspect recent deliveries, and redeliver a stored delivery by ID to the current subscribers. Actions `help`, `list`, `get`, `create`, `subscribe`, `unsubscribe`, `deliveries`, `redeliver`. Uses the saved relay settings. Ingestion URLs are credentials; shared secrets and relay management credentials are omitted. |
 | `pull_requests` | List every unfinished linked PR across projects and machines with `overview`; browse project PRs, checks and mergeability; launch PR sessions or worktrees; link/unlink PRs to sessions; start/stop persistent watches; prepare unsent feedback, checks and conflict task prompts. Use `action: "help"` for required inputs and examples. Project actions require an absolute `directory` and explicit `remote_id`; session actions accept `session_id` and `platform`, or an absolute `directory` for automatic unique-session lookup. Optional `platform` and `remote_id` narrow lookup; ambiguity returns candidates without performing the action. `checks` also accepts a linked PR's `host`, `repo` and `number` and reads its head commit; `linked` is compact by default and filters by `number`. Does not create or merge PRs, change credentials, or approve cross-fork fetches. See [Pull requests](../pull-requests/#mcp-tool). |
 | `forge_issues` | List a project's GitHub or Forgejo issues and `launch` an agent session or worktree on one. Actions `help`, `list`, `launch`. Requires an absolute `directory`, explicit `remote_id` and upstream `remote` name. `list` takes optional `state`, `mine`, `page`, `refresh` and `detail`. Does not create, comment on or close issues. These are not Factory Issues. See [Pull requests](../pull-requests/#issues). |
-| `sessions` | Session listing, search, detail inspection, creation, messaging, waiting, stopping, and archiving. Use `action: "help"` for schemas and examples. `list`, `search`, `get`, and `wait` are read-only; search matches all available session IDs, titles, directories, platforms, and host names, and hides plugin sessions unless `origin` names `plugin`. With `content: true` it also searches user and assistant message text shown in the conversation (not tool output or hidden messages) in sessions updated in the last `since_days` (default 7). Each hit returns up to five `{partId, messageId, role, snippet}` matches. Content search reads this machine's retained conversation history across platforms and never covers remote owners. Results depend on history ingestion progress. `get` and `send` need the recipient's `session_id`; pass `platform` when that ID is ambiguous. `create` starts a new session. `send` delivers `prompt` to an existing session, or holds it until the current turn ends with `queue: true`; `queued` lists held messages and `cancel_queued` drops one the caller queued. `archive` and `unarchive` take a `session_id` and optional `platform` and resolve the session's update time on the server. An idle session is archived immediately. A busy session on this machine, including one archiving itself, returns `deferred: true` and is archived when its current turn finishes, because activity after the archive time would resurface it; a restart before then drops the deferred archive. A busy remote session is rejected. `wait` returns when a session settles, needs the user or a timeout passes, and `stop` ends the current turn of a session the caller created; see [Wait for and stop sessions](#wait-for-and-stop-sessions). |
+| `sessions` | Session listing, search, detail inspection, creation, messaging, waiting, stopping, compacting, forking, archiving, and snoozing. Use `action: "help"` for schemas and examples. `list`, `search`, `get`, and `wait` are read-only; search matches all available session IDs, titles, directories, platforms, and host names, and hides plugin sessions unless `origin` names `plugin`. With `content: true` it also searches user and assistant message text shown in the conversation (not tool output or hidden messages) in sessions updated in the last `since_days` (default 7). Each hit returns up to five `{partId, messageId, role, snippet}` matches. Content search reads this machine's retained conversation history across platforms and never covers remote owners. Results depend on history ingestion progress. `get` and `send` need the recipient's `session_id`; pass `platform` when that ID is ambiguous. `create` starts a new session. `send` delivers `prompt` to an existing session, or holds it until the current turn ends with `queue: true`; `queued` lists held messages and `cancel_queued` drops one the caller queued. `archive` and `unarchive` take a `session_id` and optional `platform` and resolve the session's update time on the server. An idle session is archived immediately. A busy session on this machine, including one archiving itself, returns `deferred: true` and is archived when its current turn finishes, because activity after the archive time would resurface it; a restart before then drops the deferred archive. A busy remote session is rejected. `wait` returns when a session settles, needs the user or a timeout passes, and `stop` ends the current turn of a session the caller created; see [Wait for and stop sessions](#wait-for-and-stop-sessions). `compact`, `fork`, `snooze` and `unsnooze` maintain sessions; see [Compact, fork and snooze sessions](#compact-fork-and-snooze-sessions). |
 | `investigate_link` | Prepare an [Investigate this link](#investigate-this-links). Requires `problem`, `project` (an absolute project directory), and `parent_session_id`. Optional `platform`, `model`, and `remote_id`. Returns `url` and `markdown`. |
 | `projects` | Find projects and machines, and the identifiers other tools take. Read-only. `list` returns each project's `name`, `project_id`, `directory`, `remote_id`, `machine` and `last_activity`, newest first, with optional `query`, `remote_id`, `include_archived` and `limit` (default 50, maximum 500). `machines` returns this machine (`local`) and every configured remote with its connection `status` and exact `platform` IDs. Unreachable machines are reported, never skipped. See [Find projects and machines](#find-projects-and-machines). |
 | `usage` | Look up spend and remaining subscription quota on this machine. Read-only. `summary` returns cost, tokens and session counts for a period, optionally for one project `directory`, split by `model`, `day` or `project`. `quota` returns each account's used and remaining quota, reset times and the age of the reading. See [Check usage and quota](#check-usage-and-quota). |
@@ -735,6 +735,53 @@ security boundary: like other caller context, the identity is not authenticated,
 and a client with access to this MCP server could present another session's. The history stays and `send` can continue
 the session. Queued follow-ups are kept and can start the next turn. Afterwards
 the state is `idle`, `error` or `interrupted`, depending on the platform.
+
+### Compact, fork and snooze sessions
+
+`compact` summarizes a session's history to free its context, like `/compact` in
+the dashboard:
+
+```json
+{"action":"compact","session_id":"ocm_child","intent":"Free context before the next review round"}
+```
+
+It changes what another agent remembers, so it follows the same rule as `stop`:
+only the verified session that created the target may compact it. A session
+cannot compact itself, because the call is part of its own running turn. A busy
+session and a platform without compaction are refused. The response
+`{platform, session_id, compacting: true}` means the platform started. Use `wait`
+to see it finish. A failure in the first five seconds is returned; a later one is
+only logged.
+
+`fork` copies a session's history into a new session in the same directory and
+returns `{platform, session_id, url}`:
+
+```json
+{"action":"fork","session_id":"ocm_1","message_id":"msg_42","intent":"Try another approach from an earlier point"}
+```
+
+`message_id` is optional and takes a message ID from `get`. The fork then
+contains the history before that message. Platforms that can only fork the whole
+session refuse it. Forking starts no turn; use `send` to continue. The verified
+calling session is saved as the fork's creator. Without caller context there is
+no creator link, and caller context that cannot be verified stops the fork.
+Claude Code copies the history when the fork gets its first message.
+
+`snooze` hides a session until a time and `unsnooze` brings it back:
+
+```json
+{"action":"snooze","session_id":"ocm_1","until":"2030-01-31T09:00:00+01:00","intent":"Hide this until the release"}
+```
+
+`until` must be an RFC 3339 time in the future with a UTC offset. The response
+`{platform, session_id, snoozed, until}` repeats the deadline in UTC. The session
+returns within a minute of it. Activity does not end a snooze, so unlike
+`archive` a busy session, including the calling one, is snoozed immediately, on
+this or a remote machine. Snoozing cancels an archive that is still waiting for
+the turn to end. `unsnooze` leaves a session that is archived but not snoozed as
+it is.
+
+All four actions fail when the session's machine is disconnected.
 
 ## Investigate this links
 

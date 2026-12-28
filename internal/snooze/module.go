@@ -5,6 +5,7 @@ package snooze
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"time"
 
@@ -19,7 +20,13 @@ type Deps struct {
 	// Validate resolves the session's platform and writes any rejection.
 	Validate  func(http.ResponseWriter, *http.Request, string, string) (string, bool)
 	Broadcast func(string, []byte)
+	// Supersede drops state a new snooze replaces, such as an archive waiting
+	// for the turn to end, and holds it off until the returned func runs.
+	Supersede func(platform, sessionID string) func()
 }
+
+// ErrNotFuture rejects a deadline that has already passed.
+var ErrNotFuture = errors.New("snooze time must be in the future")
 
 // Module has no mutable state; routes and workers share its durable store.
 type Module struct{ d Deps }
@@ -48,19 +55,38 @@ func (m *Module) handleSnooze(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.Until <= time.Now().UnixMilli() {
-		http.Error(w, "snooze time must be in the future", http.StatusBadRequest)
+		http.Error(w, ErrNotFuture.Error(), http.StatusBadRequest)
 		return
 	}
 	platform, ok := m.d.Validate(w, r, req.SessionID, req.Platform)
 	if !ok {
 		return
 	}
-	if err := m.d.Store.SnoozeSession(r.Context(), platform, req.SessionID, req.Until); err != nil {
+	if err := m.Snooze(r.Context(), platform, req.SessionID, req.Until); err != nil {
 		httpx.ServerError(w, "snoozing session", err)
 		return
 	}
-	m.broadcast(platform, req.SessionID, req.Until)
 	httpx.WriteJSON(w, map[string]bool{"ok": true})
+}
+
+// Snooze is the mutation behind the HTTP route and the MCP sessions tool.
+// platform and sessionID are the key the session's user state is stored under,
+// and until is in Unix milliseconds.
+func (m *Module) Snooze(ctx context.Context, platform, sessionID string, until int64) error {
+	if m.d.Store == nil {
+		return errors.New("snooze unavailable")
+	}
+	if until <= time.Now().UnixMilli() {
+		return ErrNotFuture
+	}
+	if m.d.Supersede != nil {
+		defer m.d.Supersede(platform, sessionID)()
+	}
+	if err := m.d.Store.SnoozeSession(ctx, platform, sessionID, until); err != nil {
+		return err
+	}
+	m.broadcast(platform, sessionID, until)
+	return nil
 }
 
 func (m *Module) broadcast(platform, sessionID string, until int64) {
