@@ -198,3 +198,28 @@ func TestReplacementKeepsPendingApprovalReachable(t *testing.T) {
 		t.Fatalf("answered approval did not let replacement settle: %v", err)
 	}
 }
+
+// CLI upgrades are detected inside the supervisor, so one that predates the
+// detection must itself be replaced: it would keep launching deleted helpers.
+func TestSupervisorWithoutCLIUpgradeDetectionIsReplaced(t *testing.T) {
+	const before = "codex-supervisor/acp-v1-subagents/mcp-token-v1/command-catalog-v1/project-layers-v1/native-work-v1/prompt-suggestions-v1"
+	r := newRig(t)
+	first := r.platform(t.Context())
+	identity := first.mgr.Runtime.Identity
+	first.mgr.Runtime.Identity = func() string {
+		return strings.Replace(identity(), supervisorIdentity, before, 1)
+	}
+	old, err := first.EnsureRuntime(t.Context(), "/repo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	first.Close()
+
+	next, err := r.platform(t.Context()).EnsureRuntime(t.Context(), "/repo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if next.Endpoint == old.Endpoint {
+		t.Fatal("a supervisor that cannot detect Codex upgrades was reused")
+	}
+}
