@@ -117,7 +117,11 @@ schemas, limits, examples, and errors. Its actions:
 - `search` — match a `query` against session IDs, titles, directories,
   platforms, and host names. It takes the same `origin` / `exclude_origin`
   filters, so plugin sessions are hidden unless `origin` names `plugin`.
-- `get` — one session by `platform` and `session_id`, with its latest messages.
+- `get` — one session by `platform` and `session_id`: status, `needs_user`,
+  subagents and its latest messages, with tool calls as name, title and status.
+  `truncated: true` marks shortened content. Pass a message's `id` as
+  `message_id` to read it with its tool input and output. Avoid `detail: true`
+  without `message_id`: the full record can exceed a megabyte.
 - `create` — start a new top-level session and send it `prompt`.
 - `send` — send `prompt` to an existing recipient's `session_id`, with optional
   `platform` to disambiguate or target a remote machine. `queue: true` waits for

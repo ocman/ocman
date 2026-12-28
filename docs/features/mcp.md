@@ -151,7 +151,7 @@ in `tools.ocman` calls; variables and computed values are not evaluated for disp
 | `webhooks` | Create and inspect owner-local webhook inboxes, subscribe or unsubscribe routines, inspect recent deliveries, and redeliver a stored delivery by ID to the current subscribers. Actions `help`, `list`, `get`, `create`, `subscribe`, `unsubscribe`, `deliveries`, `redeliver`. Uses the saved relay settings. Ingestion URLs are credentials; shared secrets and relay management credentials are omitted. |
 | `pull_requests` | List every unfinished linked PR across projects and machines with `overview`; browse project PRs, checks and mergeability; launch PR sessions or worktrees; link/unlink PRs to sessions; start/stop persistent watches; prepare unsent feedback, checks and conflict task prompts. Use `action: "help"` for required inputs and examples. Project actions require an absolute `directory` and explicit `remote_id`; session actions accept `session_id` and `platform`, or an absolute `directory` for automatic unique-session lookup. Optional `platform` and `remote_id` narrow lookup; ambiguity returns candidates without performing the action. `checks` also accepts a linked PR's `host`, `repo` and `number` and reads its head commit; `linked` is compact by default and filters by `number`. Does not create or merge PRs, change credentials, or approve cross-fork fetches. See [Pull requests](../pull-requests/#mcp-tool). |
 | `forge_issues` | List a project's GitHub or Forgejo issues and `launch` an agent session or worktree on one. Actions `help`, `list`, `launch`. Requires an absolute `directory`, explicit `remote_id` and upstream `remote` name. `list` takes optional `state`, `mine`, `page`, `refresh` and `detail`. Does not create, comment on or close issues. These are not Factory Issues. See [Pull requests](../pull-requests/#issues). |
-| `sessions` | Session listing, search, detail inspection, creation, messaging, waiting, stopping, compacting, forking, archiving, and snoozing. Use `action: "help"` for schemas and examples. `list`, `search`, `get`, and `wait` are read-only; search matches all available session IDs, titles, directories, platforms, and host names, and hides plugin sessions unless `origin` names `plugin`. With `content: true` it also searches user and assistant message text shown in the conversation (not tool output or hidden messages) in sessions updated in the last `since_days` (default 7). Each hit returns up to five `{partId, messageId, role, snippet}` matches. Content search reads this machine's retained conversation history across platforms and never covers remote owners. Results depend on history ingestion progress. `get` and `send` need the recipient's `session_id`; pass `platform` when that ID is ambiguous. `create` starts a new session. `send` delivers `prompt` to an existing session, or holds it until the current turn ends with `queue: true`; `queued` lists held messages and `cancel_queued` drops one the caller queued. `archive` and `unarchive` take a `session_id` and optional `platform` and resolve the session's update time on the server. An idle session is archived immediately. A busy session on this machine, including one archiving itself, returns `deferred: true` and is archived when its current turn finishes, because activity after the archive time would resurface it; a restart before then drops the deferred archive. A busy remote session is rejected. `wait` returns when a session settles, needs the user or a timeout passes, and `stop` ends the current turn of a session the caller created; see [Wait for and stop sessions](#wait-for-and-stop-sessions). `compact`, `fork`, `snooze` and `unsnooze` maintain sessions; see [Compact, fork and snooze sessions](#compact-fork-and-snooze-sessions). |
+| `sessions` | Session listing, search, detail inspection, creation, messaging, waiting, stopping, compacting, forking, archiving, and snoozing. Use `action: "help"` for schemas and examples. `list`, `search`, `get`, and `wait` are read-only; search matches all available session IDs, titles, directories, platforms, and host names, and hides plugin sessions unless `origin` names `plugin`. With `content: true` it also searches user and assistant message text shown in the conversation (not tool output or hidden messages) in sessions updated in the last `since_days` (default 7). Each hit returns up to five `{partId, messageId, role, snippet}` matches. Content search reads this machine's retained conversation history across platforms and never covers remote owners. Results depend on history ingestion progress. `get` and `send` need the recipient's `session_id`; pass `platform` when that ID is ambiguous. `get` is compact by default; see [Read a session](#read-a-session). `create` starts a new session. `send` delivers `prompt` to an existing session, or holds it until the current turn ends with `queue: true`; `queued` lists held messages and `cancel_queued` drops one the caller queued. `archive` and `unarchive` take a `session_id` and optional `platform` and resolve the session's update time on the server. An idle session is archived immediately. A busy session on this machine, including one archiving itself, returns `deferred: true` and is archived when its current turn finishes, because activity after the archive time would resurface it; a restart before then drops the deferred archive. A busy remote session is rejected. `wait` returns when a session settles, needs the user or a timeout passes, and `stop` ends the current turn of a session the caller created; see [Wait for and stop sessions](#wait-for-and-stop-sessions). `compact`, `fork`, `snooze` and `unsnooze` maintain sessions; see [Compact, fork and snooze sessions](#compact-fork-and-snooze-sessions). |
 | `investigate_link` | Prepare an [Investigate this link](#investigate-this-links). Requires `problem`, `project` (an absolute project directory), and `parent_session_id`. Optional `platform`, `model`, and `remote_id`. Returns `url` and `markdown`. |
 | `projects` | Find projects and machines, and the identifiers other tools take. Read-only. `list` returns each project's `name`, `project_id`, `directory`, `remote_id`, `machine` and `last_activity`, newest first, with optional `query`, `remote_id`, `include_archived` and `limit` (default 50, maximum 500). `machines` returns this machine (`local`) and every configured remote with its connection `status` and exact `platform` IDs. Unreachable machines are reported, never skipped. See [Find projects and machines](#find-projects-and-machines). |
 | `usage` | Look up spend and remaining subscription quota on this machine. Read-only. `summary` returns cost, tokens and session counts for a period, optionally for one project `directory`, split by `model`, `day` or `project`. `quota` returns each account's used and remaining quota, reset times and the age of the reading. See [Check usage and quota](#check-usage-and-quota). |
@@ -663,8 +663,8 @@ flowchart LR
 `sessions.get` and `GET /api/session/{id}` return a separate optional `creator`
 object with `platform`, `sessionId` and `createdAt` (Unix milliseconds), read from
 the serving instance's saved launch provenance. The platform includes machine
-scope for remote creators. This field does not replace `session.parentId` or
-add the creator to `sessionTree`. Sessions without a saved link omit it. A detail
+scope for remote creators. This field does not replace the native `parentId` or
+add the creator to `sessionTree` or `subagents`. Sessions without a saved link omit it. A detail
 provenance read failure is logged and omits the field without blocking conversation
 access.
 
@@ -692,6 +692,43 @@ delegation. A configured
 subagent model overrides the caller's model; otherwise the subagent inherits
 the invoking primary agent's model. The installed `ocman-sessions` skill also
 documents one-off Task model selection.
+
+### Read a session
+
+`get` answers what a session is doing, what it last said and whether it needs
+the user:
+
+```json
+{"action":"get","session_id":"ocm_child","message_limit":5,"intent":"Read the review session's latest reply"}
+```
+
+The default response has the same row fields as `list`, plus `model`, `creator`,
+turn timestamps, `needs_user`, `pending`, `subagents`, `totalMessages` and the
+latest `messages`. Each message has its role, time, visible text, attachment
+names and any error. Tool calls are reduced to name, title and status. `model`
+and each assistant message's `model` name what actually ran. `subagents` counts
+all descendants and lists up to ten, running ones first.
+
+`message_limit` (0 to 100, default 20) sets how many messages to read, and the
+response is also limited in size, normally to about 20 KB of messages. The latest
+assistant reply gets the most room; older messages are dropped first. Nothing is
+cut silently:
+
+- A shortened text ends with the number of characters it is missing.
+- `truncated: true` marks a shortened message, and the response as a whole.
+- `messages_omitted`, `tools_omitted`, `files_omitted` and `subagents.omitted`
+  count what was left out, and `note` says how to read more.
+
+To read more:
+
+- `message_id` returns one of the latest 100 messages with its tool input and
+  output, up to about 60 KB. Only the largest fields are shortened.
+- `detail: true` returns the full record: every message part including reasoning,
+  token counts and `sessionTree`. It holds tool output twice and images inline,
+  so a few messages can exceed a megabyte. Combine it with `message_id` to get
+  one message.
+
+`GET /api/session/{id}` always returns the full record.
 
 ### Wait for and stop sessions
 

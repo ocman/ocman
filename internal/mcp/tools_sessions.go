@@ -2,7 +2,6 @@ package mcp
 
 import (
 	"context"
-	"errors"
 	"net/url"
 	"strings"
 	"time"
@@ -69,7 +68,7 @@ var sessionActions = append([]sessionAction{
 	{name: "help", description: "Describes every available session action.", example: `{"action":"help"}`, output: "Session action documentation"},
 	{name: "list", description: "Lists recent sessions, newest first, optionally scoped to one directory. since_days keeps sessions updated in the last N days (1-365). origin selects and exclude_origin drops comma-separated creation origins such as user, routine, plugin and external. Plugin sessions are hidden unless origin names plugin; for example exclude_origin \"routine\" still hides plugin sessions, while origin \"plugin\" shows only them. Filters apply before limit. Rows are compact by default; detail true returns full Session metadata including costs and read state.", example: `{"action":"list","since_days":2,"exclude_origin":"plugin,routine","limit":50}`, optional: []string{"directory", "limit", "since_days", "origin", "exclude_origin", "detail"}, output: "{id, platform, url, title, directory, branch?, status, origin, routineId?, parentId?, timeCreated, timeUpdated, archived, remoteId?}[], or (Session & {url})[] with detail"},
 	{name: "search", description: "Searches all available session IDs, titles, directories, platforms, and host names before applying the result limit, including older and archived sessions. Accepts origin and exclude_origin with the same defaults as list, so plugin sessions are hidden unless origin names plugin. With content true, also searches user and assistant message text shown in the conversation (not tool output or hidden messages) of sessions updated in the last since_days; queries under 3 characters and very common phrases are slower.", example: `{"action":"search","query":"weave-cli","content":true,"since_days":7}`, required: []string{"query"}, optional: []string{"directory", "limit", "content", "since_days", "origin", "exclude_origin"}, output: "(Session & {url, matches?: {partId, messageId, role, snippet}[]})[]"},
-	{name: "get", description: "Gets one session with its latest messages and parts, plus an optional creator reference (platform, sessionId, createdAt) identifying the launching session. Creator provenance is separate from native parentId and sessionTree. needs_user and pending report a permission or question the session is waiting on, as in wait. Without platform, every platform is searched.", example: `{"action":"get","session_id":"ocm_1","message_limit":20}`, required: []string{"session_id"}, optional: []string{"platform", "message_limit"}, output: "SessionDetail & {url, needs_user, pending?, pending_truncated?, pending_unknown?}"},
+	getSessionAction,
 	{name: "send", description: "Sends prompt to an existing session immediately, including mid-turn, without waiting for its reply. session_id identifies the recipient, not the caller, by its Ocman session ID (ocm_…). Omit platform only when the recipient is unambiguous. Uses normal project/session model selection and the recipient's permissions; does not create a session or modify its held queue. With queue true, a recipient whose turn is running receives it when that turn ends instead, after messages already held; an idle recipient normally receives it right away.", example: `{"action":"send","session_id":"ocm_recipient","platform":"opencode","prompt":"The tests passed; continue with the review."}`, required: []string{"session_id", "prompt"}, optional: []string{"platform", "queue"}, output: "{platform, session_id, sent: true}, or {platform, session_id, sent, queued, message_id?} with queue"},
 	queuedAction,
 	cancelQueuedAction,
@@ -92,7 +91,7 @@ func sessionServerTools(tools *sessionTools) []server.ServerTool {
 		mcplib.WithBoolean("content"), mcplib.WithNumber("since_days"), mcplib.WithNumber("timeout_seconds", mcplib.Description("wait: seconds to wait, 5-50 (default 25).")),
 		mcplib.WithString("origin", mcplib.Description("list and search: comma-separated origins to include, e.g. user, routine, plugin or external. Naming plugin here is the only way to see plugin sessions.")),
 		mcplib.WithString("exclude_origin", mcplib.Description("list and search: comma-separated origins to exclude, e.g. routine. Plugin sessions are always excluded unless origin is set.")),
-		mcplib.WithBoolean("detail", mcplib.Description("list: return full session metadata instead of compact rows."))), Handler: tools.handle}}
+		mcplib.WithBoolean("detail", mcplib.Description("list and get: return full records instead of the compact default. For get this can exceed a megabyte; prefer message_id."))), Handler: tools.handle}}
 }
 
 func (t *sessionTools) handle(ctx context.Context, req mcplib.CallToolRequest) (*mcplib.CallToolResult, error) {
@@ -173,26 +172,7 @@ func (t *sessionTools) handle(ctx context.Context, req mcplib.CallToolRequest) (
 		}
 		return toolResultJSON(results), nil
 	case "get":
-		limit := req.GetInt("message_limit", 20)
-		if limit < 0 || limit > 100 {
-			return mcplib.NewToolResultError("message_limit must be between 0 and 100"), nil
-		}
-		detail, err := t.svc.GetSession(ctx, req.GetString("platform", ""), req.GetString("session_id", ""), limit)
-		if errors.Is(err, platforms.ErrNotFound) {
-			return mcplib.NewToolResultError("session not found"), nil
-		}
-		var ambiguous AmbiguousSessionError
-		if errors.As(err, &ambiguous) {
-			return mcplib.NewToolResultError(ambiguous.Error()), nil
-		}
-		if err != nil {
-			return mcplib.NewToolResultError("session request failed"), nil
-		}
-		return toolResultJSON(struct {
-			*platforms.SessionDetail
-			*PendingPrompts
-			URL string `json:"url"`
-		}{detail, t.prompts(ctx, detail.Session.Platform, detail.Session.ID), t.sessionDashboardURL(detail.Session.ID, detail.Session.Platform)}), nil
+		return t.get(ctx, req), nil
 	case "create":
 		return t.create(ctx, req), nil
 	case "send":
@@ -248,6 +228,8 @@ func sessionHelp() map[string]any {
 	help["errors"] = append(help["errors"].([]string), superviseErrors...)
 	help["rules"] = append(help["rules"].([]string), upkeepRules...)
 	help["errors"] = append(help["errors"].([]string), upkeepErrors...)
+	help["rules"] = append(help["rules"].([]string), getRules...)
+	help["errors"] = append(help["errors"].([]string), getErrors...)
 	return help
 }
 

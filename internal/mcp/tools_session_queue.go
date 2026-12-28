@@ -70,7 +70,7 @@ var (
 	cancelQueuedAction = sessionAction{name: "cancel_queued", description: "Cancels a held message that this session queued with send and queue true, by the message_id from send or queued. Messages queued by the user, by ocman or by another session are refused.", example: `{"action":"cancel_queued","session_id":"ocm_recipient","message_id":"q_1"}`, required: []string{"session_id", "message_id"}, optional: []string{"platform"}, output: "{platform, session_id, message_id, cancelled: true}"}
 
 	queueArgument     = mcplib.WithBoolean("queue", mcplib.Description("send: hold the prompt until the recipient's current turn ends instead of delivering it mid-turn."))
-	messageIDArgument = mcplib.WithString("message_id", mcplib.Description("cancel_queued: the held message's ID. fork: copy the history before this message."))
+	messageIDArgument = mcplib.WithString("message_id", mcplib.Description("cancel_queued: the held message's ID. fork: copy the history before this message. get: read this one message with its tool input and output."))
 
 	queueRules = []string{
 		"send with queue: sent true means the recipient's platform accepted the prompt; queued true means ocman holds it under message_id and delivers it when the current turn ends. Never send a queued prompt again: ocman retries it, then sets it aside as blocked after repeated failures (see queued)",
