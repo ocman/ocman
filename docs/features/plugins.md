@@ -766,8 +766,8 @@ With session 1.11 (`ErrorSessionCapability`), a turn that fails is delivered too
 partial reply or empty. Check `error` first. Older plugins receive a failed turn
 only when it has text, without the error.
 
-- A turn someone stopped is not a failure. Its text, if any, is delivered
-  without `error`.
+- A turn someone stopped is not a failure. Its text, if any, arrives without
+  `error` on OpenCode and Claude. Codex and Antigravity deliver nothing for it.
 - When ocman continues a quota failure on the project's next model, only the
   final outcome is delivered. The run keeps its tools meanwhile. If no other
   model takes over, the quota failure is delivered.

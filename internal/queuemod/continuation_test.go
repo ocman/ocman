@@ -146,3 +146,26 @@ func TestParkedAbortWithoutContinuationIsAQuotaFailure(t *testing.T) {
 		t.Fatalf("a user's abort = %v %v", held, quota)
 	}
 }
+
+// An edge that could not read the message still covers it, but never the
+// session's next turn.
+func TestContinuationWithUnreadMessageCoversOneTurn(t *testing.T) {
+	m := NewModule(Deps{Sessions: func() Sessions { return nil }})
+	m.expectContinuation("opencode", "s1", "", "p")
+	for _, tt := range []struct {
+		id, data string
+		quota    bool
+	}{
+		{"m0", `{"role":"assistant","finish":"stop"}`, false},
+		{"m1", `{"role":"assistant","error":{"name":"MessageAbortedError"}}`, true},
+		{"m2", `{"role":"assistant","error":{"name":"MessageAbortedError"}}`, false},
+	} {
+		if _, quota := m.Continuation(t.Context(), "opencode", "s1", db.Message{ID: tt.id, Data: []byte(tt.data)}); quota != tt.quota {
+			t.Fatalf("%s quota = %v", tt.id, quota)
+		}
+	}
+	m.settleContinuation(t.Context(), queueFlush{platformID: "opencode", sessionID: "s1"})
+	if held, _ := m.Continuation(t.Context(), "opencode", "s1", db.Message{ID: "m1"}); held {
+		t.Fatal("the settled turn is still held")
+	}
+}

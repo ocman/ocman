@@ -30,12 +30,17 @@ func Aborted(name string) bool {
 }
 
 // FromMessage reads the redacted reason from a stored assistant message's data.
-// It is empty when the message names none.
+// It is empty when the message has no error, and Unexplained when the error has
+// only a name.
 func FromMessage(data []byte) (reason string, aborted bool) {
 	var message struct {
 		Error providerError `json:"error"`
 	}
 	// An unfamiliar error shape only loses the reason.
 	_ = json.Unmarshal(data, &message)
-	return message.Error.text(), Aborted(message.Error.Name)
+	reason, aborted = message.Error.text(), Aborted(message.Error.Name)
+	if reason == "" && message.Error.Name != "" && !aborted {
+		reason = Unexplained
+	}
+	return reason, aborted
 }

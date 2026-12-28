@@ -1,8 +1,10 @@
 package pluginsmod
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -310,14 +312,16 @@ func TestFailedContinuationDoesNotReportPartialReply(t *testing.T) {
 		failure []sessionfailure.Failure
 		behind  bool
 		want    []string
+		reply   string
 	}{
-		{"settling", []sessionfailure.Failure{{Message: "model not found", OccurredAt: now}}, true, nil},
-		{"failed", []sessionfailure.Failure{{Message: "model not found", OccurredAt: now - 30_000}}, false, []string{"session-a:p2||model not found"}},
-		{"no failure recorded", nil, true, []string{"session-a:m1|Partial|out of credits"}},
+		{"settling", []sessionfailure.Failure{{Message: "model not found", OccurredAt: now}}, true, nil, ""},
+		{"failed", []sessionfailure.Failure{{Message: "model not found", OccurredAt: now - 30_000}}, false, []string{"session-a:p2||model not found"}, ""},
+		{"no failure recorded", nil, true, []string{"session-a:m1|Partial|out of credits"}, ""},
+		{"error with only a name", nil, true, []string{"session-a:m1|Partial|The agent could not complete the turn."}, `{"role":"assistant","error":{"name":"APIError"}}`},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			detail := &platforms.SessionDetail{Session: &db.Session{Status: db.StatusDone}, Messages: []db.Message{
-				{ID: "m1", TimeCreated: now - 60_000, Data: json.RawMessage(outOfCredits)},
+				{ID: "m1", TimeCreated: now - 60_000, Data: json.RawMessage(cmp.Or(tt.reply, outOfCredits))},
 				{ID: "p2", TimeCreated: now - 40_000, Data: json.RawMessage(`{"role":"user"}`)},
 			}, Parts: []db.Part{{MessageID: "m1", Data: mustPartText(t, "Partial")}}}
 			m := failedModule(t, plugins.ErrorSessionCapability, Deps{Adapter: detailAdapter(detail),
@@ -337,6 +341,46 @@ func TestFailureIsRecordedWhilePluginIsDisabled(t *testing.T) {
 	if err := m.store.SetPluginEnabled(t.Context(), "org.example.results", false, nil); err != nil {
 		t.Fatal(err)
 	}
+	m.replyToSession(t.Context(), "test", "session-a")
+	wantTurns(t, m, "session-a:m1||out of credits")
+}
+
+// A failed prompt's receipt supersedes the reply before it, so pruning may
+// delete that reply's receipt. Reconciliation must not deliver the reply again,
+// also while a further prompt is waiting for its answer.
+func TestPrunedReplyBeforeFailedPromptIsNotRepeated(t *testing.T) {
+	now := time.Now().UnixMilli()
+	detail := &platforms.SessionDetail{Session: &db.Session{Status: db.StatusDone}, Messages: []db.Message{
+		{ID: "m1", TimeCreated: now - 60_000, Data: json.RawMessage(`{"role":"assistant","finish":"stop"}`)},
+		{ID: "p2", TimeCreated: now - 40_000, Data: json.RawMessage(`{"role":"user"}`)},
+	}, Parts: []db.Part{{MessageID: "m1", Data: mustPartText(t, "first")}}}
+	failures := []sessionfailure.Failure{{Message: "model not found", OccurredAt: now - 30_000}}
+	m := failedModule(t, plugins.ErrorSessionCapability, Deps{Adapter: detailAdapter(detail),
+		TurnFailures: func(context.Context, string, string, int64) ([]sessionfailure.Failure, error) { return failures, nil }})
+	m.ReconcileSessionCompletions(t.Context())
+	wantTurns(t, m, "session-a:m1|first|", "session-a:p2||model not found")
+	if _, err := m.plugins.db.ExecContext(t.Context(), `UPDATE plugin_session_outbox SET status='done',updated_at=1`); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.plugins.PrunePluginSessionOutbox(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	wantTurns(t, m, "session-a:p2||model not found")
+	m.ReconcileSessionCompletions(t.Context())
+	wantTurns(t, m, "session-a:p2||model not found")
+	failures = nil
+	detail.Messages = append(detail.Messages, db.Message{ID: "p3", TimeCreated: now, Data: json.RawMessage(`{"role":"user"}`)})
+	m.ReconcileSessionCompletions(t.Context())
+	wantTurns(t, m, "session-a:p2||model not found")
+}
+
+// A long turn that has just failed is news, however long ago it started.
+func TestLongFailedTurnIsReported(t *testing.T) {
+	now := time.Now()
+	data := fmt.Sprintf(`{"role":"assistant","time":{"completed":%d},"error":{"data":{"message":"out of credits"}}}`, now.UnixMilli())
+	detail := &platforms.SessionDetail{Session: &db.Session{Status: db.StatusError}, Messages: []db.Message{
+		{ID: "m1", TimeCreated: now.Add(-recentSessionWindow - time.Hour).UnixMilli(), Data: json.RawMessage(data)}}}
+	m := failedModule(t, plugins.ErrorSessionCapability, Deps{Adapter: detailAdapter(detail)})
 	m.replyToSession(t.Context(), "test", "session-a")
 	wantTurns(t, m, "session-a:m1||out of credits")
 }

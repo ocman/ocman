@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/ocman/ocman/internal/db"
+	"github.com/ocman/ocman/internal/sessionfailure"
 )
 
 // continuationGrace bounds two short gaps in which a stored failure is not the
@@ -29,12 +30,14 @@ type continuation struct {
 // ocman's own abort of a parked retry is all the message shows.
 func (s *Module) Continuation(ctx context.Context, platformID, sessionID string, message db.Message) (continues, quota bool) {
 	key := fallKey(platformID, sessionID)
-	if c, ok := s.continuation(key, message.ID); ok {
-		return c.holds(), true
-	}
 	var data assistantMessage
 	_ = json.Unmarshal(message.Data, &data)
-	if _, parked := s.fallAborted.Load(key); !parked && !data.quotaFailed() {
+	// Read the marker first: an idle edge records its entry before removing it.
+	_, parked := s.fallAborted.Load(key)
+	if c, ok := s.continuation(key, message.ID, data); ok {
+		return c.holds(), true
+	}
+	if !parked && !data.quotaFailed() {
 		return false, false
 	}
 	if s.d.Sessions == nil || s.d.Sessions() == nil {
@@ -47,24 +50,26 @@ func (s *Module) Continuation(ctx context.Context, platformID, sessionID string,
 	s.continuationMu.Lock()
 	defer s.continuationMu.Unlock()
 	c, ok := s.continuations[key]
-	if !ok || !c.follows(message.ID) {
+	if !ok || c.messageID != message.ID {
 		c = continuation{messageID: message.ID, until: time.Now().Add(continuationGrace)}
 		s.setContinuationLocked(key, c)
 	}
 	return c.holds(), true
 }
 
-func (c continuation) follows(messageID string) bool {
-	return c.messageID == "" || c.messageID == messageID
-}
-
 func (c continuation) holds() bool { return c.pending || time.Now().Before(c.until) }
 
-func (s *Module) continuation(key, messageID string) (continuation, bool) {
+// continuation finds the entry for a message. An entry whose edge could not read
+// the message takes the first one that ended the way such a turn ends.
+func (s *Module) continuation(key, messageID string, data assistantMessage) (continuation, bool) {
 	s.continuationMu.Lock()
 	defer s.continuationMu.Unlock()
 	c, ok := s.continuations[key]
-	return c, ok && c.follows(messageID)
+	if ok && c.messageID == "" && (data.quotaFailed() || data.Error != nil && sessionfailure.Aborted(data.Error.Name)) {
+		c.messageID = messageID
+		s.continuations[key] = c
+	}
+	return c, ok && c.messageID == messageID
 }
 
 func (s *Module) setContinuationLocked(key string, c continuation) {
@@ -97,7 +102,7 @@ func (s *Module) settleContinuation(ctx context.Context, item queueFlush) bool {
 		s.continuationMu.Lock()
 		defer s.continuationMu.Unlock()
 		// A newer idle edge may already have replaced this turn's entry.
-		if c, ok := s.continuations[key]; ok && c.pending && c.messageID == item.messageID {
+		if c, ok := s.continuations[key]; ok && c.pending && (item.messageID == "" || c.messageID == item.messageID) {
 			c.pending = false
 			if sent {
 				c.until = time.Now().Add(continuationGrace)

@@ -619,7 +619,9 @@ holds any partial reply and may be empty.
 ```
 
 Check `error` before using `text`. When a turn failed before any reply, `turnId`
-identifies the failed prompt, not an assistant message. The message can name accounts or limits, so
+identifies the failed prompt, not an assistant message. Partial text that is
+invalid or over the size limit is dropped, and the error is still sent. The
+message can name accounts or limits, so
 do not publish it unreviewed. Minors 0–10 never receive `error`: a failed turn
 with text arrives as an ordinary completion, and one without text is not
 delivered.

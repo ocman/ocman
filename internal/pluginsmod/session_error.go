@@ -1,6 +1,7 @@
 package pluginsmod
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -31,7 +32,8 @@ func migratePluginSessionError(tx *sql.Tx) error {
 // endedTurn is one turn to record, keyed by the message that ended it.
 type endedTurn struct {
 	message db.Message
-	quota   bool // a provider quota ended the turn
+	quota   bool  // a provider quota ended the turn
+	endedAt int64 // when known; else the message's creation stands in
 	sessionTurn
 }
 
@@ -72,28 +74,42 @@ func (m *Module) endedTurns(ctx context.Context, platformID, sessionID string, d
 	if time.Since(time.UnixMilli(failure.OccurredAt)) < unansweredFailureDelay {
 		return turns
 	}
-	return append(turns, endedTurn{message: last, sessionTurn: sessionTurn{failure: plugins.SessionErrorText(failure.Message)}})
+	return append(turns, endedTurn{message: last, endedAt: failure.OccurredAt, sessionTurn: sessionTurn{failure: plugins.SessionErrorText(failure.Message)}})
+}
+
+// replySuperseded reports a receipt for a prompt after the reply. Only a failed
+// prompt has one, and it lets the prune delete the reply's own receipt, so the
+// reply must not be appended again.
+func (m *Module) replySuperseded(ctx context.Context, adapter platforms.Platform, pluginID, sessionID string, detail *platforms.SessionDetail, messageID string) (bool, error) {
+	prefix := ""
+	for i := len(detail.Messages) - 1; i >= 0 && detail.Messages[i].ID != messageID; i-- {
+		if prefix == "" {
+			var err error
+			if prefix, err = pluginSessionReference(ctx, adapter, sessionID); err != nil {
+				return false, err
+			}
+		}
+		if recorded, err := m.plugins.HasPluginSessionCompletion(ctx, pluginID, prefix+":"+detail.Messages[i].ID); err != nil || recorded {
+			return recorded, err
+		}
+	}
+	return false, nil
 }
 
 // failedTurn returns why the turn that ended with the session's newest message
 // failed, or empty. A turn someone stopped did not fail.
 func (m *Module) failedTurn(ctx context.Context, platformID, sessionID string, status db.SessionStatus, turn endedTurn) string {
-	if status != db.StatusError && !turn.quota {
-		return ""
-	}
 	reason, aborted := sessionfailure.FromMessage(turn.message.Data)
 	if aborted && turn.quota {
 		return quotaFailure
 	}
-	if aborted {
+	if aborted || status != db.StatusError {
 		return ""
 	}
-	for _, text := range []string{reason, m.recordedFailure(ctx, platformID, sessionID, turn.message.TimeCreated).Message} {
-		if text = plugins.SessionErrorText(text); text != "" {
-			return text
-		}
+	if reason == "" || reason == sessionfailure.Unexplained {
+		reason = m.recordedFailure(ctx, platformID, sessionID, turn.message.TimeCreated).Message
 	}
-	return sessionfailure.Unexplained
+	return cmp.Or(plugins.SessionErrorText(reason), sessionfailure.Unexplained)
 }
 
 // recordedFailure is the newest failure stored beside the transcript since a
@@ -123,10 +139,14 @@ func (m *Module) deliverable(ctx context.Context, pluginID string, detail *platf
 	if turn.failure == "" || m.failuresUnsupported(ctx, pluginID) {
 		return false
 	}
-	ended := turn.message.TimeCreated
-	if ended == 0 {
-		ended = detail.Session.TimeUpdated // live transcripts can omit message times
+	var data struct {
+		Time struct {
+			Completed int64 `json:"completed"`
+		} `json:"time"`
 	}
+	_ = json.Unmarshal(turn.message.Data, &data)
+	// Live transcripts can omit message times.
+	ended := cmp.Or(turn.endedAt, data.Time.Completed, turn.message.TimeCreated, detail.Session.TimeUpdated)
 	return ended == 0 || time.Since(time.UnixMilli(ended)) < recentSessionWindow
 }
 

@@ -137,7 +137,14 @@ func (m *Module) checkSessionCompletion(ctx context.Context, platformID, session
 	if !trailing { // otherwise the error belongs to a message not stored yet
 		turns = m.endedTurns(ctx, platformID, sessionID, detail, reply)
 	}
+	superseded, err := m.replySuperseded(ctx, adapter, pluginID, sessionID, detail, messageID)
+	if err != nil {
+		return behind, err
+	}
 	for _, turn := range turns {
+		if superseded && turn.message.ID == messageID {
+			continue
+		}
 		if turn.failure != "" {
 			if turn.message.ID == detail.Messages[len(detail.Messages)-1].ID {
 				behind = false
