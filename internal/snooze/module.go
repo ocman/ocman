@@ -20,9 +20,10 @@ type Deps struct {
 	// Validate resolves the session's platform and writes any rejection.
 	Validate  func(http.ResponseWriter, *http.Request, string, string) (string, bool)
 	Broadcast func(string, []byte)
-	// Supersede drops state a new snooze replaces, such as an archive waiting
-	// for the turn to end, and holds it off until the returned func runs.
-	Supersede func(platform, sessionID string) func()
+	// Supersede holds off state a new snooze replaces, such as an archive waiting
+	// for the turn to end, until the returned func runs, which drops that state
+	// if the snooze was saved.
+	Supersede func(platform, sessionID string) func(saved bool)
 }
 
 // ErrNotFuture rejects a deadline that has already passed.
@@ -84,12 +85,15 @@ func (m *Module) Snooze(ctx context.Context, platform, sessionID string, until i
 	if until <= time.Now().UnixMilli() {
 		return ErrNotFuture
 	}
+	saved := false
 	if m.d.Supersede != nil {
-		defer m.d.Supersede(platform, sessionID)()
+		done := m.d.Supersede(platform, sessionID)
+		defer func() { done(saved) }()
 	}
 	if err := m.d.Store.SnoozeSession(ctx, platform, sessionID, until); err != nil {
 		return err
 	}
+	saved = true
 	m.broadcast(platform, sessionID, until)
 	return nil
 }

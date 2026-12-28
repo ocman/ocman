@@ -256,6 +256,30 @@ func TestMCPForkSessionUncertainOutcome(t *testing.T) {
 	}
 }
 
+// Nobody receives the answer after a dropped connection, so the log is the only
+// trace of a fork that may exist.
+func TestMCPForkSessionLogsFailureAfterDisconnect(t *testing.T) {
+	s, caller, _, _ := provenanceFixture(t)
+	p := upkeepPlatform(t, s, caller, "r-machine:claudecode")
+	hook := logtest.NewGlobal()
+	t.Cleanup(func() { log.StandardLogger().ReplaceHooks(make(log.LevelHooks)) })
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	p.ForkSessionFn = func(platforms.ForkSessionRequest) (*platforms.CreateSessionResponse, error) {
+		cancel()
+		return nil, platforms.ErrPlatformUnreachable
+	}
+	if _, err := (sessionMCPService{s}).ForkSession(ctx, "r-machine:claudecode", "child", "", nil); !errors.Is(err, internalmcp.ErrForkUncertain) {
+		t.Fatalf("fork = %v", err)
+	}
+	for _, entry := range hook.AllEntries() {
+		if entry.Message == "MCP forking session failed" {
+			return
+		}
+	}
+	t.Fatal("the failed fork was not logged")
+}
+
 func snoozedUntil(t *testing.T, srv *Server, platform string) int64 {
 	t.Helper()
 	snoozed, err := srv.stateDB.SnoozedSessions(t.Context())
@@ -381,6 +405,24 @@ func TestMCPSnoozeRefusals(t *testing.T) {
 }
 
 // An archive still waiting for the turn to end would cancel a later snooze.
+// A snooze that was not saved replaces nothing.
+func TestFailedSnoozeKeepsDeferredArchive(t *testing.T) {
+	srv, reg := newSessionsTestServer(t)
+	archiveTarget(t, reg, "opencode", func(int) db.SessionStatus { return db.StatusBusy })
+	if got, err := (sessionMCPService{srv}).SetSessionArchived(t.Context(), "opencode", "target", true); err != nil || !got.Deferred {
+		t.Fatalf("archive = %#v, %v", got, err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := srv.snoozeModule().Snooze(ctx, "opencode", "target", time.Now().Add(time.Hour).UnixMilli()); err == nil {
+		t.Fatal("snooze succeeded without a usable context")
+	}
+	srv.onSessionIdle("opencode", "target")
+	if _, archived := archivedStamp(t, srv, "opencode"); !archived {
+		t.Fatal("the failed snooze dropped the pending archive")
+	}
+}
+
 func TestSnoozeSupersedesDeferredArchive(t *testing.T) {
 	until := time.Now().Add(time.Hour)
 	for name, snooze := range map[string]func(*Server) error{

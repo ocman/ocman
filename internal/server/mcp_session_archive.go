@@ -51,12 +51,17 @@ func (d *deferredArchives) cancelLocked(platform, sessionID string) bool {
 	return pending
 }
 
-// supersede drops a pending archive that a snooze replaces. Applied at the next
-// idle edge, it would cancel the snooze.
-func (d *deferredArchives) supersede(platform, sessionID string) func() {
+// supersede holds pending archives while a snooze is saved. The returned func
+// ends that and, if the snooze was saved, drops the archive it replaces: applied
+// at the next idle edge, it would cancel the snooze.
+func (d *deferredArchives) supersede(platform, sessionID string) func(saved bool) {
 	unlock := d.lock()
-	d.cancelLocked(platform, sessionID)
-	return unlock
+	return func(saved bool) {
+		defer unlock()
+		if saved {
+			d.cancelLocked(platform, sessionID)
+		}
+	}
 }
 
 // SetSessionArchived archives or unarchives a session for the MCP sessions

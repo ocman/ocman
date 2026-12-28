@@ -39,8 +39,8 @@ func (s sessionMCPService) CompactSession(ctx context.Context, platform, id stri
 	if err != nil {
 		return internalmcp.CompactingSession{}, err
 	}
-	// A running compaction does not keep the lock, just as a running turn does
-	// not: Stop and new messages need it.
+	// A running compaction does not keep the lock beyond the grace period, just as
+	// a running turn does not: Stop and new messages need it.
 	defer release()
 	provider, model, err := s.compactModel(ctx, target)
 	if err != nil {
@@ -94,7 +94,8 @@ func (s sessionMCPService) compactModel(ctx context.Context, target supervisedSe
 // POST /api/session/{id}/fork and links the verified caller as creator. As for
 // create, a caller that cannot be verified stops the fork.
 func (s sessionMCPService) ForkSession(ctx context.Context, platform, id, messageID string, caller *internalmcp.SessionCaller) (result internalmcp.ForkedSession, err error) {
-	defer func() { logSuperviseError(ctx, "forking session", platform, id, err) }()
+	logCtx := ctx
+	defer func() { logSuperviseError(logCtx, "forking session", platform, id, err) }()
 	var creator *db.Session
 	if caller != nil {
 		if creator, err = s.server.sessions.LookupLocalCaller(ctx, caller.Kind, caller.SessionID); err != nil || s.server.stateDB == nil {
@@ -116,8 +117,10 @@ func (s sessionMCPService) ForkSession(ctx context.Context, platform, id, messag
 	case messageID != "" && !caps.ForkAtMessage:
 		return result, internalmcp.ErrForkMessageUnsupported
 	}
-	// A dropped connection must not leave a half-recorded fork.
-	forkCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), sessionForkTime)
+	// A dropped connection must not leave a half-recorded fork, or hide a failed
+	// one from the log.
+	logCtx = context.WithoutCancel(ctx)
+	forkCtx, cancel := context.WithTimeout(logCtx, sessionForkTime)
 	defer cancel()
 	forked, err := s.server.sessions.Fork(forkCtx, target.platform, platforms.ForkSessionRequest{SessionID: target.id, MessageID: messageID})
 	var invalid *sessionsvc.ValidationError

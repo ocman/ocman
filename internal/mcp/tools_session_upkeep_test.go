@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	mcplib "github.com/mark3labs/mcp-go/mcp"
 	"github.com/mark3labs/mcp-go/mcptest"
 	internalmcp "github.com/ocman/ocman/internal/mcp"
 	"github.com/ocman/ocman/internal/platforms"
@@ -19,6 +20,7 @@ type fakeSessionUpkeeper struct {
 	calls  []string
 	until  time.Time
 	forked internalmcp.ForkedSession
+	caller *internalmcp.SessionCaller
 	err    error
 }
 
@@ -26,12 +28,14 @@ func (f *fakeSessionUpkeeper) record(parts ...string) {
 	f.calls = append(f.calls, strings.Join(parts, "|"))
 }
 
-func (f *fakeSessionUpkeeper) CompactSession(_ context.Context, platform, id string, _ *internalmcp.SessionCaller) (internalmcp.CompactingSession, error) {
+func (f *fakeSessionUpkeeper) CompactSession(_ context.Context, platform, id string, caller *internalmcp.SessionCaller) (internalmcp.CompactingSession, error) {
+	f.caller = caller
 	f.record("compact", platform, id)
 	return internalmcp.CompactingSession{Platform: platform, SessionID: id, Compacting: true}, f.err
 }
 
-func (f *fakeSessionUpkeeper) ForkSession(_ context.Context, platform, id, messageID string, _ *internalmcp.SessionCaller) (internalmcp.ForkedSession, error) {
+func (f *fakeSessionUpkeeper) ForkSession(_ context.Context, platform, id, messageID string, caller *internalmcp.SessionCaller) (internalmcp.ForkedSession, error) {
+	f.caller = caller
 	f.record("fork", platform, id, messageID)
 	return f.forked, f.err
 }
@@ -87,6 +91,35 @@ func TestSessionUpkeepActions(t *testing.T) {
 	}
 	if want := time.Date(2030, 1, 31, 8, 0, 0, 0, time.UTC); !svc.until.Equal(want) {
 		t.Fatalf("until = %v", svc.until)
+	}
+}
+
+// Compact authorizes and fork links the session the transport names.
+func TestSessionUpkeepForwardsTheCaller(t *testing.T) {
+	svc := &fakeSessionUpkeeper{forked: internalmcp.ForkedSession{Platform: "claudecode", SessionID: "new"}}
+	srv := upkeepServer(t, svc)
+	call := func(action string, caller any) *mcplib.CallToolResult {
+		t.Helper()
+		result, err := srv.Client().CallTool(t.Context(), mcplib.CallToolRequest{Params: mcplib.CallToolParams{
+			Name:      "sessions",
+			Arguments: map[string]any{"action": action, "session_id": "ses"},
+			Meta:      &mcplib.Meta{AdditionalFields: map[string]any{"ai.opencode/sessionID": caller}},
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result
+	}
+	for _, action := range []string{"compact", "fork"} {
+		svc.calls, svc.caller = nil, nil
+		result := call(action, "ses_caller")
+		if want := (internalmcp.SessionCaller{Kind: "opencode", SessionID: "ses_caller"}); result.IsError || svc.caller == nil || *svc.caller != want {
+			t.Fatalf("%s: result = %q, caller = %+v", action, testutil.ResultText(result), svc.caller)
+		}
+		svc.calls = nil
+		if result := call(action, " "); !result.IsError || len(svc.calls) != 0 {
+			t.Fatalf("%s with an invalid caller: result = %q, calls = %v", action, testutil.ResultText(result), svc.calls)
+		}
 	}
 }
 
