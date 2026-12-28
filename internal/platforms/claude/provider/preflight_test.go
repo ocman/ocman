@@ -120,3 +120,38 @@ func TestToolInputCannotForgePreflight(t *testing.T) {
 		t.Fatal("tool input bypassed the normal ocman permission pipeline")
 	}
 }
+
+// A plugin's tool session denies everything but its own MCP tool. Claude may
+// have to load that tool's schema first; no other search may pass.
+func TestPreflightToolSearchMatchesQuery(t *testing.T) {
+	for query, allowed := range map[string]bool{
+		"select:mcp__ocman__plugin_session_tool":      true,
+		"select:mcp__ocman__plugin_session_tool,Bash": false,
+		"select:Bash": false,
+		"*":           false,
+		"":            false,
+	} {
+		t.Run(query, func(t *testing.T) {
+			t.Setenv("FAKE_CLAUDE_VERSION", "2.1.299")
+			fixture := writeFixture(t, `{"direction":"stdin","message":{"type":"user"}}
+{"direction":"stdout","message":{"type":"control_request","request_id":"preflight-1","request":{"subtype":"hook_callback","callback_id":"ocman-preflight","tool_use_id":"call-1","input":{"hook_event_name":"PreToolUse","tool_name":"ToolSearch","tool_input":{"query":"`+query+`"}}}}}
+{"direction":"stdin","message":{"type":"control_response"}}
+{"direction":"stdout","message":{"type":"result","subtype":"success","is_error":false,"result":"done"}}`)
+			h, _ := promptHarness(t, fixture, nil)
+			id := h.create(t)
+			if err := h.adapter.SetPermissionRules(t.Context(), platforms.SetPermissionRulesRequest{SessionID: id, Rules: []platforms.PermissionRule{
+				{Permission: "*", Pattern: "*", Action: "deny"},
+				{Permission: "toolsearch", Pattern: "select:mcp__ocman__plugin_session_tool", Action: "allow"},
+			}}); err != nil {
+				t.Fatal(err)
+			}
+			if err := h.adapter.SetPermissionRules(t.Context(), platforms.SetPermissionRulesRequest{SessionID: id, NativeMode: ptrNative("auto")}); err != nil {
+				t.Fatal(err)
+			}
+			h.turn(t, id, 1)
+			if denied := strings.Contains(stdinLog(t), `"permissionDecision":"deny"`); denied == allowed {
+				t.Fatalf("query %q denied = %v", query, denied)
+			}
+		})
+	}
+}

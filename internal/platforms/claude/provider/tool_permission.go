@@ -36,6 +36,8 @@ func toolPermission(name string, input map[string]any) (string, []string) {
 		return "task", arg("subagent_type")
 	case "Skill":
 		return "skill", arg("skill")
+	case "ToolSearch":
+		return "toolsearch", arg("query")
 	case "TodoWrite":
 		return "todowrite", []string{"*"}
 	}

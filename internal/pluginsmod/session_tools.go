@@ -32,6 +32,8 @@ func toolSessionRules() []platforms.PermissionRule {
 		{Permission: "mcp_plugin_session_tool", Pattern: "plugin_session_tool", Action: "allow"},
 		{Permission: "ocman_plugin_session_tool", Pattern: "*", Action: "allow"},
 		{Permission: "mcp__ocman__plugin_session_tool", Pattern: "*", Action: "allow"},
+		// Claude may defer MCP tools and load their schema by name first.
+		{Permission: "toolsearch", Pattern: "select:mcp__ocman__plugin_session_tool", Action: "allow"},
 	}
 }
 

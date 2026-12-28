@@ -30,7 +30,8 @@ overshoot during an in-flight model generation, including the final response.
 Usage on completion includes the entire turn, not just the final message.
 
 The host creates the session in its private workspace, pins deny-all tool
-permissions and permits only `plugin_session_tool`. Shell, file reads, direct
+permissions and permits only `plugin_session_tool`. Claude Code can also run
+the one tool search that loads this tool's schema. Shell, file reads, direct
 network tools, delegation and other MCP tools remain denied. Agent/profile,
 prepared-source and no-tools modes cannot be combined with this mode.
 

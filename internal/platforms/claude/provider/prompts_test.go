@@ -267,6 +267,7 @@ func TestToolPermission(t *testing.T) {
 		{"WebSearch", "websearch", "q", map[string]any{"query": "q"}},
 		{"Agent", "task", "general", map[string]any{"subagent_type": "general"}},
 		{"Skill", "skill", "s", map[string]any{"skill": "s"}},
+		{"ToolSearch", "toolsearch", "select:a", map[string]any{"query": "select:a"}},
 		{"TodoWrite", "todowrite", "*", nil},
 		{"mcp__ocman__sessions", "mcp__ocman__sessions", "*", nil},
 	} {

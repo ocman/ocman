@@ -9,6 +9,7 @@ import (
 	"time"
 
 	mcplib "github.com/mark3labs/mcp-go/mcp"
+	"github.com/ocman/ocman/internal/platforms"
 	plugins "github.com/ocman/ocman/sdk/protocol"
 )
 
@@ -130,13 +131,17 @@ func TestSessionToolMCPAndPermissionPolicy(t *testing.T) {
 		t.Fatal("non-object admitted")
 	}
 	rules := toolSessionRules()
-	if len(rules) != 4 || rules[0].Action != "deny" || rules[0].Permission != "*" {
+	if len(rules) != 5 || rules[0].Action != "deny" || rules[0].Permission != "*" {
 		t.Fatal(rules)
 	}
-	for _, rule := range rules[1:] {
+	for _, rule := range rules[1:4] {
 		if !strings.Contains(rule.Permission, "plugin_session_tool") || rule.Action != "allow" {
 			t.Fatal(rule)
 		}
+	}
+	// Claude can load this tool's schema, and search for nothing else.
+	if want := (platforms.PermissionRule{Permission: "toolsearch", Pattern: "select:mcp__ocman__plugin_session_tool", Action: "allow"}); rules[4] != want {
+		t.Fatal(rules[4])
 	}
 }
 
