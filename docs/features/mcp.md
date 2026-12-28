@@ -155,8 +155,8 @@ in `tools.ocman` calls; variables and computed values are not evaluated for disp
 | `investigate_link` | Prepare an [Investigate this link](#investigate-this-links). Requires `problem`, `project` (an absolute project directory), and `parent_session_id`. Optional `platform`, `model`, and `remote_id`. Returns `url` and `markdown`. |
 | `projects` | Find projects and machines, and the identifiers other tools take. Read-only. `list` returns each project's `name`, `project_id`, `directory`, `remote_id`, `machine` and `last_activity`, newest first, with optional `query`, `remote_id`, `include_archived` and `limit` (default 50, maximum 500). `machines` returns this machine (`local`) and every configured remote with its connection `status` and exact `platform` IDs. Unreachable machines are reported, never skipped. See [Find projects and machines](#find-projects-and-machines). |
 | `usage` | Look up spend and remaining subscription quota on this machine. Read-only. `summary` returns cost, tokens and session counts for a period, optionally for one project `directory`, split by `model`, `day` or `project`. `quota` returns each account's used and remaining quota, reset times and the age of the reading. See [Check usage and quota](#check-usage-and-quota). |
-| `worktrees` | List a project's git worktrees on one machine and remove one that is clean and unused. Actions `help`, `list`, `remove`. Both need an absolute `directory` and an explicit `remote_id`; `remove` also needs the worktree's `path`. Removal keeps the branch and its commits, has no force option, and reports the guard that refused it. See [List and remove worktrees](#list-and-remove-worktrees). |
 | `models` | Read the model catalog for an absolute `directory`, with optional `platform`. Pass the target's compound platform ID for a remote machine; omit it only when one platform is available. Returns `platform`, `models`, defaults, `hasProviders`, and `liveConnection`. Each model includes `provider`, `model`, `isAvailable`, and any reasoning variants. Use `provider/model` with `sessions` creation. Reads an existing instance without launching one; historical entries remain visible when live provider data is unavailable. |
+| `worktrees` | List a project's git worktrees on one machine and remove one that is clean and unused. Actions `help`, `list`, `remove`. Both need an absolute `directory` and an explicit `remote_id`; `remove` also needs the worktree's `path`. Removal keeps the branch and its commits, has no force option, and reports the guard that refused it. See [List and remove worktrees](#list-and-remove-worktrees). |
 | `embed_file` | Make a file on disk viewable to the user in the ocman UI. Takes an absolute `path` (plus an optional `label`) and returns a signed URL and a markdown snippet the agent pastes into its reply. Images and SVGs render inline, videos play inline, and STL files offer an interactive 3D preview; PDFs and other types open or download in the browser. See [Embedding generated assets](#embedding-generated-assets). |
 | `render_ui` | Render a structured result directly below the tool call using A2UI v0.9.1 and Ocman's custom catalog. Call `action: "help"` for the catalog, schemas and examples, then `action: "render"` with `title`, `summary` and `messages`. Supports text, layouts, sortable tables, charts, stat tiles, text fields, checkboxes and buttons. See [Agent-generated results](#agent-generated-results). |
 | `plugin_session_tool` | Dispatcher for tools a plugin grants to a private session it started. Only usable with that session's binding. See [Plugin session tools](../session-tools/). |
@@ -274,46 +274,6 @@ Use `usage` to see what a project cost, or which account still has quota:
   window that reset after its reading has `null` percentages.
 - Quota results never include credentials or email addresses. An account whose
   name contains an email address is shown by its connection ID.
-
-## List and remove worktrees
-
-`worktrees` shows which checkouts a project has and can remove one. Agents are
-told to remove a worktree only when you ask for it.
-
-```json
-{"action":"list","directory":"/absolute/project/path","remote_id":"local","intent":"Find finished worktrees"}
-```
-
-`list` returns each worktree's `path`, `branch`, `head`, `main`, `locked`,
-`managed` and `state`, plus the sessions using it with their status and whether
-they have queued messages. `state` is `clean`, `dirty`, `ignored_files` or
-`unknown`. It lists up to 20 sessions per worktree, active and queued ones
-first, and leaves out finished subagents. `session_count` is the total, and `sessions_incomplete` means some sessions could
-not be read, so a worktree without sessions may still be in use.
-
-The machine that owns the worktree checks every guard itself. A refusal returns
-`removed: false` with the `guard`, a `reason` and, for a session, its `session_id`:
-
-- `main_checkout`, `not_a_worktree`, `unmanaged` or `missing`: the path isn't a
-  worktree in the `.worktrees` directory Ocman manages for the project.
-- `locked`, `git_operation` or `submodules`: Git needs the checkout.
-- `dirty` or `ignored_files`: removal would delete modified, untracked or ignored
-  files. Ignored `node_modules` directories don't count.
-- `detached_commits`: HEAD is detached at commits that no local or
-  remote-tracking branch contains.
-- `caller_checkout`: the calling session works there. On this machine, a client
-  that doesn't identify its session can't remove worktrees.
-- `session_busy`, `session_waiting`, `session_queued` or `session_external`: a
-  session using it is active, waits on you, has queued messages or runs outside Ocman.
-- `terminal`: a terminal is open there.
-- `unverified`: the sessions using it couldn't be checked, or couldn't get the
-  checkout back afterwards because they reach it through a symlink.
-
-Sessions don't need to be archived. An idle session gets its checkout back from
-the branch on its next message, unless HEAD was detached or the branch has since
-been deleted or moved. A disconnected machine returns an error, and so does a
-removal on a machine whose Ocman is too old to check the guards; `list` still
-works there, with `state` `unknown`.
 
 ## Agent-generated results
 
@@ -454,6 +414,47 @@ HTML [artifact previews](../artifacts/) have a separate iframe sandbox. Opt-in
 script execution never grants `allow-same-origin`. Both preview modes block
 external subresources; the interactive policy also blocks fetches. A sandboxed document can still
 navigate itself, so that mode is not a strict no-egress environment.
+
+## List and remove worktrees
+
+`worktrees` shows which checkouts a project has and can remove one. Agents are
+told to remove a worktree only when you ask for it.
+
+```json
+{"action":"list","directory":"/absolute/project/path","remote_id":"local","intent":"Find finished worktrees"}
+```
+
+`list` returns each worktree's `path`, `branch`, `head`, `main`, `locked`,
+`managed` and `state`, plus the sessions using it with their status and whether
+they have queued messages. `state` is `clean`, `dirty`, `ignored_files` or
+`unknown`. It lists up to 20 sessions per worktree, active and queued ones
+first, and leaves out finished subagents. `session_count` is the total, and
+`sessions_incomplete` means some sessions could not be read, so a worktree
+without sessions may still be in use.
+
+The machine that owns the worktree checks every guard itself. A refusal returns
+`removed: false` with the `guard`, a `reason` and, for a session, its `session_id`:
+
+- `main_checkout`, `not_a_worktree`, `unmanaged` or `missing`: the path isn't a
+  worktree in the `.worktrees` directory Ocman manages for the project.
+- `locked`, `git_operation` or `submodules`: Git needs the checkout.
+- `dirty` or `ignored_files`: removal would delete modified, untracked or ignored
+  files. Ignored `node_modules` directories don't count.
+- `detached_commits`: HEAD is detached at commits that no local or
+  remote-tracking branch contains.
+- `caller_checkout`: the calling session works there. On this machine, a client
+  that doesn't identify its session can't remove worktrees.
+- `session_busy`, `session_waiting`, `session_queued` or `session_external`: a
+  session using it is active, waits on you, has queued messages or runs outside Ocman.
+- `terminal`: a terminal is open there.
+- `unverified`: the sessions using it couldn't be checked, or couldn't get the
+  checkout back afterwards because they reach it through a symlink.
+
+Sessions don't need to be archived. An idle session gets its checkout back from
+the branch on its next message, unless HEAD was detached or the branch has since
+been deleted or moved. A disconnected machine returns an error, and so does a
+removal on a machine whose Ocman is too old to check the guards; `list` still
+works there, with `state` `unknown`.
 
 ## Factory
 
