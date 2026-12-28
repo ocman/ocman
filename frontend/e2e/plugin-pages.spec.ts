@@ -69,6 +69,25 @@ test('plugin model menu opens into available space without widening the window',
   expect(geometry.scrollWidth).toBeLessThanOrEqual(geometry.viewportWidth);
   expect(geometry.menuRight).toBeLessThanOrEqual(geometry.viewportWidth - 8);
   expect(geometry.menuLeft).toBeLessThan(geometry.fieldLeft);
+
+  const menuFits = () => page.evaluate(() => {
+    const popup = document.querySelector<HTMLElement>('.oc-search-select-menu')!.getBoundingClientRect();
+    const left = window.visualViewport!.offsetLeft;
+    return popup.left >= left + 7.5 && popup.right <= left + window.visualViewport!.width - 7.5;
+  });
+  // The open menu follows a window resize.
+  await page.setViewportSize({ width: 700, height: 800 });
+  await expect(page.getByRole('listbox')).toBeVisible();
+  await expect.poll(menuFits).toBe(true);
+
+  // Pinch zoom shrinks only the visual viewport, here below the field's own width.
+  await page.evaluate(() => {
+    const zoomed = Object.assign(new EventTarget(), { offsetLeft: 60, offsetTop: 0, width: 160, height: 400, scale: 4 });
+    Object.defineProperty(window, 'visualViewport', { configurable: true, value: zoomed });
+    window.dispatchEvent(new Event('resize'));
+  });
+  await expect(page.getByRole('listbox')).toBeVisible();
+  await expect.poll(menuFits).toBe(true);
 });
 
 test('enabled plugin workspace appears in navigation and saves private target settings', async ({ mockedPage: page }, testInfo) => {

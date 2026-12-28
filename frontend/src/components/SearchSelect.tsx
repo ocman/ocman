@@ -109,6 +109,8 @@ export function SearchSelect({
       const viewportWidth = viewport?.width ?? window.innerWidth;
       const gutter = 8;
       const anchorLeft = anchor.getBoundingClientRect().left;
+      // Pinch zoom narrows the visual viewport without changing vw, so cap before measuring.
+      panel.style.setProperty('--search-select-cap', `${viewportWidth - 2 * gutter}px`);
       const menuWidth = panel.getBoundingClientRect().width;
       const left = Math.max(viewportLeft + gutter, Math.min(anchorLeft, viewportLeft + viewportWidth - gutter - menuWidth));
       panel.style.left = `${left - anchorLeft}px`;
