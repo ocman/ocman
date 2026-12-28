@@ -97,6 +97,10 @@ launches, using the owner's compound platform. Keep archive/quick settings in
 - `prworkflow`'s `pr-status` worker refreshes the saved status of open and draft,
   unwatched links on their owner. Keep it off the shared GitHub cache context:
   revalidation there spends the dashboard's hourly allowance.
+- `prworkflow` links PRs a turn created by itself on session idle; never rely on
+  agents calling `link`. The command match only selects candidates: the forge's
+  creation time decides. `unlink` leaves a receipt so the scan never restores
+  a link someone removed.
 - `GET /api/pull-requests` (the Pull requests page) must answer from saved links
   and remote snapshots without waiting for a forge. Forge reads belong in its
   single bounded background run, which honors host pauses. Report machines whose

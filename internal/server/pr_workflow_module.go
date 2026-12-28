@@ -29,6 +29,8 @@ func (s *Server) prWorkflowModule() *prworkflow.Module {
 		return prworkflow.New(prworkflow.Deps{
 			ProjectHandler: s.projectForgeModule().PRToolHandler(),
 			FindSessions:   s.prToolSessions,
+			Caller:         s.prToolCaller,
+			Transcripts:    s.prTranscripts,
 			DB:             s.stateDB, Target: s.prTarget, Owner: s.prOwner, ResolveForge: s.resolveForge, Ready: s.prWatchReady,
 			Remote:       s.remotePRWorkflow,
 			SidebarLinks: s.cachedPRSidebarLinks,

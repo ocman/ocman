@@ -54,6 +54,12 @@ type Deps struct {
 	// FindSessions returns all exact-directory candidates in the requested scope.
 	// An unavailable owner or incomplete read must return an error, not partial results.
 	FindSessions func(context.Context, string, string, string) ([]Target, error)
+	// Caller resolves the local session that an MCP request's caller context
+	// names by platform kind and native ID.
+	Caller func(ctx context.Context, kind, nativeID string) (Target, error)
+	// Transcripts reads the recent output of a local session and its native
+	// subagents. It returns none for a subagent, whose parent covers it.
+	Transcripts  func(ctx context.Context, platform, id string) (Target, []Transcript, error)
 	DB           *state.DB
 	Target       func(http.ResponseWriter, *http.Request, string) (Target, bool)
 	Owner        func(context.Context, Target) (hostsvc.Host, error)
@@ -101,10 +107,15 @@ type Module struct {
 	// observed is the last observationTime, in Unix milliseconds.
 	observed      atomic.Int64
 	overviewState *overviewState
+	// created runs the scans for PRs that ended turns created. createdMu
+	// serializes them and guards notCreated, the PRs the forge ruled out.
+	created    module.Workers
+	createdMu  sync.Mutex
+	notCreated map[createdPR]struct{}
 }
 
 func New(d Deps) *Module {
-	return &Module{d: d, paused: make(map[string]time.Time), starts: make(map[*watchStart]struct{}), sidebar: newSidebarLookups(), statusRetry: make(map[string]statusRetry), overviewState: newOverviewState()}
+	return &Module{d: d, paused: make(map[string]time.Time), starts: make(map[*watchStart]struct{}), sidebar: newSidebarLookups(), statusRetry: make(map[string]statusRetry), overviewState: newOverviewState(), notCreated: make(map[createdPR]struct{})}
 }
 
 type watchStart struct {
@@ -312,6 +323,11 @@ func (m *Module) change(w http.ResponseWriter, r *http.Request) {
 		switch req.Action {
 		case "unlink":
 			m.stopStarts(l)
+			// First, so a failure cannot leave the PR to be linked again.
+			if err := m.recordUnlinked(r.Context(), l); err != nil {
+				http.Error(w, "Could not unlink PR", http.StatusInternalServerError)
+				return
+			}
 			if err := m.remove(r.Context(), l); errors.Is(err, errLinkGone) {
 				http.Error(w, "Linked PR changed during the unlink. Retry the unlink.", http.StatusConflict)
 				return
@@ -493,6 +509,8 @@ func (m *Module) Run(ctx context.Context) {
 	// Sidebar lookups that outlive their request run under the module lifetime.
 	m.sidebar.workers.Bind(ctx)
 	defer m.sidebar.workers.Close()
+	m.created.Bind(ctx)
+	defer m.created.Close()
 	if m.d.DB == nil {
 		<-ctx.Done()
 		return

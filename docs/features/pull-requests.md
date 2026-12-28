@@ -33,6 +33,13 @@ Ocman ID, owning machine, repository and PR number, so they stay when the
 conversation switches platforms. Launching a session or
 worktree from a PR also saves its link. Multiple PRs can be linked to one session.
 
+When a turn ends, Ocman also links the PRs the agent or its subagents created in
+it with `gh pr create`, `tea pulls create` or the forge API. This works on every
+platform and does not depend on the agent linking the PR itself. Ocman reads each
+PR first and links it only if it was created while that command ran, so a PR the
+agent only mentions is left alone. A PR you unlink is not linked again
+automatically. This needs forge credentials on the machine that owns the session.
+
 Once the session has a link, **Linked PRs** appears first and opens by default.
 Merged PRs stay visible as compact cards below the other linked PRs. Use **PRs**
 and **Issues** to browse the upstream repository separately.
@@ -73,8 +80,8 @@ their own schedule. This needs forge credentials on the machine that owns the
 session. It never starts an agent.
 
 **Unlink** removes the relationship and stops its watch. It does not close the
-PR, delete its branch or archive the session. PRs opened independently by an
-agent or outside ocman must be linked manually.
+PR, delete its branch or archive the session. PRs opened
+outside ocman must be linked manually.
 
 ## Find open pull requests
 
@@ -303,8 +310,11 @@ response returns `status: "linked"` and the saved link, including the session,
 repository, PR number and URL. No separate `linked` call is needed. Linking does
 not start a watch.
 
-If the session identity is missing, supply `directory` with the current checkout's
-absolute path. The tool looks up the session in the same call. Optional `platform`
+Session actions without a session identity use the calling session, which managed
+sessions name in every MCP request. Naming another session, platform, machine or
+checkout selects that one instead. For clients that don't name their session,
+supply `directory` with the current checkout's absolute path. The tool looks up
+the session in the same call. Optional `platform`
 and `remote_id` narrow the lookup. It accepts exactly one exact-directory match,
 preserves supplied identity fields, and never picks by recency or status. Failed
 reads or disconnected explicit owners stop the action rather than using partial

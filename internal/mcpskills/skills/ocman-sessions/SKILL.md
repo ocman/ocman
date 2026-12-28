@@ -24,15 +24,17 @@ previews or `artifacts` for a copy that should outlive the checkout.
 
 After creating a pull request with the repository's forge CLI or API, link it to
 the current session using `pull_requests` before reporting completion. This makes
-the PR visible in ocman's session controls.
+the PR visible in ocman's session controls. Ocman also links PRs it sees you
+create when the turn ends, but may miss some; linking an already linked PR is safe.
 
 Ocman tools address sessions by Ocman session ID (`ocm_…`). Your own session
 is the exception: you may pass your native session ID, which ocman resolves
 from your MCP caller context. Any other session needs its `ocm_` ID, as
 returned by `list`, `search` or `create`.
 
-Use your current session's `session_id` and `platform`, including the compound platform ID
-for a remote session, the PR's number, and its explicit forge `host` and `repo`
+Omit `session_id` and `platform` to use your own session. If that is rejected,
+supply your current session's `session_id` and `platform`, including the compound platform ID
+for a remote session. Always give the PR's number and its explicit forge `host` and `repo`
 in `owner/name` format. This also links PRs created in another repository without
 moving the originating session to that project. The host needs a configured hub
 forge client. Alternatively, supply `remote` from the session's checkout instead
@@ -42,7 +44,7 @@ caller context does not provide your identity, use `sessions` search/get to
 confirm it against the current checkout and conversation. If it remains
 ambiguous, ask rather than linking to another session.
 
-`{"action":"link","intent":"Attach the created PR to this session","platform":"opencode","session_id":"ses_caller","host":"github.com","repo":"other/project","number":42}`
+`{"action":"link","intent":"Attach the created PR to this session","host":"github.com","repo":"other/project","number":42}`
 
 A `link` response with `status: "linked"` confirms the saved session and PR.
 Report success from that response without calling `linked` again. Use `linked`

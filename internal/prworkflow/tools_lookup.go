@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"maps"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	mcplib "github.com/mark3labs/mcp-go/mcp"
+	internalmcp "github.com/ocman/ocman/internal/mcp"
 )
 
 func sessionPRAction(action string, args map[string]any) bool {
@@ -28,6 +30,9 @@ func (m *Module) lookupToolSession(ctx context.Context, req mcplib.CallToolReque
 	id, platform := req.GetString("session_id", ""), req.GetString("platform", "")
 	if strings.TrimSpace(id) != "" && strings.TrimSpace(platform) != "" {
 		return req, nil
+	}
+	if t, ok := m.callerTarget(ctx, req); ok {
+		return withIdentity(req, t), nil
 	}
 	// Leave missing directory and malformed identity arguments to normal validation.
 	directory := req.GetString("directory", "")
@@ -72,8 +77,42 @@ func (m *Module) lookupToolSession(ctx context.Context, req mcplib.CallToolReque
 		encoded, _ := json.Marshal(choices)
 		return req, fmt.Errorf("session lookup is ambiguous (%d matches); supply session_id and platform. Candidates (up to 20): %s", len(matches), encoded)
 	}
+	return withIdentity(req, matches[0]), nil
+}
+
+func withIdentity(req mcplib.CallToolRequest, t Target) mcplib.CallToolRequest {
 	args := maps.Clone(req.GetArguments())
-	args["session_id"], args["platform"] = matches[0].SessionID, matches[0].Platform
+	if args == nil {
+		args = map[string]any{}
+	}
+	args["session_id"], args["platform"] = t.SessionID, t.Platform
 	req.Params.Arguments = args
-	return req, nil
+	return req
+}
+
+// callerTarget is the calling session, if the request does not ask for another
+// one: several sessions can share a checkout, so a directory alone may not
+// identify the caller. Anything the caller does not match is left to the
+// directory lookup.
+func (m *Module) callerTarget(ctx context.Context, req mcplib.CallToolRequest) (Target, bool) {
+	caller, err := internalmcp.SessionCallerFromRequest(req)
+	if err != nil || caller == nil || m.d.Caller == nil {
+		return Target{}, false
+	}
+	t, err := m.d.Caller(ctx, caller.Kind, caller.SessionID)
+	if err != nil || t.SessionID == "" || t.Platform == "" {
+		return Target{}, false
+	}
+	for key, accepted := range map[string][]string{
+		"session_id": {t.SessionID},
+		"platform":   {t.Platform, caller.Kind},
+		"remote_id":  {t.RemoteID},
+		"directory":  {t.Directory},
+	} {
+		value, present := req.GetArguments()[key]
+		if text, ok := value.(string); present && (!ok || text != "" && !slices.Contains(accepted, text)) {
+			return Target{}, false
+		}
+	}
+	return t, true
 }
