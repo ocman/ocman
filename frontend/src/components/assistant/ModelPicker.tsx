@@ -1,6 +1,7 @@
 import { useEffect, useReducer, useRef, useState, type ReactNode } from 'react';
 import type { SessionModelEntry } from '../../lib/api';
 import { isMacPlatform } from '../../lib/shortcuts';
+import { useIsPhone } from '../../lib/useIsPhone';
 import { ModelLabel } from '../ModelLogo';
 import { PlatformLogo } from '../PlatformBadge';
 import { Button } from '../Control';
@@ -62,6 +63,7 @@ export function ModelPicker({
   context,
   reasoning,
 }: ModelPickerProps) {
+  const phoneLayout = useIsPhone();
   const catalog = context?.view?.entries ?? modelEntries;
   const { rich: useRich, multiPlatform, entries } = buildModelEntries(context?.view ? [] : models, catalog, currentModel);
   const { tabs, visibleEntries } = useModelPlatformTabs(entries, context?.tabs ? undefined : favoritesFacet);
@@ -93,8 +95,13 @@ export function ModelPicker({
     const options = effortOptions(active?.value);
     if (!active) return null;
     const canFavorite = onToggleFavorite && active.provider;
+    const effort = options.length > 0 && (
+      <EffortSlider options={options} value={levelFor(active.value)} onChange={(level) => setPending({ model: active.value, level })}
+        onConfirm={(level) => { confirm(active.value, level); onClose(); }} />
+    );
     return (
       <div className="oc-model-picker-effort">
+        {phoneLayout && effort}
         <div className="oc-model-picker-actions">
           {onToggleFavorite && active.provider && (
             <Button type="button" size="small" variant="ghost" key={active.value}
@@ -103,14 +110,19 @@ export function ModelPicker({
               <i className={active.isFavorite ? 'bi bi-star-fill' : 'bi bi-star'} aria-hidden="true" /> Favorite
             </Button>
           )}
-          <div className="oc-model-picker-effort-hint">
+          {!phoneLayout && <div className="oc-model-picker-effort-hint">
             <span><kbd aria-label="Up and Down arrow keys">↑/↓</kbd> Browse</span>
             <span><kbd>Enter</kbd> {`to use ${active.modelName}`}</span>
             {(canFavorite || options.length > 0) && isMacPlatform() && <span>Safari: Option+Tab if Tab skips controls</span>}
-          </div>
+          </div>}
+          {phoneLayout && options.length > 0 && (
+            <Button type="button" size="small" variant="accent" className="oc-model-picker-apply"
+              onClick={() => { confirm(active.value, levelFor(active.value)); onClose(); }}>
+              Use <span>{active.modelName}</span>
+            </Button>
+          )}
         </div>
-        {options.length > 0 && <EffortSlider options={options} value={levelFor(active.value)} onChange={(level) => setPending({ model: active.value, level })}
-          onConfirm={(level) => { confirm(active.value, level); onClose(); }} />}
+        {!phoneLayout && effort}
       </div>
     );
   };
@@ -180,6 +192,7 @@ export function ModelPicker({
       isCurrent={(e) => e.isCurrent}
       preferCurrent
       initialQuery={initialQuery}
+      phoneLayout={phoneLayout}
       verticalTabs
       footer={footer}
       dialogClassName={activeTabs ? 'oc-model-picker--rail' : undefined}

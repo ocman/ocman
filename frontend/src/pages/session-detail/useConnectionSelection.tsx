@@ -87,7 +87,7 @@ export function useConnectionSelection(owner: string, selected: string | undefin
     label: 'Model platforms', value: viewingFavorites ? favoritesTab.value : browsedID || (selected ?? ''),
     items: [...(target ? [favoritesTab] : []), ...connections.map(c => {
       const label = `${c.name}${!c.enabled || c.status !== 'ready' ? ` (${connectionAvailabilityLabel(c)})` : ''}`;
-      return { value: ownerConnectionID(owner, c.id), label: <><PlatformLogo platform={c.kind} /><span title={label}>{label}</span></>,
+      return { value: ownerConnectionID(owner, c.id), selectLabel: label, label: <><PlatformLogo platform={c.kind} /><span title={label}>{label}</span></>,
         disabled: (frozen && ownerConnectionID(owner, c.id) !== selected) || !c.enabled || c.status !== 'ready' };
     })],
     onChange: (id: string) => {

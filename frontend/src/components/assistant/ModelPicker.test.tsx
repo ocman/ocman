@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, createEvent, fireEvent, render, screen } from '@testing-library/react';
+import { act, createEvent, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -33,6 +33,51 @@ describe('ModelPicker effort', () => {
   }
 
   const level = (name: string) => screen.getByRole('radio', { name });
+
+  it('lets phone users browse, search, and apply an effort while fitting the visible viewport', async () => {
+    const user = userEvent.setup();
+    const media = Object.assign(new EventTarget(), { matches: true });
+    const viewport = Object.assign(new EventTarget(), { scale: 1, height: 720, offsetTop: 0 });
+    vi.stubGlobal('matchMedia', () => media);
+    vi.stubGlobal('visualViewport', viewport);
+    const onModel = vi.fn();
+    const onLevel = vi.fn();
+    const onClose = vi.fn();
+    const { unmount } = render(<ModelPicker open models={[]} currentModel="a/plain"
+      modelEntries={[modelEntries[0], { ...modelEntries[2], isFavorite: true }]}
+      onSelect={onModel} onClose={onClose} reasoning={{ onSelect: onLevel }} />);
+    try {
+      const list = screen.getByRole('listbox');
+      expect(list).toHaveFocus();
+      const source = screen.getByRole('combobox', { name: 'Model platforms' });
+      await user.selectOptions(source, 'favorites');
+      expect(within(list).getAllByRole('option')).toHaveLength(1);
+
+      const search = screen.getByRole('combobox', { name: /Select a model/ });
+      await user.type(search, 'deep');
+      expect(search).toHaveFocus();
+      const backdrop = screen.getByRole('dialog').parentElement;
+      viewport.height = 360;
+      viewport.offsetTop = 24;
+      viewport.dispatchEvent(new Event('resize'));
+      expect(backdrop).toHaveStyle({ height: '360px', top: '24px' });
+      viewport.scale = 2;
+      viewport.dispatchEvent(new Event('scroll'));
+      expect(backdrop?.style.height).toBe('');
+      expect(backdrop?.style.top).toBe('');
+
+      await user.click(screen.getByRole('option', { name: /deep/ }));
+      expect(list).toHaveFocus();
+      await user.click(level('max'));
+      await user.click(screen.getByRole('button', { name: 'Use deep' }));
+      expect(onModel).toHaveBeenCalledWith('b/deep');
+      expect(onLevel).toHaveBeenCalledWith('max');
+      expect(onClose).toHaveBeenCalledOnce();
+    } finally {
+      unmount();
+      vi.unstubAllGlobals();
+    }
+  });
 
   it('shows the Safari keyboard fallback on Mac', () => {
     const platform = vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue('MacIntel');

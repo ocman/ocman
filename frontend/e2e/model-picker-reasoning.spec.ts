@@ -19,6 +19,33 @@ for (const width of [1280, 390]) {
     const composer = page.getByTestId('conversation-composer');
     await composer.getByRole('button', { name: 'Sonnet' }).click();
     const picker = page.getByRole('dialog', { name: /Select a model/ });
+    if (width === 390) {
+      const list = picker.getByRole('listbox');
+      const search = picker.getByRole('combobox', { name: /Select a model/ });
+      await expect(list).toBeFocused();
+      const source = picker.getByRole('combobox', { name: 'Model platforms' });
+      await source.selectOption({ label: 'Favorites' });
+      await expect(list.getByRole('option')).toHaveCount(1);
+      await source.selectOption({ label: 'All platforms' });
+
+      await search.click();
+      await search.fill('opus');
+      await expect(search).toBeFocused();
+      await page.setViewportSize({ width, height: 360 });
+      const opus = list.getByRole('option', { name: 'Opus anthropic' });
+      await expect(opus).toBeInViewport();
+      await opus.click();
+      await expect(list).toBeFocused();
+      await picker.getByRole('radio', { name: 'high' }).click();
+      await picker.screenshot({ path: testInfo.outputPath('model-picker-reasoning.png'), animations: 'disabled' });
+      await picker.getByRole('button', { name: 'Use Opus' }).click();
+      await expect(picker).toBeHidden();
+      await expect(composer.getByRole('button', { name: 'high', exact: true })).toBeVisible();
+      await composer.getByRole('button', { name: 'Opus' }).click();
+      await picker.getByRole('button', { name: 'Close model picker' }).click();
+      await expect(picker).toBeHidden();
+      return;
+    }
     await expect(picker.getByRole('tab').first()).toHaveAccessibleName('Favorites');
     const search = picker.getByRole('combobox');
     await expect(search).toBeFocused();

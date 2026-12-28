@@ -45,11 +45,14 @@ does not guarantee that a model request will succeed or that quota remains.
 
 ## Select a connection
 
-Open the model picker in a new conversation. Its tabs use the names of the
-platform connections on the chosen machine, such as "Claude Work" and
-"Claude Personal". Choose a connection, then a model from its catalog.
+Open the model picker in a new conversation. Choose a connection on the selected
+machine, such as "Claude Work" or "Claude Personal", then a model from its catalog.
 Unavailable connections cannot be selected. Model references keep their normal
 native tool/provider namespace.
+
+On a phone, use the dropdown to switch connections or browse Favorites. Tap
+the search field to filter the list. When a model offers reasoning effort, choose
+a level and tap **Use** followed by the model name.
 
 ### Use the model picker with a keyboard
 

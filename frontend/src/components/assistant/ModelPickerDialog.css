@@ -112,11 +112,58 @@
   color: var(--text);
 }
 
-/* Narrow screens: the rail becomes a scrolling row above the list. */
-@media (width <= 560px) {
-  .oc-picker-tabs--vertical { flex-direction: column; }
-  .oc-picker-rail { flex: none; padding: 6px; border-inline-end: 0; border-bottom: 1px solid var(--border); }
-  .oc-picker-rail-title { display: none; }
-  .oc-picker-rail > .oc-tabs-list { flex-direction: row; overflow-x: auto; }
-  .oc-picker-rail .oc-tabs-trigger { flex: none; }
+.oc-model-picker-phone-backdrop {
+  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px)
+    env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+  box-sizing: border-box;
+  background: var(--bg-card);
+}
+.oc-model-picker-phone-backdrop .oc-model-picker {
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  border: 0;
+  box-shadow: none;
+}
+.oc-model-picker-phone-backdrop .oc-picker-tabs,
+.oc-model-picker-phone-backdrop .oc-tabs-content {
+  flex: 1;
+}
+.oc-model-picker-phone-backdrop .oc-picker-platform-select {
+  flex: none;
+  min-height: 44px;
+  margin: 8px 12px 0;
+  font-size: 16px;
+  text-overflow: ellipsis;
+}
+.oc-model-picker-phone-backdrop .oc-cmd-input-wrap {
+  flex: none;
+  padding: 4px 12px;
+}
+.oc-model-picker-phone-backdrop .oc-cmd-input {
+  min-height: 44px;
+  font-size: 16px;
+}
+.oc-model-picker-phone-backdrop .oc-cmd-input-wrap .oc-icon-button {
+  width: 44px;
+  height: 44px;
+  border-radius: 0;
+}
+.oc-model-picker-phone-backdrop .oc-model-picker-row { min-height: 44px; }
+.oc-model-picker-phone-backdrop .oc-model-picker-fav {
+  flex: none;
+  width: 44px;
+  height: 44px;
+}
+.oc-model-picker-phone-backdrop .oc-model-picker-actions > button { min-height: 44px; }
+.oc-model-picker-phone-backdrop .oc-model-picker-apply {
+  margin-inline-start: auto;
+  min-width: 0;
+  max-width: 100%;
+}
+.oc-model-picker-apply > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

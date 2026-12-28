@@ -24,6 +24,7 @@ export function Modal({
   onClose,
   canClose = true,
   label,
+  fitVisualViewport,
   backdropClassName = 'oc-modal-backdrop',
   dialogClassName = 'oc-modal',
   backdropTestId,
@@ -33,6 +34,8 @@ export function Modal({
   onClose: () => void;
   canClose?: boolean;
   label: string;
+  /** Match the visible area when an on-screen keyboard resizes or pans it. */
+  fitVisualViewport?: boolean;
   /** Defaults to the themed centered dialog in Modal.css. */
   backdropClassName?: string;
   dialogClassName?: string;
@@ -42,6 +45,25 @@ export function Modal({
   const backdropRef = useRef<HTMLDivElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
   const returnFocusRef = useContext(ModalReturnFocusContext);
+
+  useLayoutEffect(() => {
+    const backdrop = backdropRef.current;
+    const viewport = window.visualViewport;
+    if (!fitVisualViewport || !backdrop || !viewport) return;
+    const position = () => {
+      backdrop.style.top = viewport.scale === 1 ? `${viewport.offsetTop}px` : '';
+      backdrop.style.height = viewport.scale === 1 ? `${viewport.height}px` : '';
+    };
+    position();
+    viewport.addEventListener('resize', position);
+    viewport.addEventListener('scroll', position);
+    return () => {
+      viewport.removeEventListener('resize', position);
+      viewport.removeEventListener('scroll', position);
+      backdrop.style.top = '';
+      backdrop.style.height = '';
+    };
+  }, [fitVisualViewport]);
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {

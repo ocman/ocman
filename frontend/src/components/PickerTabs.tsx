@@ -14,14 +14,15 @@ export interface PickerTabsConfig {
  * Tabs that filter a picker's list; the list itself is the tab content.
  * `vertical` puts the tabs in a labelled rail beside the list.
  * `selectOnOverflow` falls back to a native select if horizontal tabs won't fit.
+ * `useSelect` always shows the native select.
  */
-export function PickerTabs({ tabs, onChange, vertical, selectOnOverflow, railHint, children }: { tabs?: PickerTabsConfig; onChange?: () => void; vertical?: boolean; selectOnOverflow?: boolean; railHint?: ReactNode; children: ReactNode }) {
+export function PickerTabs({ tabs, onChange, vertical, selectOnOverflow, useSelect, railHint, children }: { tabs?: PickerTabsConfig; onChange?: () => void; vertical?: boolean; selectOnOverflow?: boolean; useSelect?: boolean; railHint?: ReactNode; children: ReactNode }) {
   const strip = useRef<HTMLDivElement>(null);
   const picker = useRef<HTMLDivElement>(null);
   const transferFocus = useRef(false);
   const [overflow, setOverflow] = useState(false);
-  const adaptive = selectOnOverflow && !vertical;
-  const compact = adaptive && overflow;
+  const adaptive = selectOnOverflow && !vertical && !useSelect;
+  const compact = useSelect || (adaptive && overflow);
   const items = tabs?.items;
   useLayoutEffect(() => {
     const list = strip.current;
@@ -60,7 +61,7 @@ export function PickerTabs({ tabs, onChange, vertical, selectOnOverflow, railHin
     <Tabs ref={picker} className={`oc-picker-tabs${vertical ? ' oc-picker-tabs--vertical' : ''}`} value={tabs.value}
       orientation={vertical ? 'vertical' : 'horizontal'} onValueChange={change}
       data-adaptive={adaptive} data-compact={compact}>
-      {vertical ? <div className="oc-picker-rail"><div className="oc-picker-rail-title" aria-hidden="true">{tabs.label}</div>{list}{railHint}</div> : list}
+      {!useSelect && (vertical ? <div className="oc-picker-rail"><div className="oc-picker-rail-title" aria-hidden="true">{tabs.label}</div>{list}{railHint}</div> : list)}
       {compact && <SelectField className="oc-picker-platform-select" aria-label={tabs.label} value={tabs.value} onChange={(event) => change(event.currentTarget.value)}>
         {tabs.items.map(({ value, label, selectLabel, disabled }) => <option key={value} value={value} disabled={disabled}>
           {selectLabel ?? (typeof label === 'string' ? label : value)}

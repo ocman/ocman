@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { isMacPlatform } from '../../lib/shortcuts';
 import { weightedSearch, type SearchKey } from '../../lib/weightedSearch';
 import { Modal } from '../Modal';
+import { IconButton } from '../IconButton';
 import { PickerTabs, type PickerTabsConfig } from '../PickerTabs';
 import '../CommandPalette.css';
 import './ModelPicker.css';
@@ -114,6 +115,7 @@ export interface CommandListPickerProps<T extends PickerEntryBase> {
   tabs?: PickerTabsConfig;
   /** Shows the tabs as a rail beside the list instead of above it. */
   verticalTabs?: boolean;
+  phoneLayout?: boolean;
   status?: ReactNode;
   /** Rendered below the list, inside the tab content, for the active entry. */
   footer?: (active: T | undefined) => ReactNode;
@@ -148,6 +150,7 @@ export function CommandListPicker<T extends PickerEntryBase>({
   onBack,
   tabs,
   verticalTabs,
+  phoneLayout,
   status,
   footer,
 }: CommandListPickerProps<T>) {
@@ -166,16 +169,17 @@ export function CommandListPicker<T extends PickerEntryBase>({
   };
   const listRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  const focusTarget = phoneLayout || !searchable ? listRef : searchRef;
+  const listHandlesKeys = phoneLayout || !searchable;
   const availableTabs = tabs?.items.filter((tab) => !tab.disabled) ?? [];
   const canSwitchTabs = availableTabs.length > 1;
   useLayoutEffect(() => {
     // Favoriting can add/remove the tab rail or remove a focused footer action.
-    if (open && document.activeElement === document.body) searchRef.current?.focus();
+    if (open && document.activeElement === document.body) focusTarget.current?.focus();
   });
-  // The list is a listbox driven from the input (combobox +
-  // aria-activedescendant): focus stays in the search field, which is
-  // what the arrow keys already assume. Without an input the listbox
-  // itself takes focus and hosts the same key handler.
+  // The desktop search drives the list through aria-activedescendant.
+  // On phones and in non-searching pickers, the list can take focus
+  // directly and host the same keyboard navigation.
   const listId = useId();
   const optionId = (index: number) => `${listId}-option-${index}`;
 
@@ -221,7 +225,7 @@ export function CommandListPicker<T extends PickerEntryBase>({
   const pick = (value: string, index: number) => {
     if (armable?.(value) && (value !== armed || index !== effectiveIndex)) {
       moveTo(index);
-      searchRef.current?.focus();
+      focusTarget.current?.focus({ preventScroll: true });
       return;
     }
     onSelect(value);
@@ -271,7 +275,7 @@ export function CommandListPicker<T extends PickerEntryBase>({
             <i className="bi bi-search oc-cmd-search-icon" />
             <input
               ref={searchRef}
-              data-autofocus
+              data-autofocus={phoneLayout ? undefined : true}
               className="oc-cmd-input"
               type="text"
               role="combobox"
@@ -290,7 +294,9 @@ export function CommandListPicker<T extends PickerEntryBase>({
         ) : (
           <span className="oc-model-picker-title">{placeholder(total)}</span>
         )}
-        <kbd className="oc-cmd-kbd">ESC</kbd>
+        {phoneLayout
+          ? <IconButton label="Close model picker" icon="bi-x-lg" variant="ghost" onClick={onClose} />
+          : <kbd className="oc-cmd-kbd">ESC</kbd>}
       </div>
       <div
         className="oc-cmd-results"
@@ -298,10 +304,11 @@ export function CommandListPicker<T extends PickerEntryBase>({
         role="listbox"
         aria-label={placeholder(total)}
         ref={listRef}
-        data-autofocus={searchable ? undefined : true}
-        tabIndex={searchable ? undefined : 0}
-        aria-activedescendant={!searchable && activeItemIndex >= 0 ? optionId(activeItemIndex) : undefined}
-        onKeyDown={searchable ? undefined : onInputKeyDown}
+        data-autofocus={listHandlesKeys ? true : undefined}
+        tabIndex={listHandlesKeys ? 0 : undefined}
+        aria-activedescendant={listHandlesKeys && activeItemIndex >= 0 ? optionId(activeItemIndex) : undefined}
+        aria-keyshortcuts={phoneLayout && canSwitchTabs ? 'Alt+ArrowUp Alt+ArrowDown' : undefined}
+        onKeyDown={listHandlesKeys ? onInputKeyDown : undefined}
       >
         {status}
         {!status && filteredEntries.length === 0 && (
@@ -341,15 +348,17 @@ export function CommandListPicker<T extends PickerEntryBase>({
     </>
   );
 
-  const railHint = searchable && canSwitchTabs && (
+  const railHint = !phoneLayout && searchable && canSwitchTabs && (
     <span className="oc-picker-rail-hint"><kbd>{isMacPlatform() ? '⌥' : 'Alt+'}↑/↓</kbd> Switch tabs</span>
   );
-  const picker = <PickerTabs tabs={tabs} vertical={verticalTabs} railHint={railHint} onChange={resetSelection}>{content}</PickerTabs>;
+  const picker = <PickerTabs tabs={tabs} vertical={verticalTabs && !phoneLayout} useSelect={phoneLayout}
+    railHint={railHint} onChange={resetSelection}>{content}</PickerTabs>;
   return createPortal(
     <Modal
       label={placeholder(total)}
       onClose={onClose}
-      backdropClassName="oc-cmd-backdrop"
+      fitVisualViewport={phoneLayout}
+      backdropClassName={phoneLayout ? 'oc-cmd-backdrop oc-model-picker-phone-backdrop' : 'oc-cmd-backdrop'}
       dialogClassName={`oc-cmd-palette oc-model-picker${dialogClassName ? ` ${dialogClassName}` : ''}`}
     >
       {picker}
