@@ -7,7 +7,9 @@ import { InlineAlert } from '../../components/InlineAlert';
 import { useMachinePlatforms } from '../../lib/useCapabilities';
 import { queueSessionModel } from '../../lib/sessionModel';
 import { useConfirm } from '../../lib/useConfirm';
-import type { SwitchConfirmation } from './platformSwitchSend';
+// Bundled, not lazy: a rebuild removes old chunks, and a switching send from an open page must still work.
+import { sendWithSwitch, type SwitchConfirmation } from './platformSwitchSend';
+import { SwitchConfirmDetails } from './SwitchConfirmDialog';
 import { discardDraft, saveDraft } from '../../lib/composerDraft';
 import { type Attachments, dropRetry, keepRetry, noteAttachmentEdit, openComposer, submission, takeRetry } from './switchRecovery';
 
@@ -101,8 +103,6 @@ export function SessionModelComposer({ sessionId, platform, directory, owner, co
   async function confirmSwitch(next: string, confirmation: SwitchConfirmation) {
     const signal = unmounted.current?.signal;
     if (!signal || signal.aborted) return false;
-    // Switching sends are rare; keep the details off the cold thread load.
-    const { SwitchConfirmDetails } = await import('./SwitchConfirmDialog');
     return confirm({ title: `Switch to ${nameOf(next)}?`, description: 'Your message is sent after the switch.',
       details: <SwitchConfirmDetails confirmation={confirmation} />, confirmLabel: 'Switch and send',
       destructive: confirmation.items.some(item => item.action === 'stop'), signal });
@@ -130,7 +130,6 @@ export function SessionModelComposer({ sessionId, platform, directory, owner, co
     // The prompt as typed: the composer appends uploaded file references after it.
     const plain = files?.length || attachments.current.files.length ? text.replace(/(^|\n\n)Attached files saved on disk:\n[\s\S]*$/, '') : text;
     try {
-      const { sendWithSwitch } = await import('./platformSwitchSend');
       let confirm: string | undefined;
       for (;;) {
         const result = await sendWithSwitch({ sessionId, platform, switchTo: next.platform, confirm, message: text,
@@ -150,7 +149,7 @@ export function SessionModelComposer({ sessionId, platform, directory, owner, co
     } catch (reason) {
       // The composer keeps the draft and attachments whenever this rejects.
       const message = reason instanceof SwitchCancelled ? '' : reason instanceof Error && reason.message ? reason.message : 'Could not switch platforms';
-      // SwitchSendError, checked structurally to keep its module lazy.
+      // SwitchSendError, checked structurally.
       const raw = (reason as { switched?: unknown } | null)?.switched;
       const switched = typeof raw === 'string' && raw ? raw : '';
       // Adopting the platform remounts this composer, and a conversation left

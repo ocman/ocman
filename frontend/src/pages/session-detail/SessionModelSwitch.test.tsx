@@ -392,3 +392,23 @@ it('keeps a late failure apart from a saved draft when reopened', async () => {
   await waitFor(() => expect(screen.getByRole('textbox')).toHaveValue('new words'));
   expect(screen.getByRole('button', { name: 'Restore failed message' })).toBeInTheDocument();
 });
+
+it('switches and confirms from an open page after a rebuild removed its old chunks', async () => {
+  const gone = () => { throw new TypeError('Importing a module script failed.'); };
+  vi.doMock('./platformSwitchSend', gone);
+  vi.doMock('./SwitchConfirmDialog', gone);
+  try {
+    const { choose, send } = setup();
+    await choose();
+    fetchMock.mockResolvedValueOnce(Response.json({ code: 'switch-confirm', token: 'tok-1', items: [
+      { kind: 'turn', action: 'stop', description: 'The running turn' },
+    ] }, { status: 409 })).mockResolvedValueOnce(noContent());
+    send('carry on');
+    fireEvent.click(await screen.findByRole('button', { name: 'Switch and send' }));
+    await waitFor(() => expect(screen.getByTestId('search')).toHaveTextContent('platform=second'));
+    expect(bodyOf(1)).toMatchObject({ confirm: 'tok-1' });
+  } finally {
+    vi.doUnmock('./platformSwitchSend');
+    vi.doUnmock('./SwitchConfirmDialog');
+  }
+});
