@@ -152,6 +152,14 @@ func TestPluginNoticesFromBackendLifecycle(t *testing.T) {
 	send(`{"notices":[{"id":"second","tone":"info","title":"Second"},{"id":"recording","tone":"critical","title":"Still recording"}]}`)
 	want(listedNotice{ID: "second", Tone: "info", Title: "Second", Actions: []listedNoticeAction{}},
 		listedNotice{ID: "recording", Tone: "critical", Title: "Still recording", Actions: []listedNoticeAction{}})
+	// Only the owner's own hub binds a notice's key.
+	send(`{"notices":[{"id":"talk","tone":"info","title":"Talk","placement":"header","shortcut":"Alt+KeyQ"}]}`)
+	want(listedNotice{ID: "talk", Tone: "info", Title: "Talk", Actions: []listedNoticeAction{}, Placement: "header", Shortcut: "Alt+KeyQ"})
+	remoteListed = nil
+	if r := m.RemoteOperation(ctx, remote.PluginRequest{Operation: "notices", Read: true}); r.Error != nil || json.Unmarshal(r.Value, &remoteListed) != nil ||
+		len(remoteListed[id].Notices) != 1 || remoteListed[id].Notices[0].Shortcut != "" {
+		t.Fatalf("remote shortcut = %+v %s", r.Error, r.Value)
+	}
 	send(`{"notices":[]}`)
 	want()
 

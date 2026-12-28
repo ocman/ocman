@@ -19,6 +19,8 @@ export type PluginNotice = {
   actions: PluginNoticeAction[];
   /** `header` notices show as a persistent header pill instead of a dismissable toast. */
   placement?: 'toast' | 'header';
+  /** Opens a header pill like a click: `Alt+`, optionally `Shift+`, then a physical key code. */
+  shortcut?: string;
 };
 
 type OwnerNotices = Record<string, { pluginLabel: string; notices: PluginNotice[] }>;

@@ -3,6 +3,7 @@ package protocol
 import (
 	"encoding/json"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -62,7 +63,14 @@ type Notice struct {
 	Actions   []NoticeAction `json:"actions,omitempty"`
 	// Placement is "toast" when omitted, or "header" for a persistent header pill.
 	Placement string `json:"placement,omitempty"`
+	// Shortcut is an optional key that opens a header notice like a click, on
+	// every page. It is "Alt+" and optionally "Shift+", then a physical key code
+	// from KeyboardEvent.code, for example "Alt+Shift+KeyH".
+	Shortcut string `json:"shortcut,omitempty"`
 }
+
+// Alt is required: without it a shortcut would swallow typing.
+var noticeShortcut = regexp.MustCompile(`^Alt\+(Shift\+)?(Key[A-Z]|Digit[0-9]|F[1-9]|F1[0-2]|Space|Comma|Period|Slash|Semicolon|Quote|Backquote|Backslash|Minus|Equal|BracketLeft|BracketRight)$`)
 
 // NoticeSnapshot replaces every notice the installation published before.
 // An empty Notices list clears them.
@@ -79,6 +87,7 @@ func noticeText(s string, limit int) bool {
 func (n Notice) Validate() error {
 	if !validName(n.ID) || len(n.ID) > 64 || !slices.Contains([]string{NoticeToneInfo, NoticeToneWarning, NoticeToneCritical}, n.Tone) ||
 		!slices.Contains([]string{"", NoticePlacementToast, NoticePlacementHeader}, n.Placement) ||
+		(n.Shortcut != "" && (n.Placement != NoticePlacementHeader || !noticeShortcut.MatchString(n.Shortcut))) ||
 		!noticeText(n.Title, NoticeMaxTitle) || (n.Body != "" && !noticeText(n.Body, NoticeMaxBody)) || n.StartedAt < 0 || n.StartedAt > NoticeMaxStartedAt || len(n.Actions) > NoticeMaxActions {
 		return ErrInvalidMessage
 	}

@@ -260,6 +260,17 @@ Hosts released before header pills reject a snapshot that contains a `placement`
 key, even `toast`, and drop every notice in it. Omit `Placement` until the host
 version that supports it is installed; the default is a toast.
 
+A header notice can set `Shortcut`, such as `Alt+Shift+KeyH`, to open its pill
+from the keyboard on every page. It is `Alt+`, optionally `Shift+`, then a
+physical key code (`KeyboardEvent.code`): a letter, digit, function key, `Space`
+or punctuation key. Let the user choose it. Ocman's own shortcuts win when both
+use the same keys, and shortcuts of remote owners are ignored. Put
+`data-shortcut-recorder` on the control that records a new shortcut, so the
+current one does not run while that control has focus. A `keydown` listener on
+`window` in the capture phase sees keys ocman already uses with
+`defaultPrevented` set. As with `Placement`, older hosts drop every notice in a
+snapshot with a `shortcut` key, so omit it when the user chose none.
+
 The SDK drops events if the capability was not negotiated (older host or
 missing grant). Ocman holds the notices only for the current serve connection.
 Process exit, restart, disable and grant revocation clear them. After a

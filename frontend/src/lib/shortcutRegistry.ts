@@ -124,6 +124,12 @@ export function useShortcut(shortcut: Omit<Shortcut, 'keys' | 'label'>): void {
   ]);
 }
 
+/** Parses a plugin's `Alt+Shift+KeyH` notation, which the host validated. */
+export function parseBinding(shortcut: string): KeyBinding {
+  const parts = shortcut.split('+');
+  return { code: parts[parts.length - 1], alt: parts.includes('Alt'), shift: parts.includes('Shift') };
+}
+
 // True when the event target is an editable field (textarea/input/select/
 // contenteditable). Duck-typed on tagName / isContentEditable so it also
 // works in unit tests that don't load a real DOM.

@@ -108,3 +108,26 @@ func TestDecodeNoticeSnapshotAcceptsKnownPlacements(t *testing.T) {
 		}
 	}
 }
+
+func TestDecodeNoticeSnapshotAcceptsShortcutsOnHeaderNotices(t *testing.T) {
+	decode := func(fields string) error {
+		_, err := DecodeNoticeSnapshot(noticeEvent(`{"notices":[{"id":"a","tone":"info","title":"A",` + fields + `}]}`))
+		return err
+	}
+	for _, shortcut := range []string{"Alt+KeyA", "Alt+Shift+KeyH", "Alt+Digit1", "Alt+F12", "Alt+Space"} {
+		if err := decode(`"placement":"header","shortcut":"` + shortcut + `"`); err != nil {
+			t.Errorf("%s: %v", shortcut, err)
+		}
+	}
+	for _, fields := range []string{
+		`"shortcut":"Alt+KeyA"`, `"placement":"toast","shortcut":"Alt+KeyA"`,
+		`"placement":"header","shortcut":""`, `"placement":"header","shortcut":"KeyA"`,
+		`"placement":"header","shortcut":"Shift+KeyA"`, `"placement":"header","shortcut":"Ctrl+KeyA"`,
+		`"placement":"header","shortcut":"Shift+Alt+KeyA"`, `"placement":"header","shortcut":"Alt+Escape"`,
+		`"placement":"header","shortcut":"Alt+F13"`, `"placement":"header","shortcut":"Alt+KeyA\n"`,
+	} {
+		if decode(fields) == nil {
+			t.Errorf("accepted %s", fields)
+		}
+	}
+}

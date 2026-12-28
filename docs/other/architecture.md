@@ -2072,7 +2072,8 @@ flowchart TD
   The response maps stable action IDs to arrays of physical-key bindings such as
   `{"code":"KeyJ","alt":true}`. Only `code`, `alt` and `shift` are supported.
   Missing IDs and empty binding arrays disable actions; unknown IDs cannot add
-  handlers. Until loading succeeds, shortcuts stay inactive. Failed requests use
+  handlers. Plugin header notices add their own binding to the same browser
+  registry, below every ocman scope. Until loading succeeds, shortcuts stay inactive. Failed requests use
   the shared retry and focus/reconnect recovery policy, with no frontend defaults.
 - **Conversation derivations.** Immutable part snapshots share a WeakMap parser
   in `lib/parsePart.ts`. Conversion caches belong to one platform/session and

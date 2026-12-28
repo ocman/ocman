@@ -152,6 +152,9 @@ flowchart LR
   the app header instead of a toast. It cannot be dismissed, so it survives
   while the plugin keeps publishing it. Clicking it opens the plugin's
   `HeaderPopover` export from its in-app UI, or a summary with its actions.
+- A header notice can also declare a `shortcut`, which works like clicking its
+  pill on every page. It needs Alt and appears in the keyboard shortcuts dialog.
+  Ocman's own shortcuts take precedence, and remote owners cannot declare one.
 - The owner keeps notices in memory for that process. Disable, grant
   revocation or process restart clears them.
 - The browser checks every few seconds and hides an owner's notices while the

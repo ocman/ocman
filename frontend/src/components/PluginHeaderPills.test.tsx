@@ -5,6 +5,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { PluginActionRequest } from '../lib/plugins';
 import type { PluginUI } from '../lib/pluginUI';
+import { useShortcutDispatcher, useShortcutRegistry } from '../lib/shortcutRegistry';
 import { renderWithQuery } from '../test/renderWithQuery';
 import { PluginHeaderPills } from './PluginHeaderPills';
 import { PluginNoticeToasts } from './PluginNoticeToasts';
@@ -158,4 +159,39 @@ it('keeps a pending plugin action dialog through Escape until its action complet
   fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
   await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Stop recording' })).not.toBeInTheDocument());
   vi.unstubAllGlobals();
+});
+
+function Shortcuts() {
+  useShortcutDispatcher();
+  return <><PluginHeaderPills /><button type="button" data-shortcut-recorder="">Record</button></>;
+}
+
+it('opens a pill with its declared shortcut, except while a new one is recorded', async () => {
+  snapshot = { local: { [recorder]: { pluginLabel: 'Meeting recorder', notices: [{ ...recording, shortcut: 'Alt+Shift+KeyH' }] } } };
+  const { unmount } = renderWithQuery(<MemoryRouter><Shortcuts /></MemoryRouter>);
+  const pill = await screen.findByRole('button', { name: /Recording meeting/ });
+  expect(pill.title).toMatch(/^Recording meeting \(.+H\)$/);
+  const press = (init: object) => fireEvent.keyDown(document.activeElement ?? document.body, { code: 'KeyH', altKey: true, ...init });
+  press({});
+  expect(pill).toHaveAttribute('aria-expanded', 'false');
+  act(() => screen.getByRole('button', { name: 'Record' }).focus());
+  press({ shiftKey: true });
+  expect(pill).toHaveAttribute('aria-expanded', 'false');
+  act(() => screen.getByRole('button', { name: 'Record' }).blur());
+  press({ shiftKey: true });
+  expect(pill).toHaveAttribute('aria-expanded', 'true');
+  unmount();
+  expect(useShortcutRegistry.getState().shortcuts.size).toBe(0);
+});
+
+it('leaves keys that ocman uses to ocman', async () => {
+  snapshot = { local: { [recorder]: { pluginLabel: 'Meeting recorder', notices: [{ ...recording, shortcut: 'Alt+KeyJ' }] } } };
+  const own = vi.fn();
+  useShortcutRegistry.getState().register({ id: 'site.own', scope: 'site', keys: { code: 'KeyJ', alt: true }, description: 'Own', handler: own });
+  renderWithQuery(<MemoryRouter><Shortcuts /></MemoryRouter>);
+  const pill = await screen.findByRole('button', { name: /Recording meeting/ });
+  fireEvent.keyDown(document.body, { code: 'KeyJ', altKey: true });
+  expect(own).toHaveBeenCalledTimes(1);
+  expect(pill).toHaveAttribute('aria-expanded', 'false');
+  act(() => useShortcutRegistry.getState().unregister('site.own'));
 });

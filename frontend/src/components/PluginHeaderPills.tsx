@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { noticeActionRequest, usePluginNotices, type ListedPluginNotice, type PluginNoticeAction } from '../lib/pluginNotices';
 import { pluginUIQueryKey, usePluginUIs, type PluginUI } from '../lib/pluginUI';
 import type { PluginActionRequest } from '../lib/plugins';
+import { bindingKeys, parseBinding, useShortcutRegistry } from '../lib/shortcutRegistry';
 import { Button } from './Control';
 import { ErrorBoundary, type FallbackRender } from './ErrorBoundary';
 import { PluginActionDialog } from './PluginActionDialog';
@@ -14,6 +15,9 @@ import styles from './PluginHeaderPills.module.css';
 
 // The plugin UI host and @ocman/plugin-ui stay out of the startup bundle: they load only when a plugin popover opens.
 const PluginPopoverHost = lazy(() => import('./PluginUIHost').then((module) => ({ default: module.PluginPopoverHost })));
+
+// Below every ocman scope, so a plugin never takes over one of ocman's own shortcuts.
+const PLUGIN_SHORTCUT_PRIORITY = 0;
 
 /** A plugin action started from a pill. The container owns its dialog, so closing a popover never drops it. */
 type HeaderAction = { label: string; request: PluginActionRequest; done(): void; pluginId: string };
@@ -88,6 +92,20 @@ function HeaderPill({ item, ui, open, onToggle, onClose, sink }: {
   const trigger = useRef<HTMLButtonElement>(null);
   const id = useId();
   const [position, setPosition] = useState<CSSProperties>({});
+  const { key, pluginLabel } = item;
+  const { shortcut, title } = notice;
+  useEffect(() => {
+    if (!shortcut) return;
+    const { register, unregister } = useShortcutRegistry.getState();
+    const id = `plugin.${key}`;
+    register({
+      id, scope: 'site', keys: parseBinding(shortcut), description: `${pluginLabel}: ${title}`, priority: PLUGIN_SHORTCUT_PRIORITY,
+      // A plugin's settings can record a new shortcut without triggering the current one.
+      enabled: () => !document.activeElement?.closest('[data-shortcut-recorder]'),
+      handler: () => trigger.current?.click(),
+    });
+    return () => unregister(id);
+  }, [key, pluginLabel, shortcut, title]);
   const onRun = (declared: PluginNoticeAction) => {
     const { label, request } = noticeActionRequest(item, declared);
     sink({ label, request, done: () => undefined, pluginId: item.pluginId });
@@ -95,7 +113,7 @@ function HeaderPill({ item, ui, open, onToggle, onClose, sink }: {
   const summary = <NoticeSummary item={item} onRun={onRun} />;
   return <>
     <Button ref={trigger} type="button" variant="ghost" size="compact" className={styles.pill} data-tone={notice.tone} aria-haspopup="dialog"
-      aria-expanded={open} aria-controls={open ? id : undefined} title={notice.title}
+      aria-expanded={open} aria-controls={open ? id : undefined} title={shortcut ? `${title} (${bindingKeys(parseBinding(shortcut)).join('+')})` : title}
       onClick={() => {
         const rect = trigger.current?.getBoundingClientRect();
         if (rect) setPosition({ top: rect.bottom + 6, right: Math.max(12, window.innerWidth - rect.right) });

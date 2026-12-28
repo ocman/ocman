@@ -27,6 +27,7 @@ type listedNotice struct {
 	StartedAt int64                `json:"startedAt,omitempty"`
 	Actions   []listedNoticeAction `json:"actions"`
 	Placement string               `json:"placement,omitempty"`
+	Shortcut  string               `json:"shortcut,omitempty"`
 }
 
 type listedPluginNotices struct {
@@ -65,8 +66,11 @@ func (m *Module) localPluginNotices(ctx context.Context, fromRemote bool) (map[s
 			}
 			var notices []listedNotice
 			for _, n := range process.Notices() {
+				if fromRemote { // another machine must not claim keys in this browser
+					n.Shortcut = ""
+				}
 				notices = append(notices, listedNotice{ID: n.ID, Tone: n.Tone, Title: n.Title, Body: n.Body, StartedAt: n.StartedAt,
-					Actions: noticeActions(d, grants, n.Actions, fromRemote), Placement: n.Placement})
+					Actions: noticeActions(d, grants, n.Actions, fromRemote), Placement: n.Placement, Shortcut: n.Shortcut})
 			}
 			if len(notices) > 0 {
 				listed[id] = listedPluginNotices{PluginLabel: d.Name, Notices: notices}
