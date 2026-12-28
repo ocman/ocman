@@ -108,6 +108,9 @@ type Service struct {
 	// clears an entry, under the session lock: another drain may hold a copy of
 	// the row Remove just deleted. It does not survive a restart.
 	delivered map[string]struct{}
+	// unconfirmed maps messages the agent may have, whose rows are not set
+	// aside yet, to the reason to show.
+	unconfirmed map[string]string
 }
 
 type completionInferer interface {
@@ -135,6 +138,7 @@ func New(store Store, sender Sender, status StatusInferer, notify func(context.C
 		locks:       map[sessionKey]*sessionLock{},
 		drainGuards: map[sessionKey]drainGuard{},
 		delivered:   map[string]struct{}{},
+		unconfirmed: map[string]string{},
 	}
 }
 

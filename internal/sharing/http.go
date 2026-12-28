@@ -140,7 +140,8 @@ func (m *Module) handleRevokeSessionShare(w http.ResponseWriter, r *http.Request
 		allocation := share.RelayAllocation{ID: link.RelayID, DeleteToken: link.RelayDeleteToken}
 		if err := share.NewRelayClient(link.RelayURL).Delete(r.Context(), allocation); err != nil {
 			log.WithError(err).WithFields(log.Fields{"session_id": sessionID, "relay_url": link.RelayURL}).Error("revoking share on relay")
-			http.Error(w, "The share is still public: the relay could not delete it. Try again.", http.StatusBadGateway)
+			// Not 502, which the dashboard reads as ocman itself being down.
+			http.Error(w, "The share may still be public: the relay did not confirm the deletion. Try again.", http.StatusServiceUnavailable)
 			return
 		}
 	}

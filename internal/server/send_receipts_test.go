@@ -42,7 +42,9 @@ func postKeyed(srv *Server, key, body string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(http.MethodPost, "/api/session/s1/message?platform=fake", strings.NewReader(body))
 	req.Header.Set("Idempotency-Key", key)
 	rr := httptest.NewRecorder()
-	serveSessionRoute(srv.handleSessionMessage, rr, req)
+	mux := http.NewServeMux()
+	srv.mountSessionRoutes(mux)
+	mux.ServeHTTP(rr, req)
 	return rr
 }
 
@@ -139,5 +141,44 @@ func TestSendReceiptsExpireAndHonorCancellation(t *testing.T) {
 	}
 	if again, _ := r.claim(t.Context(), "k", now.Add(sendReceiptTTL+time.Second)); again == nil {
 		t.Fatal("receipt never expires")
+	}
+}
+
+// On the mounted route the running send holds the conversation lock. Its repeat
+// must wait for that answer; a 409 would make the user send it again.
+func TestRepeatedSendWaitsBehindTheConversationLock(t *testing.T) {
+	srv, native, id := canonicalPlatformFixture(t)
+	native.SessionFn = func(id string) (*platforms.SessionDetail, error) {
+		return &platforms.SessionDetail{Session: &db.Session{ID: id, Status: "done", Directory: "/repo"}}, nil
+	}
+	sends := 0
+	entered, release := make(chan struct{}), make(chan struct{})
+	native.SendMessageFn = func(platforms.SendMessageRequest) error {
+		sends++
+		close(entered)
+		<-release
+		return nil
+	}
+	mux := http.NewServeMux()
+	srv.mountSessionRoutes(mux)
+	codes := make(chan int, 2)
+	send := func() {
+		req := httptest.NewRequest(http.MethodPost, "/api/session/"+id+"/message?platform=test", strings.NewReader(`{"message":"go"}`))
+		req.Header.Set("Idempotency-Key", "k1")
+		rr := httptest.NewRecorder()
+		mux.ServeHTTP(rr, req)
+		codes <- rr.Code
+	}
+	go send()
+	select {
+	case <-entered:
+	case code := <-codes:
+		t.Fatalf("send ended with %d before it reached the platform", code)
+	}
+	go send()
+	time.Sleep(50 * time.Millisecond)
+	close(release)
+	if a, b := <-codes, <-codes; a != http.StatusNoContent || b != http.StatusNoContent || sends != 1 {
+		t.Fatalf("codes %d and %d after %d sends", a, b, sends)
 	}
 }

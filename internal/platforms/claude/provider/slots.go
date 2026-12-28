@@ -1,6 +1,7 @@
 package claudeprovider
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -145,6 +146,13 @@ func dropWaiter(w *slotWaiter) {
 
 // othersWaiting reports a live waiter; stale files of exited waiters are removed.
 func othersWaiting(dir string) bool {
+	_, waiting := longestWait(dir)
+	return waiting
+}
+
+// longestWait is how long the oldest live waiter has waited. Files of exited
+// waiters are removed.
+func longestWait(dir string) (waited time.Duration, waiting bool) {
 	paths, _ := filepath.Glob(filepath.Join(dir, "wait-*"))
 	for _, path := range paths {
 		f, err := os.Open(path)
@@ -154,36 +162,42 @@ func othersWaiting(dir string) bool {
 		busy := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil
 		if !busy {
 			_ = os.Remove(path)
+		} else if info, err := f.Stat(); err == nil {
+			waited = max(waited, time.Since(info.ModTime()))
 		}
 		_ = f.Close()
-		if busy {
-			return true
-		}
+		waiting = waiting || busy
 	}
-	return false
+	return waited, waiting
 }
 
+// scheduleGrace is how long a waiter must have waited before a child holding
+// schedules gives way. It outlasts a plain child's forced stop (stopLocked),
+// so another project's idle child can free its slot first.
+const scheduleGrace = 12 * time.Second
+
 // evictLocked stops one idle child to free its slot. A child holding schedules
-// goes last: stopping it ends them, but never yielding would block every other
-// session once the pool is full of them.
-func (l *live) evictLocked() bool {
-	var scheduled *proc
+// is stopped only when scheduled is set, no plain idle child is left here and
+// none is still exiting: stopping it ends them, but never yielding would block
+// every other session once the pool is full of them.
+func (l *live) evictLocked(scheduled bool) bool {
+	var last *proc
 	for _, p := range l.procs {
 		switch {
 		case p.busy || len(p.tasks) > 0:
 		case len(p.schedules) > 0:
-			scheduled = p
+			last = p
 		default:
 			l.stopLocked(p)
 			return true
 		}
 	}
-	if scheduled == nil {
+	if last == nil || !scheduled || len(l.retiring) > 0 {
 		return false
 	}
-	log.WithFields(log.Fields{"sessionID": scheduled.id, "schedules": len(scheduled.schedules)}).
+	log.WithFields(log.Fields{"sessionID": last.id, "schedules": len(last.schedules)}).
 		Warn("claude: ending a session's schedules to free a process slot")
-	l.stopLocked(scheduled)
+	l.stopLocked(last)
 	return true
 }
 
@@ -192,6 +206,7 @@ func (l *live) yieldSlots(ctx context.Context) {
 	if l.opts.SlotDir == "" {
 		return
 	}
+	grace := cmp.Or(l.opts.scheduleGrace, scheduleGrace)
 	ticker := time.NewTicker(slotPoll)
 	defer ticker.Stop()
 	for {
@@ -207,11 +222,15 @@ func (l *live) yieldSlots(ctx context.Context) {
 		}
 		idle = idle && !l.exitingLocked()
 		l.mu.Unlock()
-		if !idle || !othersWaiting(l.opts.SlotDir) {
+		if !idle {
+			continue
+		}
+		waited, waiting := longestWait(l.opts.SlotDir)
+		if !waiting {
 			continue
 		}
 		l.mu.Lock()
-		l.evictLocked()
+		l.evictLocked(waited >= grace)
 		l.mu.Unlock()
 	}
 }

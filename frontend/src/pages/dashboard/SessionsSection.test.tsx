@@ -85,20 +85,41 @@ describe('SessionsSection auto-archive settings', () => {
     expect(screen.queryByRole('spinbutton', { name: 'Archive inactive sessions and projects after days' })).not.toBeInTheDocument();
   });
 
-  it('prevents overlapping saves', async () => {
+  // Clicking the toggle blurs the days field first, which starts its save.
+  it('keeps a toggle click that lands while the days are being saved', async () => {
     mockDefaults();
-    let resolveSave!: (value: { enabled: boolean; ttlDays: number }) => void;
-    m.setAutoArchiveSettings.mockReturnValue(new Promise((resolve) => { resolveSave = resolve; }));
+    let resolveSave!: () => void;
+    m.setAutoArchiveSettings.mockReturnValueOnce(new Promise<void>((resolve) => { resolveSave = resolve; })).mockResolvedValue(undefined);
     renderWithQuery(<SessionsSection />);
 
     const input = await screen.findByRole('spinbutton', { name: 'Archive inactive sessions and projects after days' });
+    const toggle = screen.getByRole('checkbox', { name: 'Automatically archive inactive sessions and projects' });
     fireEvent.change(input, { target: { value: '14' } });
     fireEvent.blur(input);
-    const toggle = screen.getByRole('checkbox', { name: 'Automatically archive inactive sessions and projects' });
-    await waitFor(() => expect(toggle).toBeDisabled());
-
+    await waitFor(() => expect(m.setAutoArchiveSettings).toHaveBeenCalledTimes(1));
+    expect(toggle).toBeEnabled();
+    fireEvent.click(toggle);
+    await act(async () => {});
     expect(m.setAutoArchiveSettings).toHaveBeenCalledTimes(1);
-    await act(async () => resolveSave({ enabled: true, ttlDays: 14 }));
+
+    await act(async () => resolveSave());
+    await waitFor(() => expect(m.setAutoArchiveSettings.mock.calls).toEqual([
+      [{ enabled: true, ttlDays: 14 }], [{ enabled: false, ttlDays: 14 }],
+    ]));
+  });
+
+  it('restores only the field whose save failed', async () => {
+    mockDefaults();
+    m.setAutoArchiveSettings.mockRejectedValue(new Error('offline'));
+    renderWithQuery(<SessionsSection />);
+    const input = await screen.findByRole('spinbutton', { name: 'Archive inactive sessions and projects after days' });
+    fireEvent.change(input, { target: { value: '14' } });
+    fireEvent.blur(input);
+    await waitFor(() => expect(input).toHaveValue(7));
+    const toggle = screen.getByRole('checkbox', { name: 'Automatically archive inactive sessions and projects' });
+    fireEvent.click(toggle);
+    await waitFor(() => expect(m.setAutoArchiveSettings).toHaveBeenCalledWith({ enabled: false, ttlDays: 7 }));
+    await waitFor(() => expect(toggle).toBeChecked());
   });
 });
 

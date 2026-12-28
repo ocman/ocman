@@ -83,28 +83,50 @@ func TestFetchPRHeadDoesNotExposeGitOutput(t *testing.T) {
 
 // ocman/pr-N is also where an agent commits, so refreshing it may only move a
 // branch whose commits all came from the PR.
-func TestFetchPRHeadKeepsLocalCommits(t *testing.T) {
+// prFixture is a clone (target) and a contributor's checkout (source) of one
+// PR: push rewrites the PR to source's next commit, fetch brings it over.
+type prFixture struct {
+	source, target, remote string
+}
+
+func newPRFixture(t *testing.T) prFixture {
+	t.Helper()
 	root := t.TempDir()
-	remote, source, target := filepath.Join(root, "remote.git"), filepath.Join(root, "source"), filepath.Join(root, "target")
-	runFetchGit(t, "", "init", "--bare", remote)
-	runFetchGit(t, "", "init", source)
-	runFetchGit(t, "", "init", target)
-	runFetchGit(t, target, "remote", "add", "origin", remote)
-	for _, dir := range []string{source, target} {
+	f := prFixture{remote: filepath.Join(root, "remote.git"), source: filepath.Join(root, "source"), target: filepath.Join(root, "target")}
+	runFetchGit(t, "", "init", "--bare", f.remote)
+	runFetchGit(t, "", "init", f.source)
+	runFetchGit(t, "", "init", f.target)
+	runFetchGit(t, f.target, "remote", "add", "origin", f.remote)
+	for _, dir := range []string{f.source, f.target} {
 		runFetchGit(t, dir, "config", "user.email", "test@example.com")
 		runFetchGit(t, dir, "config", "user.name", "Test")
 	}
-	push := func(message string, args ...string) string {
-		t.Helper()
-		runFetchGit(t, source, append([]string{"commit", "--allow-empty", "-m", message}, args...)...)
-		runFetchGit(t, source, "push", "--force", remote, "HEAD:refs/pull/7/head")
-		return runFetchGit(t, source, "rev-parse", "HEAD")
-	}
-	fetch := func() (string, error) {
-		t.Helper()
-		_, err := FetchPRHead(t.Context(), target, "origin", 7)
-		return runFetchGit(t, target, "rev-parse", "refs/heads/ocman/pr-7"), err
-	}
+	return f
+}
+
+func (f prFixture) publish(t *testing.T) string {
+	t.Helper()
+	runFetchGit(t, f.source, "push", "--force", f.remote, "HEAD:refs/pull/7/head")
+	return runFetchGit(t, f.source, "rev-parse", "HEAD")
+}
+
+func (f prFixture) push(t *testing.T, message string, args ...string) string {
+	t.Helper()
+	runFetchGit(t, f.source, append([]string{"commit", "--allow-empty", "-m", message}, args...)...)
+	return f.publish(t)
+}
+
+func (f prFixture) fetch(t *testing.T) (string, error) {
+	t.Helper()
+	_, err := FetchPRHead(t.Context(), f.target, "origin", 7)
+	return runFetchGit(t, f.target, "rev-parse", "refs/heads/ocman/pr-7"), err
+}
+
+func TestFetchPRHeadKeepsLocalCommits(t *testing.T) {
+	f := newPRFixture(t)
+	target := f.target
+	push := func(message string, args ...string) string { t.Helper(); return f.push(t, message, args...) }
+	fetch := func() (string, error) { t.Helper(); return f.fetch(t) }
 	push("first")
 	if _, err := fetch(); err != nil {
 		t.Fatal(err)
@@ -125,5 +147,39 @@ func TestFetchPRHeadKeepsLocalCommits(t *testing.T) {
 	push("upstream moved")
 	if got, err := fetch(); !errors.Is(err, ErrPRBranchDiverged) || got != local {
 		t.Fatalf("diverged branch = %s, %v; want %s kept and ErrPRBranchDiverged", got, err, local)
+	}
+}
+
+// A contributor may drop commits: the branch follows, as nothing is local.
+func TestFetchPRHeadFollowsDroppedCommits(t *testing.T) {
+	f := newPRFixture(t)
+	kept := f.push(t, "kept")
+	f.push(t, "dropped")
+	if _, err := f.fetch(t); err != nil {
+		t.Fatal(err)
+	}
+	runFetchGit(t, f.source, "reset", "--hard", kept)
+	f.publish(t)
+	if got, err := f.fetch(t); err != nil || got != kept {
+		t.Fatalf("branch = %s, %v; want %s without the dropped commit", got, err, kept)
+	}
+}
+
+// Git refuses to move a checked-out branch. Once its worktree is gone the next
+// launch must recover, not mistake the PR's old commits for local ones.
+func TestFetchPRHeadRecoversAfterARefusedUpdate(t *testing.T) {
+	f := newPRFixture(t)
+	first := f.push(t, "first")
+	if _, err := f.fetch(t); err != nil {
+		t.Fatal(err)
+	}
+	runFetchGit(t, f.target, "checkout", "ocman/pr-7")
+	rewritten := f.push(t, "rewritten", "--amend")
+	if got, err := f.fetch(t); err == nil || errors.Is(err, ErrPRBranchDiverged) || got != first {
+		t.Fatalf("checked-out branch = %s, %v; want %s and a refused update", got, err, first)
+	}
+	runFetchGit(t, f.target, "checkout", "--detach")
+	if got, err := f.fetch(t); err != nil || got != rewritten {
+		t.Fatalf("after the worktree is gone = %s, %v; want %s", got, err, rewritten)
 	}
 }

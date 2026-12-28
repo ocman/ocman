@@ -59,7 +59,7 @@ function QueuedMessagesImpl({
               {text || (m.hasImages ? '(image)' : '')}
             </button>
             {/* Outside the clamped text, so a long prompt cannot hide it. */}
-            {m.error && <span className="oc-queued-error">Not sent: {m.error}</span>}
+            {m.error && <span className="oc-queued-error">{m.error}</span>}
             <span className="oc-queued-actions">
               <button
                 type="button"

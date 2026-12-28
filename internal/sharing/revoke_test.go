@@ -49,8 +49,8 @@ func TestRevokeKeepsTheLinkUntilTheRelayCopyIsGone(t *testing.T) {
 	if code := revoke("another-session"); code != http.StatusNotFound || !active() {
 		t.Fatalf("revoke through another session = %d, active %v", code, active())
 	}
-	if code := revoke("s"); code != http.StatusBadGateway || !active() {
-		t.Fatalf("failed relay delete = %d, active %v; want 502 and a retryable link", code, active())
+	if code := revoke("s"); code != http.StatusServiceUnavailable || !active() {
+		t.Fatalf("failed relay delete = %d, active %v; want 503 and a retryable link", code, active())
 	}
 	status = http.StatusNoContent
 	if code := revoke("s"); code != http.StatusNoContent || active() {

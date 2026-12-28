@@ -3,6 +3,7 @@ import './Composer.css';
 import { useComposerDrafts } from './useComposerDrafts';
 import { clearDraft, getDraft, getDraftVersion, saveDraft, useDraftWriteError } from '../../lib/composerDraft';
 import { useShortcut } from '../../lib/shortcutRegistry';
+import { randomId } from '../../lib/randomId';
 import { BackendUnavailableError, type SlashCommand } from '../../lib/api';
 import { useComposerAttachments } from './useComposerAttachments';
 import { useSlashMenu } from './useSlashMenu';
@@ -316,8 +317,9 @@ export function Composer({
         const problem = asides && shareProblem(numbers, asides);
         return problem && !(queue && problem.waiting) ? problem.message : '';
       };
+      const sendId = randomId();
       const send = () => onSend?.(withFileReferences(text), images.length > 0 ? images : undefined, queue,
-        attachments.deferredFiles.length > 0 ? attachments.deferredFiles : undefined);
+        attachments.deferredFiles.length > 0 ? attachments.deferredFiles : undefined, sendId);
       void runSubmit(blocking(knownAsides) ? async () => {
         // This list can be behind. Read it again; if that fails, the server decides.
         const reason = blocking(await refreshAsides?.());

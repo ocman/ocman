@@ -89,7 +89,7 @@ export interface UseSessionActionsResult {
    * sent straight through, mid-turn included — OpenCode interleaves it
    * into the running turn rather than making the user wait it out.
    */
-  handleSend: (text: string, images?: AttachedImage[], queue?: boolean) => Promise<void>;
+  handleSend: (text: string, images?: AttachedImage[], queue?: boolean, files?: File[], sendId?: string) => Promise<void>;
   handleRetrySend: (entryId: string) => void;
   handleDismissFailedSend: (entryId: string) => void;
   handleShell: (command: string) => Promise<void>;
@@ -207,6 +207,7 @@ export function useSessionActions({
     reasoning: string | undefined,
     shareAsides: boolean | undefined,
     retrying = false,
+    sendId?: string,
   ) => {
     if (!session) return;
     if (!portAvailable) throw new BackendUnavailableError();
@@ -219,7 +220,7 @@ export function useSessionActions({
       && (activeScope.current.routeSessionId === undefined || activeScope.current.routeSessionId === session.id);
 
     try {
-      await sendMessage(session.id, text, images, model, agent, reasoning, session.platform, undefined, shareAsides);
+      await sendMessage(session.id, text, images, model, agent, reasoning, session.platform, undefined, shareAsides, sendId);
       // Success — drop any prior failed entry for this id.
       // The pending slot auto-clears when SSE delivers the real
       // user message via `observeMessages`.
@@ -272,7 +273,7 @@ export function useSessionActions({
     }
   }, [pendingPermission, pendingQuestion, portAvailable, sendMessage, session, setFailedSends, pending, reconcileThread, setShowDisconnectedToast]);
 
-  const handleSend = useCallback(async (text: string, images?: AttachedImage[], queue?: boolean) => {
+  const handleSend = useCallback(async (text: string, images?: AttachedImage[], queue?: boolean, _files?: File[], sendId?: string) => {
     if (!session) return;
     // #529: the route changed but the session state hasn't caught up
     // yet — sending now would deliver to the OLD session. Drop it.
@@ -297,6 +298,7 @@ export function useSessionActions({
         session.platform,
         true, // queue: hold for the next idle edge
         shareAsides,
+        sendId,
       ).catch((e) => {
         remoteLog.error('Failed to queue message', e);
         throw e;
@@ -321,6 +323,8 @@ export function useSessionActions({
       selectedAgent || activeAgent || undefined,
       selectedReasoning || undefined,
       shareAsides,
+      false,
+      sendId,
     );
   }, [activeAgent, pendingPermission, pendingQuestion, performSend, portAvailable, refreshMessageQueue, routeSessionId, selectedAgent, selectedModel, selectedReasoning, sendMessage, session, pending]);
 
@@ -472,7 +476,7 @@ export function useSessionActions({
     // immediately. The platform will send the real assistant
     // response via SSE.
     const displayText = args ? `/${command} ${args}` : `/${command}`;
-    pending.begin(displayText, undefined, {
+    const entryId = pending.begin(displayText, undefined, {
       model: selectedModel || undefined,
       agent: selectedAgent || activeAgent || undefined,
     });
@@ -486,7 +490,7 @@ export function useSessionActions({
       );
     } catch (e) {
       remoteLog.error('Failed to execute command', e);
-      pending.fail(e instanceof Error ? e.message : 'Unknown error');
+      pending.fail(e instanceof Error ? e.message : 'Unknown error', entryId);
     }
   }, [activeAgent, archiveSession, caps, handleCompact, handleNewSession, handleTmuxShortcut, handleVSCodeShortcut, navigate, navigateToSession, portAvailable, recentSessionsRef, loadNavigationSessions, messagesRef, partsRef, refreshThread, selectedAgent, selectedModel, session, openModal, setShowDisconnectedToast, setShowRenameToast, setRestartToastMessage, reloadCapabilities, setCopyToastMessage, pending, routeSessionId, scope]);
 

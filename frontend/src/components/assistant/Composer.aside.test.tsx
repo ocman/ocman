@@ -95,7 +95,7 @@ it('says what a normal message shares, and nothing for the plain word', async ()
   expect(screen.getByText('Shares btw-1 with the main agent')).toBeVisible();
   expect(input).toHaveAccessibleDescription('Shares btw-1 with the main agent');
   fireEvent.keyDown(input, { key: 'Enter' });
-  await waitFor(() => expect(handlers.onSend).toHaveBeenCalledWith('do what @btw-1 says', undefined, false, undefined));
+  await waitFor(() => expect(handlers.onSend).toHaveBeenCalledWith('do what @btw-1 says', undefined, false, undefined, expect.any(String)));
 });
 
 it.each([['@btw-3 please', false, /btw-3 has no answer/], ['@btw-3 please', true, /btw-3 has no answer/], ['@btw-2 please', false, /btw-2 is still being answered/]])(
@@ -114,7 +114,7 @@ it.each([['@btw-3 please', false, /btw-3 has no answer/], ['@btw-3 please', true
 it('queues a message whose side question is still being answered', async () => {
   render(withAsides(<Composer sessionId="aside" isRunning {...handlers} />));
   fireEvent.keyDown(type('then @btw-2'), { key: 'Enter', ctrlKey: true });
-  await waitFor(() => expect(handlers.onSend).toHaveBeenCalledWith('then @btw-2', undefined, true, undefined));
+  await waitFor(() => expect(handlers.onSend).toHaveBeenCalledWith('then @btw-2', undefined, true, undefined, expect.any(String)));
 });
 
 it('leaves a side question that is not in the list to the owner', async () => {
@@ -143,7 +143,7 @@ it.each<[string, () => Promise<ReadonlyMap<number, Aside> | undefined>]>([
 ])('does not refuse on an old list when %s', async (_name, refresh) => {
   render(withAsides(<Composer sessionId="aside" isRunning={false} {...handlers} />, refresh));
   fireEvent.keyDown(type('use @btw-2'), { key: 'Enter' });
-  await waitFor(() => expect(handlers.onSend).toHaveBeenCalledWith('use @btw-2', undefined, false, undefined));
+  await waitFor(() => expect(handlers.onSend).toHaveBeenCalledWith('use @btw-2', undefined, false, undefined, expect.any(String)));
   expect(screen.queryByRole('alert')).toBeNull();
 });
 

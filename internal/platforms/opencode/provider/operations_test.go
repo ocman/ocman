@@ -897,3 +897,30 @@ func TestSendMessageIsNotRepeatedOnAnotherPortAfterALostReply(t *testing.T) {
 		t.Fatalf("prompt sent %d times", got)
 	}
 }
+
+// A refused first port says nothing about the second one, which may have
+// accepted the prompt before its reply was lost.
+func TestSendMessageReportsALostReplyFromTheRetryPort(t *testing.T) {
+	const sid, dir = "sess-send-retry-lost", "/tmp/proj-send-retry-lost"
+	retry := fakePort(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/session/" + sid:
+			fmt.Fprintf(w, `{"id":%q}`, sid)
+		case "/session/" + sid + "/prompt_async":
+			panic(http.ErrAbortHandler)
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	defer setDiscoverPortsImplForTests(func() map[string]string { return map[string]string{dir: retry} })()
+	resetPortCacheForTests()
+	resetSessionPortAffinityForTests()
+	defer resetSessionPortAffinityForTests()
+	a := New(newTestDBWithSession(t, sid, dir), nil, nil, ocapi.Auth{})
+	td.rememberSessionPort(sid, "1") // refuses the connection
+
+	err := a.SendMessage(t.Context(), platforms.SendMessageRequest{SessionID: sid, Message: "hello"})
+	if !errors.Is(platforms.CheckDelivery(err), platforms.ErrDeliveryUnconfirmed) {
+		t.Fatalf("err = %v, want an unconfirmed delivery", err)
+	}
+}

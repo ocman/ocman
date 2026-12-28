@@ -148,3 +148,37 @@ func TestSweepRetriesFailedDequeueWithoutResending(t *testing.T) {
 		t.Fatalf("queue after recovery = %+v, %v", rows, err)
 	}
 }
+
+type lockedBlocks struct {
+	*memStore
+	failing bool
+}
+
+func (s *lockedBlocks) BlockQueuedMessage(ctx context.Context, id, reason string) error {
+	if s.failing {
+		return errors.New("database is locked")
+	}
+	return s.memStore.BlockQueuedMessage(ctx, id, reason)
+}
+
+// The agent may have the prompt, so a row that could not be set aside must not
+// be sent again either.
+func TestBlockFailureNeverResendsAnUnconfirmedMessage(t *testing.T) {
+	store := &lockedBlocks{memStore: &memStore{}, failing: true}
+	if err := store.EnqueueMessage(t.Context(), state.QueuedMessage{ID: "maybe", Platform: "opencode", SessionID: "s1", Text: "maybe"}); err != nil {
+		t.Fatal(err)
+	}
+	sender := &unconfirmedSender{}
+	svc := New(store, sender, statusStub{ok: true}, (&notifyRec{}).fn())
+	for range 3 {
+		svc.Flush(t.Context(), "opencode", "s1")
+	}
+	store.failing = false
+	svc.Flush(t.Context(), "opencode", "s1")
+	if len(sender.sent) != 1 {
+		t.Fatalf("sent %q, want the message once", sender.sent)
+	}
+	if rows, err := svc.List(t.Context(), "opencode", "s1"); err != nil || len(rows) != 1 || !rows[0].Blocked {
+		t.Fatalf("queue after recovery = %+v, %v", rows, err)
+	}
+}

@@ -23,6 +23,7 @@ func TestCheckDelivery(t *testing.T) {
 		"write failed":     {request("Post", &net.OpError{Op: "write", Err: errors.New("broken pipe")}), true},
 		"connect refused":  {request("Post", &net.OpError{Op: "dial", Err: errors.New("refused")}), false},
 		"read before send": {request("Get", errors.New("EOF")), false},
+		"login refused":    {request("Post", ErrPlatformUnauthenticated), false},
 		"platform refused": {&UpstreamError{Status: 400}, false},
 		"not running":      {ErrPlatformUnreachable, false},
 		"already marked":   {ErrDeliveryUnconfirmed, true},

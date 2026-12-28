@@ -307,7 +307,7 @@ func (m *Module) fetchForkHead(w http.ResponseWriter, r *http.Request, req handl
 	cancel()
 	// A remote owner's error crosses gRPC as text.
 	if err != nil && strings.Contains(err.Error(), git.ErrPRBranchDiverged.Error()) {
-		writeListError(w, http.StatusConflict, "pr_branch_diverged", "Local branch "+expected+" has commits that are not in this PR. Push or rename that branch, then try again.")
+		writeListError(w, http.StatusConflict, "pr_branch_diverged", "Local branch "+expected+" has commits that are not in this PR. Rebase it onto the PR, or remove its worktree and rename the branch, then try again.")
 		return "", false
 	}
 	if err != nil {
@@ -329,6 +329,9 @@ func (m *Module) sendPrompt(ctx context.Context, req handleRequest, platform, se
 	if err := m.Sessions.SendMessage(ctx, platform, platforms.SendMessageRequest{SessionID: sessionID, Message: prompt, Model: req.Model, Reasoning: req.Reasoning}); err != nil {
 		log.WithError(err).WithField("session", sessionID).Warn("handle: send prompt")
 		response["promptError"] = "initial prompt was not sent"
+		if errors.Is(err, platforms.ErrDeliveryUnconfirmed) {
+			response["promptError"] = httpx.UnconfirmedDelivery
+		}
 	}
 }
 

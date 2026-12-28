@@ -45,7 +45,7 @@ describe('queued-message list live updates (#58)', () => {
       expect(within(handle.result.container).getByText('follow up')).toBeTruthy();
     });
     expect(handle.store.sendMessage).toHaveBeenCalledWith(
-      SID, 'follow up', undefined, expect.anything(), expect.anything(), undefined, 'opencode', true, undefined,
+      SID, 'follow up', undefined, expect.anything(), expect.anything(), undefined, 'opencode', true, undefined, expect.any(String),
     );
   }, 15_000);
 

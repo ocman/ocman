@@ -146,7 +146,7 @@ describe('useSessionActions — handleSend queue behaviour (#58)', () => {
     expect(begin).not.toHaveBeenCalled(); // no thread bubble; it's held
     // queue=true (last arg) tells the server to hold it for the next idle edge.
     expect(sendMessage).toHaveBeenCalledWith(
-      'sess-1', 'follow up', undefined, 'anthropic/x', 'build', undefined, 'opencode', true, undefined,
+      'sess-1', 'follow up', undefined, 'anthropic/x', 'build', undefined, 'opencode', true, undefined, undefined,
     );
   });
 
@@ -163,7 +163,7 @@ describe('useSessionActions — handleSend queue behaviour (#58)', () => {
     expect(begin).toHaveBeenCalledTimes(1);
     // No queue flag — the server sends now.
     expect(sendMessage).toHaveBeenCalledWith(
-      'sess-1', 'interleave me', undefined, 'anthropic/x', 'build', undefined, 'opencode', undefined, undefined,
+      'sess-1', 'interleave me', undefined, 'anthropic/x', 'build', undefined, 'opencode', undefined, undefined, undefined,
     );
   });
 

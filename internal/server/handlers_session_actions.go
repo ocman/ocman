@@ -18,7 +18,8 @@ import (
 // is present whenever the switch committed, even if delivery then failed.
 const SwitchedHeader = "X-Ocman-Switched"
 
-func (s *Server) sendSessionMessage(w http.ResponseWriter, r *http.Request) {
+// handleSessionMessage handles POST /api/session/{id}/message.
+func (s *Server) handleSessionMessage(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Message string `json:"message"`
 		Images  []struct {

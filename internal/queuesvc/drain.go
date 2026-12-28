@@ -165,7 +165,8 @@ func (s *Service) drainHead(ctx context.Context, key sessionKey, trustIdle bool,
 		var recErr error
 		if errors.Is(err, platforms.ErrDeliveryUnconfirmed) {
 			// The agent may have it, so only the user may send it again.
-			blocked, recErr = true, s.store.BlockQueuedMessage(ctx, head.ID, reason)
+			s.setUnconfirmed(head.ID, reason)
+			blocked, recErr = true, s.blockUnconfirmed(ctx, head.ID, reason)
 		} else {
 			blocked, recErr = s.store.RecordQueuedMessageFailure(ctx, head.ID, reason)
 		}
@@ -197,13 +198,45 @@ func (s *Service) drainHead(ctx context.Context, key sessionKey, trustIdle bool,
 	return sent
 }
 
+func (s *Service) setUnconfirmed(id, reason string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.unconfirmed[id] = reason
+}
+
+// blockUnconfirmed sets the row aside and forgets it, or keeps it from being
+// sent until that succeeds.
+func (s *Service) blockUnconfirmed(ctx context.Context, id, reason string) error {
+	if err := s.store.BlockQueuedMessage(ctx, id, reason); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.unconfirmed, id)
+	return nil
+}
+
 // unsentHead returns the oldest message still to be sent. A head that was
-// delivered but could not be deleted only has its delete retried.
+// delivered but could not be deleted only has its delete retried, and one the
+// agent may have only has its setting aside retried.
 func (s *Service) unsentHead(ctx context.Context, key sessionKey) (*state.QueuedMessage, error) {
 	for {
 		head, err := s.store.HeadQueuedMessage(ctx, key.Platform, key.SessionID)
-		if err != nil || head == nil || !s.isDelivered(head.ID) {
+		if err != nil || head == nil {
 			return head, err
+		}
+		s.mu.Lock()
+		reason, unconfirmed := s.unconfirmed[head.ID]
+		s.mu.Unlock()
+		if unconfirmed {
+			if err := s.blockUnconfirmed(ctx, head.ID, reason); err != nil {
+				return nil, fmt.Errorf("setting aside unconfirmed message %s: %w", head.ID, err)
+			}
+			s.fireNotify(ctx, key)
+			continue
+		}
+		if !s.isDelivered(head.ID) {
+			return head, nil
 		}
 		if err := s.dequeueDelivered(ctx, key, head.ID); err != nil {
 			return nil, fmt.Errorf("dequeuing delivered message %s: %w", head.ID, err)

@@ -25,7 +25,7 @@ describe('QueuedMessages', () => {
   it('says why a message was not sent', () => {
     render(<QueuedMessages messages={[{ id: 'a', text: 'use @btw-1', hasImages: false, error: 'btw-1 has no answer to share.' }]} />);
     // Outside the button, whose text is cut off after three lines.
-    expect(screen.getByText('Not sent: btw-1 has no answer to share.').closest('button')).toBeNull();
+    expect(screen.getByText('btw-1 has no answer to share.').closest('button')).toBeNull();
   });
 
   it('marks a message queued by an agent instead of showing it as the user\'s', () => {

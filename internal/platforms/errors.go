@@ -73,10 +73,10 @@ var ErrDeliveryUnconfirmed = errors.New("delivery could not be confirmed. Check 
 
 // CheckDelivery adds ErrDeliveryUnconfirmed to an adapter's send error when the
 // request may have reached the agent: any transport failure of a write after the
-// dial.
+// dial, except an authentication refusal, which the transport reports as one.
 func CheckDelivery(err error) error {
 	var request *url.Error
-	if errors.Is(err, ErrDeliveryUnconfirmed) || !errors.As(err, &request) || request.Op == "Get" {
+	if errors.Is(err, ErrDeliveryUnconfirmed) || errors.Is(err, ErrPlatformUnauthenticated) || !errors.As(err, &request) || request.Op == "Get" {
 		return err
 	}
 	if op := (*net.OpError)(nil); errors.As(err, &op) && op.Op == "dial" {

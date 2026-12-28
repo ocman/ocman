@@ -4,7 +4,7 @@
  * own store slices rather than taking them as props, keeping SettingsTab
  * a thin nav + layout shell.
  */
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useSettingsRevision } from '../../lib/projectSettingsCache';
 import { InlineAlert } from '../../components/InlineAlert';
 import { SettingRow, SettingToggle, SettingNumber, SettingSelect } from '../../components/SettingRow';
@@ -203,7 +203,7 @@ export function SessionsSection() {
     const ctrl = new AbortController();
     api
       .getAutoArchiveSettings(ctrl.signal)
-      .then(setAutoArchive)
+      .then((loaded) => { savedAutoArchive.current = loaded; setAutoArchive(loaded); })
       .catch(() => { /* best-effort; keep defaults */ })
       .finally(() => {
         if (!ctrl.signal.aborted) setAutoArchiveLoaded(true);
@@ -211,17 +211,25 @@ export function SessionsSection() {
     return () => ctrl.abort();
   }, []);
 
-  const autoArchiveSaving = autoArchiveToggleSave.state === 'saving' || autoArchiveTTLSave.state === 'saving';
-
-  const saveAutoArchive = async (next: { enabled: boolean; ttlDays: number }) => {
-    const previous = autoArchive;
-    setAutoArchive(next);
-    try {
-      await api.setAutoArchiveSettings(next);
-    } catch (err) {
-      setAutoArchive(previous);
-      throw err;
-    }
+  // Both fields share one record. Leaving the days field saves it, so a click on
+  // the toggle can follow while that save runs: write in order, never block it.
+  const savedAutoArchive = useRef(autoArchive);
+  const autoArchiveWrites = useRef<Promise<unknown>>(Promise.resolve());
+  const saveAutoArchive = (patch: { enabled: boolean } | { ttlDays: number }) => {
+    setAutoArchive((current) => ({ ...current, ...patch }));
+    const write = autoArchiveWrites.current.then(async () => {
+      const saved = savedAutoArchive.current;
+      const next = { ...saved, ...patch };
+      try {
+        await api.setAutoArchiveSettings(next);
+        savedAutoArchive.current = next;
+      } catch (err) {
+        setAutoArchive((current) => ({ ...current, ...('enabled' in patch ? { enabled: saved.enabled } : { ttlDays: saved.ttlDays }) }));
+        throw err;
+      }
+    });
+    autoArchiveWrites.current = write.catch(() => {});
+    return write;
   };
 
   return (
@@ -254,9 +262,9 @@ export function SessionsSection() {
         <SettingToggle
           ariaLabel="Automatically archive inactive sessions and projects"
           checked={autoArchive.enabled}
-          disabled={!autoArchiveLoaded || autoArchiveSaving}
+          disabled={!autoArchiveLoaded || autoArchiveToggleSave.state === 'saving'}
           save={autoArchiveToggleSave}
-          onSave={(enabled) => saveAutoArchive({ ...autoArchive, enabled })}
+          onSave={(enabled) => saveAutoArchive({ enabled })}
         />
       </SettingRow>
       {autoArchiveLoaded && autoArchive.enabled && (
@@ -267,9 +275,9 @@ export function SessionsSection() {
             min={1}
             max={3650}
             value={autoArchive.ttlDays}
-            disabled={autoArchiveSaving}
+            disabled={autoArchiveTTLSave.state === 'saving'}
             save={autoArchiveTTLSave}
-            onSave={(ttlDays) => saveAutoArchive({ ...autoArchive, ttlDays })}
+            onSave={(ttlDays) => saveAutoArchive({ ttlDays })}
           />
         </SettingRow>
       )}

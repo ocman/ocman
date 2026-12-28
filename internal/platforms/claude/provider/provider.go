@@ -34,9 +34,10 @@ type Options struct {
 	UsagePath    string               // rate-limit windows observed by every supervisor; empty records none
 	// Pool policy, owned by ocman (AD-3, spike §1): one machine-wide cap,
 	// idle timeout counted from turn completion.
-	MaxProcs    int
-	IdleTimeout time.Duration
-	MCPConfig   string // --mcp-config for ocman's MCP server; empty omits it
+	MaxProcs      int
+	IdleTimeout   time.Duration
+	scheduleGrace time.Duration // tests shorten scheduleGrace
+	MCPConfig     string        // --mcp-config for ocman's MCP server; empty omits it
 	// LaunchPath is the dashboard's current launch configuration
 	// (WriteLaunchConfig); its MCP address wins over MCPConfig, so a
 	// supervisor that outlives a dashboard restart follows a rebound

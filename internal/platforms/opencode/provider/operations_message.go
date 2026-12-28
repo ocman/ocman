@@ -43,9 +43,9 @@ func (a *Adapter) SendMessage(ctx context.Context, req platforms.SendMessageRequ
 	}
 	retryPort, _, retryResolveErr := a.resolvePortCtx(ctx, req.SessionID)
 	if retryResolveErr == nil && retryPort != "" && retryPort != port {
-		if retryErr := a.sendMessageOnPort(ctx, retryPort, req); retryErr == nil {
+		// Its own error counts now: this port may have accepted the prompt.
+		if err = a.sendMessageOnPort(ctx, retryPort, req); err == nil {
 			a.rt.rememberSessionPort(req.SessionID, retryPort)
-			return nil
 		}
 	}
 	return err

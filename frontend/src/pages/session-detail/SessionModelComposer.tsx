@@ -120,10 +120,10 @@ export function SessionModelComposer({ sessionId, platform, directory, owner, co
     setSearch(query => { query.set('platform', switched); return query; }, { replace: true });
   }
 
-  async function send(text: string, images?: AttachedImage[], queue?: boolean, files?: File[]) {
+  async function send(text: string, images?: AttachedImage[], queue?: boolean, files?: File[], sendId?: string) {
     const next = latest.current?.from === platform ? latest.current : null;
     setError('');
-    if (!next) return composer.onSend?.(text, images, queue, files);
+    if (!next) return composer.onSend?.(text, images, queue, files, sendId);
     setSending(true);
     const draftKey = composer.draftKey ?? sessionId;
     const started = submission(sessionId, draftKey);

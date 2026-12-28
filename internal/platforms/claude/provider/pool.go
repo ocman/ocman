@@ -62,7 +62,10 @@ type proc struct {
 	taskDetails    map[string]string
 	deferredResult []byte
 	deferredGen    uint64
-	runCeiling     *time.Timer
+	// ended: a result arrived while inputs were pending. The next input's
+	// turn settles the session, unless no input remains (under l.mu).
+	ended      bool
+	runCeiling *time.Timer
 	// schedules is session_crons from the latest Stop hook (under l.mu);
 	// schedulesKnown is false until one arrives and after a schedule tool.
 	schedules      []sessionCron
@@ -203,7 +206,9 @@ func (l *live) acquire(ctx context.Context, id, model, effort, input string, w *
 			p.release = release
 			return p, nil
 		}
-		evicted := !l.exitingLocked() && l.evictLocked()
+		// With machine slots yieldSlots decides about schedules, once this
+		// wait has given other projects' plain children time to give way.
+		evicted := !l.exitingLocked() && l.evictLocked(l.opts.SlotDir == "")
 		if !evicted || l.exitingLocked() {
 			if err := l.waitSlotLocked(ctx, &waiter); err != nil { // the evicted child frees its slot when reaped
 				return nil, err

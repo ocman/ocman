@@ -16,7 +16,14 @@ import (
 
 func canonicalHTTPFixture(t *testing.T) (*Server, string) {
 	t.Helper()
-	s, _, id := identityHTTPFixture(t)
+	s, _, id := canonicalPlatformFixture(t)
+	return s, id
+}
+
+// canonicalPlatformFixture also returns the native platform behind the session.
+func canonicalPlatformFixture(t *testing.T) (*Server, *fakePlatform, string) {
+	t.Helper()
+	s, p, id := identityHTTPFixture(t)
 	catalogue, err := sessioncatalog.New(s.stateDB)
 	if err != nil {
 		t.Fatal(err)
@@ -27,7 +34,7 @@ func canonicalHTTPFixture(t *testing.T) (*Server, string) {
 		t.Fatal(err)
 	}
 	s.registry.Register(adapter)
-	return s, id
+	return s, p, id
 }
 
 func TestSessionPathsAcceptOnlyOcmanIDs(t *testing.T) {

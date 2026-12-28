@@ -163,7 +163,7 @@ it('clears the target when a model of the current platform is picked', async () 
   await waitFor(() => expect(pick).toHaveBeenCalledWith('p/source'));
   expect(screen.queryByText(/Sending switches/)).not.toBeInTheDocument();
   send('stay here');
-  await waitFor(() => expect(plainSend).toHaveBeenCalledWith('stay here', undefined, false, undefined));
+  await waitFor(() => expect(plainSend).toHaveBeenCalledWith('stay here', undefined, false, undefined, expect.any(String)));
   expect(fetchMock).not.toHaveBeenCalled();
 });
 

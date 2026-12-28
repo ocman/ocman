@@ -89,33 +89,36 @@ func (w *sendOutcome) WriteHeader(status int) {
 
 func (w *sendOutcome) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
-// handleSessionMessage handles POST /api/session/{id}/message, delivering
-// requests that carry the same Idempotency-Key once.
-func (s *Server) handleSessionMessage(w http.ResponseWriter, r *http.Request) {
-	id := r.Header.Get("Idempotency-Key")
-	if id == "" || len(id) > maxIdempotencyIDLen {
-		s.sendSessionMessage(w, r)
-		return
-	}
-	finish, prior := s.sendReceipts.claim(r.Context(), r.PathValue("id")+"\x00"+id, time.Now())
-	switch {
-	case finish != nil:
-		out := &sendOutcome{ResponseWriter: w}
-		defer func() {
-			switch {
-			case out.status == http.StatusNoContent:
-				finish(out.status, "")
-			case out.Header().Get(httpx.DeliveryHeader) != "":
-				finish(out.status, httpx.UnconfirmedDelivery)
-			default:
-				finish(0, "")
-			}
-		}()
-		s.sendSessionMessage(out, r)
-	case prior.status == http.StatusNoContent:
-		w.WriteHeader(prior.status)
-	case prior.status != 0:
-		w.Header().Set(httpx.DeliveryHeader, "unconfirmed")
-		http.Error(w, prior.body, prior.status)
+// deliverOnce runs next once for requests that carry the same Idempotency-Key.
+// It wraps the conversation lock: a repeat must wait for the running send's
+// answer, not be refused because that send holds the lock.
+func (s *Server) deliverOnce(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id := r.Header.Get("Idempotency-Key")
+		if id == "" || len(id) > maxIdempotencyIDLen {
+			next(w, r)
+			return
+		}
+		finish, prior := s.sendReceipts.claim(r.Context(), r.PathValue("id")+"\x00"+id, time.Now())
+		switch {
+		case finish != nil:
+			out := &sendOutcome{ResponseWriter: w}
+			defer func() {
+				switch {
+				case out.status == http.StatusNoContent:
+					finish(out.status, "")
+				case out.Header().Get(httpx.DeliveryHeader) != "":
+					finish(out.status, httpx.UnconfirmedDelivery)
+				default:
+					finish(0, "")
+				}
+			}()
+			next(out, r)
+		case prior.status == http.StatusNoContent:
+			w.WriteHeader(prior.status)
+		case prior.status != 0:
+			w.Header().Set(httpx.DeliveryHeader, "unconfirmed")
+			http.Error(w, prior.body, prior.status)
+		}
 	}
 }

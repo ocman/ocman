@@ -69,6 +69,8 @@ func (l *live) resultFor(p *proc, raw []byte, expected *uint64) {
 		if aborted {
 			p.deferredResult = slices.Clone(raw) // interrupt acknowledgment decides which inputs survived
 			p.deferredGen = l.accepted[p.id]
+		} else {
+			p.ended = true
 		}
 		l.mu.Unlock()
 		var err error
@@ -82,7 +84,7 @@ func (l *live) resultFor(p *proc, raw []byte, expected *uint64) {
 		}
 		return
 	}
-	p.deferredResult = nil
+	p.deferredResult, p.ended = nil, false
 	l.stopRunCeilingLocked(p)
 	p.busy, p.aborted = false, false
 	if p.refused != nil {
@@ -111,6 +113,13 @@ func (l *live) resultFor(p *proc, raw []byte, expected *uint64) {
 	default:
 		l.settle(p.id, db.StatusDone, gen)
 	}
+}
+
+// releaseLocked frees a child whose turn is over without a result to handle.
+func (l *live) releaseLocked(p *proc) {
+	p.busy, p.ended = false, false
+	l.armProcessIdleLocked(p)
+	l.slots.Broadcast()
 }
 
 // Background work and schedules keep their hosting process alive, not its

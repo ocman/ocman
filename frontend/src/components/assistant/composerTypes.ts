@@ -16,7 +16,7 @@ export interface ComposerHandle {
 
 export interface ComposerProps {
   /** Ctrl/Cmd+Enter holds the prompt for the next idle edge. */
-  onSend?: (text: string, images?: AttachedImage[], queue?: boolean, files?: File[]) => void | Promise<void>;
+  onSend?: (text: string, images?: AttachedImage[], queue?: boolean, files?: File[], sendId?: string) => void | Promise<void>;
   onRetryChange?: (delaySeconds: number | null) => void;
   /** Why Ctrl/Cmd+Enter cannot queue right now; set, it keeps the draft and shows this instead of sending. */
   queueUnavailable?: string;

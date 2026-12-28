@@ -7,10 +7,10 @@ import (
 	"time"
 )
 
-// AuthSecret returns the persisted HMAC key used to sign auth
-// cookies, or nil if none has been stored yet. The same key is
-// reused across restarts so logged-in clients stay logged in up
-// to the cookie TTL.
+// AuthSecret returns the persisted secret, or nil if none has been
+// stored yet. The key that signs auth cookies is derived from it and
+// the password, so logins survive restarts up to the cookie TTL. It
+// also protects the stored remote tokens.
 func (d *DB) AuthSecret(ctx context.Context) ([]byte, error) {
 	var key []byte
 	err := d.db.QueryRowContext(ctx, `SELECT hmac_key FROM auth_secret WHERE id = 1`).Scan(&key)
@@ -23,9 +23,9 @@ func (d *DB) AuthSecret(ctx context.Context) ([]byte, error) {
 	return key, nil
 }
 
-// SetAuthSecret overwrites the persisted HMAC key. Existing cookies
-// signed with the previous key become invalid, which is the intended
-// behaviour of a rotation.
+// SetAuthSecret overwrites the persisted secret. Replacing an existing
+// one ends every login and makes stored remote tokens unreadable, so it
+// is not a way to log clients out: changing the password does that.
 func (d *DB) SetAuthSecret(ctx context.Context, key []byte) error {
 	_, err := d.db.ExecContext(ctx, `
 		INSERT INTO auth_secret (id, hmac_key, created_at)

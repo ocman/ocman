@@ -3,6 +3,7 @@ package projectforge
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	"github.com/ocman/ocman/internal/forge"
 	"github.com/ocman/ocman/internal/git"
 	"github.com/ocman/ocman/internal/hostsvc"
+	"github.com/ocman/ocman/internal/httpx"
 	"github.com/ocman/ocman/internal/module/moduletest"
 	"github.com/ocman/ocman/internal/platforms"
 )
@@ -142,5 +144,28 @@ func TestLaunchRefusesFixForClosedPR(t *testing.T) {
 	}
 	if rejectClosedFix(httptest.NewRecorder(), handleRequest{Action: "checks"}, nil) {
 		t.Error("rejected a PR with unknown state")
+	}
+}
+
+type failingSend struct {
+	nopSessions
+	err error
+}
+
+func (s failingSend) SendMessage(context.Context, string, platforms.SendMessageRequest) error {
+	return s.err
+}
+
+// "Not sent" invites a second prompt, so an unconfirmed one must not say it.
+func TestLaunchReportsAnUnconfirmedFirstPrompt(t *testing.T) {
+	for want, err := range map[string]error{
+		httpx.UnconfirmedDelivery:     fmt.Errorf("send: %w", platforms.ErrDeliveryUnconfirmed),
+		"initial prompt was not sent": errors.New("refused"),
+	} {
+		response := map[string]interface{}{}
+		NewModule(Deps{Sessions: failingSend{err: err}}).sendPrompt(t.Context(), "opencode", "s1", "go", response)
+		if response["promptError"] != want {
+			t.Errorf("after %v: promptError = %v, want %q", err, response["promptError"], want)
+		}
 	}
 }

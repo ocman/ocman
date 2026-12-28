@@ -281,10 +281,10 @@ func (l *live) turn(ctx context.Context, id, text string, images []platforms.Ima
 		p, err := l.acquire(l.ctx, id, model, effort, input, w)
 		if err == nil {
 			err = l.initializeProc(p)
-			refused := false // Claude is healthy and never saw this input
+			unsent := false // the model change failed, so Claude never saw this input
 			if err == nil {
 				err = l.changeModel(p, model)
-				refused = err != nil
+				unsent = err != nil
 			}
 			if err == nil {
 				// The cancellation check and the write share the stdin lock
@@ -305,15 +305,16 @@ func (l *live) turn(ctx context.Context, id, text string, images []platforms.Ima
 			}
 			if err != nil {
 				l.mu.Lock()
-				if (refused || errors.Is(err, errAborted)) && p.pending[input] {
+				if (unsent || errors.Is(err, errAborted)) && p.pending[input] {
 					// Joined a running turn, whose own result settles it.
 					delete(p.pending, input)
+					if p.ended && len(p.pending) == 0 {
+						l.releaseLocked(p) // that result came first
+					}
 					l.mu.Unlock()
 					l.finishDeferredResult(p)
-				} else if refused && len(p.tasks)+len(p.schedules) > 0 {
-					p.busy = false
-					l.armProcessIdleLocked(p)
-					l.slots.Broadcast()
+				} else if errors.As(err, new(controlRefusal)) && unsent && len(p.tasks)+len(p.schedules) > 0 {
+					l.releaseLocked(p) // it answered, so it is healthy
 					l.mu.Unlock()
 				} else {
 					p.busy = false

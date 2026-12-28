@@ -201,10 +201,10 @@ func (s *Server) mountSessionRoutes(mux *http.ServeMux) {
 		{"POST /api/session/{id}/questions/{qid}", s.handleSessionQuestion},
 		{"POST /api/session/{id}/questions/{qid}/reject", s.handleSessionQuestion},
 		{"POST /api/session/{id}/permissions/{pid}", s.handleSessionPermission},
-		{"POST /api/session/{id}/message", s.handleSessionMessage},
 	} {
 		mux.HandleFunc(route.pattern, s.withOwnedSessionPath(s.requireAuth(route.handler)))
 	}
+	mux.HandleFunc("POST /api/session/{id}/message", s.requireAuth(s.deliverOnce(s.withOwnedSessionPath(s.handleSessionMessage))))
 }
 
 func (s *Server) runSessionSearchBackfill(ctx context.Context) {

@@ -70,6 +70,12 @@ func (l *live) controlAt(ctx context.Context, p *proc, id string, request map[st
 	}
 }
 
+// controlRefusal is Claude's own answer to a control request, unlike a timeout
+// or an exit.
+type controlRefusal string
+
+func (e controlRefusal) Error() string { return string(e) }
+
 func (l *live) receiveControl(p *proc, raw []byte) {
 	var message struct {
 		Response struct {
@@ -85,7 +91,7 @@ func (l *live) receiveControl(p *proc, raw []byte) {
 	r := message.Response
 	result := controlResult{data: r.Response}
 	if r.Subtype != "success" {
-		result.err = errors.New(or(r.Error, "invalid Claude control response"))
+		result.err = controlRefusal(or(r.Error, "invalid Claude control response"))
 	}
 	p.controlMu.Lock()
 	defer p.controlMu.Unlock()

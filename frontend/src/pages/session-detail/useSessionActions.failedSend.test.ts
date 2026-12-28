@@ -6,6 +6,7 @@
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { listFailedSends } from '../../lib/failedSends';
+import { api } from '../../lib/api';
 import { useApiStore } from '../../lib/apiStore';
 import { useFailedSendRehydrate } from './useFailedSendRehydrate';
 import { usePendingSend } from './usePendingSend';
@@ -68,4 +69,25 @@ it('offers the failed message again in the session it was sent from', async () =
   const [entry] = view.result.current.failed.failedSends;
   await act(async () => { view.result.current.actions.handleRetrySend(entry.id); });
   expect(sendMessage.mock.calls.map(([id, text]) => [id, text])).toEqual([['sess-c', 'for c'], ['sess-c', 'for c']]);
+});
+
+it('keeps a failed slash command off the message sent in another session', async () => {
+  let failCommand!: (error: Error) => void;
+  vi.spyOn(api, 'executeCommand').mockReturnValue(new Promise((_, reject) => { failCommand = reject; }));
+  const view = setup('sess-e');
+  act(() => { void view.result.current.actions.handleCommand('review', ''); });
+  await act(async () => {});
+  view.rerender({ id: 'sess-f' });
+  act(() => { view.result.current.actions.handleSend('for f').catch(noop); });
+  await act(async () => { failCommand(new Error('boom')); });
+
+  expect(view.result.current.pending.pending).toMatchObject({ text: 'for f' });
+  expect(view.result.current.pending.pending?.error).toBeUndefined();
+});
+
+it('passes the submit ID on, for a direct and a queued send', () => {
+  const view = setup('sess-g');
+  act(() => { view.result.current.actions.handleSend('now', undefined, false, undefined, 'id-1').catch(noop); });
+  act(() => { view.result.current.actions.handleSend('later', undefined, true, undefined, 'id-2').catch(noop); });
+  expect(sendMessage.mock.calls.map((call) => (call as unknown[])[9])).toEqual(['id-1', 'id-2']);
 });

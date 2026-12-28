@@ -3,6 +3,8 @@ package claudeprovider
 import (
 	"testing"
 	"time"
+
+	"github.com/ocman/ocman/internal/platforms/claude/provider/claudetest"
 )
 
 // Schedules live in the child: stopping it when idle would silently end them.
@@ -35,11 +37,11 @@ func TestEvictionPrefersAChildWithoutSchedules(t *testing.T) {
 		}
 		l := newLive(nil, Options{IdleTimeout: time.Hour}, "2.1.289")
 		l.procs["scheduled"], l.procs["plain"] = child("scheduled", sessionCron{ID: "c1"}), child("plain")
-		if !l.evictLocked() || l.procs["scheduled"] == nil || l.procs["plain"] != nil {
+		if !l.evictLocked(true) || l.procs["scheduled"] == nil || l.procs["plain"] != nil {
 			t.Fatalf("evicted the scheduled child: %v", l.procs)
 		}
 		// Alone it still gives way, or other sessions could never start.
-		if !l.evictLocked() || len(l.procs) != 0 {
+		if l.evictLocked(false) || !l.evictLocked(true) || len(l.procs) != 0 {
 			t.Fatal("a scheduled child blocks the pool")
 		}
 	}
@@ -49,3 +51,46 @@ type nopStdin struct{}
 
 func (nopStdin) Write(b []byte) (int, error) { return len(b), nil }
 func (nopStdin) Close() error                { return nil }
+
+const scheduledFixtureCrons = `[{"id":"c1","schedule":"0 * * * *","recurring":true,"prompt":"tick"}]`
+
+func startScheduled(t *testing.T, tweak func(*Options)) *liveHarness {
+	t.Helper()
+	h := startLive(t, writeFixture(t, `{"direction":"stdin","message":{"type":"user"}}
+`+stopHookRow("stop-1", scheduledFixtureCrons)+`
+{"direction":"stdout","message":{"type":"result","subtype":"success"}}
+{"direction":"stdin","message":{"type":"user"}}
+`), tweak)
+	h.turn(t, h.create(t), 1)
+	return h
+}
+
+// Slots are shared by every project's supervisor, so one project's schedules
+// must outlive another project's plain idle child.
+func TestSlotWaiterTakesAnotherProjectsPlainChildFirst(t *testing.T) {
+	slots := t.TempDir()
+	shared := func(o *Options) { o.SlotDir, o.MaxProcs, o.IdleTimeout = slots, 2, time.Hour }
+	scheduled := startScheduled(t, shared)
+	plain := startLive(t, claudetest.Fixture("plain.jsonl"), shared)
+	plain.turn(t, plain.create(t), 1)
+	waiting := startLive(t, claudetest.Fixture("plain.jsonl"), shared)
+	waiting.turn(t, waiting.create(t), 1)
+	time.Sleep(3 * slotPoll)
+	if scheduled.procs() != 1 || plain.procs() != 0 {
+		t.Fatalf("scheduled = %d, plain = %d; want only the plain child stopped", scheduled.procs(), plain.procs())
+	}
+}
+
+// Without a plain idle child anywhere, a waiter still gets its turn.
+func TestSlotWaiterTakesAScheduledChildAfterTheGrace(t *testing.T) {
+	slots := t.TempDir()
+	shared := func(o *Options) {
+		o.SlotDir, o.MaxProcs, o.IdleTimeout, o.scheduleGrace = slots, 1, time.Hour, 2*slotPoll
+	}
+	scheduled := startScheduled(t, shared)
+	waiting := startLive(t, claudetest.Fixture("plain.jsonl"), shared)
+	waiting.turn(t, waiting.create(t), 1)
+	if scheduled.procs() != 0 {
+		t.Fatal("two children ran in one slot")
+	}
+}

@@ -26,7 +26,7 @@ describe('Composer queue', () => {
     expect(input).toHaveValue('make pr when done');
     expect(onSend).toHaveBeenCalledOnce();
     fireEvent.click(queue);
-    expect(onSend).toHaveBeenLastCalledWith('make pr when done', undefined, true, undefined);
+    expect(onSend).toHaveBeenLastCalledWith('make pr when done', undefined, true, undefined, expect.any(String));
     expect(input).toHaveValue('');
     expect(screen.queryByText(/agent is still working/i)).toBeNull();
   });
@@ -128,7 +128,7 @@ describe('Composer input', () => {
     fireEvent.keyDown(input, { key: 'Enter', ...modifiers });
     await act(async () => {});
 
-    expect(onSend).toHaveBeenCalledWith('follow up', undefined, expected, undefined);
+    expect(onSend).toHaveBeenCalledWith('follow up', undefined, expected, undefined, expect.any(String));
   });
 
   // The textarea is disabled while sending, and a real browser blurs a
@@ -223,5 +223,13 @@ describe('Composer input', () => {
     // Unlocked, draft preserved.
     expect(input).toHaveValue('do not lose me');
     expect(input).not.toBeDisabled();
+
+    // The retries are one send, however long they took; submitting again is another.
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await act(async () => {});
+    const ids = onSend.mock.calls.map((call) => call[4]);
+    expect(ids[0]).toEqual(expect.any(String));
+    expect(new Set(ids.slice(0, 6)).size).toBe(1);
+    expect(ids[6]).not.toBe(ids[0]);
   });
 });

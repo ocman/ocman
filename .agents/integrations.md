@@ -56,8 +56,9 @@ tool inventory in instructions. Feature modules register through `Deps.Tools`.
   handler. Omit secrets. Subscription changes do not alter routine schedules or
   enabled state.
 - Optional password auth applies even to localhost unless explicitly trusted.
-  Hash passwords with bcrypt, sign stateless cookies using state.db's HMAC key,
-  and limit login attempts to five/minute/IP. Precedence is
+  Hash passwords with bcrypt, sign stateless cookies with a key derived from
+  state.db's secret and the password, never rotate that secret (it also protects
+  remote tokens), and limit login attempts to five/minute/IP. Precedence is
   `OCMAN_AUTH_PASSWORD`, password file, then password flag. See the configuration
   docs for `-auth-trust-localhost` and setup.
 

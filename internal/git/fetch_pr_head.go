@@ -32,26 +32,38 @@ func FetchPRHead(ctx context.Context, repoRoot, remoteName string, prNumber int)
 	ctx, cancel := context.WithTimeout(ctx, fetchPRHeadTimeout)
 	defer cancel()
 	branch := fmt.Sprintf("ocman/pr-%d", prNumber)
-	// The PR's own head is tracked apart from the branch, where an agent may
-	// have committed: only a branch without such commits is moved.
+	// refs/ocman/pr-N is the PR head the branch was last brought to. It tells
+	// commits that came from the PR apart from those an agent made here, so it
+	// moves only after the branch: a refused update must not lose that record.
+	incoming := "refs/ocman/incoming/pr-" + strconv.Itoa(prNumber)
 	tracked := "refs/ocman/pr-" + strconv.Itoa(prNumber)
-	previous := fetchedCommit(ctx, repoRoot, tracked)
-	refspec := fmt.Sprintf("+refs/pull/%d/head:%s", prNumber, tracked)
+	refspec := fmt.Sprintf("+refs/pull/%d/head:%s", prNumber, incoming)
 	if err := gitexec.Command(ctx, "-C", repoRoot, "fetch", "--", remoteName, refspec).Run(); err != nil {
 		return "", fmt.Errorf("git fetch PR head: %w", err)
 	}
-	args := []string{"-C", repoRoot, "branch", "--no-track"}
-	if tip := fetchedCommit(ctx, repoRoot, "refs/heads/"+branch); tip != "" {
-		if isAncestor(ctx, repoRoot, tracked, tip) {
-			return branch, nil // up to date, or ahead with local commits
-		}
-		if !isAncestor(ctx, repoRoot, tip, tracked) && (previous == "" || !isAncestor(ctx, repoRoot, tip, previous)) {
-			return "", ErrPRBranchDiverged
-		}
-		args = append(args, "--force") // git still refuses a checked-out branch
+	head := fetchedCommit(ctx, repoRoot, incoming)
+	if head == "" {
+		return "", errors.New("git fetch PR head: no commit was fetched")
 	}
-	if err := gitexec.Command(ctx, append(args, branch, tracked)...).Run(); err != nil {
-		return "", fmt.Errorf("update PR branch: %w", err)
+	previous := fetchedCommit(ctx, repoRoot, tracked)
+	tip := fetchedCommit(ctx, repoRoot, "refs/heads/"+branch)
+	fromPR := previous != "" && tip != "" && isAncestor(ctx, repoRoot, tip, previous)
+	switch {
+	case tip == head, tip != "" && !fromPR && isAncestor(ctx, repoRoot, head, tip):
+		// Up to date, or ahead with local commits.
+	case tip != "" && !fromPR && !isAncestor(ctx, repoRoot, tip, head):
+		return "", ErrPRBranchDiverged
+	default:
+		args := []string{"-C", repoRoot, "branch", "--no-track"}
+		if tip != "" {
+			args = append(args, "--force") // git still refuses a checked-out branch
+		}
+		if err := gitexec.Command(ctx, append(args, branch, head)...).Run(); err != nil {
+			return "", fmt.Errorf("update PR branch: %w", err)
+		}
+	}
+	if err := gitexec.Command(ctx, "-C", repoRoot, "update-ref", tracked, head).Run(); err != nil {
+		return "", fmt.Errorf("record PR head: %w", err)
 	}
 	return branch, nil
 }
