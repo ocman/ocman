@@ -138,7 +138,8 @@ follow the project and date filters.
 
 Only PRs linked to a session count, on this machine and on connected ones, and
 each PR counts once however many sessions share it. The project filter includes
-a PR when one of its linked sessions runs in that directory.
+a PR when one of its linked sessions runs in that directory or in one of the
+project's worktrees under `.worktrees`.
 
 For PRs linked before ocman saved creation dates and sizes, the machine that owns
 the session reads them from the forge in the background, up to 20 PRs every two

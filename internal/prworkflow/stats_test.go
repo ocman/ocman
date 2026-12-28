@@ -235,3 +235,38 @@ func TestBackfillStatsKeepsStoredValuesTheForgeOmits(t *testing.T) {
 		t.Fatalf("pr=%+v", pr)
 	}
 }
+
+func TestStatsCountsWorktreeSessionsTowardTheirProject(t *testing.T) {
+	t.Parallel()
+	x := newRefreshFixture(t)
+	created := x.now.Add(-24 * time.Hour)
+	for i, dir := range []string{"/src/.worktrees/repo/session-1", "/src/.worktrees/repo-other/session-2"} {
+		x.store(t, fmt.Sprintf("s%d", i), i+1, func(l *Link) { l.PR, l.Directory = sizedPR(i+1, "merged", created, 1, 1), dir })
+	}
+	for dir, want := range map[string]int{"/src/repo": 1, "/src": 2, "/src/.worktrees/repo/session-1": 1, "/src/rep": 0} {
+		got := 0
+		for _, day := range x.stats(t, "?dir="+url.QueryEscape(dir)).Daily {
+			got += day.Merged
+		}
+		if got != want {
+			t.Errorf("%s: merged=%d want %d", dir, got, want)
+		}
+	}
+}
+
+func TestBackfillStatsSavesAMergeItSees(t *testing.T) {
+	t.Parallel()
+	x := newRefreshFixture(t)
+	// Closed when last seen, then reopened and merged without being observed.
+	x.store(t, "s1", 1, func(l *Link) { l.PR.Status = "closed" })
+	x.store(t, "s2", 1, func(l *Link) { l.Watching = true })
+	x.forge.prs[1] = sizedPR(1, "merged", x.now.Add(-24*time.Hour), 2, 3)
+	x.m.backfillStats(t.Context())
+	if pr := x.saved(t, "s1"); pr.Status != "merged" || missingStats(pr) {
+		t.Fatalf("pr=%+v", pr)
+	}
+	// A watch still has to report the merge itself.
+	if pr := x.saved(t, "s2"); pr.Status != "open" || missingStats(pr) {
+		t.Fatalf("watched=%+v", pr)
+	}
+}

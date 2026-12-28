@@ -68,6 +68,7 @@ function PullRequestCharts({ stats }: { stats: PullRequestStats }) {
   const sum = (key: Exclude<keyof PullRequestStatsDay, 'date'>) => daily.reduce((total, day) => total + day[key], 0);
   const created = states.reduce((total, [key]) => total + sum(key), 0);
   const merged = sum('merged');
+  const partial = unsized ? `Excludes ${prs(unsized)} of unknown size` : undefined;
   const labels = daily.map((day) => day.date);
   return (
     <>
@@ -80,8 +81,8 @@ function PullRequestCharts({ stats }: { stats: PullRequestStats }) {
       <div className="metrics-summary-grid">
         <MetricCard label="PRs created" value={formatNumber(created)} tone="blue" subvalue={`${formatNumber(sum('open') + sum('draft'))} still open`} />
         <MetricCard label="Merged" value={formatNumber(merged)} tone="purple" subvalue={created ? `${formatPercent(merged / created)} of created` : undefined} />
-        <MetricCard label="Lines added" value={formatNumber(sum('additions'))} tone="green" />
-        <MetricCard label="Lines removed" value={formatNumber(sum('deletions'))} tone="orange" />
+        <MetricCard label="Lines added" value={formatNumber(sum('additions'))} tone="green" subvalue={partial} />
+        <MetricCard label="Lines removed" value={formatNumber(sum('deletions'))} tone="orange" subvalue={partial} />
       </div>
       <ChartCard
         title="Pull requests created per day"

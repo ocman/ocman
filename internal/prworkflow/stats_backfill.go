@@ -70,6 +70,7 @@ func (m *Module) backfillStats(ctx context.Context) {
 			continue
 		}
 		lookups++
+		checked := m.observationTime()
 		pr, err := lookupStats(ctx, f, l)
 		if err != nil {
 			if ctx.Err() != nil {
@@ -92,6 +93,10 @@ func (m *Module) backfillStats(ctx context.Context) {
 			if err := m.saveStats(ctx, l, pr); err != nil {
 				logStatusSave(ctx, l, err)
 			}
+		}
+		if pr.Status == "merged" {
+			// Final, and a closed PR is not polled again. Watches save their own.
+			m.saveStatus(ctx, owned, pr, checked)
 		}
 	}
 }

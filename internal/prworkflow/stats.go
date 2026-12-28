@@ -7,11 +7,13 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/ocman/ocman/internal/forge"
 	"github.com/ocman/ocman/internal/httpx"
+	"github.com/ocman/ocman/internal/state"
 )
 
 // statsDay counts the linked PRs created on one local day by their current
@@ -94,7 +96,7 @@ func (m *Module) stats(w http.ResponseWriter, r *http.Request) {
 }
 
 // readStats counts every linked PR once, from saved links and remote snapshots
-// only. A PR is in scope when any of its sessions runs in dir or below it.
+// only. A PR is in scope when any of its sessions belongs to dir.
 func (m *Module) readStats(ctx context.Context, window statsWindow, dir string) (prStats, error) {
 	var result prStats
 	links, err := m.readLinks(ctx, "")
@@ -160,16 +162,16 @@ func (m *Module) statsPR(ctx context.Context, p *overviewPR) forge.PR {
 	return pr
 }
 
+// inDirectory reports whether a session of p runs in dir. Managed worktrees live
+// beside their project, so a worktree session also counts toward its project.
 func (p *overviewPR) inDirectory(dir string) bool {
-	if dir == "" {
-		return true
-	}
-	for _, l := range p.links {
-		if l.Directory == dir || strings.HasPrefix(l.Directory, strings.TrimSuffix(dir, "/")+"/") {
-			return true
-		}
-	}
-	return false
+	return dir == "" || slices.ContainsFunc(p.links, func(l overviewLink) bool {
+		return withinDirectory(l.Directory, dir) || withinDirectory(state.ProjectRootForDirectory(l.Directory), dir)
+	})
+}
+
+func withinDirectory(path, dir string) bool {
+	return path == dir || strings.HasPrefix(path, strings.TrimSuffix(dir, "/")+"/")
 }
 
 // fillDays lists every day from first to last, including those without PRs.

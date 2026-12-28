@@ -59,6 +59,7 @@ it('says what is missing', async () => {
   expect(await screen.findAllByText('No linked pull requests were created in this range.')).toHaveLength(2);
   expect(screen.getByText(/1 linked PR not shown: creation date unknown/)).toBeInTheDocument();
   expect(screen.getByText(/2 linked PRs not included: size unknown/)).toBeInTheDocument();
+  expect(screen.getAllByText('Excludes 2 linked PRs of unknown size')).toHaveLength(2);
   expect(screen.getByText(/2 connected machines could not/)).toBeInTheDocument();
 });
 
