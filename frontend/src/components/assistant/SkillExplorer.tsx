@@ -6,7 +6,7 @@ export function SkillExplorer({ sessionId, platform, name, onClose }: {
   sessionId: string; platform: string; name: string; onClose: () => void;
 }) {
   return (
-    <ExploreLinksContext.Provider value={false}>
+    <ExploreLinksContext.Provider value="">
       <FileExplorerModal title={`@${name}`} scope={JSON.stringify([sessionId, platform, name])} initialFile="SKILL.md" onClose={onClose} loadInitialWithoutList
         loadList={async signal => {
           const { list } = await sessionSkillFiles(sessionId, platform, name, undefined, signal);

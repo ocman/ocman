@@ -71,8 +71,8 @@ function renderLinkedFile(path: string) {
   </MemoryRouter>);
 }
 
-it('preselects a linked file relative to the checkout root and clears the link on close', async () => {
-  renderLinkedFile('src/a.ts');
+it.each(['src/a.ts', './a.ts'])('preselects the checkout file for %s and clears the link on close', async path => {
+  renderLinkedFile(path);
   expect(await screen.findByText('const a = 1;')).toBeInTheDocument();
   expect(api.repoFile).toHaveBeenCalledWith('/repo/wt/src', 'src/a.ts', 'rem1', expect.anything(), false);
   await userEvent.setup().click(screen.getByRole('button', { name: 'Close' }));
@@ -80,7 +80,7 @@ it('preselects a linked file relative to the checkout root and clears the link o
   expect(screen.getByText('?platform=example')).toBeInTheDocument();
 });
 
-it.each(['src/missing.ts', '.env'])('does not read an unlisted linked path %s', async path => {
+it.each(['src/missing.ts', './missing.ts', '.env'])('does not read an unlisted linked path %s', async path => {
   renderLinkedFile(path);
   expect(await screen.findByText('The linked file is not listed in this checkout.')).toBeInTheDocument();
   expect(api.repoFile).not.toHaveBeenCalled();

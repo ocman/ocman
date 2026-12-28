@@ -892,7 +892,7 @@ export function SessionDetail({ id }: SessionDetailProps) {
                 <PreviewOwnerContext.Provider value={session.remoteId || 'local'}>
                 <PreviewSessionContext.Provider value={session.id}>
                 <ChildStatusContext.Provider value={childStatuses}>
-                <ExploreLinksContext.Provider value={Boolean(session.directory)}>
+                <ExploreLinksContext.Provider value={session.directory || ''}>
                 <SkillMentions key={`${session.platform}:${session.id}`} sessionId={session.id} platform={session.platform} commands={commands}>
                 <ConversationLaunchContext.Provider value={launchTimeline?.context ?? null}>
                 <ConversationViewContext.Provider value={sessionConversationView}>

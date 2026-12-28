@@ -3,6 +3,7 @@ import { File } from '@pierre/diffs/react';
 import { FileTree, useFileTree } from '@pierre/trees/react';
 import { api } from '../lib/api';
 import type { RepoFileContent, RepoFileList } from '../lib/api.types';
+import { relativeExploreFile } from '../lib/exploreLinks';
 import { shortPath } from '../lib/format';
 import { useLoad } from '../lib/useLoad';
 import { FileBrowserModal, FILE_TREE_SELECTION_CSS } from './FileBrowserModal';
@@ -75,7 +76,8 @@ export function FileExplorerModal({ title, scope, initialFile, onClose, showIgno
   const listKey = JSON.stringify([scope, ignored, listAttempt]);
   const list = useLoad<RepoFileList>(listKey, (signal) => loadList(signal, ignored));
   const [selection, setSelected] = useState<string | null | undefined>();
-  const defaultFile = initialFile && (loadInitialWithoutList || list.data?.files.includes(initialFile)) ? initialFile : null;
+  const linkedFile = initialFile?.startsWith('/') ? relativeExploreFile(initialFile, list.data?.root ?? '') : initialFile;
+  const defaultFile = linkedFile && (loadInitialWithoutList || list.data?.files.includes(linkedFile)) ? linkedFile : null;
   const selected = selection === undefined ? defaultFile : selection;
   const toggleIgnored = () => { setIgnored((v) => !v); setSelected(null); };
 

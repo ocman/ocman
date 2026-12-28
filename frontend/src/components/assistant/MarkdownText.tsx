@@ -177,12 +177,12 @@ function ExploreFileLink({ path, children, ...props }: ComponentProps<'a'> & { p
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function MarkdownLink(props: any) {
   const { node: _node, href: originalHref, children, 'data-ocman-session-reference': referenceId, ...rest } = props;
-  const exploreLinks = useContext(ExploreLinksContext);
+  const directory = useContext(ExploreLinksContext);
   const sessionLinks = useContext(PreviewSessionContext);
   const owner = useContext(PreviewOwnerContext);
   const href = useFreshFileURL(relativeFileURL(originalHref, owner));
   const routed = useInRouterContext();
-  const path = fileLinkPath(originalHref ?? '', exploreLinks);
+  const path = fileLinkPath(originalHref ?? '', directory);
   const id = href?.startsWith('/session/') ? href.slice('/session/'.length) : '';
   const canonicalSession = isOcmanSessionId(id);
   if (canonicalSession && sessionLinks && routed && referenceId === id) return <SessionReference id={id}>{children}</SessionReference>;
@@ -347,7 +347,7 @@ const MarkdownBlock = memo(function MarkdownBlock({
   deferHighlight: boolean;
   stlPreviews: boolean;
 }) {
-  const exploreLinks = useContext(ExploreLinksContext);
+  const directory = useContext(ExploreLinksContext);
   const sessionLinks = useContext(PreviewSessionContext);
   const plugins = sessionLinks && text.includes('ocm_') ? SESSION_PLUGINS[Number(preserveLineBreaks)]
     : preserveLineBreaks ? REMARK_PLUGINS_WITH_BREAKS : REMARK_PLUGINS;
@@ -359,7 +359,7 @@ const MarkdownBlock = memo(function MarkdownBlock({
   const rehypePlugins = wantHighlight ? (loadedHighlight ?? NO_REHYPE_PLUGINS) : NO_REHYPE_PLUGINS;
   return (
     <StlEmbedsContext.Provider value={stlPreviews}><ReactMarkdown
-      urlTransform={exploreLinks ? exploreUrlTransform : undefined}
+      urlTransform={directory ? exploreUrlTransform : undefined}
       remarkPlugins={plugins}
       rehypePlugins={rehypePlugins}
       components={MARKDOWN_COMPONENTS}

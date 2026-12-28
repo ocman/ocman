@@ -119,7 +119,7 @@ describe('MarkdownText', () => {
     const text = '[Notes](ocman://explore/file/docs/My%20notes%23.md) [Host](ocman://host/file/path) [Absolute](ocman://explore/file//work/README.md) [Traversal](ocman://explore/file/docs/%2e%2e/README.md) [Separator](ocman://explore/file/docs%2FREADME.md) [Malformed](ocman://explore/file/docs/%FF.md) [Control](ocman://explore/file/docs/%00.md) [Local](file:///work/notes.md) ![Image](ocman://explore/file/image.png) [Web](https://example.com/)';
     const { container } = render(
       <MemoryRouter initialEntries={['/session/abc?platform=example#turn']}>
-        <ExploreLinksContext.Provider value>
+        <ExploreLinksContext.Provider value="/work">
           <MarkdownContent text={text} />
         </ExploreLinksContext.Provider>
       </MemoryRouter>,
@@ -133,6 +133,38 @@ describe('MarkdownText', () => {
     expect(screen.getByRole('link', { name: 'Web' })).toHaveAttribute('href', 'https://example.com/');
     expect(screen.getAllByRole('link')).toHaveLength(2);
     expect(container.querySelector('[href^="file:"], [href^="ocman:"], [src^="ocman:"]')).toBeNull();
+  });
+
+  it('opens absolute links inside the session checkout in Explorer', () => {
+    const text = [
+      '[watchlist](/Users/agent/my%20checkout/media/README.md)',
+      '[Escaped name](/Users/agent/my%20checkout/media/What%3F%23.md)',
+      '[Relative](media/README.md)',
+      '[Sibling](/Users/agent/my%20checkout-other/README.md)',
+      '[Traversal](/Users/agent/my%20checkout/%2e%2e/README.md)',
+      '[Encoded separator](/Users/agent/my%20checkout/media%2fREADME.md)',
+      '[Settings](/settings)',
+    ].join(' ');
+    render(
+      <MemoryRouter initialEntries={['/session/abc?ownerPlatform=example#turn']}>
+        <ExploreLinksContext.Provider value="/Users/agent/my checkout/">
+          <MarkdownContent text={text} />
+        </ExploreLinksContext.Provider>
+      </MemoryRouter>,
+    );
+
+    for (const [label, file] of [['watchlist', './media/README.md'], ['Escaped name', './media/What?#.md'], ['Relative', 'media/README.md']]) {
+      const url = new URL((screen.getByRole('link', { name: label }) as HTMLAnchorElement).href);
+      expect(url.pathname).toBe('/session/abc');
+      expect(url.searchParams.get('ownerPlatform')).toBe('example');
+      expect(url.searchParams.get('exploreFile')).toBe(file);
+      expect(url.hash).toBe('#turn');
+    }
+
+    for (const label of ['Sibling', 'Traversal', 'Encoded separator', 'Settings']) {
+      expect(screen.getByRole('link', { name: label }).getAttribute('href')).not.toContain('exploreFile');
+    }
+    expect(screen.getByRole('link', { name: 'Settings' })).toHaveAttribute('href', '/settings');
   });
 
   it.each([

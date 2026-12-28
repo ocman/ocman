@@ -1,6 +1,6 @@
 import { createContext } from 'react';
 
-export const ExploreLinksContext = createContext(false);
+export const ExploreLinksContext = createContext('');
 export const EXPLORE_FILE_PARAM = 'exploreFile';
 const EXPLORE_FILE_PREFIX = 'ocman://explore/file/';
 
@@ -9,20 +9,35 @@ export function isExploreFilePath(path: string): boolean {
     path.split('/').every(part => part && part !== '.' && part !== '..');
 }
 
-export function fileLinkPath(href: string, allowRelative: boolean): string | undefined {
+export function relativeExploreFile(path: string, directory: string): string | undefined {
+  const root = directory.replace(/\/+$/, '');
+  if (!root.startsWith('/') || !path.startsWith(root + '/')) return;
+  const relative = path.slice(root.length + 1);
+  if (isExploreFilePath(relative)) return relative;
+}
+
+export function fileLinkPath(href: string, directory: string): string | undefined {
   let raw: string;
+  const absolute = href.startsWith('/');
   if (href.startsWith(EXPLORE_FILE_PREFIX)) {
     raw = href.slice(EXPLORE_FILE_PREFIX.length);
+  } else if (absolute) {
+    if (!directory || href.startsWith('//')) return;
+    raw = href;
   } else {
-    // Leave app routes, external URLs, and anchors to the normal link renderer.
-    if (!allowRelative || href.startsWith('/') || /^[^/]*:/.test(href)) return;
+    if (!directory || /^[^/]*:/.test(href)) return;
     raw = href.replace(/^\.\//, '');
   }
   // Decode each segment without allowing escaped separators or normalizing dot segments.
   if (/[?#]|%2f/i.test(raw)) return;
   try {
-    const path = decodeURIComponent(raw);
-    if (isExploreFilePath(path)) return path;
+    const decoded = decodeURIComponent(raw);
+    if (absolute) {
+      // "./" marks a path relative to the session directory. Explorer will
+      // resolve it against the Git root, which may be an ancestor.
+      const relative = relativeExploreFile(decoded, directory);
+      if (relative) return './' + relative;
+    } else if (isExploreFilePath(decoded)) return decoded;
   } catch {
     // Malformed percent escapes are not file links.
   }

@@ -8,7 +8,7 @@ test('session file links open Explore on the session host', async ({ mockedPage:
     session,
     messages: [{ id: 'a1', sessionId: session.id, timeCreated: 2000, data: { role: 'assistant', finish: 'stop' } }],
     parts: [{ id: 'p1', sessionId: session.id, messageId: 'a1', data: { type: 'text', text:
-      '[Review notes](./docs/Review%20notes.md) [Other file](ocman://explore/file/docs/not-listed.md)',
+      `[Review notes](./docs/Review%20notes.md) [Other file](ocman://explore/file/docs/not-listed.md) [Absolute notes](${root}/docs/Review%20notes.md)`,
     } }],
     totalMessages: 1,
   } }));
@@ -39,4 +39,8 @@ test('session file links open Explore on the session host', async ({ mockedPage:
   await expect(page.getByRole('link', { name: 'Review notes' })).toBeVisible();
   await expect(dialog).toBeHidden();
   expect(opened).toEqual([path]);
+  await page.getByRole('link', { name: 'Absolute notes' }).click();
+  expect(new URL(page.url()).searchParams.get('exploreFile')).toBe('./Review notes.md');
+  await expect(dialog.getByRole('heading', { name: 'Review results' })).toBeVisible();
+  expect(opened).toEqual([path, path]);
 });
