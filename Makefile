@@ -356,10 +356,12 @@ coverage-local: ## Collect coverage and check it against gh-pages (SUITE=go|fron
 lint: lint-backend lint-frontend lint-css-tokens lint-fuzz-scripts lint-release-scripts lint-ci-scripts
 
 # golangci-lint's standard linter set includes govet.
+# --allow-serial-runners waits, without a deadline, for a lint running in
+# another checkout instead of failing after 5 seconds.
 lint-backend:
-	golangci-lint run ./...
+	golangci-lint run --allow-serial-runners ./...
 	cd sdk && go mod tidy -diff
-	cd sdk && golangci-lint run --config ../.golangci.yml ./...
+	cd sdk && golangci-lint run --allow-serial-runners --config ../.golangci.yml ./...
 
 lint-frontend:
 	cd frontend && pnpm exec tsrs -b && pnpm lint
