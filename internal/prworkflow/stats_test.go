@@ -1,0 +1,198 @@
+package prworkflow
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+	"testing"
+	"time"
+
+	"github.com/ocman/ocman/internal/forge"
+	"github.com/ocman/ocman/internal/module/moduletest"
+	"github.com/ocman/ocman/internal/platforms"
+)
+
+func sizedPR(number int, status string, created time.Time, added, removed int) forge.PR {
+	pr := refreshPR(number, status)
+	pr.CreatedAt, pr.Additions, pr.Deletions = created, &added, &removed
+	return pr
+}
+
+func (x *refreshFixture) stats(t *testing.T, query string) prStats {
+	t.Helper()
+	w := moduletest.Do(moduletest.Mount(x.m), http.MethodGet, "/api/analytics/pull-requests"+query, "", "")
+	var result prStats
+	if err := json.Unmarshal(w.Body.Bytes(), &result); w.Code != http.StatusOK || err != nil {
+		t.Fatalf("%d %s %v", w.Code, w.Body, err)
+	}
+	return result
+}
+
+func TestStatsCountsEachLinkedPROnItsCreationDay(t *testing.T) {
+	t.Parallel()
+	x := newRefreshFixture(t)
+	day := func(d int) time.Time { return time.Date(2026, 12, d, 12, 0, 0, 0, time.Local) }
+	link := func(session string, pr forge.PR, dir string) {
+		x.store(t, session, pr.Number, func(l *Link) { l.PR, l.Directory = pr, dir })
+	}
+	link("s1", sizedPR(1, "merged", day(24), 10, 4), "/repo")
+	link("s2", refreshPR(1, "merged"), "/repo/sub") // an older copy of the same PR
+	link("s3", sizedPR(2, "open", day(24), 5, 0), "/repo-other")
+	link("s4", sizedPR(3, "draft", day(26), 1, 1), "/repo")
+	link("s5", sizedPR(4, "closed", day(26), 2, 2), "/repo")
+	link("s6", refreshPR(5, "merged"), "/repo") // never dated
+	unsized := refreshPR(6, "merged")
+	unsized.CreatedAt = day(26)
+	link("s7", unsized, "/repo")
+
+	all := x.stats(t, "")
+	want := []statsDay{
+		{Date: "2026-12-24", Open: 1, Merged: 1, Additions: 15, Deletions: 4},
+		{Date: "2026-12-25"},
+		{Date: "2026-12-26", Draft: 1, Closed: 1, Merged: 1, Additions: 3, Deletions: 3},
+	}
+	if len(all.Daily) < 3 || fmt.Sprint(all.Daily[:3]) != fmt.Sprint(want) || all.Undated != 1 || all.Unsized != 1 {
+		t.Fatalf("stats=%+v", all)
+	}
+	if last := all.Daily[len(all.Daily)-1].Date; last != x.now.In(time.Local).Format(time.DateOnly) {
+		t.Fatalf("all time ends at %s", last)
+	}
+	// A sibling directory sharing the prefix is out of scope.
+	scoped := x.stats(t, "?from=2026-12-24&to=2026-12-24&dir=%2Frepo%2F")
+	if len(scoped.Daily) != 1 || scoped.Daily[0].Merged != 1 || scoped.Daily[0].Open != 0 {
+		t.Fatalf("scoped=%+v", scoped)
+	}
+	// An empty range keeps its days, and a future end stops at today.
+	if empty := x.stats(t, "?from=2026-12-01&to=2026-12-03"); len(empty.Daily) != 3 {
+		t.Fatalf("empty=%+v", empty)
+	}
+	if future := x.stats(t, "?from=2026-12-26&to=9999-01-01"); len(future.Daily) > 3 {
+		t.Fatalf("future=%+v", future)
+	}
+}
+
+func TestStatsWithoutLinks(t *testing.T) {
+	t.Parallel()
+	if got := newRefreshFixture(t).stats(t, "?days=0"); got.Daily == nil || len(got.Daily) != 0 {
+		t.Fatalf("stats=%+v", got)
+	}
+}
+
+func TestStatsWindowRejectsInvalidRanges(t *testing.T) {
+	t.Parallel()
+	x := newRefreshFixture(t)
+	for _, query := range []string{"from=2026-12-01", "to=2026-12-01", "from=2026-12-02&to=2026-12-01", "from=0001-01-01&to=2026-12-01", "from=x&to=y"} {
+		if w := moduletest.Do(moduletest.Mount(x.m), http.MethodGet, "/api/analytics/pull-requests?"+query, "", ""); w.Code != http.StatusBadRequest {
+			t.Errorf("%s: status %d", query, w.Code)
+		}
+	}
+	if _, err := parseStatsWindow(url.Values{}, x.now); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestStatsIncludesRemoteMachines(t *testing.T) {
+	t.Parallel()
+	x := newRefreshFixture(t)
+	created := x.now.Add(-24 * time.Hour)
+	x.store(t, "s1", 1)
+	x.m.d.Machines = func(context.Context) ([]Machine, error) {
+		return []Machine{{ID: "box", Name: "box", Platforms: []string{"r-box:opencode"}}, {ID: "off", Name: "off"}}, nil
+	}
+	x.m.d.SidebarLinks = func(string) ([]platforms.PullRequestSidebarLink, platforms.PullRequestSidebarStatus) {
+		remote := forge.Remote{Host: "github.com", Type: forge.RemoteTypeGitHub, Repo: "team/repo"}
+		return []platforms.PullRequestSidebarLink{
+			{SessionID: "r1", Directory: "/far", Remote: remote, Number: 1, PR: sizedPR(1, "merged", created, 7, 3)},
+			{SessionID: "r1", Directory: "/far", Remote: remote, Number: 2, PR: sizedPR(2, "open", created, 1, 1)},
+		}, platforms.PRSidebarReady
+	}
+	got := x.stats(t, "")
+	if len(got.Daily) != 2 || got.Daily[0].Merged != 1 || got.Daily[0].Open != 1 || got.Daily[0].Additions != 8 || got.Undated != 0 || got.UnavailableMachines != 1 {
+		t.Fatalf("stats=%+v", got)
+	}
+	x.m.d.Machines = func(context.Context) ([]Machine, error) { return nil, errors.New("broken") }
+	if w := moduletest.Do(moduletest.Mount(x.m), http.MethodGet, "/api/analytics/pull-requests", "", ""); w.Code != http.StatusInternalServerError {
+		t.Fatalf("status=%d", w.Code)
+	}
+}
+
+func TestBackfillStatsReadsFinishedPRsOnce(t *testing.T) {
+	t.Parallel()
+	x := newRefreshFixture(t)
+	created := x.now.Add(-48 * time.Hour)
+	merged := func(l *Link) { l.PR.Status = "merged" }
+	x.store(t, "s1", 1, merged)
+	x.store(t, "s2", 1, merged)
+	x.store(t, "s3", 2, func(l *Link) { l.PR = sizedPR(2, "closed", created, 1, 1) })
+	x.store(t, "s4", 3, func(l *Link) { l.PR.Status, l.Watching = "open", true })
+	x.forge.prs[1] = sizedPR(1, "merged", created, 12, 0)
+	// The status belongs to the watch, which still has to notice the change.
+	x.forge.prs[3] = sizedPR(3, "closed", created, 3, 4)
+
+	x.m.refreshSaved(t.Context())
+	if len(x.forge.looked) != 2 {
+		t.Fatalf("one read per PR without stats expected: %v", x.forge.looked)
+	}
+	for _, session := range []string{"s1", "s2"} {
+		pr := x.saved(t, session)
+		if missingStats(pr) || !pr.CreatedAt.Equal(created) || *pr.Additions != 12 || *pr.Deletions != 0 || pr.Title != "Title" || pr.Status != "merged" {
+			t.Errorf("%s=%+v", session, pr)
+		}
+	}
+	links, err := x.m.links(t.Context(), "s4")
+	if err != nil || !links[0].Watching || links[0].PR.Status != "open" || *links[0].PR.Deletions != 4 {
+		t.Fatalf("watched=%+v err=%v", links, err)
+	}
+	x.m.refreshSaved(t.Context())
+	if len(x.forge.looked) != 2 {
+		t.Fatalf("reread: %v", x.forge.looked)
+	}
+}
+
+func TestBackfillStatsBacksOff(t *testing.T) {
+	t.Parallel()
+	x := newRefreshFixture(t)
+	merged := func(l *Link) { l.PR.Status = "merged" }
+	x.store(t, "s1", 1, merged)
+	x.store(t, "s2", 2, merged)
+	x.forge.prs[1] = refreshPR(1, "merged") // the forge reports no stats
+	x.forge.errs[2] = errors.New("boom")
+	x.m.backfillStats(t.Context())
+	x.m.backfillStats(t.Context())
+	if len(x.forge.looked) != 2 {
+		t.Fatalf("retried at once: %v", x.forge.looked)
+	}
+	x.now = x.now.Add(statusRetryMax)
+	x.m.backfillStats(t.Context())
+	if len(x.forge.looked) != 4 {
+		t.Fatalf("never retried: %v", x.forge.looked)
+	}
+}
+
+func TestBackfillStatsIsBatchedAndHonorsPauses(t *testing.T) {
+	t.Parallel()
+	x := newRefreshFixture(t)
+	for n := 1; n <= statusRefreshBatch+5; n++ {
+		x.store(t, "s1", n, func(l *Link) { l.PR.Status = "merged" })
+		x.forge.prs[n] = sizedPR(n, "merged", x.now, 1, 1)
+	}
+	x.m.backfillStats(t.Context())
+	if len(x.forge.looked) != statusRefreshBatch {
+		t.Fatalf("looked=%d", len(x.forge.looked))
+	}
+	x.forge.looked = nil
+	x.forge.errs[statusRefreshBatch+1] = forge.ErrRateLimited
+	for n := statusRefreshBatch + 2; n <= statusRefreshBatch+5; n++ {
+		x.forge.errs[n] = forge.ErrRateLimited
+	}
+	x.m.backfillStats(t.Context())
+	x.m.backfillStats(t.Context())
+	if len(x.forge.looked) != 1 {
+		t.Fatalf("read a rate-limited host again: %v", x.forge.looked)
+	}
+	x.m.d.ResolveForge = nil
+	x.m.backfillStats(t.Context())
+}

@@ -8,6 +8,7 @@ vi.mock('./OverviewTab', () => ({ OverviewTab: () => <div>analytics:overview</di
 vi.mock('./ActivityTab', () => ({ ActivityTab: () => <div>analytics:activity</div> }));
 vi.mock('./ModelsTab', () => ({ ModelsTab: () => <div>analytics:models</div> }));
 vi.mock('./PerformanceTab', () => ({ PerformanceTab: () => <div>analytics:performance</div> }));
+vi.mock('./PullRequestsTab', () => ({ PullRequestsTab: () => <div>analytics:pull-requests</div> }));
 vi.mock('./PermissionsTab', () => ({ PermissionsTab: () => <div>analytics:permissions</div> }));
 vi.mock('./LogsTab', () => ({ LogsTab: () => <div>analytics:logs</div> }));
 vi.mock('../SubscriptionUsageHistory', () => ({ SubscriptionUsageHistory: () => <div>analytics:subscription</div> }));
@@ -31,6 +32,7 @@ describe('AnalyticsTab', () => {
     ['/analytics/models', 'analytics:models'],
     ['/analytics/subscription', 'analytics:subscription'],
     ['/analytics/performance', 'analytics:performance'],
+    ['/analytics/pull-requests', 'analytics:pull-requests'],
     ['/analytics/permissions', 'analytics:permissions'],
     ['/analytics/logs', 'analytics:logs'],
   ])('renders the selected section at %s', (path, content) => {

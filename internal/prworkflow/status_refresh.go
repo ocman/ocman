@@ -259,6 +259,7 @@ func withBody(pr forge.PR, l Link) forge.PR {
 // samePR compares the stored form; equal times can differ in memory by zone.
 func samePR(a, b forge.PR) bool {
 	a.UpdatedAt, b.UpdatedAt = a.UpdatedAt.UTC(), b.UpdatedAt.UTC()
+	a.CreatedAt, b.CreatedAt = a.CreatedAt.UTC(), b.CreatedAt.UTC()
 	left, errLeft := json.Marshal(a)
 	right, errRight := json.Marshal(b)
 	return errLeft == nil && errRight == nil && bytes.Equal(left, right)

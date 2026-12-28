@@ -1,4 +1,4 @@
-import { fetchJSON } from './api';
+import { fetchJSON, queryString } from './api.requests';
 import type { PRLink } from './prWorkflowApi';
 import type { CIState, PR, Upstream } from './upstreamApi';
 
@@ -25,7 +25,30 @@ export interface PullRequestsResponse {
   refreshing: boolean;
 }
 
+export type PullRequestStatsDay = {
+  date: string;
+  open: number;
+  draft: number;
+  merged: number;
+  closed: number;
+  additions: number;
+  deletions: number;
+};
+
+/** Linked PRs counted once each, on the hub-local day they were created. */
+export type PullRequestStats = {
+  daily: PullRequestStatsDay[];
+  /** Linked PRs left out because their creation date is unknown. */
+  undated: number;
+  /** Counted PRs whose line counts are unknown. */
+  unsized: number;
+  /** Connected machines whose links could not be read. */
+  unavailableMachines: number;
+};
+
 export const pullRequestsApi = {
+  stats: (params: { days: number; from?: string; to?: string; dir?: string }, signal?: AbortSignal) =>
+    fetchJSON<PullRequestStats>(`/api/analytics/pull-requests${queryString(params)}`, signal),
   list: (signal?: AbortSignal, refresh = false) => fetchJSON<PullRequestsResponse>(`/api/pull-requests${refresh ? '?refresh=true' : ''}`, signal),
 };
 

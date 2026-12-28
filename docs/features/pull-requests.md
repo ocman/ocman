@@ -67,7 +67,8 @@ The host must be supported by a configured hub forge client.
 Ocman also rereads the status of unfinished linked PRs in the background, so a
 PR merged or closed on the forge does not stay saved as open. Each open or draft
 PR is reread about every 30 minutes, in small batches; a large backlog catches up
-over several runs. Merged and closed PRs are not polled, and watched PRs follow
+over several runs. Merged and closed PRs are not polled, except
+once for [statistics](#pull-request-statistics) they lack, and watched PRs follow
 their own schedule. This needs forge credentials on the machine that owns the
 session. It never starts an agent.
 
@@ -127,6 +128,22 @@ Each action opens a dialog before anything starts:
 The new session works on the PR's branch, in the checkout that already has it or
 in a new worktree, and is linked to the PR. A PR from a fork asks for confirmation
 before its branch is fetched.
+
+## Pull request statistics
+
+**Analytics → Pull requests** has two daily charts. The first counts the PRs
+created each day, stacked by their current state: merged, open, draft or closed.
+The second shows the lines those PRs add and remove, whatever their state. Both
+follow the project and date filters.
+
+Only PRs linked to a session count, on this machine and on connected ones, and
+each PR counts once however many sessions share it. The project filter includes
+a PR when one of its linked sessions runs in that directory.
+
+For PRs linked before ocman saved creation dates and sizes, the machine that owns
+the session reads them from the forge in the background, up to 20 PRs every two
+minutes. This needs forge credentials. A chart's caption says how many PRs are
+still missing.
 
 ## Watch checks and feedback
 

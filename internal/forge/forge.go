@@ -60,7 +60,10 @@ type PR struct {
 	Author             string    `json:"author"`
 	Status             string    `json:"status"`              // "open" | "draft" | "merged" | "closed"
 	Mergeable          *bool     `json:"mergeable,omitempty"` // nil when the forge has not computed it
+	CreatedAt          time.Time `json:"createdAt,omitzero"`
 	UpdatedAt          time.Time `json:"updatedAt"`
+	Additions          *int      `json:"additions,omitempty"` // changed lines; nil when the forge did not report them, as in lists
+	Deletions          *int      `json:"deletions,omitempty"`
 	Labels             []Label   `json:"labels"`
 	Assignees          []User    `json:"assignees"`
 	RequestedReviewers []User    `json:"requestedReviewers"`

@@ -9,6 +9,7 @@ import { ModelsTab } from './ModelsTab';
 import { OverviewTab } from './OverviewTab';
 import { PerformanceTab } from './PerformanceTab';
 import { PermissionsTab } from './PermissionsTab';
+import { PullRequestsTab } from './PullRequestsTab';
 import {AnalyticsCalendar} from './AnalyticsCalendar';
 import './AnalyticsTab.css';
 
@@ -18,6 +19,7 @@ const sections = [
   ['subscription', 'Subscription'],
   ['performance', 'Performance'],
   ['activity', 'Session trends'],
+  ['pull-requests', 'Pull requests'],
   ['permissions', 'Permissions'],
   ['logs', 'Logs'],
 ] as const;
@@ -48,6 +50,7 @@ export function AnalyticsTab() {
             {section === 'activity' && <ActivityTab />}
             {section === 'models' && <ModelsTab />}
             {section === 'performance' && <PerformanceTab />}
+            {section === 'pull-requests' && <PullRequestsTab />}
             {section === 'permissions' && <PermissionsTab />}
             {section === 'logs' && <LogsTab />}
           </div>

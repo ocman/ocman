@@ -302,8 +302,8 @@ flowchart LR
   existing cache files are unused and left untouched. Database-size sampling
   measures Ocman's state and conversation stores plus the local platforms that
   advertise `StorageSizer`, as described below.
-- All six Analytics sections wait for `/api/analytics/calendar` to supply the
-  hub-local `today`. Initial failure shows Retry before mounting the section.
+- Every Analytics section except Subscription waits for
+  `/api/analytics/calendar` to supply the hub-local `today`. Initial failure shows Retry before mounting the section.
   Refresh failures keep the last date and section mounted with a retry warning.
   The Analytics dashboard requests current and previous calendar windows
   independently. The hub bounds retained facts before pricing and ranking,
@@ -631,6 +631,9 @@ Feature-specific designs live with their feature documentation:
   with the hub's remote snapshots and answers from saved state. It then rereads
   outdated statuses and checks in one bounded background run and announces the
   result with `ocman.pr.metadata`.
+  Analytics → Pull requests reads `GET /api/analytics/pull-requests`, daily
+  counts from the same links and snapshots. The status worker also backfills
+  creation dates and changed lines missing from links saved by older versions.
   Owner-local invalidations cross the authenticated `StreamSessionChanges`
   gRPC stream before the hub publishes them with connection-qualified identity.
   A newly loaded link missing from its matching project PR list triggers one

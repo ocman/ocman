@@ -18,7 +18,10 @@ type PR struct {
 	Merged             bool      `json:"merged"`
 	MergedAt           *string   `json:"merged_at"`
 	Mergeable          *bool     `json:"mergeable"`
+	CreatedAt          time.Time `json:"created_at"`
 	UpdatedAt          time.Time `json:"updated_at"`
+	Additions          *int      `json:"additions"` // single PR reads only
+	Deletions          *int      `json:"deletions"`
 	HTMLURL            string    `json:"html_url"`
 	User               User      `json:"user"`
 	Labels             []Label   `json:"labels"`
@@ -80,7 +83,10 @@ func (r PR) ToForge(host, repo string, merged bool) forge.PR {
 		Author:             r.User.Login,
 		Status:             status,
 		Mergeable:          r.Mergeable,
+		CreatedAt:          r.CreatedAt,
 		UpdatedAt:          r.UpdatedAt,
+		Additions:          r.Additions,
+		Deletions:          r.Deletions,
 		Branch:             r.Head.Ref,
 		BaseBranch:         r.Base.Ref,
 		URL:                r.HTMLURL,

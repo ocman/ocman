@@ -124,6 +124,8 @@ func (m *Module) stopStarts(l Link) {
 func (*Module) Name() string { return "pr-workflow" }
 func (m *Module) Routes(r module.Router) {
 	r.Local("GET /api/pull-requests", m.overview)
+	// Counts only, so it is as open as the other analytics.
+	r.Handle("GET /api/analytics/pull-requests", m.stats)
 	r.Local("GET /api/session/{id}/pull-requests", m.list)
 	r.Local("GET /api/session/{id}/pull-request-checks", m.checks)
 	r.Local("POST /api/session/{id}/pull-requests", m.change)
@@ -498,6 +500,6 @@ func (m *Module) Run(ctx context.Context) {
 	// Separate from the watch sweep, so a backlog never delays a notice.
 	var status sync.WaitGroup
 	defer status.Wait()
-	status.Go(func() { module.Every(ctx, "pr-status", statusRefreshInterval, m.refreshStatuses) })
+	status.Go(func() { module.Every(ctx, "pr-status", statusRefreshInterval, m.refreshSaved) })
 	module.Every(ctx, "pr-watch", 2*time.Minute, func(ctx context.Context) { m.sweep(ctx) })
 }

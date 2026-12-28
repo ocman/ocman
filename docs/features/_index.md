@@ -173,6 +173,10 @@ Completed assistant timings reconstruct the history on the local machine.
 Overlapping messages in one session count once, subagents count separately,
 and tool time counts as active. Idle gaps and unfinished messages are excluded.
 
+**Analytics → Pull requests** charts the PRs linked to your sessions by creation
+day: how many were created, coloured by their current state, and the lines they
+add and remove. See [Pull requests](pull-requests.md#pull-request-statistics).
+
 **Model picker.** Per-platform favourites and a refreshable catalog, so new
 models appear without a restart.
 

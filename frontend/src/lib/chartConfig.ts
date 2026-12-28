@@ -119,6 +119,33 @@ export const BAR_OPTIONS_STACKED = {
   },
 } as const;
 
+/** Pull request states, coloured as elsewhere in the app. Draft separates the red and green segments. */
+export const PR_STATE_COLORS = {
+  merged: token('--mauve'),
+  open: token('--gh-green'),
+  draft: token('--overlay1'),
+  closed: token('--gh-red'),
+};
+
+/** Added lines above zero and removed lines below it, both labelled as positive counts. */
+export const LINE_OPTIONS_LINES_CHANGED = {
+  interaction: stackedInteraction,
+  plugins: {
+    legend: { position: 'bottom' as const, labels: baseLegendLabels },
+    tooltip: {
+      callbacks: {
+        label: (item: { dataset: { label?: string }; parsed: { y: number | null } }) =>
+          `${item.dataset.label ?? ''}: ${Math.abs(Number(item.parsed.y ?? 0)).toLocaleString()}`,
+      },
+    },
+  },
+  scales: {
+    // Offset like a bar chart, so days line up with the chart above.
+    x: { ...TIME_X, offset: true },
+    y: { ticks: { callback: (v: string | number) => formatCompactNumber(Math.abs(Number(v))) } },
+  },
+} as const;
+
 /**
  * Stacked estimated cost-per-day chart split by model.
  */
