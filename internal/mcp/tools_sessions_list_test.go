@@ -175,9 +175,11 @@ func TestSessionListPagesPastTheFirst500(t *testing.T) {
 			t.Fatalf("row %d = %s, want %s (pages overlap or skip)", i, id, want)
 		}
 	}
-	past := testutil.CallTool(t, srv, "sessions", map[string]any{"action": "list", "limit": 500, "offset": 1200})
-	if past.IsError || len(listIDs(t, testutil.ResultText(past))) != 0 {
-		t.Fatalf("offset past the end = %q, want an empty page", testutil.ResultText(past))
+	for _, offset := range []int{1200, 5000} {
+		past := testutil.CallTool(t, srv, "sessions", map[string]any{"action": "list", "limit": 500, "offset": offset})
+		if past.IsError || len(listIDs(t, testutil.ResultText(past))) != 0 {
+			t.Fatalf("offset %d past the end = %q, want an empty page", offset, testutil.ResultText(past))
+		}
 	}
 }
 
