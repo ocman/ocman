@@ -111,39 +111,69 @@ func (m *Module) checkSessionCompletion(ctx context.Context, platformID, session
 	if behind && messageID == want {
 		return true, nil // the stored reply is still its streamed prefix
 	}
+	trailing := behind
 	behind = behind || replyMissing(detail)
 	// A session.changed event can arrive before session.idle. It is a recovery
 	// path for a missed idle edge, never permission to publish a partial turn.
 	if detail.Session == nil || !conversationReplyReady(detail.Session.Status) {
 		return behind, nil
 	}
-	failure := failedTurn(detail, messageID)
-	// A plugin that predates failed turns rejects a completion without text.
-	if text == "" && (failure == "" || !m.sessionCallbackAllowed(ctx, pluginID, plugins.SessionErrorAllowed)) {
-		return behind, nil
+	reply := endedTurn{sessionTurn: sessionTurn{text: text}}
+	for _, message := range detail.Messages {
+		if message.ID == messageID {
+			reply.message = message
+		}
 	}
-	m.revokeSessionTools(platformID, sessionID)
-	// The message ID keys the append, so a repeated idle edge for the same
-	// completed turn adds no second delivery.
-	usage := completedUsage(detail.Messages, messageID)
-	if detail.TotalMessages > len(detail.Messages) {
-		usage = nil
+	// Another model is taking the turn over: neither its partial text nor its
+	// failure is the outcome, and the run still needs its tools.
+	if messageID != "" && m.deps.Continues != nil && m.deps.Continues(ctx, platformID, sessionID, reply.message) {
+		return true, nil
 	}
-	prefix, err := pluginSessionReference(ctx, adapter, sessionID)
+	turns := []endedTurn{reply}
+	if !trailing { // otherwise the error belongs to a message not stored yet
+		turns = m.endedTurns(ctx, platformID, sessionID, detail, reply)
+	}
+	for _, turn := range turns {
+		if turn.failure != "" {
+			behind = false
+			// A failed turn can leave text the protocol rejects.
+			if (plugins.SessionCompleted{SessionID: "s", Text: turn.text}).Validate() != nil {
+				turn.text = ""
+			}
+		}
+		if !m.deliverable(ctx, pluginID, detail, turn) {
+			continue
+		}
+		if err := m.recordSessionTurn(ctx, adapter, b, pluginID, detail, turn); err != nil {
+			return behind, err
+		}
+	}
+	return behind, nil
+}
+
+// recordSessionTurn ends the session's tools and appends one turn for delivery.
+// The message ID keys the append, so a repeated idle edge for the same
+// completed turn adds no second delivery.
+func (m *Module) recordSessionTurn(ctx context.Context, adapter platforms.Platform, b SessionBinding, pluginID string, detail *platforms.SessionDetail, turn endedTurn) error {
+	m.revokeSessionTools(b.Platform, b.Session)
+	if detail.TotalMessages <= len(detail.Messages) {
+		turn.usage = completedUsage(detail.Messages, turn.message.ID)
+	}
+	prefix, err := pluginSessionReference(ctx, adapter, b.Session)
 	if err != nil {
-		return behind, err
+		return err
 	}
-	delivery, err := m.plugins.appendSessionTurn(ctx, pluginID, b.PublicPlatform, b.PublicSession, prefix+":"+messageID, sessionTurn{text: text, failure: failure, usage: usage})
+	delivery, err := m.plugins.appendSessionTurn(ctx, pluginID, b.PublicPlatform, b.PublicSession, prefix+":"+turn.message.ID, turn.sessionTurn)
 	if err != nil {
-		log.WithError(err).WithFields(log.Fields{"plugin_id": pluginID, "session_id": sessionID}).
+		log.WithError(err).WithFields(log.Fields{"plugin_id": pluginID, "session_id": b.Session}).
 			Error("recording completed session turn for delivery")
-		return behind, err
+		return err
 	}
 	if delivery != 0 {
 		m.stopSessionPreview(b.PublicPlatform, b.PublicSession)
 		m.sessionOutbox.kick()
 	}
-	return behind, nil
+	return nil
 }
 
 // replyMissing reports a settled turn whose newest stored message is not its
@@ -242,6 +272,13 @@ func (m *Module) deliverSessionCompletion(ctx context.Context, completion Plugin
 	}
 	if !current {
 		return false
+	}
+	if skipped, err := m.skipUndeliverableFailure(ctx, completion); err != nil {
+		log.WithError(err).WithFields(fields).Warn("settling a failed turn the plugin cannot receive")
+		return false
+	} else if skipped {
+		log.WithFields(fields).Info("skipped a failed turn: the plugin declares a session version without errors")
+		return true
 	}
 	wireID, err := m.pluginWireSession(ctx, completion.PlatformID, completion.SessionID)
 	if err != nil {

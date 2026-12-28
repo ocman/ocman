@@ -49,7 +49,7 @@ func sessionRequestVersion(call Call, stream *Stream) (Call, bool) {
 		}
 		return call, true
 	}
-	if call.Capability != SessionCapability.Name || call.Method != SessionRunMethod || call.Version.Major != 1 || call.Version.Minor > ManagedSessionCapability.Version.Minor {
+	if call.Capability != SessionCapability.Name || call.Method != SessionRunMethod || call.Version.Major != 1 || call.Version.Minor > protocol.LatestSessionCapability.Version.Minor {
 		return call, false
 	}
 	n, ready := stream.Negotiation()

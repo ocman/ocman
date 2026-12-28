@@ -312,3 +312,31 @@ func TestReplyMissing(t *testing.T) {
 		t.Error("a session without status is not a finished turn")
 	}
 }
+
+// While history trails a failed turn, its error belongs to a message that is
+// not stored yet. An earlier reply found meanwhile completed normally.
+func TestTrailingHistoryDoesNotFailEarlierReply(t *testing.T) {
+	p := &trailingFailure{}
+	m, _ := staleModule(t, p)
+	if err := m.plugins.LinkPluginSession(t.Context(), "platform", "ses", "plugin"); err != nil {
+		t.Fatal(err)
+	}
+	if !m.replyToSession(t.Context(), "platform", "ses") {
+		t.Fatal("trailing history was not reported")
+	}
+	wantTurns(t, m, "ses:m1|first|")
+}
+
+type trailingFailure struct{ platforms.Platform }
+
+func (trailingFailure) SessionLifecycle(context.Context, string) (*platforms.SessionLifecycle, error) {
+	return &platforms.SessionLifecycle{Status: db.StatusError, LatestMessageRole: "assistant", LatestMessageID: "m2"}, nil
+}
+
+func (trailingFailure) Session(context.Context, string, int, int) (*platforms.SessionDetail, error) {
+	return &platforms.SessionDetail{
+		Session:  &db.Session{Status: db.StatusError},
+		Messages: []db.Message{{ID: "m1", TimeCreated: 1, Data: json.RawMessage(`{"role":"assistant","finish":"stop"}`)}},
+		Parts:    []db.Part{{MessageID: "m1", Data: json.RawMessage(`{"type":"text","text":"first"}`)}},
+	}, nil
+}

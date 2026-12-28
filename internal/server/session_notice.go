@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/ocman/ocman/internal/db"
+	"github.com/ocman/ocman/internal/sessionfailure"
 )
 
 // rateLimitPhrases are case-insensitive substrings that identify a
@@ -126,7 +127,7 @@ func deriveSessionNotice(s db.Session) *db.SessionNotice {
 	if s.Status != db.StatusError && s.Status != db.StatusBusy {
 		return nil
 	}
-	if s.LastErrorName == "aborted" || s.LastErrorName == "MessageAbortedError" || s.LastErrorName == "AbortError" {
+	if sessionfailure.Aborted(s.LastErrorName) {
 		return nil
 	}
 

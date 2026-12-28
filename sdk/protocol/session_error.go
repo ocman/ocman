@@ -8,17 +8,18 @@ import (
 
 // ErrorSessionCapability reports turns that ended in a provider or runtime
 // failure through SessionCompleted.Error, including turns without any text.
-// It is the newest session minor.
 var ErrorSessionCapability = Capability{Name: "session", Version: Version{Major: 1, Minor: 11}}
 
 // SessionMaxErrorBytes bounds SessionCompleted.Error.
 const SessionMaxErrorBytes = 500
 
-// latestSessionMinor bounds the session versions this SDK accepts.
-var latestSessionMinor = ErrorSessionCapability.Version.Minor
+// LatestSessionCapability is the newest session version this SDK accepts.
+// Declare the version whose behavior you handle, not this one.
+var LatestSessionCapability = ErrorSessionCapability
 
 // SessionErrorText turns a runtime's failure message into the single bounded
 // line SessionCompleted.Error accepts. It is empty when nothing readable is left.
+// It does not redact: remove credentials before calling it.
 func SessionErrorText(message string) string {
 	message = strings.ToValidUTF8(message, "")
 	message = strings.Join(strings.FieldsFunc(message, func(r rune) bool {

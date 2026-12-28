@@ -94,6 +94,13 @@ func TestTurnFailureHistoryUsesNamedConnection(t *testing.T) {
 			} else if err := p.sink.OnTurnFailure(ctx, string(kind), sessionfailure.Failure{EventID: "failure", SessionID: id, OccurredAt: 150, Message: "named failure"}); err != nil {
 				t.Fatal(err)
 			}
+			// Plugins name the session by its connection; the failure is found there.
+			if got, err := s.sessionTurnFailures(ctx, route, id, 100); err != nil || len(got) != 1 || got[0].Message != "named failure" {
+				t.Fatalf("plugin turn failures = %+v %v", got, err)
+			}
+			if got, err := s.sessionTurnFailures(ctx, "r-owner:"+string(kind), id, 100); err != nil || len(got) != 0 {
+				t.Fatalf("remote session read this machine's failures: %+v %v", got, err)
+			}
 			r := httptest.NewRequest(http.MethodGet, "/api/session/"+id+"?platform="+route, nil)
 			r.SetPathValue("id", id)
 			w := httptest.NewRecorder()

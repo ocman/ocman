@@ -44,11 +44,13 @@ func TestSessionCompletedErrorNegotiation(t *testing.T) {
 		capability Capability
 		text       string
 		wantError  string
+		wantTurn   string
 		category   ErrorCategory
 	}{
-		{"current", ErrorSessionCapability, "", "out of credits", ""},
-		{"older keeps text", ManagedSessionCapability, "partial", "", ""},
-		{"older without text", ManagedSessionCapability, "", "", ErrorNotFound},
+		{"current", ErrorSessionCapability, "", "out of credits", "turn:1", ""},
+		{"older keeps text", ManagedSessionCapability, "partial", "", "turn:1", ""},
+		{"before turn IDs", FollowupSessionCapability, "partial", "", "", ""},
+		{"older without text", ManagedSessionCapability, "", "", "", ErrorNotFound},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			var sent *SessionCompleted
@@ -70,7 +72,7 @@ func TestSessionCompletedErrorNegotiation(t *testing.T) {
 				}
 				return
 			}
-			if err != nil || sent.Error != tt.wantError || sent.Text != tt.text || sent.TurnID != "turn:1" {
+			if err != nil || sent.Error != tt.wantError || sent.Text != tt.text || sent.TurnID != tt.wantTurn {
 				t.Fatalf("err = %v, sent = %+v", err, sent)
 			}
 		})

@@ -87,7 +87,7 @@ func (b *SessionBroker) Run(ctx context.Context, pluginID string, call Call) (Se
 	if call.Method == SessionStopMethod {
 		return b.stopTools(ctx, pluginID, call)
 	}
-	if call.Capability != SessionCapability.Name || call.Version.Major != 1 || call.Version.Minor > latestSessionMinor || call.Method != SessionRunMethod {
+	if call.Capability != SessionCapability.Name || call.Version.Major != 1 || call.Version.Minor > LatestSessionCapability.Version.Minor || call.Method != SessionRunMethod {
 		return SessionRunResult{}, &WireError{Category: ErrorNotFound}
 	}
 	if !validText(call.OperationID) {

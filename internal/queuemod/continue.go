@@ -31,42 +31,43 @@ type fallNotice struct {
 func fallKey(platformID, sessionID string) string { return platformID + "\x00" + sessionID }
 
 // continueSession sends the continuation prompt after provider cooled
-// down under the session. It reports whether it handled the idle edge,
+// down under the session. handled reports that it owns the idle edge,
 // in which case the follow-up queue must not also drain on it: a held
 // message waits for the continuation's own turn to end. The walk is
 // bounded by the cooldown floor: every failure cools its provider, so
-// each model is tried at most once before the list is exhausted.
-func (s *Module) continueSession(ctx context.Context, platformID, sessionID, provider string) bool {
+// each model is tried at most once before the list is exhausted. sent
+// reports that the next model accepted the prompt.
+func (s *Module) continueSession(ctx context.Context, platformID, sessionID, provider string) (handled, sent bool) {
 	if s.d.Sessions() == nil || provider == "" {
-		return false
+		return false, false
 	}
 	model, recovers, ok := s.d.Sessions().Fallthrough(ctx, platformID, sessionID)
 	if ctx.Err() != nil {
-		return true // No new delivery after a cancelled model-selection read.
+		return true, false // No new delivery after a cancelled model-selection read.
 	}
 	if !ok {
-		return false
+		return false, false
 	}
 	if model == "" {
 		s.setExhaustedNotice(platformID, sessionID, recovers)
-		return true
+		return true, false
 	}
 	send, err := s.prepareDirect(ctx, platformID, platforms.SendMessageRequest{SessionID: sessionID, Message: continuationPrompt, Model: model})
 	if ctx.Err() != nil {
-		return true
+		return true, false
 	}
 	if err == nil {
 		err = send(context.WithoutCancel(ctx))
 	}
 	if err != nil {
 		log.WithError(err).WithField("sessionID", sessionID).Warn("continuing session on next model")
-		return false
+		return false, false
 	}
 	s.setFallNotice(platformID, sessionID, db.SessionNotice{
 		Kind:    "model_switch",
 		Message: fmt.Sprintf("Switched to %s: %s ran out of quota", model, provider),
 	}, time.Now().Add(switchNoticeFor))
-	return true
+	return true, true
 }
 
 // abortParkedRetry stops a turn the platform parked on a cooled provider

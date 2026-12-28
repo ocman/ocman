@@ -146,6 +146,10 @@ builds a validated inbound run call. Send it with `RunWithRequests` using a
 correlated immediate `{sessionId}` or error; completion arrives separately.
 Host and plugin request IDs use independent sequences. Completion consumers
 must durably deduplicate operation IDs across retries and process restarts.
+Declare `ErrorSessionCapability` (session 1.11) to learn about failed turns:
+`SessionCompleted.Error` then holds one display line with the reason, and `Text`
+holds any partial reply or is empty. Check `Error` before using `Text`.
+With an older version a turn that fails without text is never delivered.
 See
 [the Slack plugin](../../examples/ocman-plugin-slack/main.go) for both directions.
 
@@ -374,6 +378,8 @@ The owner resolves the project ID; no global project setting or provider keys
 are needed. Empty model/agent selections use the host defaults. `NoTools` pins
 all-tools-denied rules before queueing. Handle `SessionCompleted.Usage` as
 optional observed consumption, never assume absent metadata means zero cost.
+From session 1.11, treat a completion with `Error` as a failed run even when it
+has `Text`.
 
 Import `github.com/ocman/ocman/sdk/plugin/conformance` from a Go test package.
 The executable being tested can be written in any language. Supply deterministic,

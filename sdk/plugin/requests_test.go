@@ -100,6 +100,32 @@ func TestSessionStreamingPreferenceFollowsNegotiation(t *testing.T) {
 	}
 }
 
+// A run built for the newest session version follows an older host down.
+func TestNewestSessionRunFollowsNegotiation(t *testing.T) {
+	enc, dec, requests, done := requestConnection(t, 1, true, plugin.ErrorSessionCapability.Version, plugin.ManagedSessionCapability.Version)
+	call, err := plugin.NewSessionRun("run", plugin.SessionRunParams{Prompt: "go"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	call.Version = plugin.ErrorSessionCapability.Version
+	replies := make(chan plugin.Result, 1)
+	requests <- plugin.Request{Call: call, Replies: replies}
+	frame, err := dec.Decode()
+	if err != nil || frame.Call == nil || frame.Call.Version != plugin.ManagedSessionCapability.Version {
+		t.Fatalf("unexpected negotiated request: %+v %v", frame, err)
+	}
+	if err := enc.Encode(plugin.Envelope{Type: plugin.TypeResult, Result: &plugin.Result{ID: frame.Call.ID, Value: json.RawMessage(`{"sessionId":"s"}`)}}); err != nil {
+		t.Fatal(err)
+	}
+	<-replies
+	if err := enc.Encode(plugin.Envelope{Type: plugin.TypeShutdown, Shutdown: &plugin.Shutdown{}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestUnsupportedSessionFieldsDoNotTerminateStream(t *testing.T) {
 	enc, dec, requests, done := requestConnection(t, 2, true, plugin.ProjectSessionCapability.Version, plugin.SessionCapability.Version)
 	call, err := plugin.NewSessionRun("unsupported", plugin.SessionRunParams{Prompt: "go", NoTools: true})

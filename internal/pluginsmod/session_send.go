@@ -20,8 +20,8 @@ func (m *Module) sendSession(ctx context.Context, pluginID string, params plugin
 	if err != nil || row <= 0 || params.After != sessionOutboxOperation(row) {
 		return "", &plugins.WireError{Category: plugins.ErrorInvalidArgument}
 	}
-	var platformID, sessionID, completedOperation string
-	err = m.plugins.db.QueryRowContext(ctx, `SELECT platform_id,session_id,operation_id FROM plugin_session_outbox WHERE id=? AND plugin_id=?`, row, pluginID).Scan(&platformID, &sessionID, &completedOperation)
+	var platformID, sessionID, completedOperation, failure string
+	err = m.plugins.db.QueryRowContext(ctx, `SELECT platform_id,session_id,operation_id,error FROM plugin_session_outbox WHERE id=? AND plugin_id=?`, row, pluginID).Scan(&platformID, &sessionID, &completedOperation, &failure)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", &plugins.WireError{Category: plugins.ErrorPermissionDenied}
 	}
@@ -69,7 +69,11 @@ func (m *Module) sendSession(ctx context.Context, pluginID string, params plugin
 		return "", plugins.ErrUnavailable
 	}
 	latest, text := db.LatestAssistantTextVerbatim(detail.Messages, detail.Parts)
-	if !conversationReplyReady(detail.Session.Status) || text == "" || latest == "" || !strings.HasSuffix(completedOperation, ":"+latest) {
+	if failure != "" && len(detail.Messages) > 0 {
+		// A failed turn may have no text, or end at its unanswered prompt.
+		latest = detail.Messages[len(detail.Messages)-1].ID
+	}
+	if !conversationReplyReady(detail.Session.Status) || text == "" && failure == "" || latest == "" || !strings.HasSuffix(completedOperation, ":"+latest) {
 		return "", &plugins.WireError{Category: plugins.ErrorConflict}
 	}
 	if lifecycle, ok := adapter.(platforms.LifecycleReader); ok {
@@ -77,7 +81,7 @@ func (m *Module) sendSession(ctx context.Context, pluginID string, params plugin
 		if err != nil || state == nil {
 			return "", plugins.ErrUnavailable
 		}
-		if !conversationReplyReady(state.Status) || state.LatestMessageID != latest || state.LatestMessageRole != "assistant" {
+		if !conversationReplyReady(state.Status) || state.LatestMessageID != latest || state.LatestMessageRole != "assistant" && failure == "" {
 			return "", &plugins.WireError{Category: plugins.ErrorConflict}
 		}
 	}

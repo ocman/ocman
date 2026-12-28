@@ -105,6 +105,9 @@ func NewSessionRun(operationID string, params SessionRunParams) (Call, error) {
 // The operation id is passed through because the host's delivery is
 // at-least-once: it is stable across retries of the same completed turn, so a
 // connector can recognize a repeat and act on the turn only once.
+//
+// A plugin that declares ErrorSessionCapability must check c.Error first: it
+// is set when the turn failed, and c.Text is then partial or empty.
 func SessionHandler(completed func(ctx context.Context, operationID string, c SessionCompleted) error) Handler {
 	return func(ctx context.Context, call Call, _ func(json.RawMessage) error) (json.RawMessage, error) {
 		if completed == nil {

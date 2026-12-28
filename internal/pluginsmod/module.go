@@ -18,11 +18,13 @@ import (
 
 	log "github.com/sirupsen/logrus"
 
+	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/hostsvc"
 	"github.com/ocman/ocman/internal/module"
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/plugininstall"
 	"github.com/ocman/ocman/internal/remote"
+	"github.com/ocman/ocman/internal/sessionfailure"
 	"github.com/ocman/ocman/internal/state"
 	"github.com/ocman/ocman/internal/worker"
 	plugins "github.com/ocman/ocman/sdk/protocol"
@@ -71,6 +73,12 @@ type Deps struct {
 	Binding func(ctx context.Context, platformID, sessionID string) (SessionBinding, error)
 	// Adapter resolves the platform that owns a session.
 	Adapter func(ctx context.Context, platformID, sessionID string) (platforms.Platform, bool)
+	// Continues reports whether the turn that ended with message is being
+	// continued on another model, so its failure is not final; nil never does.
+	Continues func(ctx context.Context, platformID, sessionID string, message db.Message) bool
+	// TurnFailures lists failures recorded outside the transcript at or after a
+	// time, oldest first; nil records none.
+	TurnFailures func(ctx context.Context, platformID, sessionID string, after int64) ([]sessionfailure.Failure, error)
 	// Remotes is nil while no remote manager exists.
 	Remotes func() Remotes
 	// PublicURL makes a link a reader elsewhere can open.

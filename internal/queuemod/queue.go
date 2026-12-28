@@ -23,6 +23,7 @@ type queueFlush struct {
 	platformID string
 	sessionID  string
 	cooled     string // provider that just cooled under the session; continue it
+	messageID  string // message that ended the cooled turn
 }
 
 // runQueueSweep periodically drains one message from every idle session
@@ -47,7 +48,7 @@ func (s *Module) queueFlushWorker() *worker.Worker[queueFlush] {
 			module.RunWithRecover("queue-flush", func() {
 				ctx, cancel := context.WithTimeout(item.ctx, ownerReadTimeout)
 				defer cancel()
-				if s.continueSession(ctx, item.platformID, item.sessionID, item.cooled) {
+				if s.settleContinuation(ctx, item) {
 					return
 				}
 				scope := item.platformID
@@ -145,7 +146,7 @@ func (s *Module) OnSessionIdle(platformID, sessionID string) {
 	defer cancel()
 	// Synchronously, before the flush is enqueued: a held message must
 	// see the dead provider's cooldown when it drains.
-	cooled := s.recordQuotaCooldown(ctx, platformID, sessionID)
+	cooled, messageID := s.recordQuotaCooldown(ctx, platformID, sessionID)
 	if ctx.Err() != nil {
 		return // Keep the payload held when quota detection did not finish.
 	}
@@ -159,7 +160,8 @@ func (s *Module) OnSessionIdle(platformID, sessionID string) {
 	}
 	// Pre-send reads remain cancellable; the queue service detaches only
 	// admitted delivery and receipt work, which Run joins before DB teardown.
-	s.queueFlushWorker().Enqueue(queueFlush{ctx: lifetime, platformID: platformID, sessionID: sessionID, cooled: cooled})
+	s.expectContinuation(platformID, sessionID, messageID, cooled)
+	s.queueFlushWorker().Enqueue(queueFlush{ctx: lifetime, platformID: platformID, sessionID: sessionID, cooled: cooled, messageID: messageID})
 }
 
 // Queued lists a session's held messages, native ones first. A failed

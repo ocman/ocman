@@ -1265,6 +1265,8 @@ flowchart TD
   The server records model-provider cooldown through the module before admitting
   a flush and publishing `module.SessionIdle` to ordered bus subscribers. A
   continuation consumes that edge so held follow-ups wait for its turn to end.
+  Plugin completions ask the queue module whether a failed turn is being
+  continued, and report the failure only when it is final.
   Retry resets and notices use compound platform/session identities. The module's
   `Run` stops admission on cancellation and joins accepted sends and the worker
   dispatcher, allowing durable dequeue receipts to finish before state.db closes.

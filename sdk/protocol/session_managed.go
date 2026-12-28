@@ -203,7 +203,7 @@ func IsSessionControl(c Call) bool {
 // Control admits status, abort and respond. The result is a SessionStatus for
 // status and an empty object otherwise.
 func (b *SessionBroker) Control(ctx context.Context, pluginID string, call Call) (any, error) {
-	if !IsSessionControl(call) || call.Version.Major != 1 || call.Version.Minor < ManagedSessionCapability.Version.Minor || call.Version.Minor > latestSessionMinor {
+	if !IsSessionControl(call) || call.Version.Major != 1 || call.Version.Minor < ManagedSessionCapability.Version.Minor || call.Version.Minor > LatestSessionCapability.Version.Minor {
 		return nil, &WireError{Category: ErrorNotFound}
 	}
 	var params SessionControlParams

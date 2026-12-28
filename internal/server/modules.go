@@ -333,6 +333,10 @@ func (s *Server) pluginsModule() *pluginsmod.Module {
 			},
 			Binding: s.pluginSessionBinding,
 			Adapter: s.adapterForSession,
+			Continues: func(ctx context.Context, platform, id string, message db.Message) bool {
+				return s.queueModule().Continues(ctx, s.sessionRoute(platform, id), id, message)
+			},
+			TurnFailures: s.sessionTurnFailures,
 			Remotes: func() pluginsmod.Remotes {
 				if s.remotes == nil {
 					return nil // untyped: a nil *remote.Manager would pass the module's nil check

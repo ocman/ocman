@@ -58,6 +58,15 @@ func (s *Server) injectTurnFailures(ctx context.Context, platform, id string, de
 	slices.SortStableFunc(detail.Parts, func(a, b db.Part) int { return cmp.Compare(a.TimeCreated, b.TimeCreated) })
 }
 
+// sessionTurnFailures lists a local session's failures stored beside its transcript.
+func (s *Server) sessionTurnFailures(ctx context.Context, platform, id string, after int64) ([]sessionfailure.Failure, error) {
+	route := s.sessionRoute(platform, id)
+	if s.stateDB == nil || isRemotePlatformID(route) {
+		return nil, nil
+	}
+	return s.stateDB.TurnFailures(ctx, route, id, after)
+}
+
 func (s *Server) enrichTurnFailureHistory(ctx context.Context, route, id string, detail *platforms.SessionDetail) {
 	if s.stateDB != nil && !isRemotePlatformID(route) {
 		s.injectTurnFailures(ctx, route, id, detail)

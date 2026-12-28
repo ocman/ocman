@@ -48,21 +48,22 @@ func (s *Module) OnSessionRetry(platformID, sessionID string, nextAttempt int64,
 }
 
 // recordQuotaCooldown cools the provider of a turn that ended in a 429
-// and returns it ("" when the turn did not die on a quota wall).
+// and returns it ("" when the turn did not die on a quota wall), with the ID
+// of the message that ended the turn.
 // Auth failures and context overflow are deliberately ignored: another
 // model fixes neither, and switching would hide the misconfiguration.
-func (s *Module) recordQuotaCooldown(ctx context.Context, platformID, sessionID string) string {
+func (s *Module) recordQuotaCooldown(ctx context.Context, platformID, sessionID string) (provider, messageID string) {
 	next, _ := s.retryNext.LoadAndDelete(fallKey(platformID, sessionID))
 	msg, ok := s.latestAssistant(ctx, platformID, sessionID)
-	if !ok || msg.Error == nil || msg.Error.Name != "APIError" || msg.Error.Data.StatusCode != http.StatusTooManyRequests {
-		return ""
+	if !ok || !msg.quotaFailed() {
+		return "", msg.id
 	}
 	d := quotaResetIn(msg.Error.Data.ResponseHeaders, time.Now())
 	if t, ok := next.(time.Time); ok && d <= 0 {
 		d = time.Until(t)
 	}
 	s.recordCooldown(ctx, sessionID, msg.ProviderID, d)
-	return msg.ProviderID
+	return msg.ProviderID, msg.id
 }
 
 func (s *Module) recordCooldown(ctx context.Context, sessionID, provider string, d time.Duration) {
@@ -80,6 +81,7 @@ func (s *Module) recordCooldown(ctx context.Context, sessionID, provider string,
 // assistantMessage is the slice of an OpenCode assistant message that
 // quota detection reads.
 type assistantMessage struct {
+	id         string
 	Role       string `json:"role"`
 	ProviderID string `json:"providerID"`
 	Error      *struct {
@@ -89,6 +91,10 @@ type assistantMessage struct {
 			ResponseHeaders map[string]string `json:"responseHeaders"`
 		} `json:"data"`
 	} `json:"error"`
+}
+
+func (m assistantMessage) quotaFailed() bool {
+	return m.Error != nil && m.Error.Name == "APIError" && m.Error.Data.StatusCode == http.StatusTooManyRequests
 }
 
 // latestAssistant returns the session's newest message when it is an
@@ -102,8 +108,9 @@ func (s *Module) latestAssistant(ctx context.Context, platformID, sessionID stri
 	detail, err := p.Session(ctx, sessionID, 1, 0)
 	if err != nil || detail == nil || len(detail.Messages) == 0 ||
 		json.Unmarshal(detail.Messages[0].Data, &msg) != nil || msg.Role != "assistant" {
-		return msg, false
+		return assistantMessage{}, false
 	}
+	msg.id = detail.Messages[0].ID
 	return msg, true
 }
 

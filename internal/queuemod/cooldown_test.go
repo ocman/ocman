@@ -53,7 +53,7 @@ func TestCancelledModelSelectionKeepsIdleEdgeHeld(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	m := NewModule(Deps{Sessions: func() Sessions { return cancelledSelection{} }})
-	if !m.continueSession(ctx, "opencode", "s1", "provider") {
+	if handled, _ := m.continueSession(ctx, "opencode", "s1", "provider"); !handled {
 		t.Fatal("cancelled model selection fell through to a queue drain")
 	}
 }

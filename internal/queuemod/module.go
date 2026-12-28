@@ -58,6 +58,8 @@ type Module struct {
 	ctx                                 context.Context
 	stopped                             bool
 	idleHandlers                        sync.WaitGroup
+	continuationMu                      sync.Mutex
+	continuations                       map[string]continuation
 }
 
 func NewModule(d Deps) *Module {

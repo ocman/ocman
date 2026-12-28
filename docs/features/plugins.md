@@ -761,6 +761,30 @@ including JSON escaping and metadata. Invalid or oversized results fail delivery
 with `invalid_argument`, retaining the full outbox payload for normal retries
 and dead-letter handling rather than truncating it. Permission prompts stay in ocman.
 
+With session 1.11 (`ErrorSessionCapability`), a turn that fails is delivered too:
+`error` is one display line with the reason, up to 500 bytes, and `text` is the
+partial reply or empty. Check `error` first. Older plugins receive a failed turn
+only when it has text, without the error.
+
+- A turn someone stopped is not a failure. Its text, if any, is delivered
+  without `error`.
+- When ocman continues a quota failure on the project's next model, only the
+  final outcome is delivered. The run keeps its tools meanwhile.
+- `send` accepts the completion of a failed turn, so a plugin can ask the same
+  session to try again.
+- A failure without text that is over 24 hours old is not delivered, so
+  upgrading a plugin to 1.11 does not replay old failures. One recorded before
+  a plugin was downgraded is dropped instead of blocking the session.
+- Ocman removes recognizable credentials from the reason. It is still provider
+  text: do not publish it unread. The SDK's `SessionErrorText` only shortens
+  and normalizes a message; it does not redact.
+- The detail depends on the platform. OpenCode reports the provider's message,
+  also when a turn fails before any reply. Codex and Claude report the message
+  their stored history holds; Claude can write it as the reply, so it can also
+  be in `text`. Antigravity gives only a general reason. A Claude or Codex
+  failure that is shown live but never stored is not delivered, so keep a
+  deadline for every run.
+
 Completion delivery is at-least-once while pending. A crash after the consumer
 acts but before ocman acknowledges replays the same operation ID, including
 after reopening the state database. Consumers must durably deduplicate that ID
@@ -779,12 +803,10 @@ Active tool sessions also check for completed turns once per second until their
 binding closes or expires. This uses the existing lifecycle gate and durable
 outbox, so a missed idle edge or delayed history projection does not leave a
 finished turn waiting for the slower global recovery sweep. Busy turns are not
-delivered. A failed turn is delivered with its error, even without assistant
-text, to plugins that declare session 1.11; older plugins receive only turns
-with text. The recovery worker is joined
-at shutdown and grants no additional tools. The deny-all tool policy allows the
-exact `ocman_plugin_session_tool` action used by OpenCode, plus the existing
-runtime callback aliases, without allowing shell, filesystem or unrelated MCP
+delivered. The recovery worker is joined at shutdown and grants no additional
+tools. The deny-all tool policy allows the exact
+`ocman_plugin_session_tool` action used by OpenCode, plus the existing runtime
+callback aliases, without allowing shell, filesystem or unrelated MCP
 operations.
 
 **Recovery limitation:** after six failed attempts a session completion becomes

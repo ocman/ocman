@@ -23,30 +23,20 @@ var secret = regexp.MustCompile(`(?i)(?:\b(?:bearer|basic)\s+[^\s,;]+|\b(?:api[_
 func Parse(raw []byte) (Failure, bool) {
 	var p struct {
 		Failure
-		Transient bool `json:"transient"`
-		Error     struct {
-			Name    string `json:"name"`
-			Message string `json:"message"`
-			Data    struct {
-				Message    string `json:"message"`
-				StatusCode int    `json:"statusCode"`
-			} `json:"data"`
-		} `json:"error"`
+		Transient bool          `json:"transient"`
+		Error     providerError `json:"error"`
 	}
 	if json.Unmarshal(raw, &p) != nil || p.SessionID == "" || p.Transient {
 		return Failure{}, false
 	}
 	f := p.Failure
 	f.Name = clean(p.Error.Name)
-	if f.Name == "MessageAbortedError" {
+	if Aborted(f.Name) {
 		return Failure{}, false
 	}
-	f.Message = clean(p.Error.Data.Message)
-	if f.Message == "" {
-		f.Message = clean(p.Error.Message)
-	}
+	f.Message = p.Error.text()
 	if f.Message == "" && f.Name != "" {
-		f.Message = "The agent could not complete the turn."
+		f.Message = Unexplained
 	}
 	f.StatusCode = p.Error.Data.StatusCode
 	return f, f.Message != ""
