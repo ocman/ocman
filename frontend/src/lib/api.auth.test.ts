@@ -1,4 +1,4 @@
-import { MAX_MESSAGE_BYTES, MessageTooLargeError } from './sendRefused';
+import { MAX_MESSAGE_BYTES, MessageTooLargeError, UnconfirmedSendError } from './sendRefused';
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import { api, AuthError, BackendUnavailableError, fetchJSON, postJSON, registerAuthErrorHandler } from './api';
 import { reportConnectionDrop } from './pageResume';
@@ -88,6 +88,12 @@ describe('api.sendMessage', () => {
     await api.sendMessage('s1', 'go', undefined, undefined, undefined, undefined, undefined, undefined, undefined, 'send-1');
     await api.sendMessage('s1', 'go');
     expect(ids).toEqual(['send-1', null]);
+  });
+
+  it('tells an unconfirmed delivery from an ordinary failure', async () => {
+    stubFetch(() => new Response('may have been delivered', { status: 422, headers: { 'X-Ocman-Delivery': 'unconfirmed' } }));
+    await expect(api.sendMessage('s1', 'hello')).rejects.toEqual(new UnconfirmedSendError('may have been delivered'));
+    await expect(api.sendMessage('s1', 'hello')).rejects.toBeInstanceOf(UnconfirmedSendError);
   });
 
   it('classifies a transient server failure as retryable', async () => {

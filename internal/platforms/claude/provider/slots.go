@@ -192,8 +192,15 @@ func (l *live) evictLocked(scheduled bool) bool {
 			return true
 		}
 	}
-	if last == nil || !scheduled || len(l.retiring) > 0 || !l.claimScheduledLocked() {
+	if last == nil || !scheduled || len(l.retiring) > 0 {
 		return false
+	}
+	if l.opts.SlotDir != "" {
+		done := l.claimScheduledLocked()
+		if done == nil {
+			return false
+		}
+		defer done()
 	}
 	log.WithFields(log.Fields{"sessionID": last.id, "schedules": len(last.schedules)}).
 		Warn("claude: ending a session's schedules to free a process slot")
@@ -205,21 +212,49 @@ func (l *live) evictLocked(scheduled bool) bool {
 // slot. It is shared by those with a plain idle child or one still exiting, and
 // exclusive to the one ending schedules, until that child has exited.
 func (l *live) lockYield(how int) *os.File {
-	f, err := os.OpenFile(filepath.Join(l.opts.SlotDir, "yield"), os.O_CREATE|os.O_RDWR, 0o600)
-	if err != nil {
-		return nil
-	}
-	if syscall.Flock(int(f.Fd()), how|syscall.LOCK_NB) != nil {
-		_ = f.Close()
-		return nil
-	}
+	f, _ := l.lockSlots("yield", how)
 	return f
+}
+
+// lockSlots locks a coordination file of the slot directory without waiting. The
+// file is nil when another supervisor holds a conflicting lock.
+func (l *live) lockSlots(name string, how int) (*os.File, error) {
+	f, err := os.OpenFile(filepath.Join(l.opts.SlotDir, name), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, fmt.Errorf("claude process slots: %w", err)
+	}
+	if err := syscall.Flock(int(f.Fd()), how|syscall.LOCK_NB); err != nil {
+		_ = f.Close()
+		if errors.Is(err, syscall.EWOULDBLOCK) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("claude process slots: %w", err)
+	}
+	return f, nil
+}
+
+// admitLocked is takeSlotLocked for a turn that may be waiting. Taking the slot
+// and withdrawing the wait file are one step to whoever decides about schedules.
+func (l *live) admitLocked(waiter **slotWaiter) (release func(), ok bool, err error) {
+	if *waiter == nil {
+		return l.takeSlotLocked()
+	}
+	admit, err := l.lockSlots("admit", syscall.LOCK_SH)
+	if admit == nil {
+		return nil, false, err // polled again
+	}
+	defer func() { _ = admit.Close() }()
+	if release, ok, err = l.takeSlotLocked(); ok {
+		dropWaiter(*waiter)
+		*waiter = nil
+	}
+	return release, ok, err
 }
 
 // claimYieldLocked takes or drops this supervisor's share of the yield lock. A
 // claim refused because schedules are ending elsewhere is retried by yieldSlots.
 func (l *live) claimYieldLocked() {
-	if l.opts.SlotDir == "" {
+	if l.opts.SlotDir == "" || l.ctx.Err() != nil {
 		return
 	}
 	yielding := len(l.retiring) > 0
@@ -241,36 +276,39 @@ func (l *live) dropYieldLocked() {
 	}
 }
 
-// claimScheduledLocked reports whether a schedule must end for a waiter: no
-// supervisor is freeing a slot, none is free and the waiter still waits.
-func (l *live) claimScheduledLocked() bool {
-	if l.opts.SlotDir == "" {
-		return true
-	}
+// claimScheduledLocked returns nil unless a schedule must end for a waiter: no
+// supervisor is freeing a slot, none is free, and a waiter's grace has passed.
+// Until done is called no waiter can take a slot, so that this stays true.
+func (l *live) claimScheduledLocked() (done func()) {
 	l.claimYieldLocked()
 	if l.yield != nil {
-		return false
+		return nil
 	}
 	if l.yield = l.lockYield(syscall.LOCK_EX); l.yield == nil {
-		return false
+		return nil
 	}
-	release, free, err := l.takeSlotLocked()
-	if free {
-		release()
+	if admit, _ := l.lockSlots("admit", syscall.LOCK_EX); admit != nil {
+		release, free, err := l.takeSlotLocked()
+		if free {
+			release()
+		}
+		waited, _ := longestWait(l.opts.SlotDir)
+		if !free && err == nil && waited >= l.scheduleGrace() {
+			return func() { _ = admit.Close() }
+		}
+		_ = admit.Close()
 	}
-	if free || err != nil || !othersWaiting(l.opts.SlotDir) {
-		l.dropYieldLocked()
-		return false
-	}
-	return true
+	l.dropYieldLocked()
+	return nil
 }
+
+func (l *live) scheduleGrace() time.Duration { return cmp.Or(l.opts.scheduleGrace, scheduleGrace) }
 
 // yieldSlots evicts one idle child whenever another supervisor waits for a slot.
 func (l *live) yieldSlots(ctx context.Context) {
 	if l.opts.SlotDir == "" {
 		return
 	}
-	grace := cmp.Or(l.opts.scheduleGrace, scheduleGrace)
 	ticker := time.NewTicker(slotPoll)
 	defer ticker.Stop()
 	defer func() { l.mu.Lock(); defer l.mu.Unlock(); l.dropYieldLocked() }()
@@ -296,7 +334,7 @@ func (l *live) yieldSlots(ctx context.Context) {
 			continue
 		}
 		l.mu.Lock()
-		l.evictLocked(waited >= grace)
+		l.evictLocked(waited >= l.scheduleGrace())
 		l.mu.Unlock()
 	}
 }

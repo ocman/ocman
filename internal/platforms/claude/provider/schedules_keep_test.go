@@ -1,6 +1,8 @@
 package claudeprovider
 
 import (
+	"os"
+	"syscall"
 	"testing"
 	"time"
 
@@ -151,4 +153,67 @@ func TestScheduledChildOutlivesAnExitingPlainChild(t *testing.T) {
 	other.claimYieldLocked()
 	other.mu.Unlock()
 	waitFor(t, "schedules give way once nothing else can", func() bool { return scheduled.procs() == 0 })
+}
+
+func yieldFixture(t *testing.T) (l *live, waiter *slotWaiter) {
+	t.Helper()
+	slots := t.TempDir()
+	l = newLive(nil, Options{SlotDir: slots, MaxProcs: 1, IdleTimeout: time.Hour}, "2.1.289")
+	done := make(chan struct{})
+	close(done)
+	release, ok, err := trySlot(slots, "slot", 1)
+	if err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	l.procs["scheduled"] = &proc{id: "scheduled", done: done, stdin: nopStdin{}, schedules: []sessionCron{{ID: "c1"}}, release: release}
+	waiter, err = prepareSlotWaiter(slots)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := waiter.publish(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { dropWaiter(waiter); l.stopAll() })
+	return l, waiter
+}
+
+func (w *slotWaiter) age(t *testing.T, d time.Duration) {
+	t.Helper()
+	if err := os.Chtimes(w.path, time.Time{}, time.Now().Add(-d)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The waiter that ran out of patience can be gone when its turn comes; the
+// grace of the one that replaced it has only begun.
+func TestFreshWaiterDoesNotInheritAnExpiredGrace(t *testing.T) {
+	l, waiter := yieldFixture(t)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.evictLocked(true) {
+		t.Fatal("schedules ended for a waiter within its grace")
+	}
+	waiter.age(t, time.Minute)
+	if !l.evictLocked(true) {
+		t.Fatal("schedules never give way")
+	}
+}
+
+// A waiter that is just taking a slot still has its wait file.
+func TestScheduledChildOutlivesAWaiterBeingAdmitted(t *testing.T) {
+	l, waiter := yieldFixture(t)
+	waiter.age(t, time.Minute)
+	admit, err := l.lockSlots("admit", syscall.LOCK_SH)
+	if err != nil || admit == nil {
+		t.Fatal(admit, err)
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.evictLocked(true) {
+		t.Fatal("schedules ended for a waiter that already has a slot")
+	}
+	_ = admit.Close()
+	if !l.evictLocked(true) {
+		t.Fatal("schedules never give way")
+	}
 }

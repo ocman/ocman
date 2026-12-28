@@ -48,7 +48,7 @@ func (t *transport) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 	v2, err := detectWithCache(req.Context(), t.inner, req.URL.Scheme, req.URL.Host, cache)
 	if err != nil {
-		return nil, err
+		return nil, notSentError{err}
 	}
 	if !v2 {
 		return t.inner.RoundTrip(req)
@@ -60,6 +60,13 @@ func (t *transport) RoundTrip(req *http.Request) (*http.Response, error) {
 	c := &compat{rt: t.inner, base: req.URL.Scheme + "://" + req.URL.Host, prompts: t.prompts}
 	return c.serve(req)
 }
+
+// notSentError is a transport failure of the calls that prepare a v1 request:
+// the request itself was not made. platforms.CheckDelivery looks for NotSent.
+type notSentError struct{ error }
+
+func (e notSentError) Unwrap() error { return e.error }
+func (notSentError) NotSent()        {}
 
 // compat answers one v1 request with v2 calls.
 type compat struct {

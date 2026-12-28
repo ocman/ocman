@@ -9,7 +9,8 @@ import (
 
 // AuthSecret returns the persisted secret, or nil if none has been
 // stored yet. The key that signs auth cookies is derived from it and
-// the password, so logins survive restarts up to the cookie TTL. It
+// an epoch that changes with the password, so logins survive restarts up to the
+// cookie TTL. It
 // also protects the stored remote tokens.
 func (d *DB) AuthSecret(ctx context.Context) ([]byte, error) {
 	var key []byte

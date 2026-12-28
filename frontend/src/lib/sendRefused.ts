@@ -9,6 +9,17 @@ export class SendRefusedError extends Error {
   }
 }
 
+/** Set by the backend on a send whose outcome it does not know. */
+export const DELIVERY_HEADER = 'X-Ocman-Delivery';
+
+/** The agent may have the message. Only the user may decide to send it again. */
+export class UnconfirmedSendError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'UnconfirmedSendError';
+  }
+}
+
 /** The backend's bound on a message with its inline images (httpx.MaxSendMessageBody). */
 export const MAX_MESSAGE_BYTES = 20 * 1024 * 1024;
 

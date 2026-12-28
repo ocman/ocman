@@ -169,11 +169,34 @@ func authConfig(ctx context.Context, stateDB *state.DB, password string, ttl tim
 			return server.AuthConfig{}, fmt.Errorf("persisting auth secret: %w", err)
 		}
 	}
-	// Binding the signing key to the password ends every login when it changes.
+	epoch, err := loginEpoch(ctx, stateDB, password, hash)
+	if err != nil {
+		return server.AuthConfig{}, err
+	}
 	// The secret itself also encrypts remote tokens, so it is never rotated.
 	mac := hmac.New(sha256.New, secret)
-	mac.Write([]byte("login-cookie\n" + password))
+	mac.Write([]byte("login-cookie\n" + epoch))
 	return server.AuthConfig{PasswordHash: hash, HMACKey: mac.Sum(nil), CookieTTL: ttl, TrustLocalhost: trustLocalhost}, nil
+}
+
+// loginEpochSetting holds "<epoch> <bcrypt hash of the password it began with>".
+const loginEpochSetting = "auth.login_epoch"
+
+// loginEpoch names the period in which logins are valid. A new one begins when
+// the password changes, also back to an earlier one, and ends every login.
+func loginEpoch(ctx context.Context, stateDB *state.DB, password string, hash []byte) (string, error) {
+	stored, _, err := stateDB.GetSetting(ctx, loginEpochSetting)
+	if err != nil {
+		return "", fmt.Errorf("loading login epoch: %w", err)
+	}
+	if epoch, startedWith, ok := strings.Cut(stored, " "); ok && server.PasswordMatches([]byte(startedWith), password) {
+		return epoch, nil
+	}
+	epoch := rand.Text()
+	if err := stateDB.SetSetting(ctx, loginEpochSetting, epoch+" "+string(hash)); err != nil {
+		return "", fmt.Errorf("persisting login epoch: %w", err)
+	}
+	return epoch, nil
 }
 
 func parseBoolEnv(v string) bool {

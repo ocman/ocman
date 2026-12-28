@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"sync/atomic"
 	"testing"
 
 	"github.com/ocman/ocman/internal/forge"
@@ -141,9 +142,9 @@ func TestFjStatusState(t *testing.T) {
 func TestChecks_ReadsEveryPage(t *testing.T) {
 	const total = 65
 	serve := func(t *testing.T, pageSize int, paginated bool) (forge.CIStatus, int) {
-		requests := 0
+		var requests atomic.Int32
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			requests++
+			requests.Add(1)
 			page, _ := strconv.Atoi(r.URL.Query().Get("page"))
 			if !paginated || page < 1 {
 				page = 1
@@ -163,7 +164,7 @@ func TestChecks_ReadsEveryPage(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return ci, requests
+		return ci, int(requests.Load())
 	}
 	if ci, _ := serve(t, 30, true); len(ci.Checks) != total || ci.State != forge.CIStateFailure {
 		t.Fatalf("got %d checks, state %q; want the failure on the last page", len(ci.Checks), ci.State)

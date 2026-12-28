@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/ocman/ocman/internal/gitexec"
@@ -31,6 +32,11 @@ func FetchPRHead(ctx context.Context, repoRoot, remoteName string, prNumber int)
 	}
 	ctx, cancel := context.WithTimeout(ctx, fetchPRHeadTimeout)
 	defer cancel()
+	unlock, err := lockPR(ctx, repoRoot, prNumber)
+	if err != nil {
+		return "", err
+	}
+	defer unlock()
 	branch := fmt.Sprintf("ocman/pr-%d", prNumber)
 	// refs/ocman/pr-N is the PR head the branch was last brought to. It tells
 	// commits that came from the PR apart from those an agent made here, so it
@@ -56,8 +62,9 @@ func FetchPRHead(ctx context.Context, repoRoot, remoteName string, prNumber int)
 	tip := fetchedCommit(ctx, repoRoot, "refs/heads/"+branch)
 	fromPR := previous != "" && tip != "" && isAncestor(ctx, repoRoot, tip, previous)
 	switch {
-	case tip == head, tip != "" && !fromPR && isAncestor(ctx, repoRoot, head, tip):
-		// Up to date, or ahead with local commits.
+	case tip == head, previous != "" && !fromPR && isAncestor(ctx, repoRoot, head, tip):
+		// Up to date, or ahead with local commits. Without a record (a branch
+		// from an older ocman) the extra commits may be ones the PR dropped.
 	case tip != "" && !fromPR && !isAncestor(ctx, repoRoot, tip, head):
 		return "", ErrPRBranchDiverged
 	default:
@@ -73,6 +80,25 @@ func FetchPRHead(ctx context.Context, repoRoot, remoteName string, prNumber int)
 		return "", err
 	}
 	return branch, nil
+}
+
+// prLocks holds one lock per repository and PR: launches from any of its
+// worktrees share the branch and refs, and all run in the owner's process.
+var prLocks sync.Map
+
+func lockPR(ctx context.Context, repoRoot string, prNumber int) (unlock func(), err error) {
+	repo := repoRoot
+	if out, err := gitexec.Command(ctx, "-C", repoRoot, "rev-parse", "--path-format=absolute", "--git-common-dir").Output(); err == nil {
+		repo = strings.TrimSpace(string(out))
+	}
+	value, _ := prLocks.LoadOrStore(repo+"\x00"+strconv.Itoa(prNumber), make(chan struct{}, 1))
+	lock := value.(chan struct{})
+	select {
+	case lock <- struct{}{}:
+		return func() { <-lock }, nil
+	case <-ctx.Done():
+		return nil, fmt.Errorf("waiting for another launch of this PR: %w", ctx.Err())
+	}
 }
 
 func recordPRHead(ctx context.Context, repoRoot, ref, head string) error {

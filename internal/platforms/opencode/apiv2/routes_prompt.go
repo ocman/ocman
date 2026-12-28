@@ -43,6 +43,15 @@ func normVariant(v string) string {
 // in the transcript. With queued set nothing is switched; a needed
 // switch is reported as errQueuedSelection.
 func (c *compat) selectAgentModel(ctx context.Context, sessionID, agent string, model *v1ModelRef, queued bool) error {
+	err := c.switchAgentModel(ctx, sessionID, agent, model, queued)
+	if err == nil || errors.Is(err, errQueuedSelection) || errors.As(err, new(*upstreamError)) {
+		return err
+	}
+	// The caller sees one failed POST; only this layer knows how far it got.
+	return notSentError{err}
+}
+
+func (c *compat) switchAgentModel(ctx context.Context, sessionID, agent string, model *v1ModelRef, queued bool) error {
 	if agent == "" && (model == nil || model.ModelID == "") {
 		return nil
 	}

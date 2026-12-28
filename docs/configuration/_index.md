@@ -372,9 +372,10 @@ when a password is configured, because behind a reverse proxy every request arri
 `127.0.0.1`. Use it only on a loopback listener without a public base URL, or override with
 `-insecure-no-auth`.
 
-Ocman bcrypt-hashes the password at startup. Auth cookies are HMAC-signed and stateless, using
-a key derived from a secret in `state.db` and the password. Logins survive restarts, and changing
-the password ends every existing login. Login attempts are rate-limited to
+Ocman bcrypt-hashes the password at startup and keeps that hash in `state.db` to notice a
+change. Auth cookies are HMAC-signed and stateless, using a key derived from a secret and a random
+value in `state.db`. Logins survive restarts, and changing the password ends every existing login,
+for good: restoring the old password does not bring them back. Login attempts are rate-limited to
 5/min per IP, and trusted-localhost clients skip the limiter.
 
 Auth cookies are marked `Secure` when the request arrives over TLS, or when

@@ -194,13 +194,11 @@ func (l *live) acquire(ctx context.Context, id, model, effort, input string, w *
 			}
 			l.stopLocked(p)
 		}
-		release, ok, err := l.takeSlotLocked()
+		release, ok, err := l.admitLocked(&waiter)
 		if err != nil {
 			return nil, err // a broken slot store fails the turn; it is not contention
 		}
 		if ok {
-			dropWaiter(waiter) // before the spawn, so that nothing else gives way for it
-			waiter = nil
 			p, err := l.spawnLocked(id, model, effort)
 			if err != nil {
 				release()
@@ -288,6 +286,7 @@ func (l *live) stopLocked(p *proc) {
 			l.retiring = map[*proc]bool{}
 		}
 		l.retiring[p] = true
+		l.claimYieldLocked()
 	}
 	// The slot stays taken until read() reaps the child: the cap counts
 	// live processes, not sessions (NFR-2).

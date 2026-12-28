@@ -202,3 +202,49 @@ func TestFetchPRHeadRecoversFromAnInterruptedRecord(t *testing.T) {
 		t.Fatalf("branch = %s, %v; want %s", got, err, rewritten)
 	}
 }
+
+// A branch from before ocman recorded PR heads may hold a dropped PR commit or
+// local work. It must be neither launched as current nor overwritten.
+func TestFetchPRHeadRefusesAnUnrecordedBranchAheadOfThePR(t *testing.T) {
+	f := newPRFixture(t)
+	kept := f.push(t, "kept")
+	dropped := f.push(t, "dropped")
+	if _, err := f.fetch(t); err != nil {
+		t.Fatal(err)
+	}
+	runFetchGit(t, f.target, "update-ref", "-d", "refs/ocman/pr-7")
+	runFetchGit(t, f.target, "update-ref", "-d", "refs/ocman/incoming/pr-7")
+	runFetchGit(t, f.source, "reset", "--hard", kept)
+	f.publish(t)
+	for range 2 {
+		if got, err := f.fetch(t); !errors.Is(err, ErrPRBranchDiverged) || got != dropped {
+			t.Fatalf("branch = %s, %v; want %s kept and refused", got, err, dropped)
+		}
+	}
+}
+
+// Two launches of one PR share its refs, also from different worktrees.
+func TestFetchPRHeadSerializesLaunchesOfOnePR(t *testing.T) {
+	f := newPRFixture(t)
+	f.push(t, "first")
+	if _, err := f.fetch(t); err != nil {
+		t.Fatal(err)
+	}
+	other := filepath.Join(t.TempDir(), "worktree")
+	runFetchGit(t, f.target, "worktree", "add", "--detach", other, "ocman/pr-7")
+	for range 5 {
+		f.push(t, "rewritten", "--amend")
+		errs := make(chan error, 4)
+		for i := range cap(errs) {
+			go func() {
+				_, err := FetchPRHead(t.Context(), []string{f.target, other}[i%2], "origin", 7)
+				errs <- err
+			}()
+		}
+		for range cap(errs) {
+			if err := <-errs; err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}

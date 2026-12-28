@@ -267,7 +267,8 @@ export function SessionsSection() {
           onSave={(enabled) => saveAutoArchive({ enabled })}
         />
       </SettingRow>
-      {autoArchiveLoaded && autoArchive.enabled && (
+      {/* A days save still running or failed when the toggle goes off stays in view. */}
+      {autoArchiveLoaded && (autoArchive.enabled || autoArchiveTTLSave.state !== 'idle') && (
         <SettingRow setting="auto-archive-after">
           <SettingNumber
             ariaLabel="Archive inactive sessions and projects after days"

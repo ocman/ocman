@@ -2,7 +2,7 @@ import { api, type StartSessionRequest } from '../../lib/api';
 import { saveDraft } from '../../lib/composerDraft';
 import { recordFailedSend } from '../../lib/failedSends';
 import { randomId } from '../../lib/randomId';
-import { messageBody, MessageTooLargeError } from '../../lib/sendRefused';
+import { messageBody, MessageTooLargeError, UnconfirmedSendError } from '../../lib/sendRefused';
 import type { AttachedFileRef } from '../../components/assistant/useComposerAttachments';
 
 // Successful uploads survive a failed upload/send retry. The closure owns
@@ -22,12 +22,14 @@ export function sendFirstFiles(send: NonNullable<StartSessionRequest['send']>, f
     try {
       await api.sendMessage(sessionId, text, send.images, send.model, send.agent, send.reasoning, platform, undefined, undefined, sendId);
     } catch (error) {
-      if (!(error instanceof MessageTooLargeError)) throw error;
-      // A server or proxy with a lower limit: retrying the same payload cannot
-      // work, so end the first delivery and hand the text back to edit.
+      const tooLarge = error instanceof MessageTooLargeError;
+      if (!tooLarge && !(error instanceof UnconfirmedSendError)) throw error;
+      // Repeating this delivery is wrong: a server or proxy with a lower limit
+      // refuses the same payload again, and an unconfirmed one may have arrived.
+      // End it here. The failed message keeps the text and the uploaded files.
       recordFailedSend(sessionId, { id: randomId(), text, images: send.images, model: send.model, agent: send.agent,
-        reasoning: send.reasoning, final: true, error: error.message, failedAt: Date.now() });
-      saveDraft(sessionId, text, undefined, '');
+        reasoning: send.reasoning, final: tooLarge || undefined, error: error.message, failedAt: Date.now() });
+      if (tooLarge) saveDraft(sessionId, text, undefined, '');
     }
   };
 }

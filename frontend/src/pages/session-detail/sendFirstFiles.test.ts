@@ -3,7 +3,7 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { api } from '../../lib/api';
 import { getDraft, resetDraftTextsForTests, saveDraft } from '../../lib/composerDraft';
 import { listFailedSends } from '../../lib/failedSends';
-import { MAX_MESSAGE_BYTES, MessageTooLargeError } from '../../lib/sendRefused';
+import { MAX_MESSAGE_BYTES, MessageTooLargeError, UnconfirmedSendError } from '../../lib/sendRefused';
 import { clearFailedSends } from '../../test/failedSends';
 import { sendFirstFiles } from './sendFirstFiles';
 
@@ -58,4 +58,13 @@ it('retries a delivery whose answer was lost under the same send ID', async () =
   expect(first).toEqual(expect.any(String));
   expect(retry).toBe(first);
   expect(other).not.toBe(first);
+});
+
+it('hands an unconfirmed delivery to the user instead of retrying it', async () => {
+  vi.mocked(api.sendMessage).mockRejectedValue(new UnconfirmedSendError('may have been delivered'));
+  // Resolving releases the first-delivery lock; resending is then a deliberate act.
+  await sendFirstFiles({ message: 'look', images }, [file])('child', 'p');
+  expect(listFailedSends('child')).toMatchObject([{ text: delivered, images, error: 'may have been delivered' }]);
+  expect(listFailedSends('child')[0].final).toBeUndefined();
+  expect(getDraft('child')).toBe('');
 });

@@ -924,3 +924,49 @@ func TestSendMessageReportsALostReplyFromTheRetryPort(t *testing.T) {
 		t.Fatalf("err = %v, want an unconfirmed delivery", err)
 	}
 }
+
+// A v2 server is asked for the session's agent and model first. Losing that
+// answer sent no prompt, so the next port may still get it.
+func TestSendMessageOnV2RetriesOnlyBeforeThePrompt(t *testing.T) {
+	const sid, dir = "sess-v2-select", "/tmp/proj-v2-select"
+	for lost, delivered := range map[string]bool{"/api/session/" + sid: true, "/api/session/" + sid + "/prompt": false} {
+		t.Run(lost, func(t *testing.T) {
+			var prompts atomic.Int32
+			serve := func(lose string) http.HandlerFunc {
+				return func(w http.ResponseWriter, r *http.Request) {
+					w.Header().Set("Content-Type", "application/json")
+					switch r.URL.Path {
+					case "/api/info":
+						_, _ = io.WriteString(w, `{"version":"2.0.0"}`)
+					case lose:
+						panic(http.ErrAbortHandler)
+					case "/api/session/" + sid:
+						fmt.Fprintf(w, `{"data":{"id":%q,"agent":"build","location":{"directory":%q}}}`, sid, dir)
+					case "/api/session/" + sid + "/prompt":
+						prompts.Add(1)
+						_, _ = io.WriteString(w, `{"data":{"id":"msg_1"}}`)
+					default:
+						http.NotFound(w, r)
+					}
+				}
+			}
+			port := func(lose string) string { // fakePort answers as a v1 server
+				srv := httptest.NewServer(serve(lose))
+				t.Cleanup(srv.Close)
+				return strings.TrimPrefix(srv.URL, "http://127.0.0.1:")
+			}
+			good, bad := port(""), port(lost)
+			defer setDiscoverPortsImplForTests(func() map[string]string { return map[string]string{dir: good} })()
+			resetPortCacheForTests()
+			resetSessionPortAffinityForTests()
+			defer resetSessionPortAffinityForTests()
+			a := New(newTestDBWithSession(t, sid, dir), nil, nil, ocapi.Auth{})
+			td.rememberSessionPort(sid, bad)
+			err := a.SendMessage(t.Context(), platforms.SendMessageRequest{SessionID: sid, Message: "hello", Agent: "build"})
+			unconfirmed := errors.Is(platforms.CheckDelivery(err), platforms.ErrDeliveryUnconfirmed)
+			if (err == nil) != delivered || unconfirmed == delivered || (prompts.Load() == 1) != delivered {
+				t.Fatalf("err = %v after %d prompts on the second port", err, prompts.Load())
+			}
+		})
+	}
+}

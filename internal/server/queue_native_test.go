@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/ocman/ocman/internal/db"
+	"github.com/ocman/ocman/internal/httpx"
 	"github.com/ocman/ocman/internal/platforms"
 )
 
@@ -314,5 +315,26 @@ func TestEnqueueFollowUp_NativeSizeRefusalIsFinal(t *testing.T) {
 	}
 	if n := ocmanQueued(t, srv); n != 0 {
 		t.Fatalf("ocman queue = %d, want 0", n)
+	}
+}
+
+// The browser repeats a send whose answer it lost under the same ID.
+func TestEnqueueFollowUp_RepeatedUncertainSendIsAdmittedOnce(t *testing.T) {
+	srv, reg := newSessionsTestServer(t)
+	p := newNativeQueuePlatform()
+	admissions := 0
+	p.SendMessageFn = func(platforms.SendMessageRequest) error {
+		admissions++
+		return platforms.ErrPlatformUnreachable
+	}
+	reg.Register(p)
+	for range 2 {
+		rr := postKeyed(srv, "k1", `{"message":"later","queue":true}`)
+		if rr.Code != http.StatusUnprocessableEntity || rr.Header().Get(httpx.DeliveryHeader) != "unconfirmed" {
+			t.Fatalf("got %d with delivery %q", rr.Code, rr.Header().Get(httpx.DeliveryHeader))
+		}
+	}
+	if admissions != 1 {
+		t.Fatalf("native admissions = %d, want 1", admissions)
 	}
 }

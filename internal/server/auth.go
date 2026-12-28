@@ -123,6 +123,11 @@ func HashPassword(plaintext string) ([]byte, error) {
 	return bcrypt.GenerateFromPassword([]byte(plaintext), bcryptCost)
 }
 
+// PasswordMatches reports whether hash, from HashPassword, is of plaintext.
+func PasswordMatches(hash []byte, plaintext string) bool {
+	return bcrypt.CompareHashAndPassword(hash, []byte(plaintext)) == nil
+}
+
 // GenerateHMACKey returns a cryptographically random key of the size
 // used by the cookie signer.
 func GenerateHMACKey() ([]byte, error) {

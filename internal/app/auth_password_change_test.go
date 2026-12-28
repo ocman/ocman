@@ -36,6 +36,10 @@ func TestPasswordChangeEndsExistingLogins(t *testing.T) {
 	if bytes.Equal(key("new"), before) {
 		t.Fatal("logins survived a password change")
 	}
+	// Going back to an old password must not revive the logins it ended.
+	if bytes.Equal(key("old"), before) {
+		t.Fatal("restoring the old password revived its logins")
+	}
 	// Remote tokens are encrypted with this secret, so it must not rotate.
 	if after, err := store.AuthSecret(t.Context()); err != nil || !bytes.Equal(after, secret) {
 		t.Fatalf("password change rotated the stored secret: %v", err)

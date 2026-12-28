@@ -108,6 +108,28 @@ describe('SessionsSection auto-archive settings', () => {
     ]));
   });
 
+  it('keeps a failed days save visible after auto-archive is turned off', async () => {
+    mockDefaults();
+    let failSave!: (error: Error) => void;
+    m.setAutoArchiveSettings.mockReturnValueOnce(new Promise<void>((_, reject) => { failSave = reject; })).mockResolvedValue(undefined);
+    renderWithQuery(<SessionsSection />);
+    const name = 'Archive inactive sessions and projects after days';
+    const input = await screen.findByRole('spinbutton', { name });
+    fireEvent.change(input, { target: { value: '14' } });
+    fireEvent.blur(input);
+    await waitFor(() => expect(m.setAutoArchiveSettings).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Automatically archive inactive sessions and projects' }));
+    await act(async () => failSave(new Error('offline')));
+    await waitFor(() => expect(m.setAutoArchiveSettings).toHaveBeenCalledWith({ enabled: false, ttlDays: 7 }));
+    expect(await screen.findByTestId('save-status-error')).toBeInTheDocument();
+
+    // Entering the days again is the retry.
+    const again = screen.getByRole('spinbutton', { name });
+    fireEvent.change(again, { target: { value: '14' } });
+    fireEvent.blur(again);
+    await waitFor(() => expect(m.setAutoArchiveSettings).toHaveBeenLastCalledWith({ enabled: false, ttlDays: 14 }));
+  });
+
   it('restores only the field whose save failed', async () => {
     mockDefaults();
     m.setAutoArchiveSettings.mockRejectedValue(new Error('offline'));
