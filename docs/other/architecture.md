@@ -2629,7 +2629,7 @@ sequenceDiagram
         S-->>B: Live assistant text events for the linked session
         B-->>P: Coalesced partial snapshot after grant check
     end
-    S->>D: Completed assistant text and observed usage, idempotent outbox append
+    S->>D: Completed assistant text or turn error, and observed usage, idempotent outbox append
     O->>D: Claim due head per session
     O->>P: Call session/completed with usage, stable sess-out row ID
     P-->>O: Empty object acknowledgement

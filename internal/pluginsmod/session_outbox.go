@@ -117,7 +117,9 @@ func (m *Module) checkSessionCompletion(ctx context.Context, platformID, session
 	if detail.Session == nil || !conversationReplyReady(detail.Session.Status) {
 		return behind, nil
 	}
-	if text == "" {
+	failure := failedTurn(detail, messageID)
+	// A plugin that predates failed turns rejects a completion without text.
+	if text == "" && (failure == "" || !m.sessionCallbackAllowed(ctx, pluginID, plugins.SessionErrorAllowed)) {
 		return behind, nil
 	}
 	m.revokeSessionTools(platformID, sessionID)
@@ -131,7 +133,7 @@ func (m *Module) checkSessionCompletion(ctx context.Context, platformID, session
 	if err != nil {
 		return behind, err
 	}
-	delivery, err := m.plugins.AppendPluginSessionCompletion(ctx, pluginID, b.PublicPlatform, b.PublicSession, prefix+":"+messageID, text, usage)
+	delivery, err := m.plugins.appendSessionTurn(ctx, pluginID, b.PublicPlatform, b.PublicSession, prefix+":"+messageID, sessionTurn{text: text, failure: failure, usage: usage})
 	if err != nil {
 		log.WithError(err).WithFields(log.Fields{"plugin_id": pluginID, "session_id": sessionID}).
 			Error("recording completed session turn for delivery")

@@ -51,6 +51,7 @@ var AssociatedSessionCapability = protocol.AssociatedSessionCapability
 var ToolSessionCapability = protocol.ToolSessionCapability
 var StreamingSessionCapability = protocol.StreamingSessionCapability
 var ChildSessionCapability = protocol.ChildSessionCapability
+var ErrorSessionCapability = protocol.ErrorSessionCapability
 
 // NewSessionRun builds a validated plugin to host call asking the host to
 // start a session in the plugin's one approved project. Validating here keeps

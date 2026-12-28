@@ -65,6 +65,7 @@ type PluginSessionCompletion struct {
 	turnKey       string
 	nextAttemptAt int64  // persisted Unix milliseconds
 	Text          string `json:"text"`
+	Error         string `json:"error,omitempty"` // why the turn failed
 	Attempts      int    `json:"attempts"`
 }
 
@@ -192,22 +193,37 @@ func (d *Store) HasPluginSessionCompletion(ctx context.Context, pluginID, operat
 // what keeps a duplicate out of a plugin. An append over the caps is still
 // accepted, because refusing a turn that already ran would lose it.
 func (d *Store) AppendPluginSessionCompletion(ctx context.Context, pluginID, platformID, sessionID, operationID, text string, usage ...*plugins.SessionUsage) (int64, error) {
-	if pluginID == "" || platformID == "" || sessionID == "" || operationID == "" || text == "" {
+	turn := sessionTurn{text: text}
+	if len(usage) > 0 {
+		turn.usage = usage[0]
+	}
+	return d.appendSessionTurn(ctx, pluginID, platformID, sessionID, operationID, turn)
+}
+
+// sessionTurn is the payload of one ended turn: a reply, a failure, or both
+// when the turn failed after writing some text.
+type sessionTurn struct {
+	text, failure string
+	usage         *plugins.SessionUsage
+}
+
+func (d *Store) appendSessionTurn(ctx context.Context, pluginID, platformID, sessionID, operationID string, turn sessionTurn) (int64, error) {
+	if pluginID == "" || platformID == "" || sessionID == "" || operationID == "" || turn.text == "" && turn.failure == "" {
 		return 0, state.ErrPluginInvalid
 	}
 	now := time.Now().UnixMilli()
 	var metadata any
-	if len(usage) > 0 && usage[0] != nil {
-		if usage[0].Validate() != nil {
+	if turn.usage != nil {
+		if turn.usage.Validate() != nil {
 			return 0, state.ErrPluginInvalid
 		}
-		encoded, _ := json.Marshal(usage[0])
+		encoded, _ := json.Marshal(turn.usage)
 		metadata = string(encoded)
 	}
 	result, err := d.db.ExecContext(ctx, `INSERT INTO plugin_session_outbox
-		(plugin_id,platform_id,session_id,operation_id,text,created_at,updated_at,usage_json)
-		VALUES(?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING`,
-		pluginID, platformID, sessionID, operationID, text, now, now, metadata)
+		(plugin_id,platform_id,session_id,operation_id,text,created_at,updated_at,usage_json,error)
+		VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING`,
+		pluginID, platformID, sessionID, operationID, turn.text, now, now, metadata, turn.failure)
 	if err != nil {
 		return 0, state.ErrPluginState
 	}
@@ -239,7 +255,7 @@ func (d *Store) sessionCompletionPage(ctx context.Context, after int64, limit in
 	}
 	rows, err := d.db.QueryContext(ctx, `SELECT id,plugin_id,platform_id,session_id,operation_id,
 		CASE WHEN o.next_attempt_at<=?1 THEN text ELSE '' END,attempts,
-		CASE WHEN o.next_attempt_at<=?1 THEN usage_json END,next_attempt_at
+		CASE WHEN o.next_attempt_at<=?1 THEN usage_json END,next_attempt_at,error
 		FROM plugin_session_outbox o
 		WHERE o.status='pending' AND (?2 OR o.next_attempt_at<=?1) AND o.id>?3
 		  AND o.id=(SELECT MIN(h.id) FROM plugin_session_outbox h
@@ -254,7 +270,7 @@ func (d *Store) sessionCompletionPage(ctx context.Context, after int64, limit in
 	for rows.Next() {
 		var item PluginSessionCompletion
 		var metadata sql.NullString
-		if err := rows.Scan(&item.ID, &item.PluginID, &item.PlatformID, &item.SessionID, &item.turnKey, &item.Text, &item.Attempts, &metadata, &item.nextAttemptAt); err != nil {
+		if err := rows.Scan(&item.ID, &item.PluginID, &item.PlatformID, &item.SessionID, &item.turnKey, &item.Text, &item.Attempts, &metadata, &item.nextAttemptAt, &item.Error); err != nil {
 			return nil, state.ErrPluginState
 		}
 		if metadata.Valid && json.Unmarshal([]byte(metadata.String), &item.Usage) != nil {

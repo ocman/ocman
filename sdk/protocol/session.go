@@ -104,6 +104,9 @@ type SessionCompleted struct {
 	TurnID    string        `json:"turnId,omitempty"` // session 1.8, when available
 	Text      string        `json:"text"`
 	Usage     *SessionUsage `json:"usage,omitempty"`
+	// Error is why the turn failed, one display line from the model provider or
+	// runtime (1.11). Text then holds any partial reply and may be empty.
+	Error string `json:"error,omitempty"`
 }
 
 // Validate requires a real prompt and host-passable selections. The prompt
@@ -148,7 +151,9 @@ func (p SessionRunParams) Validate() error {
 func ValidPermissionProfileName(name string) bool { return validText(name) }
 
 func (c SessionCompleted) Validate() error {
-	if !validText(c.SessionID) || c.TurnID != "" && !validText(c.TurnID) || len(c.Text) > SessionMaxTextBytes || !validSessionReplyText(c.Text) ||
+	if !validText(c.SessionID) || c.TurnID != "" && !validText(c.TurnID) || len(c.Text) > SessionMaxTextBytes ||
+		c.Error != "" && !validSessionLine(c.Error, SessionMaxErrorBytes) ||
+		(c.Text != "" || c.Error == "") && !validSessionReplyText(c.Text) ||
 		c.Usage != nil && c.Usage.Validate() != nil {
 		return ErrInvalidMessage
 	}

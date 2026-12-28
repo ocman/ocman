@@ -165,9 +165,17 @@ func (b *SessionBroker) Completed(ctx context.Context, pluginID, operationID str
 	ctx, cancel := context.WithTimeout(ctx, SessionCompletedTimeout)
 	defer cancel()
 	value, err := unaryCall(ctx, b.authorize, func(ctx context.Context, id string, call Call) (<-chan Reply, error) {
-		if call.Version.Minor < StreamingSessionCapability.Version.Minor && completion.TurnID != "" {
-			legacy := completion
+		legacy := completion
+		if call.Version.Minor < StreamingSessionCapability.Version.Minor {
 			legacy.TurnID = ""
+		}
+		if call.Version.Minor < ErrorSessionCapability.Version.Minor {
+			if completion.Text == "" {
+				return nil, &WireError{Category: ErrorNotFound}
+			}
+			legacy.Error = ""
+		}
+		if legacy != completion {
 			call.Params, _ = json.Marshal(legacy) // validated above
 		}
 		// Reserve the largest request ID before dispatch. JSON escaping can make

@@ -13,7 +13,7 @@ import (
 )
 
 // ManagedSessionCapability adds branch worktrees, per-run permission rules and
-// control of the runs a plugin started. It is the newest session minor.
+// control of the runs a plugin started.
 var ManagedSessionCapability = Capability{Name: "session", Version: Version{Major: 1, Minor: 10}}
 
 const (
@@ -38,9 +38,6 @@ const (
 	SessionMaxRuleBytes = 4096
 	sessionMaxRefBytes  = 244
 )
-
-// latestSessionMinor bounds the session versions this SDK accepts.
-var latestSessionMinor = ManagedSessionCapability.Version.Minor
 
 var sessionManagedGrants = []string{SessionWorktreeGrant, SessionRulesGrant, SessionControlGrant, SessionPermissionsGrant}
 

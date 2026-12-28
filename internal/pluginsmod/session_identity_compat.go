@@ -44,7 +44,7 @@ func (m *Module) pluginWireSession(ctx context.Context, platform, id string) (st
 
 func (m *Module) completePluginSession(ctx context.Context, completion PluginSessionCompletion, id string) error {
 	return m.SessionBroker().Completed(ctx, completion.PluginID, sessionOutboxOperation(completion.ID), plugins.SessionCompleted{
-		SessionID: id, TurnID: sessionTurnID(completion.turnKey), Text: completion.Text, Usage: completion.Usage,
+		SessionID: id, TurnID: sessionTurnID(completion.turnKey), Text: completion.Text, Usage: completion.Usage, Error: completion.Error,
 	})
 }
 

@@ -607,6 +607,22 @@ Permission prompts remain in ocman and are never exposed to the provider.
 
 ## session.v1
 
+### Failed turns, minor 11
+
+Declare `ErrorSessionCapability` to learn that a turn failed, for example
+because the model provider's account is out of credits. `completed` then has an
+`error`: one line of at most 500 bytes from the provider or runtime. `text`
+holds any partial reply and may be empty.
+
+```json
+{"sessionId":"ses_01","turnId":"turn:…","text":"","error":"Your workspace is out of credits."}
+```
+
+Check `error` before using `text`. The message can name accounts or limits, so
+do not publish it unreviewed. Minors 0–10 never receive `error`: a failed turn
+with text arrives as an ordinary completion, and one without text is not
+delivered.
+
 ### Managed project runs, minor 10
 
 Declare `ManagedSessionCapability` to run on a branch, pin permission rules for

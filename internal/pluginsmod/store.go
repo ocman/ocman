@@ -24,7 +24,7 @@ var Schema = state.ModuleSchema{
 			return err
 		}
 		return migratePluginSession(tx)
-	}, migratePluginSessionRuns, migratePluginSessionUsage, migratePluginSessionProjects, migratePluginSessionProjectReservations, migratePluginSessionOutboxSessionIndex, migratePluginSource},
+	}, migratePluginSessionRuns, migratePluginSessionUsage, migratePluginSessionProjects, migratePluginSessionProjectReservations, migratePluginSessionOutboxSessionIndex, migratePluginSource, migratePluginSessionError},
 }
 
 // sessionDoneRetention keeps delivered session receipts as long as the

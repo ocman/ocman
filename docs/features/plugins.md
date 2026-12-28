@@ -778,8 +778,10 @@ the same rule.
 Active tool sessions also check for completed turns once per second until their
 binding closes or expires. This uses the existing lifecycle gate and durable
 outbox, so a missed idle edge or delayed history projection does not leave a
-finished turn waiting for the slower global recovery sweep. Busy turns and
-sessions without assistant text are not delivered. The recovery worker is joined
+finished turn waiting for the slower global recovery sweep. Busy turns are not
+delivered. A failed turn is delivered with its error, even without assistant
+text, to plugins that declare session 1.11; older plugins receive only turns
+with text. The recovery worker is joined
 at shutdown and grants no additional tools. The deny-all tool policy allows the
 exact `ocman_plugin_session_tool` action used by OpenCode, plus the existing
 runtime callback aliases, without allowing shell, filesystem or unrelated MCP
