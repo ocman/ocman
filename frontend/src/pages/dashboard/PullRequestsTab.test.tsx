@@ -50,7 +50,7 @@ it('stacks states and mirrors removed lines for the selected range', async () =>
   expect(screen.queryByText(/Machine:/)).not.toBeInTheDocument();
   const url = new URL(String(fetchMock.mock.calls[0][0]), 'http://x');
   expect(url.pathname).toBe('/api/analytics/pull-requests');
-  expect(Object.fromEntries(url.searchParams)).toEqual({ days: '7', from: '2026-12-22', to: '2026-12-28', dir: '/repo' });
+  expect(Object.fromEntries(url.searchParams)).toEqual({ from: '2026-12-22', to: '2026-12-28', dir: '/repo' });
 });
 
 it('says what is missing', async () => {

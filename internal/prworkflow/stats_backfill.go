@@ -2,6 +2,7 @@ package prworkflow
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 
 	"github.com/ocman/ocman/internal/forge"
@@ -102,17 +103,21 @@ func lookupStats(ctx context.Context, f forge.Forge, l Link) (forge.PR, error) {
 }
 
 // saveStats changes only the backfilled fields, so it cannot undo a status or
-// watch saved during the lookup. Fields the forge left out stay unset.
+// watch saved during the lookup. Fields the forge left out are kept.
 func (m *Module) saveStats(ctx context.Context, l Link, pr forge.PR) error {
+	// Only values the forge reported: a null in a merge patch deletes the key.
+	patch, err := json.Marshal(map[string]any{"pr": struct {
+		CreatedAt time.Time `json:"createdAt,omitzero"`
+		Additions *int      `json:"additions,omitempty"`
+		Deletions *int      `json:"deletions,omitempty"`
+	}{pr.CreatedAt, pr.Additions, pr.Deletions}})
+	if err != nil {
+		return err
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	var created any
-	if !pr.CreatedAt.IsZero() {
-		created = pr.CreatedAt.UTC().Format(time.RFC3339Nano)
-	}
-	_, err := m.d.DB.SQL().ExecContext(ctx, `UPDATE session_pull_request SET payload=json_patch(payload,
-		json_object('pr', json_object('createdAt', ?5, 'additions', ?6, 'deletions', ?7)))
+	_, err = m.d.DB.SQL().ExecContext(ctx, `UPDATE session_pull_request SET payload=json_patch(payload, ?5)
 		WHERE session_id=?1 AND host=?2 AND repo=?3 AND number=?4`,
-		l.SessionID, l.Remote.Host, l.Remote.Repo, l.Number, created, pr.Additions, pr.Deletions)
+		l.SessionID, l.Remote.Host, l.Remote.Repo, l.Number, string(patch))
 	return err
 }

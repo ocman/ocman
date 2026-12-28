@@ -37,7 +37,7 @@ const prs = (count: number) => `${formatNumber(count)} linked ${count === 1 ? 'P
 export function PullRequestsTab() {
   const { dirScope } = useDashboard();
   const v = useAnalyticsView();
-  const params = { days: v.days, ...v.range, dir: dirScope || undefined };
+  const params = { range: v.range, dir: dirScope || undefined };
   const stats = useQuery({
     queryKey: ['pull-request-stats', params],
     queryFn: ({ signal }) => pullRequestsApi.stats(params, signal),

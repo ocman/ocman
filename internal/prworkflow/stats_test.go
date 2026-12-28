@@ -196,3 +196,42 @@ func TestBackfillStatsIsBatchedAndHonorsPauses(t *testing.T) {
 	x.m.d.ResolveForge = nil
 	x.m.backfillStats(t.Context())
 }
+
+func TestStatsCountsReopenedPRAsOpen(t *testing.T) {
+	t.Parallel()
+	x := newRefreshFixture(t)
+	created := x.now.Add(-24 * time.Hour)
+	closed := sizedPR(1, "closed", created, 1, 1)
+	closed.UpdatedAt = x.now.Add(-time.Hour)
+	x.store(t, "s1", 1, func(l *Link) { l.PR = closed })
+	links, err := x.m.links(t.Context(), "s1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A sidebar read caches the reopened PR but leaves the saved link closed.
+	reopened := closed
+	reopened.Status, reopened.UpdatedAt = "open", x.now
+	x.forge.prs[1] = reopened
+	if _, err := x.m.lookupPRMetadata(t.Context(), links[0], true); err != nil {
+		t.Fatal(err)
+	}
+	if got := x.stats(t, "").Daily[0]; got.Open != 1 || got.Closed != 0 {
+		t.Fatalf("day=%+v", got)
+	}
+}
+
+func TestBackfillStatsKeepsStoredValuesTheForgeOmits(t *testing.T) {
+	t.Parallel()
+	x := newRefreshFixture(t)
+	created := x.now.Add(-24 * time.Hour)
+	x.store(t, "s1", 1, func(l *Link) { l.PR.Status, l.PR.CreatedAt = "merged", created })
+	added := 0
+	partial := refreshPR(1, "merged")
+	partial.Additions = &added
+	x.forge.prs[1] = partial
+	x.m.backfillStats(t.Context())
+	pr := x.saved(t, "s1")
+	if !pr.CreatedAt.Equal(created) || pr.Additions == nil || *pr.Additions != 0 || pr.Deletions != nil {
+		t.Fatalf("pr=%+v", pr)
+	}
+}

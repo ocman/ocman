@@ -46,9 +46,12 @@ export type PullRequestStats = {
   unavailableMachines: number;
 };
 
+/** Both dates are inclusive. Without a range the stats cover all time. */
+export type PullRequestStatsQuery = { dir?: string; range?: { from: string; to: string } };
+
 export const pullRequestsApi = {
-  stats: (params: { days: number; from?: string; to?: string; dir?: string }, signal?: AbortSignal) =>
-    fetchJSON<PullRequestStats>(`/api/analytics/pull-requests${queryString(params)}`, signal),
+  stats: ({ dir, range }: PullRequestStatsQuery, signal?: AbortSignal) =>
+    fetchJSON<PullRequestStats>(`/api/analytics/pull-requests${queryString({ ...range, dir })}`, signal),
   list: (signal?: AbortSignal, refresh = false) => fetchJSON<PullRequestsResponse>(`/api/pull-requests${refresh ? '?refresh=true' : ''}`, signal),
 };
 

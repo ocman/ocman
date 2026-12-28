@@ -147,7 +147,7 @@ func (m *Module) readStats(ctx context.Context, window statsWindow, dir string) 
 // lack the creation date and size, so those can come from any copy.
 func (m *Module) statsPR(ctx context.Context, p *overviewPR) forge.PR {
 	pr := p.PR
-	if !finished(pr) {
+	if pr.Status != "merged" { // a merge is final, but a closed PR can be reopened
 		pr = m.latestObserved(ctx, Link{Remote: p.Remote, Number: p.Number, PR: pr})
 	}
 	for _, l := range p.links {
