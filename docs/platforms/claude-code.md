@@ -113,9 +113,11 @@ fail visibly, and process shutdown allows stdin EOF, then SIGTERM, then SIGKILL.
   Ocman runs `claude` with pipes, at most 20 processes alive at a time per
   machine (a stopping process keeps its place until it has exited); an idle
   process exits after 10 minutes and is resumed on the next message. A process
-  that holds schedules (`/loop`, cron or wake-ups) stays alive, and gives up its
-  place only when a session has waited 12 seconds and no other idle process
-  freed one. Short
+  with schedules that Claude reports (`/loop`, cron or wake-ups) stays alive, and
+  gives up its place only when a session has waited 12 seconds and no other idle
+  process freed one. Changing the session's effort, ocman's MCP address or the
+  prompt suggestions setting still restarts it on the next message, which ends
+  its schedules. Short
   one-shot `claude` calls (the command and account probes, the auto-approve
   judge, worktree naming) have their own limit of 2 at a time, so a judge never
   waits behind sessions that wait for its verdict. If the slot directory

@@ -248,3 +248,29 @@ func TestFetchPRHeadSerializesLaunchesOfOnePR(t *testing.T) {
 		}
 	}
 }
+
+// Local work on top of commits the PR has since dropped: launching it would
+// bring them back with the next push. Rebased without them, it is fine again.
+func TestFetchPRHeadRefusesLocalWorkOnDroppedCommits(t *testing.T) {
+	f := newPRFixture(t)
+	kept := f.push(t, "kept")
+	dropped := f.push(t, "dropped")
+	if _, err := f.fetch(t); err != nil {
+		t.Fatal(err)
+	}
+	runFetchGit(t, f.target, "checkout", "ocman/pr-7")
+	runFetchGit(t, f.target, "commit", "--allow-empty", "-m", "local work")
+	local := runFetchGit(t, f.target, "rev-parse", "HEAD")
+	runFetchGit(t, f.source, "reset", "--hard", kept)
+	f.publish(t)
+	for range 2 { // the refusal must not record the new head
+		if got, err := f.fetch(t); !errors.Is(err, ErrPRBranchDiverged) || got != local {
+			t.Fatalf("branch = %s, %v; want %s kept and refused", got, err, local)
+		}
+	}
+	runFetchGit(t, f.target, "rebase", "--empty=keep", "--onto", kept, dropped)
+	rebased := runFetchGit(t, f.target, "rev-parse", "HEAD")
+	if got, err := f.fetch(t); err != nil || got != rebased {
+		t.Fatalf("rebased branch = %s, %v; want %s", got, err, rebased)
+	}
+}

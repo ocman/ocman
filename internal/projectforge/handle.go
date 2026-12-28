@@ -307,7 +307,7 @@ func (m *Module) fetchForkHead(w http.ResponseWriter, r *http.Request, req handl
 	cancel()
 	// A remote owner's error crosses gRPC as text.
 	if err != nil && strings.Contains(err.Error(), git.ErrPRBranchDiverged.Error()) {
-		writeListError(w, http.StatusConflict, "pr_branch_diverged", "Local branch "+expected+" has commits that are not in this PR. Rebase it onto the PR, or remove its worktree and rename the branch, then try again.")
+		writeListError(w, http.StatusConflict, "pr_branch_diverged", "Local branch "+expected+" has commits that are not in this PR. Remove its worktree and rename the branch, then try again.")
 		return "", false
 	}
 	if err != nil {

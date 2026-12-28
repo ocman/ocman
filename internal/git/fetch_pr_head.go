@@ -61,10 +61,13 @@ func FetchPRHead(ctx context.Context, repoRoot, remoteName string, prNumber int)
 	previous := fetchedCommit(ctx, repoRoot, tracked)
 	tip := fetchedCommit(ctx, repoRoot, "refs/heads/"+branch)
 	fromPR := previous != "" && tip != "" && isAncestor(ctx, repoRoot, tip, previous)
+	// A branch ahead of the PR may hold commits that the PR dropped: always when
+	// it contains a recorded head that the PR no longer does, and possibly when
+	// no head was recorded (a branch from an older ocman).
+	onlyLocal := previous != "" && (isAncestor(ctx, repoRoot, previous, head) || !isAncestor(ctx, repoRoot, previous, tip))
 	switch {
-	case tip == head, previous != "" && !fromPR && isAncestor(ctx, repoRoot, head, tip):
-		// Up to date, or ahead with local commits. Without a record (a branch
-		// from an older ocman) the extra commits may be ones the PR dropped.
+	case tip == head, onlyLocal && !fromPR && isAncestor(ctx, repoRoot, head, tip):
+		// Up to date, or ahead with local commits.
 	case tip != "" && !fromPR && !isAncestor(ctx, repoRoot, tip, head):
 		return "", ErrPRBranchDiverged
 	default:
