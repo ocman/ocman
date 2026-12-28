@@ -181,7 +181,7 @@ its history, and queued follow-ups can still start the next turn.
 
 Use `compact` to free the context of a session you created, once its turn has
 finished. You cannot compact yourself; ask the user. `compacting: true` means it
-started, so call `wait` before sending more work.
+was accepted, so call `wait` before sending more work.
 
 `{"action":"compact","intent":"Free context before the next review round","session_id":"ocm_child"}`
 

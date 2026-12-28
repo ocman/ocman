@@ -176,6 +176,8 @@ func superviseError(err error) *mcplib.CallToolResult {
 		return mcplib.NewToolResultError(errSessionUnreachable)
 	case errors.Is(err, context.DeadlineExceeded):
 		return mcplib.NewToolResultError(errSessionNoAnswer)
+	case errors.Is(err, platforms.ErrBusy):
+		return mcplib.NewToolResultError(errSessionBusy)
 	case errors.Is(err, platforms.ErrUnsupported):
 		return mcplib.NewToolResultError("the session's platform does not support this action")
 	}

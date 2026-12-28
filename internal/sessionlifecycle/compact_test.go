@@ -26,27 +26,25 @@ func compactModule(compact func(context.Context) error) *Module {
 
 func TestCompactDetachedReturnsThePlatformsAnswer(t *testing.T) {
 	for _, want := range []error{nil, platforms.ErrBusy} {
-		released := false
 		m := compactModule(func(context.Context) error { return want })
-		// The lock is free again once the answer is known.
-		if err := m.CompactDetached(t.Context(), "p", platforms.CompactRequest{}, time.Minute, func() { released = true }); !errors.Is(err, want) || !released {
-			t.Fatalf("compact = %v, released = %v", err, released)
+		if err := m.CompactDetached(t.Context(), "p", platforms.CompactRequest{}, time.Minute); !errors.Is(err, want) {
+			t.Fatalf("compact = %v", err)
 		}
 	}
 	m := compactModule(func(context.Context) error { panic("private") })
-	if err := m.CompactDetached(t.Context(), "p", platforms.CompactRequest{}, time.Minute, func() {}); err == nil {
+	if err := m.CompactDetached(t.Context(), "p", platforms.CompactRequest{}, time.Minute); err == nil {
 		t.Fatal("a panic reads as success")
 	}
 }
 
-// A slow platform keeps compacting, and keeps the lock, after the caller left.
+// A slow platform keeps compacting after the caller left.
 func TestCompactDetachedOutlivesTheCaller(t *testing.T) {
 	hook := logtest.NewGlobal()
 	t.Cleanup(func() { log.StandardLogger().ReplaceHooks(make(log.LevelHooks)) })
 	for name, grace := range map[string]time.Duration{"grace passed": time.Millisecond, "caller gone": time.Minute} {
 		t.Run(name, func(t *testing.T) {
 			hook.Reset()
-			finish, released := make(chan struct{}), make(chan struct{})
+			finish := make(chan struct{})
 			m := compactModule(func(ctx context.Context) error {
 				<-finish
 				return errors.Join(ctx.Err(), errors.New("provider failed"))
@@ -56,18 +54,12 @@ func TestCompactDetachedOutlivesTheCaller(t *testing.T) {
 			if name == "caller gone" {
 				cancel()
 			}
-			err := m.CompactDetached(ctx, "p", platforms.CompactRequest{SessionID: "s"}, grace, func() { close(released) })
+			err := m.CompactDetached(ctx, "p", platforms.CompactRequest{SessionID: "s"}, grace)
 			if name == "caller gone" != errors.Is(err, context.Canceled) || name != "caller gone" && err != nil {
 				t.Fatalf("compact = %v", err)
 			}
-			select {
-			case <-released:
-				t.Fatal("released while the platform was compacting")
-			default:
-			}
 			close(finish)
 			m.workers.Close()
-			<-released
 			if entry := hook.LastEntry(); entry == nil || entry.Data["session_id"] != "s" || errors.Is(entry.Data["error"].(error), context.Canceled) {
 				t.Fatalf("log = %+v", entry)
 			}
@@ -79,13 +71,12 @@ func TestCompactDetachedStopsWithTheServer(t *testing.T) {
 	m := compactModule(func(ctx context.Context) error { <-ctx.Done(); return ctx.Err() })
 	lifetime, stop := context.WithCancel(t.Context())
 	m.workers.Bind(lifetime)
-	if err := m.CompactDetached(t.Context(), "p", platforms.CompactRequest{}, time.Millisecond, func() {}); err != nil {
+	if err := m.CompactDetached(t.Context(), "p", platforms.CompactRequest{}, time.Millisecond); err != nil {
 		t.Fatal(err)
 	}
 	stop()
 	m.workers.Close()
-	released := false
-	if err := m.CompactDetached(t.Context(), "p", platforms.CompactRequest{}, time.Minute, func() { released = true }); err == nil || !released {
-		t.Fatalf("compact after shutdown = %v, released = %v", err, released)
+	if err := m.CompactDetached(t.Context(), "p", platforms.CompactRequest{}, time.Minute); err == nil {
+		t.Fatal("compact started after shutdown")
 	}
 }

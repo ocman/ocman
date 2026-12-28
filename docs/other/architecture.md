@@ -1119,6 +1119,8 @@ flowchart TD
   Archive resurfacing, including compact local and remote reads, checks setup admission before treating a
   newly bound idle session as complete; permission and question prompts still
   resurface immediately.
+  Compactions started through the MCP `sessions` tool run on its joined workers,
+  because a platform may answer only once the summary is written.
 - **Conversation stream** (`internal/convstream`). Serves
   `GET /api/session/{id}/stream`, the Ocman conversation event (OCE) stream
   from `spec/conversation-events/design.md`. One `Hub` keeps one upstream per

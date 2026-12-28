@@ -749,9 +749,9 @@ It changes what another agent remembers, so it follows the same rule as `stop`:
 only the verified session that created the target may compact it. A session
 cannot compact itself, because the call is part of its own running turn. A busy
 session and a platform without compaction are refused. The response
-`{platform, session_id, compacting: true}` means the platform started. Use `wait`
-to see it finish. A failure in the first five seconds is returned; a later one is
-only logged.
+`{platform, session_id, compacting: true}` means the platform accepted it or is
+still working. Use `wait` to see it finish. A failure in the first five seconds is
+returned; a later one is only logged. `stop` can end a running compaction.
 
 `fork` copies a session's history into a new session in the same directory and
 returns `{platform, session_id, url}`:

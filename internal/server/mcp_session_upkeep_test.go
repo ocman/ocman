@@ -103,11 +103,11 @@ func TestMCPCompactSessionRefusals(t *testing.T) {
 		}
 		return platforms.ErrBusy
 	}
-	refuse("claudecode", "child", verifiedCaller, internalmcp.ErrCompactBusy)
+	refuse("claudecode", "child", verifiedCaller, platforms.ErrBusy)
 }
 
-// A platform that answers only after summarizing must not hold up the caller,
-// and the session stays locked until it does.
+// A platform that answers only after summarizing must not hold up the caller or
+// keep the conversation locked, which would refuse Stop and new messages.
 func TestMCPCompactSessionReturnsWhileThePlatformWorks(t *testing.T) {
 	grace := compactGrace
 	compactGrace = time.Millisecond
@@ -129,19 +129,16 @@ func TestMCPCompactSessionReturnsWhileThePlatformWorks(t *testing.T) {
 	if err != nil || !got.Compacting || got.SessionID != child || got.Platform != "claudecode" {
 		t.Fatalf("compact = %#v, %v", got, err)
 	}
-	if _, err := svc.CompactSession(t.Context(), "", child, verifiedCaller); !errors.Is(err, internalmcp.ErrSessionChanging) {
-		t.Fatalf("second compact = %v", err)
+	aborted := ""
+	p.AbortFn = func(req platforms.AbortRequest) error { aborted = req.SessionID; return nil }
+	if _, err := svc.StopSession(t.Context(), "", child, verifiedCaller); err != nil || aborted != "child-now" {
+		t.Fatalf("stop during compaction = %v, aborted %q", err, aborted)
 	}
 	close(block)
 	if id := <-finish; id != "child-now" {
 		t.Fatalf("compacted %q", id)
 	}
 	s.sessionLifecycleModule().Finalize()
-	if unlock, ok := s.handoffModule().Lock(child); !ok {
-		t.Fatal("compaction kept the conversation locked")
-	} else {
-		unlock()
-	}
 }
 
 func TestMCPForkSession(t *testing.T) {
@@ -250,6 +247,23 @@ func TestMCPSnoozeAndUnsnooze(t *testing.T) {
 				t.Fatal("still hidden after unsnooze")
 			}
 		})
+	}
+}
+
+// Ocman still shows a snoozed session its platform has deleted, so only the
+// stored read can find it.
+func TestMCPUnsnoozeSessionDeletedByItsPlatform(t *testing.T) {
+	srv, p := superviseFixture(t, "opencode", db.StatusDone)
+	p.err = platforms.ErrNotFound
+	p.SessionFn = func(id string) (*platforms.SessionDetail, error) {
+		return &platforms.SessionDetail{Session: &db.Session{ID: id}}, nil
+	}
+	svc := sessionMCPService{srv}
+	if _, err := svc.SnoozeSession(t.Context(), "opencode", "target", time.Now().Add(time.Hour)); err != nil {
+		t.Fatalf("snooze = %v", err)
+	}
+	if _, err := svc.UnsnoozeSession(t.Context(), "opencode", "target"); err != nil || snoozedUntil(t, srv, "opencode") != 0 {
+		t.Fatalf("unsnooze = %v", err)
 	}
 }
 

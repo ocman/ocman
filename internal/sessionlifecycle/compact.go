@@ -16,9 +16,8 @@ const detachedCompactTimeout = 10 * time.Minute
 // CompactDetached compacts a session on a joined worker. Some platforms answer
 // only once the summary is written, which can outlast a caller such as an MCP
 // client. It returns the platform's answer, or nil when the platform is still
-// compacting after grace; a later failure is logged. release runs once, when
-// the platform has answered.
-func (m *Module) CompactDetached(ctx context.Context, platform string, req platforms.CompactRequest, grace time.Duration, release func()) error {
+// compacting after grace; a later failure is logged.
+func (m *Module) CompactDetached(ctx context.Context, platform string, req platforms.CompactRequest, grace time.Duration) error {
 	result, abandoned := make(chan error), make(chan struct{})
 	defer close(abandoned)
 	// Keep the conversation binding in ctx, but not the caller's cancellation.
@@ -29,7 +28,6 @@ func (m *Module) CompactDetached(ctx context.Context, platform string, req platf
 		defer context.AfterFunc(lifetime, cancel)()
 		err := errors.New("compaction panicked")
 		module.RunWithRecover("session-compact", func() { err = m.d.Sessions().Compact(workCtx, platform, req) })
-		release()
 		select {
 		case result <- err:
 		case <-abandoned:
@@ -39,7 +37,6 @@ func (m *Module) CompactDetached(ctx context.Context, platform string, req platf
 		}
 	})
 	if !started {
-		release()
 		return context.Canceled
 	}
 	timer := time.NewTimer(grace)

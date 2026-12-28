@@ -38,16 +38,14 @@ func (s sessionMCPService) CompactSession(ctx context.Context, platform, id stri
 	if err != nil {
 		return internalmcp.CompactingSession{}, err
 	}
+	// A running compaction does not keep the lock, just as a running turn does
+	// not: Stop and new messages need it.
+	defer release()
 	provider, model, err := s.compactModel(ctx, target)
 	if err != nil {
-		release()
 		return internalmcp.CompactingSession{}, err
 	}
-	// The worker keeps the conversation lock until the platform has answered.
-	err = s.server.sessionLifecycleModule().CompactDetached(ctx, target.platform, platforms.CompactRequest{SessionID: target.id, ProviderID: provider, ModelID: model}, compactGrace, release)
-	if errors.Is(err, platforms.ErrBusy) {
-		err = internalmcp.ErrCompactBusy
-	}
+	err = s.server.sessionLifecycleModule().CompactDetached(ctx, target.platform, platforms.CompactRequest{SessionID: target.id, ProviderID: provider, ModelID: model}, compactGrace)
 	if err != nil {
 		return internalmcp.CompactingSession{}, err
 	}
@@ -160,12 +158,16 @@ func (s sessionMCPService) UnsnoozeSession(ctx context.Context, platform, id str
 	if err != nil {
 		return result, err
 	}
+	// Check and restore in one step, so an archive the user sets meanwhile stays.
+	unlock := s.server.deferredArchives.lock()
+	defer unlock()
 	current, err := s.server.stateDB.SessionStateFor(ctx, key.Platform, key.SessionID, state.ProjectKey{})
 	if err != nil {
 		return result, err
 	}
 	if current.SnoozedUntil > 0 {
-		if err := s.server.setSessionArchived(ctx, target.platform, target.id, 0, false); err != nil {
+		s.server.deferredArchives.cancelLocked(key.Platform, key.SessionID)
+		if err := s.server.writeSessionArchived(ctx, key.Platform, key.SessionID, 0, false); err != nil {
 			return result, err
 		}
 	}
@@ -173,7 +175,8 @@ func (s sessionMCPService) UnsnoozeSession(ctx context.Context, platform, id str
 }
 
 // snoozeTarget resolves an existing session on a reachable owner and the key its
-// user state is stored under.
+// user state is stored under. It uses the stored read, because ocman still shows
+// snoozed and pinned sessions their platform has deleted.
 func (s sessionMCPService) snoozeTarget(ctx context.Context, platform, id string) (supervisedSession, state.Key, error) {
 	if s.server.stateDB == nil {
 		return supervisedSession{}, state.Key{}, errors.New("state database unavailable")
@@ -182,7 +185,7 @@ func (s sessionMCPService) snoozeTarget(ctx context.Context, platform, id string
 	if err != nil {
 		return target, state.Key{}, err
 	}
-	if _, err := readLifecycle(ctx, target.adapter, target.id); err != nil {
+	if _, err := s.readTarget(ctx, target.platform, target.id); err != nil {
 		return target, state.Key{}, err
 	}
 	key, err := s.server.stateKeyFor(ctx, target.platform, target.id)
