@@ -56,7 +56,11 @@ func TestSDKControlResponses(t *testing.T) {
 				}
 				return len(b), nil
 			}}
-			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
+			limit := time.Minute
+			if tc.name == "deadline" { // elsewhere a stalled runner would end the wait first
+				limit = 20 * time.Millisecond
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), limit)
 			defer cancel()
 			data, err := l.control(ctx, p, "", map[string]any{"subtype": "interrupt"})
 			if tc.message == "" {
