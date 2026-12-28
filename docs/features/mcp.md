@@ -718,8 +718,8 @@ kept; otherwise older messages are dropped first. Nothing is cut silently:
 - A shortened text says how many characters are missing, at the end or, when only
   earlier parts of the message were dropped, at the start.
 - `truncated: true` marks a shortened message, and the response as a whole.
-- `messages_omitted`, `tools_omitted`, `files_omitted` and `subagents.omitted`
-  count what was left out, and `note` says how to read more.
+- `messages_omitted`, `tools_omitted`, `files_omitted`, `warnings_omitted` and
+  `subagents.omitted` count what was left out, and `note` says how to read more.
 - `messages_older` counts the messages before `message_limit`.
 - `history_incomplete: true` means older messages could not be read right now,
   for example from before a platform switch.

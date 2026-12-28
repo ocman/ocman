@@ -54,7 +54,7 @@ var getSessionAction = sessionAction{
 	description: "Gets one session: status, whether it needs the user, model, subagents and its latest messages with visible text and the name, title and status of tool calls. The response is limited in size; truncated true and note mark shortened or omitted content. The latest assistant reply gets the most room. needs_user and pending report a permission or question the session is waiting on, as in wait. creator identifies the launching session and is separate from native parentId and subagents. message_id reads one of the latest 100 messages with its tool input and output, up to a larger limit. detail true returns the full record with every message part, token counts and sessionTree, which can exceed a megabyte; combine it with message_id for one message only. Without platform, every platform is searched.",
 	example:     `{"action":"get","session_id":"ocm_1","message_limit":5}`,
 	required:    []string{"session_id"}, optional: []string{"platform", "message_limit", "message_id", "detail"},
-	output: "{id, platform, url, title, directory, branch?, status, origin, routineId?, parentId?, timeCreated, timeUpdated, archived, remoteId?, model?, creator?, lastUserPromptAt?, lastTurnCompletedAt?, resetsAt?, notice?, warnings?, backgroundTaskCount?, needs_user, pending?, pending_truncated?, pending_unknown?, subagents?: {total, running, sessions: {id, title, status, timeUpdated}[], omitted?}, totalMessages, messages: {id, role, timeCreated, model?, handoff?, text?, tools?: {name, title?, status?}[], tools_omitted?, files?, files_omitted?, error?, truncated?}[], messages_omitted?, messages_older?, history_incomplete?, truncated?, note?}; " +
+	output: "{id, platform, url, title, directory, branch?, status, origin, routineId?, parentId?, timeCreated, timeUpdated, archived, remoteId?, model?, creator?, lastUserPromptAt?, lastTurnCompletedAt?, resetsAt?, notice?, warnings?, warnings_omitted?, backgroundTaskCount?, needs_user, pending?, pending_truncated?, pending_unknown?, subagents?: {total, running, sessions: {id, title, status, timeUpdated}[], omitted?}, totalMessages, messages: {id, role, timeCreated, model?, handoff?, text?, tools?: {name, title?, status?}[], tools_omitted?, files?, files_omitted?, error?, truncated?}[], messages_omitted?, messages_older?, history_incomplete?, truncated?, note?}; " +
 		"{id, platform, url, message: messages[] with tools?: {name, title?, status?, input?, output?, error?, files?, output_expired?}[], truncated?, note?} with message_id; SessionDetail & {url, needs_user, pending?, pending_truncated?, pending_unknown?} with detail",
 }
 
@@ -75,6 +75,7 @@ type sessionOverview struct {
 	ResetsAt            int64              `json:"resetsAt,omitempty"`
 	Notice              string             `json:"notice,omitempty"`
 	Warnings            []string           `json:"warnings,omitempty"`
+	WarningsOmitted     int                `json:"warnings_omitted,omitempty"`
 	BackgroundTaskCount int                `json:"backgroundTaskCount,omitempty"`
 	*PendingPrompts
 	Subagents       *subagentOverview `json:"subagents,omitempty"`
@@ -216,6 +217,7 @@ func (t *sessionTools) sessionOverview(detail *platforms.SessionDetail, pending 
 	for i, warning := range detail.Warnings {
 		if i == maxListedWarnings {
 			cut.happened = true
+			out.WarningsOmitted = len(detail.Warnings) - i
 			break
 		}
 		out.Warnings = append(out.Warnings, cut.clip(warning.Message, maxErrorBytes))
@@ -492,7 +494,7 @@ type singleMessage struct {
 }
 
 // singleMessage renders the only message of detail with its tool input and
-// output. metadata.output repeats output and is left out, as is image data.
+// output. Image data is left out.
 func (t *sessionTools) singleMessage(detail *platforms.SessionDetail) singleMessage {
 	var cut shortener
 	m := detail.Messages[0]
@@ -510,7 +512,7 @@ func (t *sessionTools) singleMessage(detail *platforms.SessionDetail) singleMess
 	for _, part := range tools {
 		tool := cut.tool(part)
 		if state := part.State; state != nil {
-			sizes = append(sizes, jsonSize(state.Input), jsonSize(state.Output), encodedSize(state.Error))
+			sizes = append(sizes, jsonSize(state.Input), jsonSize(toolOutput(state)), encodedSize(state.Error))
 			tool.OutputExpired = state.Metadata["ocmanOutputExpired"] == true
 			expired = expired || tool.OutputExpired
 			for i, file := range state.Attachments {
@@ -536,7 +538,7 @@ func (t *sessionTools) singleMessage(detail *platforms.SessionDetail) singleMess
 			if len(state.Input) > 0 {
 				tool.Input = cut.value(state.Input, limit)
 			}
-			tool.Output, tool.Error = cut.value(state.Output, limit), cut.clip(state.Error, limit)
+			tool.Output, tool.Error = cut.value(toolOutput(state), limit), cut.clip(state.Error, limit)
 		}
 	}
 	message.Truncated = cut.happened
@@ -548,6 +550,17 @@ func (t *sessionTools) singleMessage(detail *platforms.SessionDetail) singleMess
 		out.Note = strings.TrimSpace(out.Note + " " + expiredOutputNote)
 	}
 	return out
+}
+
+// toolOutput returns the output of a call. metadata.output normally repeats it,
+// but holds the only copy for some interrupted commands.
+func toolOutput(state *convevents.PartState) any {
+	if state.Output == nil || state.Output == "" {
+		if output, ok := state.Metadata["output"]; ok {
+			return output
+		}
+	}
+	return state.Output
 }
 
 // value keeps v as it is when it fits, and otherwise the start of its text.

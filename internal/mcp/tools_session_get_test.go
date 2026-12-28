@@ -47,6 +47,7 @@ type gotSession struct {
 	HistoryIncomplete bool `json:"history_incomplete"`
 	MessagesOlder     int  `json:"messages_older"`
 	Warnings          []string
+	WarningsOmitted   int `json:"warnings_omitted"`
 	Truncated         bool
 }
 
@@ -375,7 +376,7 @@ func TestGetSessionReportsWarningsAndOlderMessages(t *testing.T) {
 	}
 	svc := &fakeSessionDetail{detail: b.detail}
 	got, text := callGet(t, svc, map[string]any{})
-	if len(got.Warnings) != 5 || got.Warnings[0] != "Warning 0" || got.MessagesOlder != 6 || !got.Truncated || !got.Messages[0].Truncated {
+	if len(got.Warnings) != 5 || got.WarningsOmitted != 1 || got.Warnings[0] != "Warning 0" || got.MessagesOlder != 6 || !got.Truncated || !got.Messages[0].Truncated {
 		t.Fatalf("session = %s", text)
 	}
 	retry := 1
@@ -383,6 +384,26 @@ func TestGetSessionReportsWarningsAndOlderMessages(t *testing.T) {
 	result := testutil.CallTool(t, detailServer(t, svc), "sessions", map[string]any{"action": "get", "session_id": "root", "message_id": "gone"})
 	if text := testutil.ResultText(result); !result.IsError || !strings.Contains(text, "retry later") {
 		t.Fatalf("unreadable message = %q", text)
+	}
+}
+
+// An interrupted command can leave its output in the metadata only.
+func TestGetSessionReadsOutputKeptInMetadata(t *testing.T) {
+	big := strings.Repeat("o", 200_000)
+	tool := func(state map[string]any) map[string]any {
+		return map[string]any{"type": "tool", "tool": "bash", "state": state}
+	}
+	b := newDetail(t).message("m1", "assistant",
+		tool(map[string]any{"status": "error", "error": "interrupted", "metadata": map[string]any{"output": "partial log"}}),
+		tool(map[string]any{"status": "completed", "output": "", "metadata": map[string]any{"output": big}}),
+		tool(map[string]any{"status": "completed", "output": "", "metadata": map[string]any{}}))
+	got, text := callGet(t, &fakeSessionDetail{detail: b.detail}, map[string]any{"message_id": "m1"})
+	tools := got.Message.Tools
+	if tools[0].Output != "partial log" || tools[0].Error != "interrupted" || tools[2].Output != "" {
+		t.Fatalf("tools = %.500s", text)
+	}
+	if cut, _ := tools[1].Output.(string); !strings.HasSuffix(cut, " more characters]") || !got.Truncated || len(text) > 70_000 {
+		t.Fatalf("large metadata output is %d bytes: %.80q", len(text), cut)
 	}
 }
 
