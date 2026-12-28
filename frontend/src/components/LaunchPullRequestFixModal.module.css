@@ -1,0 +1,4 @@
+.form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.field { display: grid; gap: 6px; min-width: 0; }
+.field small, .help { color: var(--text-dim); font-size: 12px; }
+.help { margin: 0; overflow-wrap: anywhere; }

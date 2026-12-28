@@ -57,6 +57,39 @@ for (const [name, width, height] of [['desktop', 1360, 860], ['phone', 390, 844]
   });
 }
 
+for (const [name, width, height] of [['desktop', 1360, 860], ['phone', 390, 844]] as const) {
+  test(`starts a session that resolves conflicts on ${name}`, async ({ mockedPage: page }) => {
+    await page.setViewportSize({ width, height });
+    await page.route('/api/pull-requests*', (route) => route.fulfill({ json: { pullRequests, unavailableMachines: [], refreshing: false } }));
+    const entry = (model: string) => ({ provider: 'acme', model, platform: 'opencode', isAvailable: true, reasoning: ['low', 'high'] });
+    await page.route('/api/sessions/prepare', (route) => route.fulfill({ json: { platform: 'r-box:opencode', agents: [], commands: [], models: { hasProviders: true, models: [entry('fast'), entry('smart')] } } }));
+    let sent: unknown;
+    await page.route('/api/project/handle', (route) => {
+      sent = route.request().postDataJSON();
+      return route.fulfill({ json: { childSessionId: 'fix', mode: 'worktree', platform: 'r-box:opencode', remoteId: 'box' } });
+    });
+    await page.goto('/pull-requests');
+    const actions = page.getByRole('button', { name: 'Actions for acme/api#88' });
+    await actions.click({ timeout: 15_000 });
+    await expect(page.getByRole('menuitem', { name: 'Fix failing checks' })).toBeDisabled();
+    if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/menu-${name}.png` });
+    await page.getByRole('menuitem', { name: 'Resolve conflicts' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Resolve conflicts' });
+    await dialog.getByRole('combobox', { name: 'Model' }).click();
+    if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/models-${name}.png` });
+    await dialog.getByRole('option', { name: 'smart' }).click();
+    await page.keyboard.press('Escape');
+    await dialog.getByLabel('Additional instructions').fill('Keep both exporters.');
+    if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/dialog-${name}.png` });
+    await dialog.getByRole('button', { name: 'Start session' }).click();
+    await expect(page.getByRole('link', { name: 'Open session' })).toHaveAttribute('href', '/session/fix?platform=r-box%3Aopencode');
+    expect(sent).toMatchObject({ dir: '/home/me/code/viewer', remoteId: 'box', action: 'conflicts', model: 'acme/smart', intent: 'Keep both exporters.' });
+    await expect(actions).toBeFocused();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/done-${name}.png` });
+  });
+}
+
 test('hides pull requests from a browser without local access', async ({ mockedPage: page }) => {
   await page.route('/api/capabilities', (route) => route.fulfill({ json: { localAccess: false, hosts: [], platforms: [] } }));
   await page.goto('/pull-requests');

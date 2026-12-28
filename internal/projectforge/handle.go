@@ -24,22 +24,30 @@ import (
 // owner alike.
 const PRHeadFetchTimeout = 30 * time.Second
 
+type repositoryRef struct {
+	Host string `json:"host"`
+	Repo string `json:"repo"`
+}
+
 // handleRequest is the body of POST /api/project/handle.
 type handleRequest struct {
-	Platform   string `json:"platform,omitempty"`
-	Dir        string `json:"dir"`
-	Remote     string `json:"remote"`
-	RemoteID   string `json:"remoteId,omitempty"`
-	Repository *struct {
-		Host string `json:"host"`
-		Repo string `json:"repo"`
-	} `json:"repository,omitempty"`
-	Type      string `json:"type"`             // "pr" | "issue"
-	Number    int    `json:"number"`           // PR or Issue number
-	Mode      string `json:"mode"`             // "session" | "worktree"
-	Action    string `json:"action,omitempty"` // "handle" (default) | a prActions key (pr only)
-	FetchHead bool   `json:"fetchHead,omitempty"`
-	Intent    string `json:"intent,omitempty"`
+	Platform string `json:"platform,omitempty"`
+	Dir      string `json:"dir"`
+	// Remote names the checkout's git remote. Without it, Repository selects it.
+	Remote     string         `json:"remote"`
+	RemoteID   string         `json:"remoteId,omitempty"`
+	Repository *repositoryRef `json:"repository,omitempty"`
+	Type       string         `json:"type"`             // "pr" | "issue"
+	Number     int            `json:"number"`           // PR or Issue number
+	Mode       string         `json:"mode"`             // "session" | "worktree"
+	Action     string         `json:"action,omitempty"` // "handle" (default) | a prActions key (pr only)
+	FetchHead  bool           `json:"fetchHead,omitempty"`
+	// Intent holds the user's own instructions, added below the prompt.
+	Intent string `json:"intent,omitempty"`
+	// Model is a "[<platform>:]<provider>/<model>" reference. Without Platform
+	// it also selects the platform. Empty uses the project's or platform's default.
+	Model     string `json:"model,omitempty"`
+	Reasoning string `json:"reasoning,omitempty"`
 
 	// requireItem refuses the launch when the item cannot be read. Agents can
 	// pass any number, while the dashboard only offers listed items.
@@ -84,11 +92,16 @@ func (m *Module) launch(w http.ResponseWriter, r *http.Request, req handleReques
 		http.Error(w, "failed to detect upstreams", http.StatusBadGateway)
 		return
 	}
-	rem, ok := findRemote(remotes, req.Remote)
+	rem, ok := req.findRemote(remotes)
+	if !ok && req.Remote == "" {
+		writeListError(w, http.StatusConflict, "repository_not_found", "The project at "+req.Dir+" has no remote for "+req.Repository.Host+"/"+req.Repository.Repo+".")
+		return
+	}
 	if !ok {
 		http.Error(w, "remote not found among project upstreams", http.StatusNotFound)
 		return
 	}
+	req.Remote = rem.Name
 	if req.Repository != nil && (!strings.EqualFold(req.Repository.Host, rem.Host) || !strings.EqualFold(req.Repository.Repo, rem.Repo)) {
 		writeListError(w, http.StatusConflict, "upstream_changed", "The checkout's upstream changed. Refresh the PR sidebar before launching.")
 		return
@@ -109,10 +122,11 @@ func (m *Module) launch(w http.ResponseWriter, r *http.Request, req handleReques
 		log.WithError(err).Warn("handle: render prompt; falling back to minimal")
 		prompt = markUntrusted(fallbackPrompt(req, rem, vars))
 	}
+	prompt = req.withIntent(prompt)
 	if rejectClosedFix(w, req, pr) {
 		return
 	}
-	platform, _, err := m.CreatePlatform(r.Context(), host, req.Platform, "")
+	platform, _, err := m.CreatePlatform(r.Context(), host, req.Platform, req.Model)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusServiceUnavailable)
 		return
@@ -130,19 +144,19 @@ func (m *Module) launch(w http.ResponseWriter, r *http.Request, req handleReques
 
 // launchSession creates a session in the project directory, no checkout.
 func (m *Module) launchSession(w http.ResponseWriter, r *http.Request, req handleRequest, host hostsvc.Host, platform, prompt string, pr *forge.PR) {
-	id, ok := m.createSession(w, r, host, platform, state.ProjectRootForDirectory(req.Dir), req.Dir)
+	id, ok := m.createSession(w, r, req, host, platform, state.ProjectRootForDirectory(req.Dir), req.Dir)
 	if !ok {
 		return
 	}
 	response := map[string]interface{}{"childSessionId": id, "mode": "session", "platform": platform, "remoteId": host.RemoteID()}
 	m.linkPR(r.Context(), req, platform, id, req.Dir, pr)
-	m.sendPrompt(r.Context(), platform, id, prompt, response)
+	m.sendPrompt(r.Context(), req, platform, id, prompt, response)
 	httpx.WriteJSON(w, response)
 }
 
 // createSession ensures the project's runtime and creates a session in dir.
 // It writes the error response itself.
-func (m *Module) createSession(w http.ResponseWriter, r *http.Request, host hostsvc.Host, platform, projectRoot, dir string) (string, bool) {
+func (m *Module) createSession(w http.ResponseWriter, r *http.Request, req handleRequest, host hostsvc.Host, platform, projectRoot, dir string) (string, bool) {
 	port := ""
 	_, base := platforms.SplitPlatformID(platform)
 	ensured, err := host.EnsureRuntime(r.Context(), base, projectRoot)
@@ -153,7 +167,7 @@ func (m *Module) createSession(w http.ResponseWriter, r *http.Request, host host
 	if err == nil && ensured != nil {
 		port = ensured.Port()
 	}
-	created, err := m.Sessions.Create(r.Context(), platform, platforms.CreateSessionRequest{Directory: dir, Port: port})
+	created, err := m.Sessions.Create(r.Context(), platform, platforms.CreateSessionRequest{Directory: dir, Port: port, Creation: req.creation()})
 	if err != nil {
 		log.WithError(err).Warn("handle session: launch")
 		http.Error(w, "launching session: "+err.Error(), http.StatusBadGateway)
@@ -202,7 +216,7 @@ func (m *Module) launchWorktree(
 		}
 	}
 	_, base := platforms.SplitPlatformID(platform)
-	res, err := host.CreateWorktreeSession(r.Context(), hostsvc.WorktreeSessionRequest{Platform: base, ProjectDir: repoRoot, Branch: branch, NewBranch: newBranch})
+	res, err := host.CreateWorktreeSession(r.Context(), hostsvc.WorktreeSessionRequest{Creation: req.creation(), Platform: base, ProjectDir: repoRoot, Branch: branch, NewBranch: newBranch})
 	if err != nil {
 		log.WithError(err).Warn("handle worktree: launch")
 		http.Error(w, "launching worktree session: "+err.Error(), http.StatusBadGateway)
@@ -217,7 +231,7 @@ func (m *Module) launchWorktree(
 		"childSessionId": res.SessionID, "mode": "worktree", "worktreePath": res.WorktreePath,
 		"branch": res.Branch, "platform": platform, "remoteId": host.RemoteID(),
 	}
-	m.sendPrompt(r.Context(), platform, res.SessionID, prompt, response)
+	m.sendPrompt(r.Context(), req, platform, res.SessionID, prompt, response)
 	m.linkPR(r.Context(), req, platform, res.SessionID, res.WorktreePath, pr)
 	httpx.WriteJSON(w, response)
 }
@@ -261,7 +275,7 @@ func prCheckout(ctx context.Context, host hostsvc.Host, repoRoot string, number 
 
 // launchInCheckout creates a session in an existing checkout of the PR branch.
 func (m *Module) launchInCheckout(w http.ResponseWriter, r *http.Request, req handleRequest, host hostsvc.Host, platform, repoRoot string, checkout git.Worktree, prompt string, pr *forge.PR) {
-	id, ok := m.createSession(w, r, host, platform, repoRoot, checkout.Path)
+	id, ok := m.createSession(w, r, req, host, platform, repoRoot, checkout.Path)
 	if !ok {
 		return
 	}
@@ -270,7 +284,7 @@ func (m *Module) launchInCheckout(w http.ResponseWriter, r *http.Request, req ha
 		"branch": checkout.Branch, "platform": platform, "remoteId": host.RemoteID(),
 	}
 	m.linkPR(r.Context(), req, platform, id, checkout.Path, pr)
-	m.sendPrompt(r.Context(), platform, id, prompt, response)
+	m.sendPrompt(r.Context(), req, platform, id, prompt, response)
 	httpx.WriteJSON(w, response)
 }
 
@@ -306,11 +320,41 @@ func (m *Module) fetchForkHead(w http.ResponseWriter, r *http.Request, req handl
 
 // sendPrompt delivers the first prompt; a failure keeps the created session
 // and is reported as promptError.
-func (m *Module) sendPrompt(ctx context.Context, platform, sessionID, prompt string, response map[string]interface{}) {
-	if err := m.Sessions.SendMessage(ctx, platform, platforms.SendMessageRequest{SessionID: sessionID, Message: prompt}); err != nil {
+func (m *Module) sendPrompt(ctx context.Context, req handleRequest, platform, sessionID, prompt string, response map[string]interface{}) {
+	if err := m.Sessions.SendMessage(ctx, platform, platforms.SendMessageRequest{SessionID: sessionID, Message: prompt, Model: req.Model, Reasoning: req.Reasoning}); err != nil {
 		log.WithError(err).WithField("session", sessionID).Warn("handle: send prompt")
 		response["promptError"] = "initial prompt was not sent"
 	}
+}
+
+// findRemote picks the named remote, or the one of Repository when unnamed.
+func (r handleRequest) findRemote(remotes []forge.Remote) (forge.Remote, bool) {
+	if r.Remote != "" || r.Repository == nil {
+		return findRemote(remotes, r.Remote)
+	}
+	for _, rem := range remotes {
+		if strings.EqualFold(rem.Host, r.Repository.Host) && strings.EqualFold(rem.Repo, r.Repository.Repo) {
+			return rem, true
+		}
+	}
+	return forge.Remote{}, false
+}
+
+// creation carries the chosen model into native session creation. It is nil
+// without a choice, which leaves the defaults to the platform.
+func (r handleRequest) creation() *platforms.CreationIdentity {
+	if r.Model == "" && r.Reasoning == "" {
+		return nil
+	}
+	return &platforms.CreationIdentity{Origin: "user", Model: r.Model, Reasoning: r.Reasoning}
+}
+
+func (r handleRequest) withIntent(prompt string) string {
+	intent := strings.TrimSpace(r.Intent)
+	if intent == "" {
+		return prompt
+	}
+	return strings.TrimRight(prompt, "\n") + "\n\nAdditional instructions from the user:\n\n" + intent
 }
 
 func (r handleRequest) validate() error {
@@ -321,8 +365,8 @@ func (r handleRequest) validate() error {
 		return errors.New("dir must be an absolute path")
 	case strings.TrimSpace(r.RemoteID) == "":
 		return errors.New("remoteId is required")
-	case r.Remote == "":
-		return errors.New("remote is required")
+	case r.Remote == "" && (r.Repository == nil || r.Repository.Host == "" || r.Repository.Repo == ""):
+		return errors.New("remote or repository is required")
 	case r.Type != "pr" && r.Type != "issue":
 		return errors.New("type must be 'pr' or 'issue'")
 	case r.Number <= 0:

@@ -111,18 +111,32 @@ export interface ErrorEnvelope {
 /** Everything but 'handle' is for PRs only. */
 export type LaunchAction = 'handle' | 'review' | 'feedback' | 'checks' | 'conflicts';
 
+export type PRFixAction = Exclude<LaunchAction, 'handle' | 'review'>;
+
+/** Work on an open PR's own branch. */
+export const PR_FIXES: { action: PRFixAction; label: string }[] = [
+  { action: 'feedback', label: 'Address feedback' },
+  { action: 'checks', label: 'Fix failing checks' },
+  { action: 'conflicts', label: 'Resolve conflicts' },
+];
+
 // HandleRequest is the body of POST /api/project/handle.
 export interface HandleRequest {
   dir: string;
   remoteId: string;
-  remote: string;
+  /** Git remote name; without it, repository selects the remote. */
+  remote?: string;
   repository?: { host: string; repo: string };
   type: 'pr' | 'issue';
   number: number;
   mode: 'session' | 'worktree';
   action?: LaunchAction;
   fetchHead?: boolean;
+  /** The user's own instructions, added below the prompt template. */
   intent?: string;
+  /** Without platform, the model's own platform is used. */
+  model?: string;
+  reasoning?: string;
   /** Platform to launch on; omitted uses the owner's default. */
   platform?: string;
 }

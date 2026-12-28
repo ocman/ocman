@@ -81,7 +81,8 @@ agent or outside ocman must be linked manually.
 draft PR linked to a session on this machine or a connected one. Each PR appears
 once, grouped by its next step:
 
-- **Needs you**: checks failed or the branch has merge conflicts.
+- **Needs you**: checks failed or the branch has merge conflicts. **Actions**
+  starts a session to [fix the PR](#fix-a-pull-request-from-the-list).
 - **Ready to merge**: the PR is open, checks passed and the forge reports no
   conflicts. **Merge** asks for confirmation and verifies the checks again. It
   does not look at required reviews, so the forge can still refuse the merge.
@@ -102,11 +103,30 @@ missing because they are offline, still syncing or running an older version.
 The page needs local access: open ocman on the machine it runs on, or through a
 local reverse proxy with its [public address](../../configuration/#http-serving)
 configured. It is hidden from browsers that connect to ocman directly over the
-network. **Merge** needs a linked session whose machine is connected.
+network. **Merge** and **Actions** need a linked session whose machine is connected.
 
 Only linked PRs appear. A PR opened outside ocman must be
 [linked to a session](#link-a-pr-to-a-session) first. New review comments are not
 shown here; [watch a PR](#watch-checks-and-feedback) to have them sent to its session.
+
+### Fix a pull request from the list
+
+**Actions** on a PR under **Needs you** offers **Address feedback**, **Fix failing
+checks** and **Resolve conflicts**. The last two are available only when the PR
+has that problem. **Address feedback** is always available, because the list does
+not read review comments.
+
+Each action opens a dialog before anything starts:
+
+- **Project**: which linked project and machine to use, when there are several.
+- **Model**: a model and, where it has them, a reasoning level. The default uses
+  the platform of the linked session.
+- **Additional instructions**: added below the action's prompt template, which
+  you can change in Settings.
+
+The new session works on the PR's branch, in the checkout that already has it or
+in a new worktree, and is linked to the PR. A PR from a fork asks for confirmation
+before its branch is fetched.
 
 ## Watch checks and feedback
 

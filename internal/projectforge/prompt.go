@@ -275,9 +275,6 @@ func fallbackPrompt(req handleRequest, rem forge.Remote, vars map[string]string)
 	if url := vars["url"]; url != "" {
 		fmt.Fprintf(&b, "URL: %s\n", url)
 	}
-	if req.Intent != "" {
-		fmt.Fprintf(&b, "\n%s\n", req.Intent)
-	}
 	return b.String()
 }
 

@@ -143,6 +143,7 @@ func TestHandleRequestValidate(t *testing.T) {
 		"relative":       func(r *handleRequest) { r.Dir = "repo" },
 		"owner":          func(r *handleRequest) { r.RemoteID = " " },
 		"remote":         func(r *handleRequest) { r.Remote = "" },
+		"no repo host":   func(r *handleRequest) { r.Remote, r.Repository = "", &repositoryRef{Repo: "a/b"} },
 		"type":           func(r *handleRequest) { r.Type = "mr" },
 		"number":         func(r *handleRequest) { r.Number = 0 },
 		"mode":           func(r *handleRequest) { r.Mode = "tmux" },

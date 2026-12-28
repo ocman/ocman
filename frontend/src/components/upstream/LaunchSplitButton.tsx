@@ -1,6 +1,6 @@
 import { useContext, useState } from 'react';
 import { LaunchPlatformContext } from './launchPlatform';
-import { postHandle, UpstreamApiError, type LaunchAction } from '../../lib/upstreamApi';
+import { postHandle, PR_FIXES, UpstreamApiError, type LaunchAction } from '../../lib/upstreamApi';
 import { useApiStore } from '../../lib/apiStore';
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator } from '../DropdownMenu';
 import './LaunchSplitButton.css';
@@ -19,12 +19,6 @@ interface LaunchSplitButtonProps {
 }
 
 type Mode = 'session' | 'worktree';
-
-const PR_FIXES: { action: LaunchAction; label: string }[] = [
-  { action: 'feedback', label: 'Address feedback' },
-  { action: 'checks', label: 'Fix failing checks' },
-  { action: 'conflicts', label: 'Resolve conflicts' },
-];
 
 /**
  * LaunchSplitButton renders the launch control of a PR or issue:

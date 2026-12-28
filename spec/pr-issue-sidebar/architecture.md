@@ -503,9 +503,14 @@ graph TD
     "number": 123,
     "mode": "session" | "worktree",
     "fetchHead": false,                // true for cross-fork worktree launches
-    "intent": "optional override"      // empty = render template only
+    "model": "anthropic/claude",       // optional; also selects the platform when that is omitted
+    "reasoning": "high",               // optional
+    "intent": "user instructions"      // optional; added below the rendered template
   }
   ```
+
+  `repository` (`{"host", "repo"}`) guards against a changed upstream, and selects
+  the checkout's remote when `remote` is omitted, as the Pull requests page does.
 
   `remoteId` is required (`local` names the hub); a disconnected owner fails closed.
   Detection and filesystem git operations run on that owner. Forge metadata
