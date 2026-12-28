@@ -272,10 +272,11 @@ clean:
 # Run both Go and frontend test suites
 test: test-backend test-frontend test-dev-scripts
 
-test-dev-scripts: ## Test dev log streaming and shutdown without launching ocman
+test-dev-scripts: ## Test development scripts without launching ocman
 	python3 scripts/dev_test.py
 	python3 scripts/air_config_test.py
 	python3 scripts/test_install.py
+	bash scripts/lint-backend_test.sh
 
 # Run the backend, frontend and e2e suites in parallel. Each runner stops at
 # its first failing test (Go -failfast, Vitest --bail=1, Playwright

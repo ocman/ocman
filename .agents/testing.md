@@ -70,8 +70,8 @@ platform-identity checks and raw settings rows), the React Compiler check,
 Stylelint, the generated A2UI catalog check, the CSS token guard and self-tests
 for the fuzz and SDK release scripts. Install golangci-lint.
 See `.golangci.yml` and `spec/ci-coverage-ratchet/` for the configuration.
-golangci-lint runs one at a time per machine: `make lint` silently waits for a
-lint in another checkout to finish, so a pause there is not a hang.
+When checkouts share a temporary directory, golangci-lint runs one at a time.
+`make lint` waits silently for the other checkout's lint to finish.
 
 The React Compiler silently skips functions it cannot handle, so
 `pnpm lint:compiler` compares skips per file with
