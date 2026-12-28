@@ -41,10 +41,14 @@ it.each(['current', 'other'])('only explicitly jumps to the tail when reselectin
       expect(HTMLElement.prototype.scrollTo).not.toHaveBeenCalled();
     }
     const opened = screen.getByTestId('conversation-viewport');
-    fireEvent.wheel(opened, { deltaY: -100 });
-    opened.scrollTop = 100;
-    fireEvent.scroll(opened);
-    await screen.findByTestId('scroll-to-bottom');
+    // The opened viewport can be in the DOM before its scroll listeners are attached,
+    // which would lose a single gesture. Scroll until the thread responds.
+    await waitFor(() => {
+      fireEvent.wheel(opened, { deltaY: -100 });
+      opened.scrollTop = 100;
+      fireEvent.scroll(opened);
+      expect(screen.getByTestId('scroll-to-bottom')).toBeInTheDocument();
+    });
     expect(opened.scrollTop).toBe(100);
   } finally {
     page.result.unmount();
