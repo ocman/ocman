@@ -70,6 +70,7 @@ func createdFixture(t *testing.T, transcripts ...Transcript) *fixture {
 	x := newFixture(t)
 	x.f.pr.CreatedAt = createdAt.Add(time.Second)
 	x.m.createdRetry = []time.Duration{0, 0}
+	x.m.turnEnds.Store("s1", time.Now().Add(-time.Hour)) // an earlier turn was seen
 	x.m.d.Output = func(_ context.Context, platform, id string) (Output, error) {
 		return Output{Target{Platform: platform, SessionID: id, Directory: "/repo", RemoteID: "local"}, transcripts, time.Now()}, nil
 	}
@@ -265,6 +266,29 @@ func TestCloselySpacedTurnIsNotMistakenForThePreviousOne(t *testing.T) {
 	x.idle(t)
 	if reads != 3 || x.count(t, "s1") != 1 {
 		t.Fatalf("reads=%d links=%d", reads, x.count(t, "s1"))
+	}
+}
+
+// After a restart no earlier event tells whether a recent turn in history is
+// the one that just ended.
+func TestFirstObservedTurnIsNotMistakenForAnEarlierOne(t *testing.T) {
+	x := createdFixture(t, Transcript{ghCreate})
+	x.m.turnEnds.Clear()
+	now := time.Now()
+	x.m.d.Now = func() time.Time { return now }
+	stored, reads := x.m.d.Output, 0
+	x.m.d.Output = func(ctx context.Context, platform, id string) (Output, error) {
+		reads++
+		out, err := stored(ctx, platform, id)
+		out.CompletedAt = now.Add(-time.Millisecond)
+		if reads == 1 {
+			out.Transcripts, out.CompletedAt = nil, now.Add(-time.Second)
+		}
+		return out, err
+	}
+	x.idle(t)
+	if x.count(t, "s1") != 1 {
+		t.Fatalf("not linked after %d reads", reads)
 	}
 }
 

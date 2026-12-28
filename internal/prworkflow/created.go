@@ -30,7 +30,6 @@ type Output struct {
 
 const (
 	// storedTurnSlack allows for the time between a turn's end and its event.
-	// It tells apart only turns that ended before this instance saw the session.
 	storedTurnSlack = 5 * time.Second
 	// createdClockSkew allows for the forge's clock differing from this machine's.
 	createdClockSkew = 2 * time.Minute
@@ -137,10 +136,15 @@ func (m *Module) Subscribe(b *module.Bus) {
 		}
 		// The bus is synchronous, so events keep their order here. A turn ends
 		// before its event, so nothing up to the previous event is this turn.
+		// Without a previous event nothing stored is known to be this turn, so
+		// every reread is used.
 		ended := m.now()
-		after := ended.Add(-storedTurnSlack)
-		if previous, ok := m.turnEnds.Swap(e.SessionID, ended); ok && previous.(time.Time).After(after) {
-			after = previous.(time.Time)
+		after := ended
+		if previous, ok := m.turnEnds.Swap(e.SessionID, ended); ok {
+			after = ended.Add(-storedTurnSlack)
+			if last := previous.(time.Time); last.After(after) {
+				after = last
+			}
 		}
 		m.created.Go(func(ctx context.Context) {
 			module.RunWithRecover("pr-created-links", func() { m.linkTurnPRs(ctx, e.Route, e.SessionID, after) })
