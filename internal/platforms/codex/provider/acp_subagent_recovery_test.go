@@ -80,7 +80,13 @@ func TestACPDisconnectedChildPromptsCancelBeforeReplacement(t *testing.T) {
 			// Connection replacement must finish old-generation prompt cleanup
 			// before it discards the only native child mapping.
 			reconnected := make(chan error, 1)
-			go func() { _, err := h.b.acp.conn(t.Context()); reconnected <- err }()
+			go func() {
+				_, release, err := h.b.acp.acquire(t.Context(), false)
+				if err == nil {
+					release()
+				}
+				reconnected <- err
+			}()
 			select {
 			case err := <-reconnected:
 				if err != nil {

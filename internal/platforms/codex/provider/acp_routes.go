@@ -82,10 +82,11 @@ func (a *acpExecution) fork(ctx context.Context, id, messageID, caller string) (
 	if messageID != "" {
 		return nil, errors.Join(platforms.ErrCreationRejected, platforms.ErrUnsupported)
 	}
-	c, err := a.conn(ctx)
+	c, release, err := a.acquire(ctx, false)
 	if err != nil {
 		return nil, errors.Join(platforms.ErrCreationRejected, err)
 	}
+	defer release()
 	if err := a.resume(ctx, c, id); err != nil {
 		return nil, errors.Join(platforms.ErrCreationRejected, err)
 	}

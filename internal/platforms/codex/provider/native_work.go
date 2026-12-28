@@ -102,10 +102,11 @@ func (a *acpExecution) stopNativeWork(ctx context.Context, id string, ids []stri
 	if err != nil || !goalRuns(goal) {
 		return err
 	}
-	c, err := a.conn(ctx)
+	c, release, err := a.acquire(ctx, true)
 	if err != nil {
 		return err
 	}
+	defer release()
 	if err := a.resume(ctx, c, id); err != nil {
 		return err
 	}

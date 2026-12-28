@@ -34,6 +34,8 @@ type acpExecution struct {
 	startMu      sync.Mutex
 	mu           sync.Mutex
 	client       *acpexec.Client
+	install      codexInstall // installation used by client
+	leases       int          // in-flight execution operations, protected by mu
 	loaded       map[string]bool
 	loading      map[string]bool // verified roots whose resume notifications precede the response
 	fresh        map[string]bool
@@ -75,24 +77,61 @@ func newACPExecution(b *backend) *acpExecution {
 	return &acpExecution{b: b, loaded: map[string]bool{}, loading: map[string]bool{}, fresh: map[string]bool{}, turns: map[string]*acpTurn{}, children: map[string]acpChild{}, proofQueues: map[string]*rootProofQueue{}, childChanged: make(chan struct{}), commands: map[string]advertisedCommands{}, configured: map[string]sessionConfig{}}
 }
 
-func (a *acpExecution) conn(ctx context.Context) (*acpexec.Client, error) {
+// acquire prevents a live but stale writer from being replaced while it is
+// handling the returned operation. Controls may use the existing stale writer
+// so the user can finish or stop work that was already started there.
+func (a *acpExecution) acquire(ctx context.Context, control bool) (*acpexec.Client, func(), error) {
 	a.startMu.Lock()
 	defer a.startMu.Unlock()
+	if a.b.ctx.Err() != nil {
+		return nil, nil, a.b.ctx.Err()
+	}
+	c, err := a.connectionLocked(ctx, control)
+	if err != nil {
+		return nil, nil, err
+	}
 	a.mu.Lock()
-	c := a.client
+	a.leases++
 	a.mu.Unlock()
+	return c, func() {
+		a.mu.Lock()
+		a.leases--
+		a.mu.Unlock()
+	}, nil
+}
+
+func (a *acpExecution) connectionLocked(ctx context.Context, control bool) (*acpexec.Client, error) {
+	a.mu.Lock()
+	c, generation, launch := a.client, a.generation, a.install
+	a.mu.Unlock()
+	installed, installErr := inspectCodexInstall(a.b.opts.CLI)
 	if c != nil {
 		select {
 		case <-c.Done():
-			_ = c.Close()
-			a.retireChildrenLocked(a.generation)
 		default:
-			return c, nil
+			if control || (installErr == nil && launch.same(installed)) {
+				return c, nil
+			}
+			if installErr != nil {
+				return nil, unavailableCodexInstall(installErr)
+			}
+			if err := a.checkUpgradeIdle(ctx); err != nil {
+				return nil, err
+			}
 		}
+		_ = c.Close()
+		a.retireChildrenLocked(generation)
+		a.mu.Lock()
+		a.client = nil
+		a.mu.Unlock()
 	}
-	if a.b.ctx.Err() != nil {
-		return nil, a.b.ctx.Err()
+	if installErr != nil {
+		return nil, unavailableCodexInstall(installErr)
 	}
+	return a.start(ctx, installed)
+}
+
+func (a *acpExecution) start(ctx context.Context, installed codexInstall) (*acpexec.Client, error) {
 	command := a.b.opts.ACPCommand
 	if command.Executable == "" {
 		command.Executable = "codex-acp"
@@ -167,10 +206,12 @@ func (a *acpExecution) conn(ctx context.Context) (*acpexec.Client, error) {
 	}
 	a.mu.Lock()
 	a.client, a.loaded = c, map[string]bool{}
+	a.install = installed
 	a.loading = map[string]bool{}
 	a.children = map[string]acpChild{}
 	a.proofQueues = map[string]*rootProofQueue{}
 	a.configured = map[string]sessionConfig{}
+	a.models, a.modelsAt = nil, time.Time{}
 	close(a.childChanged)
 	a.childChanged = make(chan struct{})
 	a.mu.Unlock()
@@ -199,10 +240,11 @@ func (a *acpExecution) create(ctx context.Context, req platforms.CreateSessionRe
 	if err := a.checkConnectionProject(ctx, req.Directory); err != nil {
 		return nil, errors.Join(platforms.ErrCreationRejected, err)
 	}
-	c, err := a.conn(ctx)
+	c, release, err := a.acquire(ctx, false)
 	if err != nil {
 		return nil, errors.Join(platforms.ErrCreationRejected, err)
 	}
+	defer release()
 	resp, err := c.CreateSession(ctx, req.Directory, req.Creation)
 	if err != nil {
 		return nil, err // allocation may have happened; never replay

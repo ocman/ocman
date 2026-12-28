@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"sync"
 	"time"
 
@@ -51,10 +52,18 @@ type agent struct {
 	mu     sync.Mutex
 	state  State
 	cancel context.CancelFunc
+	host   string // optional fixture for a runtime that keeps its original helper path
 }
 
 func Serve(r io.Reader, w io.Writer, config Config) {
 	a := &agent{config: config, state: ReadState(config.State)}
+	if os.Getenv("FAKE_CODEX_ACP_CHECK_HOST") != "" {
+		cli, err := filepath.EvalSymlinks(os.Getenv("CODEX_PATH"))
+		if err != nil {
+			panic(err)
+		}
+		a.host = filepath.Join(filepath.Dir(cli), "codex-code-mode-host")
+	}
 	ready := make(chan struct{})
 	a.conn = acp.NewConnection(func(ctx context.Context, method string, raw json.RawMessage) (any, *acp.RequestError) {
 		<-ready
@@ -230,6 +239,11 @@ func (a *agent) prompt(ctx context.Context, req acp.PromptRequest) (any, *acp.Re
 	if a.config.Hang {
 		<-ctx.Done()
 		stop = "cancelled"
+	}
+	if a.host != "" && stop == "end_turn" {
+		if _, err := os.Stat(a.host); err != nil {
+			return nil, &acp.RequestError{Code: -32603, Message: "spawn code-mode host " + a.host + ": host executable was not found"}
+		}
 	}
 	if a.config.Question {
 		result, err := acp.SendRequest[acp.CreateElicitationResponse](a.conn, ctx, "elicitation/create", map[string]any{

@@ -253,10 +253,11 @@ func TestACPReaderErrorsDoNotBecomeExecution(t *testing.T) {
 	h.fake().Handle(codexappserver.MethodThreadRead, func(json.RawMessage) (any, error) {
 		return &codexappserver.ThreadReadResponse{Thread: codexappserver.Thread{ID: "other"}}, nil
 	})
-	c, err := h.b.acp.conn(t.Context())
+	c, release, err := h.b.acp.acquire(t.Context(), false)
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer release()
 	if err := h.b.acp.resume(t.Context(), c, "thr"); err == nil {
 		t.Fatal("accepted another thread's metadata")
 	}

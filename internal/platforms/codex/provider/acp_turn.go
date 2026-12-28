@@ -40,13 +40,19 @@ func (a *acpExecution) send(ctx context.Context, id string, req platforms.SendMe
 		return platforms.ErrBusy
 	}
 	defer s.sendMu.Unlock()
-	c, err := a.conn(ctx)
-	if err != nil {
-		return err
-	}
 	a.b.mu.Lock()
 	busy := s.running
 	a.b.mu.Unlock()
+	c, release, err := a.acquire(ctx, busy)
+	if err != nil {
+		return err
+	}
+	admitted := false
+	defer func() {
+		if !admitted {
+			release()
+		}
+	}()
 	if busy {
 		return a.steer(ctx, c, id, input)
 	}
@@ -65,6 +71,7 @@ func (a *acpExecution) send(ctx context.Context, id string, req platforms.SendMe
 	turn := &acpTurn{items: map[string]*acpItem{}, started: now(), command: strings.HasPrefix(strings.TrimSpace(req.Message), "/")}
 	a.mu.Lock()
 	fresh := a.fresh[id]
+	launch := a.install
 	a.mu.Unlock()
 	if !fresh {
 		before, err := native.ListItems(ctx, id)
@@ -103,19 +110,26 @@ func (a *acpExecution) send(ctx context.Context, id string, req platforms.SendMe
 	a.mu.Unlock()
 	// The HTTP send acknowledges admission. The supervisor lifetime owns the
 	// admitted prompt, not the short request deadline or browser connection.
-	go a.run(c, id, input, turn)
+	admitted = true
+	go func() {
+		response, err := a.run(c, id, input, turn)
+		release()
+		if a.b.ctx.Err() == nil {
+			a.settle(id, turn, codexUpgradeTurnError(err, launch, a.b.opts.CLI), response == acp.StopReasonCancelled)
+		}
+	}()
 	return nil
 }
 
-func (a *acpExecution) run(c *acpexec.Client, id string, input []acp.ContentBlock, turn *acpTurn) {
+func (a *acpExecution) run(c *acpexec.Client, id string, input []acp.ContentBlock, turn *acpTurn) (acp.StopReason, error) {
 	stopTitle := a.startTitleWrite(id, turn)
 	response, err := c.Prompt(a.b.ctx, acp.PromptRequest{SessionId: acp.SessionId(id), Prompt: input})
 	stopTitle()
 	if a.b.ctx.Err() != nil {
-		return // supervisor shutdown never publishes a false completion
+		return "", a.b.ctx.Err() // supervisor shutdown never publishes a false completion
 	}
 	if !a.finishInteractions(id) {
-		return
+		return "", a.b.ctx.Err()
 	}
 	a.awaitSeed(turn, err != nil || response.StopReason == acp.StopReasonCancelled)
 	turn.mu.Lock()
@@ -137,7 +151,7 @@ func (a *acpExecution) run(c *acpexec.Client, id string, input []acp.ContentBloc
 		delete(a.turns, id)
 	}
 	a.mu.Unlock()
-	a.settle(id, turn, err, response.StopReason == acp.StopReasonCancelled)
+	return response.StopReason, err
 }
 
 // On disconnect the SDK releases the prompt waiter before all cancelled

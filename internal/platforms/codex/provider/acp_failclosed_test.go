@@ -200,10 +200,11 @@ func TestACPAdmissionAndConfigurationFailures(t *testing.T) {
 		t.Fatal(err)
 	}
 	session.sendMu.Unlock()
-	c, err := h.b.acp.conn(t.Context())
+	c, release, err := h.b.acp.acquire(t.Context(), false)
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer release()
 	c.Info().Meta["steering"] = json.RawMessage(`{"supported":false}`)
 	if err := h.b.acp.steer(t.Context(), c, "thr", []acp.ContentBlock{acp.TextBlock("hi")}); !errors.Is(err, platforms.ErrBusy) {
 		t.Fatal(err)
@@ -239,7 +240,7 @@ func TestACPStoppedSupervisorRejectsEveryNewOperation(t *testing.T) {
 	cancel()
 	b := &backend{ctx: ctx}
 	a := newACPExecution(b)
-	if _, err := a.conn(t.Context()); !errors.Is(err, context.Canceled) {
+	if _, _, err := a.acquire(t.Context(), false); !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}
 	if _, err := a.create(t.Context(), platforms.CreateSessionRequest{Directory: "/repo"}); !errors.Is(err, platforms.ErrCreationRejected) {

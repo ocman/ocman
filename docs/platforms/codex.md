@@ -82,6 +82,11 @@ account metadata and token accounting.
   restart; a reboot ends them, and the next send starts a new supervisor. If
   the supervisor stops, the next action starts a new one; an action that was
   already on its way to the old one fails and can be repeated.
+- **CLI updates.** On the next execution request after the Codex executable is
+  replaced, Ocman reloads the idle adapter and resumes the same conversation.
+  If the adapter is still working, let it finish or stop the work before
+  retrying. An update that removes a helper during a turn can still interrupt
+  it. Review any changes before retrying; Ocman does not replay the turn.
 - **Composer.** Send, image attachments, abort, rename, model and reasoning
   effort. A message sent while a turn runs is added to that turn (Codex's
   ACP steering extension) rather than starting another; Ctrl/Cmd+Enter holds it for the
