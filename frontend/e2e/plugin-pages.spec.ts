@@ -34,6 +34,43 @@ test('plugin model fields use platform catalogs without a project and save quali
   expect(selected).toBe('claudecode:anthropic/sonnet');
 });
 
+test('plugin model menu opens into available space without widening the window', async ({ mockedPage: page }) => {
+  await page.context().route('**/api/**', (route) => route.abort());
+  await page.route('/api/capabilities', (route) => route.fulfill({ json: {
+    hosts: [{ remoteId: 'local', pluginManagement: true, capabilities: {} }],
+    platforms: [{ id: 'opencode', displayName: 'OpenCode', available: true, capabilities: { modelCatalog: true } }],
+  } }));
+  await page.route('/api/projects*', (route) => route.fulfill({ json: [] }));
+  await page.route('/api/plugins/pages?*', (route) => route.fulfill({ json: [
+    { ownerId: 'local', pluginId: 'be.nousefreak.pentest', page: { id: 'pentest', label: 'Pentest', scope: 'plugin' } },
+  ] }));
+  await page.route('/api/plugins/actions?*', (route) => route.fulfill({ json: [] }));
+  await page.route('/api/plugins/model-catalog?*', (route) => route.fulfill({ json: { models: [
+    { provider: 'example', model: `long-${'model-name-'.repeat(20)}`, isAvailable: true },
+  ] } }));
+  await page.route('/api/plugins/pages/call', (route) => route.fulfill({ json: {
+    revision: 'r1', fields: [{ key: 'items', label: 'Items', type: 'list', fields: [
+      { key: 'name', label: 'Name', type: 'text' }, { key: 'model', label: 'Model', type: 'model' },
+    ] }], values: { items: [{ name: 'First', model: '' }] }, tree: {},
+  } }));
+  await page.setViewportSize({ width: 900, height: 800 });
+  await page.goto('/plugins/be.nousefreak.pentest/pentest?ownerId=local&itemId=scan-config');
+  const picker = page.getByRole('combobox', { name: 'Items 1: Model' });
+  await expect(picker).toBeVisible();
+  await picker.click();
+  await expect(page.getByRole('listbox')).toBeVisible();
+  const geometry = await page.evaluate(() => {
+    const anchor = document.querySelector<HTMLElement>('[role="combobox"][aria-label="Items 1: Model"]')!;
+    const menu = document.querySelector<HTMLElement>('.oc-search-select-menu')!;
+    const field = anchor.getBoundingClientRect();
+    const popup = menu.getBoundingClientRect();
+    return { fieldLeft: field.left, menuLeft: popup.left, menuRight: popup.right, scrollWidth: document.documentElement.scrollWidth, viewportWidth: window.innerWidth };
+  });
+  expect(geometry.scrollWidth).toBeLessThanOrEqual(geometry.viewportWidth);
+  expect(geometry.menuRight).toBeLessThanOrEqual(geometry.viewportWidth - 8);
+  expect(geometry.menuLeft).toBeLessThan(geometry.fieldLeft);
+});
+
 test('enabled plugin workspace appears in navigation and saves private target settings', async ({ mockedPage: page }, testInfo) => {
   // Never send an unmocked API request to a developer's running backend.
   await page.context().route('**/api/**', (route) => route.abort());

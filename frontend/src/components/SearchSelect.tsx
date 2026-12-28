@@ -100,6 +100,34 @@ export function SearchSelect({
   useClickOutside(root, open, () => setOpen(false));
 
   useLayoutEffect(() => {
+    const anchor = root.current;
+    const panel = menu.current;
+    if (!open || floating || inline || !anchor || !panel) return;
+    const position = () => {
+      const viewport = window.visualViewport;
+      const viewportLeft = viewport?.offsetLeft ?? 0;
+      const viewportWidth = viewport?.width ?? window.innerWidth;
+      const gutter = 8;
+      const anchorLeft = anchor.getBoundingClientRect().left;
+      const menuWidth = panel.getBoundingClientRect().width;
+      const left = Math.max(viewportLeft + gutter, Math.min(anchorLeft, viewportLeft + viewportWidth - gutter - menuWidth));
+      panel.style.left = `${left - anchorLeft}px`;
+    };
+    position();
+    const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(position);
+    observer?.observe(panel);
+    window.addEventListener('resize', position);
+    window.visualViewport?.addEventListener('resize', position);
+    window.visualViewport?.addEventListener('scroll', position);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', position);
+      window.visualViewport?.removeEventListener('resize', position);
+      window.visualViewport?.removeEventListener('scroll', position);
+    };
+  }, [open, floating, inline]);
+
+  useLayoutEffect(() => {
     const anchor = trigger.current;
     const panel = menu.current;
     if (!open || !floating || !anchor || !panel) return;
