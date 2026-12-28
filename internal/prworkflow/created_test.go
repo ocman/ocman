@@ -238,6 +238,36 @@ func TestEndedTurnIsReadAgainUntilStored(t *testing.T) {
 	}
 }
 
+// The previous turn can have ended moments ago, so its time alone does not show
+// that the turn that just ended is stored.
+func TestCloselySpacedTurnIsNotMistakenForThePreviousOne(t *testing.T) {
+	x := createdFixture(t, Transcript{ghCreate})
+	now := time.Now()
+	x.m.d.Now = func() time.Time { return now }
+	stored, reads := x.m.d.Output, 0
+	first := now.Add(-time.Millisecond)
+	x.m.d.Output = func(ctx context.Context, platform, id string) (Output, error) {
+		reads++
+		out, err := stored(ctx, platform, id)
+		out.CompletedAt = first
+		if reads <= 2 { // the first turn, then the second before it is stored
+			out.Transcripts = nil
+		} else {
+			out.CompletedAt = now.Add(-time.Millisecond)
+		}
+		return out, err
+	}
+	x.idle(t)
+	if reads != 1 {
+		t.Fatalf("the first turn took %d reads", reads)
+	}
+	now = now.Add(time.Second)
+	x.idle(t)
+	if reads != 3 || x.count(t, "s1") != 1 {
+		t.Fatalf("reads=%d links=%d", reads, x.count(t, "s1"))
+	}
+}
+
 func TestShutdownStopsWaitingForTheStoredTurn(t *testing.T) {
 	x := createdFixture(t)
 	x.m.createdRetry = []time.Duration{time.Hour}

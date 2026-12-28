@@ -30,6 +30,7 @@ type Output struct {
 
 const (
 	// storedTurnSlack allows for the time between a turn's end and its event.
+	// It tells apart only turns that ended before this instance saw the session.
 	storedTurnSlack = 5 * time.Second
 	// createdClockSkew allows for the forge's clock differing from this machine's.
 	createdClockSkew = 2 * time.Minute
@@ -134,22 +135,29 @@ func (m *Module) Subscribe(b *module.Bus) {
 		if m.d.DB == nil || m.d.Output == nil {
 			return
 		}
+		// The bus is synchronous, so events keep their order here. A turn ends
+		// before its event, so nothing up to the previous event is this turn.
 		ended := m.now()
+		after := ended.Add(-storedTurnSlack)
+		if previous, ok := m.turnEnds.Swap(e.SessionID, ended); ok && previous.(time.Time).After(after) {
+			after = previous.(time.Time)
+		}
 		m.created.Go(func(ctx context.Context) {
-			module.RunWithRecover("pr-created-links", func() { m.linkTurnPRs(ctx, e.Route, e.SessionID, ended) })
+			module.RunWithRecover("pr-created-links", func() { m.linkTurnPRs(ctx, e.Route, e.SessionID, after) })
 		})
 	})
 }
 
 // linkTurnPRs links the PRs of the turn that ended. The event can precede the
-// turn's last output in history, so it reads again until that turn is stored.
-// An interrupted turn may never be, so the rereads are bounded.
-func (m *Module) linkTurnPRs(ctx context.Context, platform, id string, ended time.Time) {
+// turn's last output in history, so it reads again until a turn that ended later
+// than after is stored. An interrupted turn, or a repeated event, may never
+// bring one, so the rereads are bounded.
+func (m *Module) linkTurnPRs(ctx context.Context, platform, id string, after time.Time) {
 	for attempt := 0; ; attempt++ {
 		out, err := m.d.Output(ctx, platform, id)
 		if err == nil {
 			m.linkCreatedPRs(ctx, out)
-			if !out.CompletedAt.Before(ended.Add(-storedTurnSlack)) {
+			if out.CompletedAt.After(after) {
 				return
 			}
 		}

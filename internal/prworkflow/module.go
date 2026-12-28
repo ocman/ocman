@@ -114,6 +114,8 @@ type Module struct {
 	notCreated map[createdPR]struct{}
 	// createdRetry spaces the rereads of a turn that is not stored yet.
 	createdRetry []time.Duration
+	// turnEnds holds when each session's latest idle event arrived.
+	turnEnds sync.Map
 }
 
 func New(d Deps) *Module {
