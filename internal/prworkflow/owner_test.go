@@ -41,6 +41,7 @@ func (b *workflowBridge) PullRequestOperation(ctx context.Context, req platforms
 
 func ownerFixture(t *testing.T) *fixture {
 	x := newFixture(t)
+	x.m.d.Platform = platformOf("opencode")
 	x.m.d.Target = func(_ http.ResponseWriter, _ *http.Request, id string) (Target, bool) {
 		return Target{"opencode", id, "/repo", "local", ""}, true
 	}
@@ -109,7 +110,7 @@ func TestOwnerWorkflowHasSameLocalAndRemoteActions(t *testing.T) {
 	hub, owner, bridge := bridgeFixtures(t)
 	hub.link(t)
 	hub.watch(t)
-	if l := ownerLink(t, owner); !l.Watching || l.RemoteID != "local" || l.Platform != "opencode" {
+	if l := ownerLink(t, owner); !l.Watching || l.RemoteID != "local" || l.Platform != "" {
 		t.Fatalf("owner link=%+v", l)
 	}
 	response := hub.request(t, "pull-requests", "", 200)

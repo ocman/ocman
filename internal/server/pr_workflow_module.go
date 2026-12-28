@@ -3,6 +3,7 @@ package server
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 
@@ -13,6 +14,7 @@ import (
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/prworkflow"
 	"github.com/ocman/ocman/internal/remote"
+	"github.com/ocman/ocman/internal/sessioncatalog"
 	"github.com/ocman/ocman/internal/sourcecontrol"
 	"github.com/ocman/ocman/internal/state"
 	log "github.com/sirupsen/logrus"
@@ -35,6 +37,7 @@ func (s *Server) prWorkflowModule() *prworkflow.Module {
 			Remote:       s.remotePRWorkflow,
 			SidebarLinks: s.cachedPRSidebarLinks,
 			Conversation: s.prConversation,
+			Platform:     s.prPlatform,
 			Machines:     s.prMachines,
 			SessionTitle: s.prSessionTitle,
 			AdmitChange: func(ctx context.Context, id string) (func(), error) {
@@ -158,6 +161,40 @@ func (s *Server) prConversation(ctx context.Context, platform, id string) (strin
 	return a.Platform, a.Root, nil
 }
 
+// prPlatform names the platform a conversation is active on from its ID alone:
+// its switch history, else the connection its catalogue entry was recorded on.
+// It returns "" when no connection serves the session now.
+func (s *Server) prPlatform(ctx context.Context, id string) (string, error) {
+	if a, err := s.handoffModule().ActiveCommitted(ctx, id); err != nil || a.Root != "" {
+		return a.Platform, err
+	}
+	row, err := s.canonicalSessionRow(ctx, id)
+	if errors.Is(err, sessioncatalog.ErrNotFound) || errors.Is(err, sessioncatalog.ErrInvalid) {
+		if s.registry.CanonicalSessionIDs() {
+			return "", nil
+		}
+		// Without canonical identities only the adapters know their sessions.
+		p, ok := s.registry.PlatformForSession(ctx, id)
+		if !ok {
+			return "", nil
+		}
+		key, _ := s.registry.KeyFor(p)
+		return string(key), nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if _, key, ok := s.registry.PlatformForCanonicalSource(ctx, row.OwnerID, row.Platform, row.SourceKey); ok {
+		return string(key), nil
+	}
+	if s.historyOwner != "" && row.OwnerID != s.historyOwner {
+		// Its machine is disconnected. Name it, so nothing falls back to this one.
+		return platforms.CompoundPlatformID(row.OwnerID, row.Platform), nil
+	}
+	key, _ := s.legacySessionPlatform("", row)
+	return key, nil
+}
+
 // prExecution names the active execution of a switched conversation, by which
 // its owner resolves it.
 func (s *Server) prExecution(ctx context.Context, t prworkflow.Target) (string, error) {
@@ -186,6 +223,16 @@ func (s *Server) prTarget(w http.ResponseWriter, r *http.Request, id string) (pr
 		r = r.Clone(r.Context())
 		query := r.URL.Query()
 		query.Set("platform", a.Platform)
+		r.URL.RawQuery = query.Encode()
+	} else if r.URL.Query().Get("platform") == "" {
+		platform, err := s.prPlatform(r.Context(), id)
+		if err != nil {
+			httpx.ServerError(w, "resolving the session's platform", err)
+			return prworkflow.Target{}, false
+		}
+		r = r.Clone(r.Context())
+		query := r.URL.Query()
+		query.Set("platform", platform)
 		r.URL.RawQuery = query.Encode()
 	}
 	if owner, _ := platforms.SplitPlatformID(r.URL.Query().Get("platform")); owner != "" {

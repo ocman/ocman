@@ -11,9 +11,10 @@ import (
 	"strings"
 
 	mcplib "github.com/mark3labs/mcp-go/mcp"
+	"github.com/ocman/ocman/internal/platforms/identity"
 )
 
-const sessionIdentityField = "session_id and platform (or directory for automatic session lookup)"
+const sessionIdentityField = "session_id (with platform unless it is an ocm_ ID), or directory for automatic session lookup"
 
 // launchTasks are the actions projectforge accepts for a PR launch.
 var launchTasks = []string{"handle", "review", "feedback", "checks", "conflicts"}
@@ -37,6 +38,11 @@ func prToolRequest(action string, req mcplib.CallToolRequest) (method, path stri
 		value, ok := args[key].(string)
 		return ok && strings.TrimSpace(value) != ""
 	}
+	// An Ocman session ID identifies its session on its own. With remote_id the
+	// caller also scopes the owner, which only the directory lookup checks.
+	identified := func() bool {
+		return present("session_id") && (present("platform") || identity.IsSessionID(req.GetString("session_id", "")) && !present("remote_id"))
+	}
 	q := url.Values{}
 	payload := map[string]any{}
 	var required []string
@@ -47,7 +53,7 @@ func prToolRequest(action string, req mcplib.CallToolRequest) (method, path stri
 	case action == "checks" && sessionChecks(args):
 		numberRequired = true
 		required = []string{"host", "repo"}
-		if !present("session_id") || !present("platform") {
+		if !identified() {
 			missing = append(missing, sessionIdentityField)
 		} else if path, err = sessionPath(req, "pull-request-checks"); err != nil {
 			return
@@ -71,7 +77,7 @@ func prToolRequest(action string, req mcplib.CallToolRequest) (method, path stri
 		}
 	case sessionPRAction(action, args):
 		numberRequired = action != "linked"
-		if !present("session_id") || !present("platform") {
+		if !identified() {
 			missing = append(missing, sessionIdentityField)
 		} else if path, err = sessionPath(req, "pull-requests"); err != nil {
 			return

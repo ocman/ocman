@@ -73,26 +73,13 @@ func (m *Module) target(w http.ResponseWriter, r *http.Request, id string) (Targ
 }
 
 // clearRoute drops a switched conversation's route once it runs as itself
-// again. Links made while it ran elsewhere record that platform, so they
-// record this one again: the route no longer says where the conversation is,
-// and a later switch made on this owner must decide that. Most calls name a
-// conversation without a route, so check before taking the writer.
+// again. Most calls name a conversation without a route, so check before taking
+// the writer.
 func (m *Module) clearRoute(ctx context.Context, t Target) error {
 	if _, _, ok := m.route(ctx, t.SessionID); !ok {
 		return nil
 	}
-	tx, err := m.d.DB.SQL().BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.ExecContext(ctx, `DELETE FROM pr_conversation_route WHERE session_id=?`, t.SessionID); err != nil {
-		return err
-	}
-	if _, err := tx.ExecContext(ctx, `UPDATE session_pull_request SET payload=json_set(payload, '$.platform', ?1) WHERE session_id=?2`, t.Platform, t.SessionID); err != nil {
-		return err
-	}
-	if err := tx.Commit(); err != nil {
+	if _, err := m.d.DB.SQL().ExecContext(ctx, `DELETE FROM pr_conversation_route WHERE session_id=?`, t.SessionID); err != nil {
 		return err
 	}
 	if m.d.Changed != nil {
@@ -164,20 +151,24 @@ func (m *Module) routedConversation(ctx context.Context, t Target) (string, bool
 	return conversation, err == nil
 }
 
-// currentPlatform names the platform l's conversation is active on now.
-func (m *Module) currentPlatform(ctx context.Context, l Link) string {
+// currentPlatform names the platform l's conversation is active on now, or ""
+// when no connection here serves it. An error means it could not be read, so
+// callers must not act on a guess.
+func (m *Module) currentPlatform(ctx context.Context, l Link) (string, error) {
 	if platform, _, ok := m.route(ctx, l.SessionID); ok {
-		return platform
+		return platform, nil
 	}
-	if m.d.Conversation != nil {
-		if platform, _, err := m.d.Conversation(ctx, l.Platform, l.SessionID); err == nil && platform != "" {
-			return platform
+	if m.d.Platform != nil {
+		if platform, err := m.d.Platform(ctx, l.SessionID); err != nil || platform != "" {
+			return platform, err
 		}
 	}
-	return l.Platform
+	// Only a remote session's hub row still names one.
+	return l.Platform, nil
 }
 
-// deliveryTarget names the session that receives l's notices. Without a route
+// deliveryTarget names the session that receives l's notices. l.Platform must
+// be its current platform. Without a route
 // it is the conversation itself; the hub resolves its active execution.
 func (m *Module) deliveryTarget(ctx context.Context, l Link) Target {
 	t := targetOf(l)

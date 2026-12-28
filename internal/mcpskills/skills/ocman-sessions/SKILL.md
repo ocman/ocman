@@ -33,8 +33,8 @@ from your MCP caller context. Any other session needs its `ocm_` ID, as
 returned by `list`, `search` or `create`.
 
 Omit `session_id` and `platform` to use your own session. If that is rejected,
-supply your current session's `session_id` and `platform`, including the compound platform ID
-for a remote session. Always give the PR's number and its explicit forge `host` and `repo`
+supply your current session's `ocm_` ID as `session_id`; `pull_requests` finds its
+platform and machine from it. Always give the PR's number and its explicit forge `host` and `repo`
 in `owner/name` format. This also links PRs created in another repository without
 moving the originating session to that project. The host needs a configured hub
 forge client. Alternatively, supply `remote` from the session's checkout instead
@@ -62,12 +62,12 @@ or inspecting a PR alone does not.
 
 Confirm the current session identity and matching PR link as described above.
 Reuse an existing link, or link the requested PR and use the saved link in the response.
-Call `watch` with `session_id`, `platform`, the PR `number`, and `host` and
+Call `watch` with `session_id`, the PR `number`, and `host` and
 `repo` from that link's `remote.host` and `remote.repo`. Verify the saved watch
 state in the response or with `linked` before reporting success.
 
 Inspect current checks, unresolved comments and mergeability immediately.
-`checks` takes the same identity as `watch` (`session_id`, `platform`, `host`,
+`checks` takes the same identity as `watch` (`session_id`, `host`,
 `repo`, `number`) and reads the PR's head commit itself.
 Handle existing failures now, using the repository's verification and push
 rules. If the next step is a PR event you can act on without user input,

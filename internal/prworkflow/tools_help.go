@@ -5,7 +5,7 @@ import (
 	internalmcp "github.com/ocman/ocman/internal/mcp"
 )
 
-const prSessionIdentityGuidance = "Session actions default to the calling session when the client names it; managed ocman sessions do. Otherwise supply session_id and platform, or directory set to the current checkout's absolute path for automatic session lookup. Optional platform and remote_id narrow the lookup; supplied identity fields are never replaced. Only one exact-directory match is accepted. Ambiguous lookups return candidates without performing the PR action. Use sessions search/get to confirm a candidate against this conversation, then retry with its exact session_id and platform, including named-account or remote prefixes. Do not guess or choose the newest session; if still ambiguous, ask the user. Do not recreate an already-created PR."
+const prSessionIdentityGuidance = "Session actions default to the calling session when the client names it; managed ocman sessions do. Otherwise supply session_id, with platform unless it is an ocm_ ID, or directory set to the current checkout's absolute path for automatic session lookup. Optional platform and remote_id narrow the lookup; supplied identity fields are never replaced. Only one exact-directory match is accepted. Ambiguous lookups return candidates without performing the PR action. Use sessions search/get to confirm a candidate against this conversation, then retry with its exact session_id. Do not guess or choose the newest session; if still ambiguous, ask the user. Do not recreate an already-created PR."
 
 func prToolHelp() *mcplib.CallToolResult {
 	return internalmcp.ToolResultJSON(map[string]any{

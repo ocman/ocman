@@ -151,9 +151,13 @@ func (m *Module) dueStatuses(ctx context.Context, links []Link) []*statusGroup {
 func (m *Module) ownedHere(ctx context.Context, links []Link) []Link {
 	owned := links[:0]
 	for _, l := range links {
-		t := targetOf(l)
-		t.Platform = m.currentPlatform(ctx, l)
-		if owner, err := m.remote(t); err == nil && owner == nil {
+		platform, err := m.currentPlatform(ctx, l)
+		if err != nil {
+			log.WithError(err).WithField("sessionID", l.SessionID).Warn("resolving a linked PR's platform")
+			continue // The next run retries.
+		}
+		l.Platform = platform
+		if owner, err := m.remote(targetOf(l)); err == nil && owner == nil {
 			owned = append(owned, l)
 		}
 	}

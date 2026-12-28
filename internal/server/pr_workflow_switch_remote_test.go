@@ -14,6 +14,7 @@ import (
 	"github.com/ocman/ocman/internal/module/moduletest"
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/prworkflow"
+	"github.com/ocman/ocman/internal/sessioncatalog"
 )
 
 type openPRForge struct{ forge.Forge }
@@ -36,8 +37,8 @@ func TestSwitchedRemoteConversationPRCallsUseOwnerExecution(t *testing.T) {
 		return &platforms.SessionDetail{Session: &db.Session{ID: id, Directory: "/repo"}}, nil
 	}}})
 	resolve := func(forge.Remote) (forge.Forge, bool) { return openPRForge{}, true }
-	owner.prWorkflowMod.set(prworkflow.New(prworkflow.Deps{DB: owner.stateDB, Target: owner.prTarget, Owner: owner.prOwner, ResolveForge: resolve}))
-	hub.prWorkflowMod.set(prworkflow.New(prworkflow.Deps{DB: hub.stateDB, Target: hub.prTarget, Owner: hub.prOwner, Remote: hub.remotePRWorkflow, ResolveForge: resolve}))
+	owner.prWorkflowMod.set(prworkflow.New(prworkflow.Deps{DB: owner.stateDB, Target: owner.prTarget, Platform: owner.prPlatform, Owner: owner.prOwner, ResolveForge: resolve}))
+	hub.prWorkflowMod.set(prworkflow.New(prworkflow.Deps{DB: hub.stateDB, Target: hub.prTarget, Platform: hub.prPlatform, Owner: hub.prOwner, Remote: hub.remotePRWorkflow, ResolveForge: resolve}))
 	connectPROwner(t, owner, hub, "r-machine:fake", func(platforms.PullRequestRequest) bool { return true })
 	if _, err := hub.stateDB.SQL().Exec(`INSERT INTO session_segment(root,seq,binding,platform,start_count,end_count) VALUES(?,0,?,'r-machine:old',0,1),(?,1,?,'r-machine:fake',0,NULL)`, root, root, root, binding); err != nil {
 		t.Fatal(err)
@@ -87,7 +88,7 @@ func TestRemoteConversationLinkSurvivesSwitches(t *testing.T) {
 	var mu sync.Mutex
 	var sent []string
 	resolve := func(forge.Remote) (forge.Forge, bool) { return openPRForge{}, true }
-	owner.prWorkflowMod.set(prworkflow.New(prworkflow.Deps{DB: owner.stateDB, Target: owner.prTarget, Owner: owner.prOwner, ResolveForge: resolve,
+	owner.prWorkflowMod.set(prworkflow.New(prworkflow.Deps{DB: owner.stateDB, Target: owner.prTarget, Platform: owner.prPlatform, Owner: owner.prOwner, ResolveForge: resolve,
 		Ready: func(context.Context, prworkflow.Target) bool { return true },
 		Enqueue: func(_ context.Context, platform string, req platforms.SendMessageRequest) error {
 			mu.Lock()
@@ -95,7 +96,7 @@ func TestRemoteConversationLinkSurvivesSwitches(t *testing.T) {
 			sent = append(sent, platform+"/"+req.SessionID)
 			return nil
 		}}))
-	hub.prWorkflowMod.set(prworkflow.New(prworkflow.Deps{DB: hub.stateDB, Target: hub.prTarget, Owner: hub.prOwner, Remote: hub.remotePRWorkflow, ResolveForge: resolve}))
+	hub.prWorkflowMod.set(prworkflow.New(prworkflow.Deps{DB: hub.stateDB, Target: hub.prTarget, Platform: hub.prPlatform, Owner: hub.prOwner, Remote: hub.remotePRWorkflow, ResolveForge: resolve}))
 	connectPROwner(t, owner, hub, "r-machine:fake", func(platforms.PullRequestRequest) bool { return true })
 	for _, p := range []platforms.ID{"r-machine:fake2", "r-machine:fake3"} {
 		waitFor(t, func() bool { _, ok := hub.registry.Get(p); return ok })
@@ -168,6 +169,15 @@ func TestRemoteConversationLinkFollowsSwitchBack(t *testing.T) {
 			return &platforms.SessionDetail{Session: &db.Session{ID: got, Directory: "/repo"}}, nil
 		}}})
 	}
+	// The owner catalogues its own session, which names its platform once no
+	// route does.
+	catalogue, err := sessioncatalog.New(owner.stateDB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := catalogue.MirrorCanonical(t.Context(), sessioncatalog.Session{ID: root, OwnerID: owner.historyOwner, Platform: "fake", SourceKey: "source", Origin: sessioncatalog.User, CreationState: sessioncatalog.Ready}); err != nil {
+		t.Fatal(err)
+	}
 	// Ready only for a session that exists on the platform named.
 	ready := func(ctx context.Context, to prworkflow.Target) bool {
 		p, ok := owner.registry.Get(platforms.ID(to.Platform))
@@ -180,14 +190,14 @@ func TestRemoteConversationLinkFollowsSwitchBack(t *testing.T) {
 	var mu sync.Mutex
 	var sent []string
 	resolve := func(forge.Remote) (forge.Forge, bool) { return openPRForge{}, true }
-	owner.prWorkflowMod.set(prworkflow.New(prworkflow.Deps{DB: owner.stateDB, Target: owner.prTarget, Owner: owner.prOwner, ResolveForge: resolve, Ready: ready,
+	owner.prWorkflowMod.set(prworkflow.New(prworkflow.Deps{DB: owner.stateDB, Target: owner.prTarget, Platform: owner.prPlatform, Owner: owner.prOwner, ResolveForge: resolve, Ready: ready,
 		Enqueue: func(_ context.Context, platform string, req platforms.SendMessageRequest) error {
 			mu.Lock()
 			defer mu.Unlock()
 			sent = append(sent, platform+"/"+req.SessionID)
 			return nil
 		}}))
-	hub.prWorkflowMod.set(prworkflow.New(prworkflow.Deps{DB: hub.stateDB, Target: hub.prTarget, Owner: hub.prOwner, Remote: hub.remotePRWorkflow, ResolveForge: resolve}))
+	hub.prWorkflowMod.set(prworkflow.New(prworkflow.Deps{DB: hub.stateDB, Target: hub.prTarget, Platform: hub.prPlatform, Owner: hub.prOwner, Remote: hub.remotePRWorkflow, ResolveForge: resolve}))
 	connectPROwner(t, owner, hub, "r-machine:fake", func(platforms.PullRequestRequest) bool { return true })
 	waitFor(t, func() bool { _, ok := hub.registry.Get("r-machine:fake2"); return ok })
 	exec := func(query string, args ...any) {

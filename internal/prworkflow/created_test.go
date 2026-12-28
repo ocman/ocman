@@ -102,7 +102,7 @@ func TestEndedTurnLinksCreatedPR(t *testing.T) {
 	x := createdFixture(t, Transcript{ghCreate})
 	x.idle(t)
 	l := x.only(t)
-	if l.Platform != "cnx_work" || l.Directory != "/repo" || l.RemoteID != "local" || l.Remote.Host != "github.com" ||
+	if l.Platform != "" || l.Directory != "/repo" || l.RemoteID != "local" || l.Remote.Host != "github.com" ||
 		l.Remote.Type != forge.RemoteTypeGitHub || l.Remote.Repo != "team/repo" || l.Number != 42 || l.PR.Title != "Improve setup" || l.Watching {
 		t.Fatalf("link = %+v", l)
 	}

@@ -333,6 +333,7 @@ func TestSidebarSnapshotTitlesUnfinishedPRs(t *testing.T) {
 func TestOverviewNeverAsksAnOwnerForTitles(t *testing.T) {
 	x := newOverviewFixture(t)
 	x.add(t, "s1", 1, time.Hour)
+	x.m.d.Platform = platformOf("opencode", map[string]string{"r1": ""})
 	x.store(t, "r1", 1, func(l *Link) { l.Platform, l.RemoteID, l.PR = "r-box:opencode", "box", x.of.prs[1] })
 	x.m.d.SessionTitle = func(_ context.Context, platform, id string) string {
 		if platform != "opencode" {
@@ -433,6 +434,7 @@ func TestOverviewReconcilesOwnersBeforeFiltering(t *testing.T) {
 func TestOverviewMarksReachableSessions(t *testing.T) {
 	x := newOverviewFixture(t)
 	x.add(t, "s1", 1, time.Hour)
+	x.m.d.Platform = platformOf("opencode", map[string]string{"gone": ""})
 	x.store(t, "gone", 1, func(l *Link) { l.Platform, l.RemoteID, l.PR = "r-off:opencode", "off", x.of.prs[1] })
 	x.remoteSnapshot(platforms.PullRequestSidebarLink{SessionID: "r1", Number: 1, PR: x.of.prs[1]})
 	got := map[string]bool{}

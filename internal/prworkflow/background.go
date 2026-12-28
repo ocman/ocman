@@ -16,7 +16,7 @@ func (m *Module) BackgroundCounts(ctx context.Context) (map[state.Key]int, error
 	if m.d.DB == nil {
 		return counts, nil
 	}
-	rows, err := m.d.DB.ReadOnlySQL().QueryContext(ctx, `SELECT COALESCE(json_extract(payload, '$.platform'), ''), session_id, COUNT(*) FROM session_pull_request
+	rows, err := m.d.DB.ReadOnlySQL().QueryContext(ctx, `SELECT COALESCE(MAX(json_extract(payload, '$.platform')), ''), session_id, COUNT(*) FROM session_pull_request
 		WHERE json_extract(payload, '$.watching') = 1 OR (COALESCE(json_extract(payload, '$.Pending'), '') <> ''
 		AND COALESCE(json_extract(payload, '$.pr.status'), '') NOT IN ('merged', 'closed'))
 		GROUP BY session_id`)
@@ -39,7 +39,11 @@ func (m *Module) BackgroundCounts(ctx context.Context) (map[state.Key]int, error
 	}
 	// Resolve platforms after the rows are closed: the lookups read the same database.
 	for i, l := range links {
-		counts[state.Key{Platform: m.currentPlatform(ctx, l), SessionID: l.SessionID}] = found[i]
+		platform, err := m.currentPlatform(ctx, l)
+		if err != nil {
+			return nil, err
+		}
+		counts[state.Key{Platform: platform, SessionID: l.SessionID}] = found[i]
 	}
 	return counts, nil
 }

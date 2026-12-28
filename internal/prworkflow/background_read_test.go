@@ -146,6 +146,7 @@ func TestSavedSidebarLinksDoNotReadForgeMetadata(t *testing.T) {
 				return Target{}, false
 			}
 			path := "pull-requests?sidebar=1&snapshot=true"
+			l.Platform = "opencode"
 			if remote {
 				x.m.d.SidebarLinks = func(string) ([]platforms.PullRequestSidebarLink, platforms.PullRequestSidebarStatus) {
 					return []platforms.PullRequestSidebarLink{{SessionID: l.SessionID, Remote: l.Remote, Number: l.Number, PR: l.PR}}, platforms.PRSidebarReady

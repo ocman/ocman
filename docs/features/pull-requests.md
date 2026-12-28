@@ -280,8 +280,8 @@ The `pull_requests` tool exposes these workflows to local agents. Start with
   `review`, `feedback`, `checks` or `conflicts`). It does not create a PR. Cross-fork fetch confirmation stays in
   the dashboard.
 - `linked`, `link`, `unlink`, `watch`, `unwatch` manage session PR links and
-  watches. Supply `session_id` and `platform`, including its remote owner prefix
-  when applicable. Mutations also need `number`; `link` accepts either `remote`
+  watches. Supply `session_id`. An Ocman ID (`ocm_…`) needs no `platform`: Ocman finds
+  where the session runs now, also after it moved to another platform. Mutations also need `number`; `link` accepts either `remote`
   from the session's checkout or explicit `host` and `repo`, not both. Use the
   latter for a PR created in another repository. Other mutations use the `host`
   and `repo` from the saved link returned by `link` or `linked`. `linked` returns

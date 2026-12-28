@@ -15,6 +15,7 @@ import (
 	"github.com/ocman/ocman/internal/forge/forgehttp"
 	"github.com/ocman/ocman/internal/forge/github"
 	"github.com/ocman/ocman/internal/platforms"
+	log "github.com/sirupsen/logrus"
 )
 
 type Snapshot struct {
@@ -175,8 +176,13 @@ func (m *Module) processLinks(ctx context.Context, links []Link, refreshed bool)
 func (m *Module) processLink(ctx context.Context, l *Link, refreshed bool, reads map[string]watchRead) {
 	// Legacy hub watches move to the session owner before polling or
 	// delivering anything. An unavailable owner never falls back locally.
+	platform, err := m.currentPlatform(ctx, *l)
+	if err != nil {
+		log.WithError(err).WithField("sessionID", l.SessionID).Warn("resolving a watched PR's platform")
+		return // The next sweep retries.
+	}
+	l.Platform = platform
 	current := targetOf(*l)
-	current.Platform = m.currentPlatform(ctx, *l)
 	if owner, err := m.remote(current); err != nil {
 		return
 	} else if owner != nil {
@@ -203,6 +209,7 @@ func (m *Module) processLink(ctx context.Context, l *Link, refreshed bool, reads
 		if err != nil {
 			return
 		}
+		stored.Platform = platform
 		*l = stored
 	}
 	if err := m.checkOwner(readCtx, *l); err != nil {
@@ -230,7 +237,7 @@ func (m *Module) processLink(ctx context.Context, l *Link, refreshed bool, reads
 	// A watch stopped, restarted or advanced during the read keeps that newer
 	// state; applying this read could repeat or resurrect a notice.
 	unchanged := sameWatch(before, stored)
-	stored.Platform = before.Platform
+	stored.Platform = platform
 	// A confirmed merge is final, whatever happened to the watch.
 	if before.PR.Status == "merged" || refreshed && unchanged {
 		stored.applyMetadata(before.PR)

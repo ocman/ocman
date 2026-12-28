@@ -11,7 +11,9 @@ import (
 	"time"
 
 	"github.com/ocman/ocman/internal/forge"
+	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/state"
+	log "github.com/sirupsen/logrus"
 )
 
 var Schema = state.ModuleSchema{Module: "pr-workflow", Tables: []string{"session_pull_request", "pr_workflow_import", "pr_conversation_route", "pr_status_cache"}, Migrations: []func(*sql.Tx) error{func(tx *sql.Tx) error {
@@ -23,7 +25,7 @@ var Schema = state.ModuleSchema{Module: "pr-workflow", Tables: []string{"session
 }, rekeyByConversation, func(tx *sql.Tx) error {
 	_, err := tx.Exec(`CREATE TABLE pr_conversation_route (session_id TEXT PRIMARY KEY NOT NULL, platform TEXT NOT NULL, execution TEXT NOT NULL)`)
 	return err
-}, createPRStatusCache}}
+}, createPRStatusCache, dropStoredPlatform}}
 
 // rekeyByConversation keys a link by its conversation's Ocman ID alone. The
 // platform an execution runs on is not part of the relation, so a platform
@@ -39,7 +41,19 @@ func rekeyByConversation(tx *sql.Tx) error {
 	return err
 }
 
+// dropStoredPlatform removes the platform from saved links. A conversation can
+// move to another platform, so the saved one only went stale. Hub rows of
+// remote sessions keep it until the watch sweep hands them to their owner:
+// for a session missing from the hub's catalogue it is the only address.
+func dropStoredPlatform(tx *sql.Tx) error {
+	_, err := tx.Exec(`UPDATE session_pull_request SET payload=json_remove(payload, '$.platform')
+		WHERE COALESCE(json_extract(payload, '$.platform'), '') NOT GLOB 'r-?*:*'`)
+	return err
+}
+
 type Link struct {
+	// Platform is where the conversation is active now. It is resolved from
+	// SessionID when a link is used, not read back from storage.
 	Platform  string       `json:"platform"`
 	SessionID string       `json:"sessionId"`
 	Directory string       `json:"directory"`
@@ -69,12 +83,32 @@ type Link struct {
 
 type persisted struct {
 	Link
+	// Platform shadows Link's. Only a remote session's route is saved; see
+	// dropStoredPlatform.
+	Platform     string `json:"platform,omitempty"`
 	Snapshot     *Snapshot
 	Pending      string
 	Notice       string `json:",omitempty"`
 	Failures     int
 	NextAt       int64
 	CommentWakes int
+}
+
+func (l Link) encode() ([]byte, error) {
+	p := persisted{Link: l, Snapshot: l.Snapshot, Pending: l.Pending, Notice: l.Notice, Failures: l.Failures, NextAt: l.NextAt, CommentWakes: l.CommentWakes}
+	if owner, _ := platforms.SplitPlatformID(l.Platform); owner != "" {
+		p.Platform = l.Platform
+	}
+	return json.Marshal(p)
+}
+
+// link restores the fields that are encoded separately. Platform stays empty
+// unless the row is a remote session's.
+func (p persisted) link() Link {
+	l := p.Link
+	l.Platform = p.Platform
+	l.Snapshot, l.Pending, l.Notice, l.Failures, l.NextAt, l.CommentWakes = p.Snapshot, p.Pending, p.Notice, p.Failures, p.NextAt, p.CommentWakes
+	return l
 }
 
 func (l Link) hasBackgroundTask() bool {
@@ -92,14 +126,12 @@ func (m *Module) put(ctx context.Context, l Link) error {
 
 // update writes back a link read earlier, only while its row still exists, so
 // a sweep holding an older snapshot across a forge read cannot restore a link
-// that was unlinked meanwhile. It keeps the stored platform: a conversation
-// switching back to its first platform records that platform in its links,
-// and a copy read before then must not restore the one it ran on.
+// that was unlinked meanwhile.
 func (m *Module) update(ctx context.Context, l Link) error {
 	return m.save(ctx, l, updateLinkSQL)
 }
 
-const updateLinkSQL = `UPDATE session_pull_request SET payload=json_set(?5, '$.platform', COALESCE(json_extract(payload, '$.platform'), json_extract(?5, '$.platform')))
+const updateLinkSQL = `UPDATE session_pull_request SET payload=?5
 	WHERE session_id=?1 AND host=?2 AND repo=?3 AND number=?4`
 
 // updateStatus is update for a PR status observed at checked. It writes nothing
@@ -152,7 +184,7 @@ func (m *Module) saveMergedLinks(ctx context.Context, link Link, pr forge.PR) er
 		json_remove(payload, '$.Notice', '$.lastError', '$.backgroundTask', '$.metadataUnavailable'),
 		'$.pr', json(?4), '$.watching', json('false'), '$.Snapshot', NULL, '$.Pending', '',
 		'$.Failures', 0, '$.NextAt', 0, '$.CommentWakes', 0)
-		WHERE `+match+` RETURNING COALESCE(json_extract(payload, '$.platform'), ''), session_id`, host, repo, number, string(payload))
+		WHERE `+match+` RETURNING session_id`, host, repo, number, string(payload))
 	if err != nil {
 		return err
 	}
@@ -160,7 +192,7 @@ func (m *Module) saveMergedLinks(ctx context.Context, link Link, pr forge.PR) er
 	var changed []Link
 	for rows.Next() {
 		var l Link
-		if err := rows.Scan(&l.Platform, &l.SessionID); err != nil {
+		if err := rows.Scan(&l.SessionID); err != nil {
 			return err
 		}
 		changed = append(changed, l)
@@ -184,7 +216,7 @@ func (m *Module) save(ctx context.Context, l Link, query string, extra ...any) e
 	if l.Pending == "" {
 		l.Notice = ""
 	}
-	b, err := json.Marshal(persisted{l, l.Snapshot, l.Pending, l.Notice, l.Failures, l.NextAt, l.CommentWakes})
+	b, err := l.encode()
 	if err != nil {
 		return err
 	}
@@ -201,9 +233,16 @@ func (m *Module) save(ctx context.Context, l Link, query string, extra ...any) e
 // changed announces a durable change on the platform the conversation is
 // active on now, which can differ from the one the link was written through.
 func (m *Module) changed(ctx context.Context, l Link) {
-	if m.d.Changed != nil {
-		m.d.Changed(m.currentPlatform(ctx, l), l.SessionID)
+	if m.d.Changed == nil {
+		return
 	}
+	platform, err := m.currentPlatform(ctx, l)
+	if err != nil {
+		// The change is saved, so announce it with what the caller knows.
+		log.WithError(err).WithField("sessionID", l.SessionID).Warn("resolving a changed PR link's platform")
+		platform = l.Platform
+	}
+	m.d.Changed(platform, l.SessionID)
 }
 
 // retiringNotice runs write in one transaction with retiring the delivery
@@ -278,19 +317,23 @@ func (m *Module) readPlatformLinks(ctx context.Context, platform string) ([]Link
 	if err != nil {
 		return nil, err
 	}
-	return m.onPlatform(ctx, links, platform), nil
+	return m.onPlatform(ctx, links, platform)
 }
 
 // onPlatform keeps the links whose conversation is active on platform, and
 // names that platform on each.
-func (m *Module) onPlatform(ctx context.Context, links []Link, platform string) []Link {
+func (m *Module) onPlatform(ctx context.Context, links []Link, platform string) ([]Link, error) {
 	result := links[:0]
 	for _, l := range links {
-		if l.Platform = m.currentPlatform(ctx, l); l.Platform == platform {
+		current, err := m.currentPlatform(ctx, l)
+		if err != nil {
+			return nil, err
+		}
+		if l.Platform = current; l.Platform == platform {
 			result = append(result, l)
 		}
 	}
-	return result
+	return result, nil
 }
 
 func (m *Module) queryLinksOn(ctx context.Context, db *sql.DB, where string, args ...any) ([]Link, error) {
@@ -313,8 +356,7 @@ func (m *Module) queryLinksOn(ctx context.Context, db *sql.DB, where string, arg
 		if err := json.Unmarshal([]byte(raw), &p); err != nil {
 			return nil, err
 		}
-		l := p.Link
-		l.Snapshot, l.Pending, l.Notice, l.Failures, l.NextAt, l.CommentWakes = p.Snapshot, p.Pending, p.Notice, p.Failures, p.NextAt, p.CommentWakes
+		l := p.link()
 		l.BackgroundTask = l.hasBackgroundTask()
 		result = append(result, l)
 	}

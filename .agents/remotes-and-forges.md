@@ -103,6 +103,9 @@ launches, using the owner's compound platform. Keep archive/quick settings in
   subagent can outlive its parent's turn, so reread until the turn is stored and
   scan subagents on their own idle for the root session. `unlink` leaves a receipt so the scan never restores
   a link someone removed.
+- `prworkflow` never saves a link's platform, because a conversation can move.
+  Resolve it from the session ID through `currentPlatform`; an unreadable one is
+  an error, not a guess. Only a remote session's legacy hub row keeps its route.
 - `GET /api/pull-requests` (the Pull requests page) must answer from saved links
   and remote snapshots without waiting for a forge. Forge reads belong in its
   single bounded background run, which honors host pauses. Report machines whose

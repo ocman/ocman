@@ -33,7 +33,7 @@ func (m *Module) Tools() []server.ServerTool {
 		mcplib.WithString("directory", mcplib.Description("Absolute project path, or current checkout path for automatic session lookup when identity is missing.")),
 		mcplib.WithString("remote_id", mcplib.Description("Project owner, or optional owner scope for session lookup and overview; local means this machine.")), mcplib.WithString("remote"),
 		mcplib.WithString("session_id", mcplib.Description("Session target. Omit with directory to look up a unique session automatically.")),
-		mcplib.WithString("platform", mcplib.Description("Exact session platform, including named-account or remote prefixes. Optional with directory; narrows automatic lookup.")),
+		mcplib.WithString("platform", mcplib.Description("Exact session platform, including named-account or remote prefixes. Optional with an ocm_ session_id, which identifies the session alone, or with directory, where it narrows automatic lookup.")),
 		mcplib.WithString("host"), mcplib.WithString("repo"), mcplib.WithNumber("number"),
 		mcplib.WithString("sha"), mcplib.WithString("state"), mcplib.WithString("mine"),
 		mcplib.WithNumber("limit", mcplib.Description("overview only: maximum PRs, 1-500. Default 50.")),

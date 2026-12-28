@@ -102,8 +102,23 @@ func newFixture(t *testing.T) *fixture {
 		}
 		return x.sendErr
 	}})
+	x.m.d.Platform = platformOf("r-box:opencode")
 	return x
 }
+
+// platformOf resolves every conversation to one platform, except those named in
+// others.
+func platformOf(platform string, others ...map[string]string) func(context.Context, string) (string, error) {
+	return func(_ context.Context, id string) (string, error) {
+		for _, other := range others {
+			if p, ok := other[id]; ok {
+				return p, nil
+			}
+		}
+		return platform, nil
+	}
+}
+
 func (x *fixture) request(t *testing.T, path, body string, want int) *httptest.ResponseRecorder {
 	t.Helper()
 	return x.requestFor(t, "s1", path, body, want)

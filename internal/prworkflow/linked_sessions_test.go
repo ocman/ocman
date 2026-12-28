@@ -55,6 +55,7 @@ func TestLinkedSessionsFailures(t *testing.T) {
 
 func TestLinkedSessionsScope(t *testing.T) {
 	x := newFixture(t)
+	x.m.d.Platform = platformOf("opencode", map[string]string{"other-platform": "claude"})
 	for _, l := range []Link{
 		{Platform: "opencode", SessionID: "one", Number: 42, Remote: forge.Remote{Host: "github.com", Repo: "team/repo"}},
 		{Platform: "opencode", SessionID: "two", Directory: "/worktree", Number: 42, Remote: forge.Remote{Host: "github.com", Repo: "team/repo"}},

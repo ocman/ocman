@@ -79,7 +79,11 @@ type Deps struct {
 	// conversation is active on and its Ocman ID, which keys its links,
 	// without opening the session. Nil leaves the pair unchanged.
 	Conversation func(ctx context.Context, platform, id string) (string, string, error)
-	AdmitChange  func(context.Context, string) (func(), error)
+	// Platform names the platform a conversation is active on, given only its
+	// Ocman ID, or "" when no connection serves it. A disconnected machine's
+	// session still names that machine. It must not open the session.
+	Platform    func(ctx context.Context, conversation string) (string, error)
+	AdmitChange func(context.Context, string) (func(), error)
 	// Execution names the active execution a remote owner resolves a switched
 	// conversation by, or "" when it has not switched. Nil means unswitched.
 	Execution func(context.Context, Target) (string, error)

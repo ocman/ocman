@@ -63,7 +63,9 @@ func (m *Module) localSessionLinks(ctx context.Context, platform, host, repo str
 	if err != nil {
 		return nil, err
 	}
-	links = m.onPlatform(ctx, links, platform)
+	if links, err = m.onPlatform(ctx, links, platform); err != nil {
+		return nil, err
+	}
 	sort.Slice(links, func(i, j int) bool {
 		if links[i].Number != links[j].Number {
 			return links[i].Number < links[j].Number

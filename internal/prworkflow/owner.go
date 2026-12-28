@@ -133,7 +133,7 @@ func (m *Module) migrate(ctx context.Context, t Target, owner platforms.PullRequ
 		return err
 	}
 	for _, l := range links {
-		body, err := json.Marshal(persisted{l, l.Snapshot, l.Pending, l.Notice, l.Failures, l.NextAt, l.CommentWakes})
+		body, err := l.encode()
 		if err != nil {
 			return err
 		}
@@ -229,15 +229,15 @@ func (m *Module) importLink(w http.ResponseWriter, r *http.Request, t Target, bo
 		http.Error(w, "Invalid PR state", http.StatusBadRequest)
 		return
 	}
-	p.Platform, p.SessionID, p.Directory, p.RemoteID = t.Platform, t.SessionID, t.Directory, t.RemoteID
-	p.Link.Snapshot, p.Link.Pending, p.Link.Notice, p.Link.Failures, p.Link.NextAt, p.Link.CommentWakes = p.Snapshot, p.Pending, p.Notice, p.Failures, p.NextAt, p.CommentWakes
+	l := p.link()
+	l.Platform, l.SessionID, l.Directory, l.RemoteID = t.Platform, t.SessionID, t.Directory, t.RemoteID
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.d.DB == nil {
 		http.Error(w, "PR storage unavailable", http.StatusServiceUnavailable)
 		return
 	}
-	err := m.saveImport(r.Context(), p, body)
+	err := m.saveImport(r.Context(), l, body)
 	if err != nil {
 		http.Error(w, "Could not import PR state", http.StatusInternalServerError)
 		return
@@ -245,8 +245,8 @@ func (m *Module) importLink(w http.ResponseWriter, r *http.Request, t Target, bo
 	httpx.WriteJSON(w, map[string]bool{"imported": true})
 }
 
-func (m *Module) saveImport(ctx context.Context, p persisted, original []byte) error {
-	encoded, err := json.Marshal(p)
+func (m *Module) saveImport(ctx context.Context, l Link, original []byte) error {
+	encoded, err := l.encode()
 	if err != nil {
 		return err
 	}
@@ -256,7 +256,7 @@ func (m *Module) saveImport(ctx context.Context, p persisted, original []byte) e
 	}
 	defer func() { _ = tx.Rollback() }()
 	// Include the resolved local identity so a receipt cannot cross sessions.
-	hash := sha256.Sum256(append([]byte(p.Platform+"\x00"+p.SessionID+"\x00"), original...))
+	hash := sha256.Sum256(append([]byte(l.Platform+"\x00"+l.SessionID+"\x00"), original...))
 	result, err := tx.ExecContext(ctx, `INSERT INTO pr_workflow_import VALUES(?) ON CONFLICT DO NOTHING`, hex.EncodeToString(hash[:]))
 	if err != nil {
 		return err
@@ -266,7 +266,7 @@ func (m *Module) saveImport(ctx context.Context, p persisted, original []byte) e
 		return err
 	}
 	if inserted > 0 {
-		_, err = tx.ExecContext(ctx, `INSERT INTO session_pull_request VALUES(?,?,?,?,?) ON CONFLICT DO NOTHING`, p.SessionID, p.Remote.Host, p.Remote.Repo, p.Number, string(encoded))
+		_, err = tx.ExecContext(ctx, `INSERT INTO session_pull_request VALUES(?,?,?,?,?) ON CONFLICT DO NOTHING`, l.SessionID, l.Remote.Host, l.Remote.Repo, l.Number, string(encoded))
 		if err != nil {
 			return err
 		}

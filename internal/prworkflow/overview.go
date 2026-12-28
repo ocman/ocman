@@ -16,6 +16,7 @@ import (
 	"github.com/ocman/ocman/internal/httpx"
 	"github.com/ocman/ocman/internal/module"
 	"github.com/ocman/ocman/internal/platforms"
+	log "github.com/sirupsen/logrus"
 )
 
 const (
@@ -222,7 +223,13 @@ func addOverviewLink(prs map[string]*overviewPR, l overviewLink) {
 func (m *Module) addOverviewSessions(ctx context.Context, p *overviewPR, reachable map[string]bool) {
 	for _, l := range p.links {
 		if l.local {
-			l.Platform = m.currentPlatform(ctx, l.Link)
+			platform, err := m.currentPlatform(ctx, l.Link)
+			if err != nil {
+				// List the PR anyway, with this session unreachable.
+				log.WithError(err).WithField("sessionID", l.SessionID).Warn("resolving a linked PR's platform")
+				platform = ""
+			}
+			l.Platform = platform
 			l.title = m.sessionTitle(ctx, l.Link)
 			p.local = append(p.local, l.Link)
 		}
@@ -235,7 +242,7 @@ func (m *Module) addOverviewSessions(ctx context.Context, p *overviewPR, reachab
 		}
 		owner, _ := platforms.SplitPlatformID(l.Platform)
 		p.Sessions = append(p.Sessions, overviewSession{Platform: l.Platform, SessionID: l.SessionID, Title: l.title, Directory: l.Directory,
-			RemoteID: l.RemoteID, RemoteName: l.machine, Watching: l.Watching, Reachable: owner == "" || reachable[l.Platform]})
+			RemoteID: l.RemoteID, RemoteName: l.machine, Watching: l.Watching, Reachable: owner == "" && l.Platform != "" || reachable[l.Platform]})
 	}
 }
 

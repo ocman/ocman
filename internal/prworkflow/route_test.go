@@ -9,14 +9,15 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/ocman/ocman/internal/forge"
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/state"
 	"github.com/ocman/ocman/internal/state/statetest"
 )
 
 // Upgrading keys every link by its conversation alone. A link stored under the
-// same ID on two platforms keeps the watching row, and each payload records
-// the platform its row was stored under.
+// same ID on two platforms keeps the watching row. Only a remote session's hub
+// row keeps its platform, which is its route until its owner takes it over.
 func TestUpgradeKeysLinksByConversation(t *testing.T) {
 	path := statetest.Path(t)
 	old := Schema
@@ -36,6 +37,7 @@ func TestUpgradeKeysLinksByConversation(t *testing.T) {
 	insert("old", "root", 1, false)
 	insert("new", "root", 1, true)
 	insert("old", "other", 2, false)
+	insert("r-box:opencode", "remote", 3, false)
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -44,7 +46,7 @@ func TestUpgradeKeysLinksByConversation(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	rows, err := db.SQL().Query(`SELECT session_id, number, json_extract(payload,'$.platform'), json_extract(payload,'$.watching') FROM session_pull_request ORDER BY number`)
+	rows, err := db.SQL().Query(`SELECT session_id, number, COALESCE(json_extract(payload,'$.platform'),'-'), json_extract(payload,'$.watching') FROM session_pull_request ORDER BY number`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +61,7 @@ func TestUpgradeKeysLinksByConversation(t *testing.T) {
 		}
 		got = append(got, fmt.Sprint(id, "#", number, " ", platform, " ", watching))
 	}
-	if want := []string{"root#1 new true", "other#2 old false"}; !slices.Equal(got, want) {
+	if want := []string{"root#1 - true", "other#2 - false", "remote#3 r-box:opencode false"}; !slices.Equal(got, want) {
 		t.Fatalf("links %q, want %q", got, want)
 	}
 }
@@ -193,8 +195,8 @@ func TestOwnerAdoptsExecutionKeyedLinks(t *testing.T) {
 }
 
 // A conversation's links are shown and counted on the platform it is active
-// on now: the owner's route, else the hub's conversation, else the platform
-// the link was written through.
+// on now: the owner's route, else what its ID resolves to, else a remote
+// session's saved route.
 func TestLinksAreAttributedToTheActivePlatform(t *testing.T) {
 	x := newFixture(t)
 	x.link(t)
@@ -214,18 +216,85 @@ func TestLinksAreAttributedToTheActivePlatform(t *testing.T) {
 		}
 	}
 	check("r-box:opencode")
-	x.m.d.Conversation = func(_ context.Context, platform, id string) (string, string, error) { return "r-box:claude", id, nil }
+	x.m.d.Platform = platformOf("r-box:claude")
 	check("r-box:claude")
 	if err := x.m.setRoute(t.Context(), "s1", "r-box:codex", "exec"); err != nil {
 		t.Fatal(err)
 	}
 	check("r-box:codex")
-	// An unreadable conversation keeps the stored platform rather than hiding the link.
+	// The hub does not know this session, so its saved route applies.
 	if _, err := x.m.d.DB.SQL().Exec(`DELETE FROM pr_conversation_route`); err != nil {
 		t.Fatal(err)
 	}
-	x.m.d.Conversation = func(context.Context, string, string) (string, string, error) { return "", "", errors.New("unreadable") }
+	x.m.d.Platform = platformOf("")
 	check("r-box:opencode")
+}
+
+// A platform that cannot be read is an error, never a guess: a notice waits
+// and nothing is reported as absent.
+func TestUnreadablePlatformIsNotGuessed(t *testing.T) {
+	x, sent := routedOwner(t)
+	x.link(t)
+	l := x.onlyFor(t, "s1")
+	l.Pending = "CI failed"
+	if err := x.m.put(t.Context(), l); err != nil {
+		t.Fatal(err)
+	}
+	x.m.d.Platform = func(context.Context, string) (string, error) { return "", errors.New("unreadable") }
+	if _, err := x.m.BackgroundCounts(t.Context()); err == nil {
+		t.Error("background counts hid the failure")
+	}
+	if _, err := x.m.readPlatformLinks(t.Context(), "opencode"); err == nil {
+		t.Error("platform links hid the failure")
+	}
+	if _, err := x.m.localSessionLinks(t.Context(), "opencode", "github.com", "team/repo"); err == nil {
+		t.Error("linked sessions hid the failure")
+	}
+	if owned := x.m.ownedHere(t.Context(), []Link{l}); len(owned) != 0 {
+		t.Errorf("status refresh claimed %+v", owned)
+	}
+	list, err := x.m.readOverview(t.Context(), false)
+	if err != nil || len(list.rows) != 1 || len(list.rows[0].Sessions) != 1 || list.rows[0].Sessions[0].Reachable {
+		t.Errorf("overview = %+v, %v", list.rows, err)
+	}
+	var changed []string
+	x.m.d.Changed = func(platform, id string) { changed = append(changed, platform+"/"+id) }
+	l.Platform = "opencode"
+	if err := x.m.update(t.Context(), l); err != nil || !slices.Equal(changed, []string{"opencode/s1"}) {
+		t.Errorf("saved change announced as %q, %v", changed, err)
+	}
+	x.m.sweep(t.Context())
+	if len(*sent) != 0 || x.onlyFor(t, "s1").Pending == "" {
+		t.Fatalf("notice sent to %q without a platform", *sent)
+	}
+	x.m.d.Platform = platformOf("opencode")
+	x.m.sweep(t.Context())
+	if !slices.Equal(*sent, []string{"opencode/s1"}) {
+		t.Fatalf("retried notice reached %q", *sent)
+	}
+}
+
+// Saving a link never records where its conversation runs, unless that is the
+// route to a remote session.
+func TestSavedLinkOmitsLocalPlatform(t *testing.T) {
+	x := ownerFixture(t)
+	for number, platform := range []string{"", "opencode", "cnx_work", "r-box:opencode"} {
+		l := Link{Platform: platform, SessionID: "s1", Number: number + 1, Remote: forge.Remote{Host: "github.com", Repo: "team/repo"}}
+		if err := x.m.put(t.Context(), l); err != nil {
+			t.Fatal(err)
+		}
+		var saved string
+		if err := x.m.d.DB.SQL().QueryRow(`SELECT COALESCE(json_extract(payload,'$.platform'),'') FROM session_pull_request WHERE number=?`, number+1).Scan(&saved); err != nil {
+			t.Fatal(err)
+		}
+		want := ""
+		if platform == "r-box:opencode" {
+			want = platform
+		}
+		if saved != want {
+			t.Errorf("%q saved as %q, want %q", platform, saved, want)
+		}
+	}
 }
 
 type recordingWorkflow struct {
@@ -294,7 +363,7 @@ func TestOwnerCallFailsWhenRouteCannotBeStored(t *testing.T) {
 	if _, _, ok := x.m.route(t.Context(), "conv"); ok {
 		t.Fatal("refused route stored")
 	}
-	// Switching back keeps the route when its links cannot be corrected.
+	// A route that cannot be removed fails the call rather than going stale.
 	if _, err := x.m.d.DB.SQL().Exec(`DROP TRIGGER no_route`); err != nil {
 		t.Fatal(err)
 	}
@@ -303,21 +372,20 @@ func TestOwnerCallFailsWhenRouteCannotBeStored(t *testing.T) {
 	if err := x.m.put(t.Context(), l); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := x.m.d.DB.SQL().Exec(`CREATE TRIGGER no_update BEFORE UPDATE ON session_pull_request BEGIN SELECT RAISE(ABORT, 'disk full'); END`); err != nil {
+	if _, err := x.m.d.DB.SQL().Exec(`CREATE TRIGGER no_delete BEFORE DELETE ON pr_conversation_route BEGIN SELECT RAISE(ABORT, 'disk full'); END`); err != nil {
 		t.Fatal(err)
 	}
 	callOwner(t, x, platforms.PullRequestRequest{Operation: "list", SessionID: "conv"}, http.StatusInternalServerError)
 	if _, _, ok := x.m.route(t.Context(), "conv"); !ok {
-		t.Fatal("route dropped without correcting its links")
+		t.Fatal("failed removal dropped the route")
 	}
 	if err := New(Deps{}).setRoute(t.Context(), "conv", "opencode", "exec"); err == nil {
 		t.Fatal("route stored without a database")
 	}
 }
 
-// Switching back to the first platform leaves no route behind: the link
-// records that platform again, and a later switch made on the owner itself
-// decides where the conversation's links are shown.
+// Switching back to the first platform leaves no route behind, so a later
+// switch made on the owner itself decides where the links are shown.
 func TestSwitchBackLeavesOwnerHistoryInCharge(t *testing.T) {
 	x, _ := routedOwner(t)
 	l := Link{Platform: "claude", SessionID: "conv", Number: 1, Watching: true}
@@ -332,15 +400,19 @@ func TestSwitchBackLeavesOwnerHistoryInCharge(t *testing.T) {
 	if _, _, ok := x.m.route(t.Context(), "conv"); ok {
 		t.Fatal("route kept after switching back")
 	}
-	l = x.onlyFor(t, "conv")
-	if l.Platform != "opencode" || !slices.Equal(changed, []string{"opencode/conv"}) {
+	links, err := x.m.readPlatformLinks(t.Context(), "opencode")
+	if err != nil || len(links) != 1 {
+		t.Fatalf("links after switching back: %+v %v", links, err)
+	}
+	l = links[0]
+	if !slices.Equal(changed, []string{"opencode/conv"}) {
 		t.Fatalf("after switching back: link on %s, changed %q", l.Platform, changed)
 	}
 	if to := x.m.deliveryTarget(t.Context(), l); to.Platform != "opencode" || to.SessionID != "conv" {
 		t.Fatalf("delivery target %+v", to)
 	}
 	// The owner switches the conversation itself.
-	x.m.d.Conversation = func(context.Context, string, string) (string, string, error) { return "codex", "conv", nil }
+	x.m.d.Platform = platformOf("codex")
 	counts, err := x.m.BackgroundCounts(t.Context())
 	if err != nil || counts[state.Key{Platform: "codex", SessionID: "conv"}] != 1 {
 		t.Fatalf("counts after an owner switch: %v %v", counts, err)
@@ -363,7 +435,7 @@ func TestBufferedWatchWriteKeepsSwitchBackPlatform(t *testing.T) {
 	if err := x.m.update(t.Context(), stale); err != nil {
 		t.Fatal(err)
 	}
-	if l := x.onlyFor(t, "conv"); l.Platform != "opencode" || l.Pending != "CI failed" {
+	if l := x.onlyFor(t, "conv"); l.Platform != "" || l.Pending != "CI failed" {
 		t.Fatalf("after a buffered write: %+v", l)
 	}
 	x.m.d.Ready = func(_ context.Context, to Target) bool { return to.Platform == "opencode" }
