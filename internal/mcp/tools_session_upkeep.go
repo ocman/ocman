@@ -21,7 +21,10 @@ var (
 	ErrForkUnverifiedCaller    = errors.New("the calling session could not be verified, so nothing was forked; do not retry without caller context")
 	ErrForkUnsupported         = errors.New("the session's platform does not support forking")
 	ErrForkMessageUnsupported  = errors.New("the session's platform can only fork the whole session; omit message_id")
-	ErrSnoozeNotFuture         = errors.New("until must be in the future")
+	// ErrForkUncertain marks a failed fork that may exist anyway. It is a
+	// failure, so it is not one of UpkeepRefusals.
+	ErrForkUncertain   = errors.New("the fork's outcome is unknown and it may exist; look for it with list before forking again")
+	ErrSnoozeNotFuture = errors.New("until must be in the future")
 )
 
 // UpkeepRefusals are ordinary answers, not failures worth logging.
@@ -31,10 +34,11 @@ var UpkeepRefusals = []error{
 }
 
 const (
-	errUntilFormat   = "until must be an RFC 3339 time with a UTC offset, for example 2030-01-31T09:00:00+01:00"
-	errSessionBusy   = "the session or its platform is busy; nothing was changed, retry shortly"
-	errForkRejected  = "the platform refused to fork this session, for example because it has no messages yet"
-	errForkUncertain = "the fork did not finish in time and may exist; look for it with list before forking again"
+	errUntilFormat  = "until must be an RFC 3339 time with a UTC offset, for example 2030-01-31T09:00:00+01:00"
+	errSessionBusy  = "the session or its platform is busy; nothing was changed, retry shortly"
+	errForkRejected = "the platform refused to fork this session; it may be busy or have no messages yet"
+
+	errSessionOwnedElsewhere = "another process on the session's machine is using this session; nothing was changed. Ask the user to close it there before you retry"
 )
 
 // CompactingSession acknowledges that the compaction was handed to the platform.
@@ -119,9 +123,9 @@ func (t *sessionTools) fork(ctx context.Context, req mcplib.CallToolRequest, svc
 		return mcplib.NewToolResultError("session " + forked.SessionID + " was forked, but saving its creator link failed; do not fork again\n" + t.sessionDashboardURL(forked.SessionID, forked.Platform))
 	case errors.As(err, &pending):
 		return mcplib.NewToolResultError("the fork's outcome is uncertain: session " + pending.SessionID + " may exist; check it with get, and do not fork again without asking the user")
-	case errors.Is(err, context.DeadlineExceeded):
-		return mcplib.NewToolResultError(errForkUncertain)
-	case errors.Is(err, platforms.ErrCreationRejected) && !errors.Is(err, platforms.ErrBusy) && !errors.Is(err, platforms.ErrNotFound) && !errors.Is(err, platforms.ErrUnsupported):
+	case errors.Is(err, ErrForkUncertain):
+		return mcplib.NewToolResultError(ErrForkUncertain.Error())
+	case errors.Is(err, platforms.ErrCreationRejected) && !errors.Is(err, platforms.ErrSessionOwnedElsewhere) && !errors.Is(err, platforms.ErrNotFound) && !errors.Is(err, platforms.ErrUnsupported):
 		return mcplib.NewToolResultError(errForkRejected)
 	case errors.Is(err, ErrInvalidSessionCreate):
 		return mcplib.NewToolResultError(err.Error())
@@ -147,11 +151,11 @@ var (
 	upkeepRules = []string{
 		"compact, fork, snooze and unsnooze change state; fork, snooze and unsnooze only when the user asks; compact also to maintain a session you created",
 		"compact: needs the caller identity ocman receives from managed sessions; arguments cannot supply it. The session keeps its transcript, but its agent continues from a summary",
-		"fork: the copy has its own history but shares the original's directory and files. Some platforms copy the history when the fork gets its first message",
+		"fork: the copy has its own history but shares the original's directory and files. Some platforms copy the history when the fork gets its first message, including turns the original ran until then",
 		"snooze: read the current time before computing until; ocman does not accept relative times or times without an offset",
 	}
 	upkeepErrors = func() []string {
-		out := []string{"session upkeep is unavailable", "until is required", errUntilFormat, "message_id must be a non-empty string", errForkUncertain, errForkRejected, errSessionBusy}
+		out := []string{"session upkeep is unavailable", "until is required", errUntilFormat, "message_id must be a non-empty string", ErrForkUncertain.Error(), errForkRejected, errSessionBusy, errSessionOwnedElsewhere}
 		for _, err := range UpkeepRefusals {
 			out = append(out, err.Error())
 		}

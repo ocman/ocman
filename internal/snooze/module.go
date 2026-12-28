@@ -62,7 +62,12 @@ func (m *Module) handleSnooze(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := m.Snooze(r.Context(), platform, req.SessionID, req.Until); err != nil {
+	err := m.Snooze(r.Context(), platform, req.SessionID, req.Until)
+	if errors.Is(err, ErrNotFuture) { // it passed while the session was validated
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if err != nil {
 		httpx.ServerError(w, "snoozing session", err)
 		return
 	}

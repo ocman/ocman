@@ -3,6 +3,7 @@ package snooze
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -65,6 +66,24 @@ func TestUnavailableModule(t *testing.T) {
 		if response.Code != tc.status {
 			t.Fatalf("%s: %d", tc.method, response.Code)
 		}
+	}
+}
+
+// A deadline can pass while the session is validated.
+func TestSnoozeRouteDeadlinePassesDuringValidation(t *testing.T) {
+	until := time.Now().Add(200 * time.Millisecond)
+	m := NewModule(Deps{
+		Store: statetest.Open(t),
+		Validate: func(http.ResponseWriter, *http.Request, string, string) (string, bool) {
+			time.Sleep(time.Until(until) + 5*time.Millisecond)
+			return "opencode", true
+		},
+	})
+	response := httptest.NewRecorder()
+	body := fmt.Sprintf(`{"sessionId":"s1","until":%d}`, until.UnixMilli())
+	moduletest.Mount(m).ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/api/session/snooze", strings.NewReader(body)))
+	if response.Code != http.StatusBadRequest || !strings.Contains(response.Body.String(), ErrNotFuture.Error()) {
+		t.Fatalf("snooze = %d %s", response.Code, response.Body.String())
 	}
 }
 

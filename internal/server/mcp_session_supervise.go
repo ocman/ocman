@@ -534,7 +534,8 @@ func clipText(value string) string {
 }
 
 // logSuperviseError records failures the tool reports only in general terms.
-// Refusals, unknown sessions and disconnected machines are ordinary answers.
+// Refusals, unknown sessions and disconnected machines are ordinary answers. An
+// uncertain fork is not, whatever caused it.
 func logSuperviseError(ctx context.Context, operation, platform, id string, err error) {
 	if err == nil || ctx.Err() != nil {
 		return
@@ -542,8 +543,9 @@ func logSuperviseError(ctx context.Context, operation, platform, id string, err 
 	for _, expected := range append([]error{
 		internalmcp.ErrStopUnverifiedCaller, internalmcp.ErrStopNotCreator, internalmcp.ErrSessionChanging, context.Canceled,
 		platforms.ErrNotFound, platforms.ErrRemoteOffline, platforms.ErrPlatformUnreachable, platforms.ErrUnsupported,
+		platforms.ErrBusy, platforms.ErrCreationRejected, internalmcp.ErrInvalidSessionCreate,
 	}, internalmcp.UpkeepRefusals...) {
-		if errors.Is(err, expected) {
+		if errors.Is(err, expected) && !errors.Is(err, internalmcp.ErrForkUncertain) {
 			return
 		}
 	}

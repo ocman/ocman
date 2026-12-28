@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -20,13 +21,13 @@ import (
 
 const (
 	sessionForkTime = 60 * time.Second
+	unsnoozeTime    = 10 * time.Second
+	// defaultCompactGrace is how long compact waits for a platform that answers
+	// only once the summary is written.
+	defaultCompactGrace = 5 * time.Second
 	// compactModelMessages is how far back to look for the session's model.
 	compactModelMessages = 20
 )
-
-// compactGrace is how long compact waits for a platform that answers only once
-// the summary is written. It is a variable for tests.
-var compactGrace = 5 * time.Second
 
 // CompactSession compacts a settled session its creator asks to compact, through
 // the mutation behind POST /api/session/{id}/compact.
@@ -45,7 +46,7 @@ func (s sessionMCPService) CompactSession(ctx context.Context, platform, id stri
 	if err != nil {
 		return internalmcp.CompactingSession{}, err
 	}
-	err = s.server.sessionLifecycleModule().CompactDetached(ctx, target.platform, platforms.CompactRequest{SessionID: target.id, ProviderID: provider, ModelID: model}, compactGrace)
+	err = s.server.sessionLifecycleModule().CompactDetached(ctx, target.platform, platforms.CompactRequest{SessionID: target.id, ProviderID: provider, ModelID: model}, cmp.Or(s.server.compactGrace, defaultCompactGrace))
 	if err != nil {
 		return internalmcp.CompactingSession{}, err
 	}
@@ -123,11 +124,32 @@ func (s sessionMCPService) ForkSession(ctx context.Context, platform, id, messag
 	if errors.As(err, &invalid) {
 		return result, fmt.Errorf("%w: %s", internalmcp.ErrInvalidSessionCreate, invalid.Error())
 	}
+	if err != nil && !nothingForked(err) {
+		err = errors.Join(internalmcp.ErrForkUncertain, err)
+	}
 	if err != nil {
 		return result, err
 	}
 	created, err := s.finalizeCreatedSession(forkCtx, internalmcp.CreatedSession{Platform: target.platform, SessionID: forked.ID}, creator)
 	return internalmcp.ForkedSession{Platform: created.Platform, SessionID: created.SessionID}, err
+}
+
+// nothingForked reports whether a failed fork certainly created no session. A
+// timeout or a lost connection proves nothing: the owner may have forked anyway.
+func nothingForked(err error) bool {
+	var pending *platforms.CreationPendingError
+	if errors.As(err, &pending) {
+		return false
+	}
+	for _, definite := range []error{
+		platforms.ErrCreationRejected, platforms.ErrRemoteOffline, platforms.ErrNotRunning,
+		platforms.ErrNotFound, platforms.ErrUnsupported, platforms.ErrBusy,
+	} {
+		if errors.Is(err, definite) {
+			return true
+		}
+	}
+	return false
 }
 
 // SnoozeSession hides a session until a deadline, through the mutation behind
@@ -154,20 +176,23 @@ func (s sessionMCPService) SnoozeSession(ctx context.Context, platform, id strin
 // unarchives it. A session that is archived but not snoozed stays archived.
 func (s sessionMCPService) UnsnoozeSession(ctx context.Context, platform, id string) (result internalmcp.SnoozedSession, err error) {
 	defer func() { logSuperviseError(ctx, "unsnoozing session", platform, id, err) }()
-	target, key, err := s.snoozeTarget(ctx, platform, id)
+	// Restoring can read the owner while holding the lock every archive needs.
+	bounded, cancel := context.WithTimeout(ctx, unsnoozeTime)
+	defer cancel()
+	target, key, err := s.snoozeTarget(bounded, platform, id)
 	if err != nil {
 		return result, err
 	}
 	// Check and restore in one step, so an archive the user sets meanwhile stays.
 	unlock := s.server.deferredArchives.lock()
 	defer unlock()
-	current, err := s.server.stateDB.SessionStateFor(ctx, key.Platform, key.SessionID, state.ProjectKey{})
+	current, err := s.server.stateDB.SessionStateFor(bounded, key.Platform, key.SessionID, state.ProjectKey{})
 	if err != nil {
 		return result, err
 	}
 	if current.SnoozedUntil > 0 {
 		s.server.deferredArchives.cancelLocked(key.Platform, key.SessionID)
-		if err := s.server.writeSessionArchived(ctx, key.Platform, key.SessionID, 0, false); err != nil {
+		if err := s.server.writeSessionArchived(bounded, key.Platform, key.SessionID, 0, false); err != nil {
 			return result, err
 		}
 	}

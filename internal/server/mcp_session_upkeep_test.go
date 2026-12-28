@@ -14,6 +14,10 @@ import (
 	internalmcp "github.com/ocman/ocman/internal/mcp"
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/state"
+	log "github.com/sirupsen/logrus"
+	logtest "github.com/sirupsen/logrus/hooks/test"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 var verifiedCaller = &internalmcp.SessionCaller{Kind: "opencode", SessionID: "native-caller"}
@@ -109,10 +113,8 @@ func TestMCPCompactSessionRefusals(t *testing.T) {
 // A platform that answers only after summarizing must not hold up the caller or
 // keep the conversation locked, which would refuse Stop and new messages.
 func TestMCPCompactSessionReturnsWhileThePlatformWorks(t *testing.T) {
-	grace := compactGrace
-	compactGrace = time.Millisecond
-	t.Cleanup(func() { compactGrace = grace })
 	s, caller, _, _ := provenanceFixture(t)
+	s.compactGrace = time.Millisecond
 	const child = "ocm_00000000-0000-4000-8000-000000000005"
 	p := upkeepPlatform(t, s, caller, "claudecode")
 	if _, err := s.stateDB.SQL().Exec(`INSERT INTO session_segment(root,seq,binding,platform,start_count,end_count) VALUES(?,0,?,'old',0,1),(?,1,'child-now','claudecode',0,NULL)`, child, child, child); err != nil {
@@ -211,6 +213,47 @@ func TestMCPForkSessionRefusals(t *testing.T) {
 	}
 }
 
+// Only a guarantee that nothing was created makes a failed fork definite. A
+// remote that timed out or disconnected may have forked already.
+func TestMCPForkSessionUncertainOutcome(t *testing.T) {
+	s, caller, _, _ := provenanceFixture(t)
+	p := upkeepPlatform(t, s, caller, "r-machine:claudecode")
+	hook := logtest.NewGlobal()
+	t.Cleanup(func() { log.StandardLogger().ReplaceHooks(make(log.LevelHooks)) })
+	for _, test := range []struct {
+		err       error
+		uncertain bool
+	}{
+		{status.Error(codes.DeadlineExceeded, "deadline"), true},
+		{errors.Join(platforms.ErrPlatformUnreachable, status.Error(codes.Unavailable, "transport is closing")), true},
+		{&platforms.CreationPendingError{SessionID: "maybe", Err: platforms.ErrBusy}, true},
+		{errors.Join(platforms.ErrCreationRejected, platforms.ErrPlatformUnreachable), false},
+		{errors.Join(platforms.ErrCreationRejected, errors.New("no messages")), false},
+		{platforms.ErrNotRunning, false},
+		{platforms.ErrRemoteOffline, false},
+		{platforms.ErrNotFound, false},
+		{platforms.ErrUnsupported, false},
+		{platforms.ErrBusy, false},
+	} {
+		hook.Reset()
+		p.ForkSessionFn = func(platforms.ForkSessionRequest) (*platforms.CreateSessionResponse, error) { return nil, test.err }
+		_, err := sessionMCPService{s}.ForkSession(t.Context(), "r-machine:claudecode", "child", "", nil)
+		if !errors.Is(err, test.err) || errors.Is(err, internalmcp.ErrForkUncertain) != test.uncertain {
+			t.Errorf("%v: fork = %v", test.err, err)
+		}
+		// The agent never sees the cause of an uncertain fork, so the log keeps
+		// it. Refusals are ordinary answers.
+		if logged := len(hook.AllEntries()) > 0; logged != test.uncertain {
+			t.Errorf("%v: logged = %v", test.err, logged)
+		}
+	}
+	// A failed read before the fork proves nothing was created.
+	p.SessionFn = func(string) (*platforms.SessionDetail, error) { return nil, platforms.ErrPlatformUnreachable }
+	if _, err := (sessionMCPService{s}).ForkSession(t.Context(), "r-machine:claudecode", "child", "", nil); !errors.Is(err, platforms.ErrPlatformUnreachable) || errors.Is(err, internalmcp.ErrForkUncertain) {
+		t.Errorf("unreachable before the fork = %v", err)
+	}
+}
+
 func snoozedUntil(t *testing.T, srv *Server, platform string) int64 {
 	t.Helper()
 	snoozed, err := srv.stateDB.SnoozedSessions(t.Context())
@@ -264,6 +307,41 @@ func TestMCPUnsnoozeSessionDeletedByItsPlatform(t *testing.T) {
 	}
 	if _, err := svc.UnsnoozeSession(t.Context(), "opencode", "target"); err != nil || snoozedUntil(t, srv, "opencode") != 0 {
 		t.Fatalf("unsnooze = %v", err)
+	}
+}
+
+type deadlinePlatform struct {
+	platforms.Platform
+	unbounded bool
+}
+
+func (p *deadlinePlatform) Session(ctx context.Context, id string, limit, offset int) (*platforms.SessionDetail, error) {
+	if _, ok := ctx.Deadline(); !ok {
+		p.unbounded = true
+	}
+	return p.Platform.Session(ctx, id, limit, offset)
+}
+
+// Unsnoozing reads the owner under the lock every archive needs, so a machine
+// that does not answer must not hold it.
+func TestMCPUnsnoozeBoundsTheOwnerRead(t *testing.T) {
+	srv, reg := newSessionsTestServer(t)
+	archiveTarget(t, reg, "r-machine:opencode", func(int) db.SessionStatus { return db.StatusDone })
+	svc := sessionMCPService{srv}
+	if _, err := svc.SnoozeSession(t.Context(), "r-machine:opencode", "target", time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if err := srv.stateDB.ArchiveProject(t.Context(), "", "/elsewhere"); err != nil {
+		t.Fatal(err)
+	}
+	inner, _ := reg.Get("r-machine:opencode")
+	p := &deadlinePlatform{Platform: inner}
+	reg.Register(p)
+	if _, err := svc.UnsnoozeSession(t.Context(), "r-machine:opencode", "target"); err != nil {
+		t.Fatal(err)
+	}
+	if p.unbounded {
+		t.Fatal("the owner read has no deadline")
 	}
 }
 

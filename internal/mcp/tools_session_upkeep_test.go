@@ -137,9 +137,14 @@ func TestSessionUpkeepErrors(t *testing.T) {
 	}
 	check("fork", &platforms.CreationPendingError{SessionID: "ocm_maybe", Err: errors.New("private")}, "session ocm_maybe may exist")
 	check("fork", errors.Join(platforms.ErrCreationRejected, errors.New("private")), "refused to fork")
-	check("fork", errors.Join(platforms.ErrCreationRejected, platforms.ErrBusy), "is busy")
+	// A platform reports a session without messages as busy; retrying never helps.
+	check("fork", errors.Join(platforms.ErrCreationRejected, platforms.ErrBusy), "may be busy or have no messages yet")
+	owned := &platforms.BusyError{Message: "private", Cause: platforms.ErrSessionOwnedElsewhere}
+	check("fork", errors.Join(platforms.ErrCreationRejected, owned), "another process")
+	check("compact", owned, "another process")
 	check("compact", &platforms.BusyError{Message: "private"}, "is busy")
-	check("fork", context.DeadlineExceeded, "may exist; look for it with list")
+	check("fork", errors.Join(internalmcp.ErrForkUncertain, platforms.ErrPlatformUnreachable), "may exist; look for it with list")
+	check("fork", context.DeadlineExceeded, "did not answer in time")
 	check("fork", errors.Join(internalmcp.ErrInvalidSessionCreate), "invalid session request")
 	svc.forked = internalmcp.ForkedSession{Platform: "opencode", SessionID: "new"}
 	check("fork", errors.New("private"), "session new was forked, but saving its creator link failed")

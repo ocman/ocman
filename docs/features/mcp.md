@@ -765,7 +765,10 @@ contains the history before that message. Platforms that can only fork the whole
 session refuse it. Forking starts no turn; use `send` to continue. The verified
 calling session is saved as the fork's creator. Without caller context there is
 no creator link, and caller context that cannot be verified stops the fork.
-Claude Code copies the history when the fork gets its first message.
+Claude Code copies the history when the fork gets its first message, including
+turns the original session ran until then. If a timeout or a lost connection
+leaves the outcome unknown, the error says that the fork may exist: look for it
+with `list` before forking again.
 
 `snooze` hides a session until a time and `unsnooze` brings it back:
 

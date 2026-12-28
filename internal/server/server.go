@@ -185,6 +185,8 @@ type Server struct {
 	// deferredArchives holds busy local sessions to archive on their next
 	// idle edge. In memory only: a restart leaves the session visible.
 	deferredArchives deferredArchives
+	// compactGrace replaces defaultCompactGrace when set.
+	compactGrace time.Duration
 	// requests joins admitted HTTP handlers before teardown (both listeners).
 	requests         requestFence
 	pluginsMod       lazy[*pluginsmod.Module]

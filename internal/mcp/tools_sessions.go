@@ -83,7 +83,7 @@ func sessionServerTools(tools *sessionTools) []server.ServerTool {
 		return nil
 	}
 	return []server.ServerTool{{Tool: mcplib.NewTool("sessions",
-		mcplib.WithDescription("Inspect, search, create, message, wait for, stop, compact, fork, archive, and snooze sessions (actions: help, list, search, get, create, send, queued, cancel_queued, wait, stop, archive, unarchive, compact, fork, snooze, unsnooze). When presenting sessions from list, search, get, or create, use the returned url as a clickable Markdown link for the user. Use action help for schemas and examples."),
+		mcplib.WithDescription("Inspect, search, create, message, wait for, stop, compact, fork, archive, and snooze sessions (actions: help, list, search, get, create, send, queued, cancel_queued, wait, stop, archive, unarchive, compact, fork, snooze, unsnooze). When presenting sessions from list, search, get, create, or fork, use the returned url as a clickable Markdown link for the user. Use action help for schemas and examples."),
 		mcplib.WithString("action", mcplib.Required()), mcplib.WithString("session_id"), mcplib.WithString("platform"),
 		mcplib.WithString("directory"), mcplib.WithString("query"), mcplib.WithNumber("limit"), mcplib.WithNumber("message_limit"),
 		mcplib.WithString("prompt"), mcplib.WithString("model", mcplib.Description("provider/model")), mcplib.WithString("agent"), mcplib.WithString("title"),
