@@ -186,8 +186,18 @@ export function useMultiHost(): boolean {
 
 /** Platforms registered for one machine; remote entries carry their remoteId. */
 export function useMachinePlatforms(remoteId = 'local'): PlatformCapabilityEntry[] {
-  const all = useCapabilities();
-  return (all?.platforms ?? []).filter((p) => (p.remoteId ?? 'local') === remoteId);
+  return useMachinePlatformState(remoteId).platforms;
+}
+
+/** Distinguishes a loaded platform list from pending or unavailable capabilities. */
+export function useMachinePlatformState(remoteId: string) {
+  const { data, isPending, isError } = useCapabilitiesQuery();
+  return {
+    platforms: (data?.platforms ?? []).filter((p) => (p.remoteId ?? 'local') === remoteId),
+    ready: !!data,
+    pending: isPending,
+    error: !data && isError,
+  };
 }
 
 /** Pages whose data is limited to local access stay hidden once the server says this browser lacks it. */

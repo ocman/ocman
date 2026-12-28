@@ -4,15 +4,15 @@ import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
-import { api } from '../lib/api';
+import { api, type CapabilitiesResponse } from '../lib/api';
 import { queryClient } from '../lib/queryClient';
 import { pullRequestsApi, type PullRequestRow } from '../lib/pullRequestsApi';
 import * as upstream from '../lib/upstreamApi';
 import { PullRequests } from './PullRequests';
 
-const mocks = vi.hoisted(() => ({ updated: [] as (() => void)[], platforms: [] as object[] }));
+const mocks = vi.hoisted(() => ({ updated: [] as (() => void)[] }));
 vi.mock('../lib/headerContext', () => ({ usePageTitle: vi.fn() }));
-vi.mock('../lib/useCapabilities', async (original) => ({ ...(await original<typeof import('../lib/useCapabilities')>()), useLocalAccess: () => true, useMultiHost: () => false, useMachinePlatforms: () => mocks.platforms }));
+vi.mock('../lib/useCapabilities', async (original) => ({ ...(await original<typeof import('../lib/useCapabilities')>()), useLocalAccess: () => true, useMultiHost: () => false }));
 vi.mock('../lib/useConfirm', () => ({ useConfirm: () => vi.fn() }));
 vi.mock('../lib/useGlobalEvents', async (original) => ({ ...(await original<typeof import('../lib/useGlobalEvents')>()), onPRMetadataUpdated: (cb: () => void) => { mocks.updated.push(cb); return () => undefined; } }));
 
@@ -29,6 +29,7 @@ const repository = { host: 'github.com', repo: 'acme/viewer' };
 const list = vi.spyOn(pullRequestsApi, 'list');
 const handle = vi.spyOn(upstream, 'postHandle');
 const prepare = vi.spyOn(api, 'prepareSession');
+const capabilities = vi.spyOn(api, 'capabilities');
 const rows = (...pullRequests: PullRequestRow[]) => list.mockResolvedValue({ pullRequests, unavailableMachines: [], refreshing: false });
 const models = (...names: string[]) => ({ platform: 'opencode', agents: [], commands: [], models: { hasProviders: true, models: names.map((model) => ({ provider: 'acme', model, platform: 'opencode', isAvailable: true, reasoning: ['low', 'high'] })) } }) as never;
 
@@ -42,7 +43,7 @@ async function choose(label: string) {
 }
 const start = () => userEvent.click(screen.getByRole('button', { name: 'Start session' }));
 
-beforeEach(() => { vi.clearAllMocks(); queryClient.clear(); mocks.updated.length = 0; mocks.platforms = []; prepare.mockResolvedValue(models('fast', 'smart')); handle.mockResolvedValue(started); });
+beforeEach(() => { vi.clearAllMocks(); queryClient.clear(); mocks.updated.length = 0; capabilities.mockResolvedValue({ platforms: [] }); prepare.mockResolvedValue(models('fast', 'smart')); handle.mockResolvedValue(started); });
 
 describe('fixing a PR from the list', () => {
   it.each([
@@ -132,12 +133,17 @@ describe('fixing a PR from the list', () => {
     expect(screen.getByRole('link', { name: 'Open session' })).toBeInTheDocument();
   });
 
-  it('lists the models of every named account', async () => {
-    mocks.platforms = [{ id: 'cnx_work', kind: 'opencode', displayName: 'Work', available: true, capabilities: { modelCatalog: true } }];
+  it('waits for capabilities and then loads only the named account catalogs', async () => {
+    let resolveCapabilities!: (response: CapabilitiesResponse) => void;
+    capabilities.mockReturnValueOnce(new Promise((resolve) => { resolveCapabilities = resolve; }));
     rows(row());
     show();
     await choose('Fix failing checks');
     const model = screen.getByRole('combobox', { name: 'Model' });
+    expect(prepare).not.toHaveBeenCalled();
+    expect(model).toBeDisabled();
+    expect(screen.getByText('Loading models…')).toBeInTheDocument();
+    resolveCapabilities({ platforms: [{ id: 'cnx_work', kind: 'opencode', displayName: 'Work', available: true, capabilities: { modelCatalog: true } } as CapabilitiesResponse['platforms'][number]] });
     await waitFor(() => expect(model).toBeEnabled());
     expect(prepare).toHaveBeenCalledExactlyOnceWith({ directory: '/code/viewer', remoteId: 'local', platform: 'cnx_work', selectedOnly: true }, expect.anything());
     await userEvent.click(model);
@@ -145,5 +151,16 @@ describe('fixing a PR from the list', () => {
     await start();
     expect(handle).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ model: 'cnx_work:acme/fast' }));
     expect(handle.mock.calls[0][0]).not.toHaveProperty('platform');
+  });
+
+  it('keeps the default model available when capabilities fail to load', async () => {
+    capabilities.mockRejectedValueOnce(new Error('offline'));
+    rows(row());
+    show();
+    await choose('Fix failing checks');
+    expect(await screen.findByText(/Some models could not be loaded/)).toBeInTheDocument();
+    expect(prepare).not.toHaveBeenCalled();
+    await start();
+    expect(handle).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ platform: 'opencode' }));
   });
 });

@@ -4,7 +4,7 @@ import { api } from '../lib/api';
 import { shortPath } from '../lib/format';
 import type { PullRequestRow } from '../lib/pullRequestsApi';
 import { postHandle, PR_FIXES, UpstreamApiError, type HandleResponse, type PRFixAction } from '../lib/upstreamApi';
-import { useMachinePlatforms } from '../lib/useCapabilities';
+import { useMachinePlatformState } from '../lib/useCapabilities';
 import { useNamedModelCatalog } from '../lib/useNamedModelCatalog';
 import { projectRootForDirectory } from '../lib/worktrees';
 import { Button, SelectField, TextareaField } from './Control';
@@ -40,16 +40,17 @@ export function LaunchPullRequestFixModal({ row, action, onClose, onLaunched }: 
   const project = projects.find(({ key }) => key === projectKey);
   const directory = project?.directory ?? '', remoteId = project?.remoteId ?? 'local';
 
-  // Named accounts load their own catalogs below.
-  const named = useMachinePlatforms(remoteId).some((platform) => !!platform.kind);
+  // Wait for capabilities before choosing the legacy catalog.
+  const machine = useMachinePlatformState(remoteId);
+  const named = machine.platforms.some((platform) => !!platform.kind);
   const prepared = useQuery({
-    queryKey: ['pull-request-fix-models', remoteId, directory, project?.platform], enabled: !!project && !named, retry: false, staleTime: 60_000,
+    queryKey: ['pull-request-fix-models', remoteId, directory, project?.platform], enabled: !!project && machine.ready && !named, retry: false, staleTime: 60_000,
     queryFn: ({ signal }) => api.prepareSession({ directory, remoteId, platform: project?.platform }, signal),
   });
   const catalog = useNamedModelCatalog(directory, remoteId, (prepared.data?.models.models ?? []).filter((entry) =>
     !entry.hidden && (!prepared.data?.models.hasProviders || entry.isAvailable !== false)));
-  const modelsLoading = catalog.named ? catalog.loading : prepared.isLoading;
-  const modelsFailed = catalog.named ? catalog.error : prepared.isError;
+  const modelsLoading = machine.pending || (named ? catalog.loading : prepared.isLoading);
+  const modelsFailed = machine.error || (named ? catalog.error : prepared.isError);
 
   const title = PR_FIXES.find((fix) => fix.action === action)?.label ?? '';
   const name = `${row.remote.repo}#${row.number}`;
