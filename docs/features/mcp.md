@@ -707,22 +707,26 @@ turn timestamps, `needs_user`, `pending`, `subagents`, `totalMessages` and the
 latest `messages`. Each message has its role, time, visible text, attachment
 names and any error. Tool calls are reduced to name, title and status. `model`
 and each assistant message's `model` name what actually ran. `subagents` counts
-all descendants and lists up to ten, running ones first.
+all descendants and lists up to ten, blocked and running ones first.
 
 `message_limit` (0 to 100, default 20) sets how many messages to read, and the
 response is also limited in size, normally to about 20 KB of messages. The latest
-assistant reply gets the most room; older messages are dropped first. Nothing is
-cut silently:
+assistant reply gets the most room. That reply and the newest message are always
+kept; otherwise older messages are dropped first. Nothing is cut silently:
 
-- A shortened text ends with the number of characters it is missing.
+- A shortened text says how many characters are missing, at the end or, when only
+  earlier parts of the message were dropped, at the start.
 - `truncated: true` marks a shortened message, and the response as a whole.
 - `messages_omitted`, `tools_omitted`, `files_omitted` and `subagents.omitted`
   count what was left out, and `note` says how to read more.
+- `history_incomplete: true` means older messages could not be read right now,
+  for example from before a platform switch.
 
 To read more:
 
 - `message_id` returns one of the latest 100 messages with its tool input and
-  output, up to about 60 KB. Only the largest fields are shortened.
+  output. Text, input and output share about 60 KB, and only the largest fields
+  are shortened.
 - `detail: true` returns the full record: every message part including reasoning,
   token counts and `sessionTree`. It holds tool output twice and images inline,
   so a few messages can exceed a megabyte. Combine it with `message_id` to get

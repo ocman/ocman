@@ -39,11 +39,12 @@ type gotSession struct {
 		Total, Running, Omitted int
 		Sessions                []struct{ ID, Title, Status string }
 	}
-	TotalMessages   int
-	Messages        []gotMessage
-	Message         gotMessage
-	MessagesOmitted int `json:"messages_omitted"`
-	Truncated       bool
+	TotalMessages     int
+	Messages          []gotMessage
+	Message           gotMessage
+	MessagesOmitted   int  `json:"messages_omitted"`
+	HistoryIncomplete bool `json:"history_incomplete"`
+	Truncated         bool
 }
 
 func rawJSON(t *testing.T, v any) json.RawMessage {
@@ -308,6 +309,46 @@ func TestGetSessionReadsOneMessage(t *testing.T) {
 		if s, ok := cut.(string); !ok || !strings.HasSuffix(s, " more characters]") || len(s) < 10_000 {
 			t.Fatalf("shortened field = %.80v", cut)
 		}
+	}
+}
+
+func TestGetSessionAlwaysKeepsNewestMessage(t *testing.T) {
+	title := strings.Repeat("t", 1000)
+	parts := func(text string) []map[string]any {
+		out := []map[string]any{textPart(text)}
+		for range 10 {
+			out = append(out, bashPart(title, "ok"))
+		}
+		return out
+	}
+	b := newDetail(t).message("old", "user", textPart("Old")).message("reply", "assistant", parts(strings.Repeat("r", 17_000))...).message("newest", "user", parts(strings.Repeat("n", 3_000))...)
+	got, text := callGet(t, &fakeSessionDetail{detail: b.detail}, map[string]any{})
+	if n := len(got.Messages); n < 2 || got.Messages[n-1].ID != "newest" || got.Messages[n-2].ID != "reply" {
+		t.Fatalf("messages = %.300s", text)
+	}
+}
+
+func TestGetSessionMarksUnreadableContent(t *testing.T) {
+	b := newDetail(t).message("m1", "assistant", map[string]any{"type": "tool", "tool": "read", "state": map[string]any{"status": "completed", "input": "plain text"}})
+	retry := 5
+	b.detail.HistoryRetryOffset = &retry
+	svc := &fakeSessionDetail{detail: b.detail}
+	if got, _ := callGet(t, svc, map[string]any{}); !got.HistoryIncomplete {
+		t.Fatalf("unreadable history is not reported: %+v", got)
+	}
+	if got, _ := callGet(t, svc, map[string]any{"message_id": "m1"}); !got.Truncated || !got.Message.Truncated {
+		t.Fatalf("unreadable input is not reported: %+v", got)
+	}
+}
+
+func TestGetSessionListsBlockedSubagentsFirst(t *testing.T) {
+	b := newDetail(t)
+	for i := range 12 {
+		b.detail.SessionTree = append(b.detail.SessionTree, db.Session{ID: fmt.Sprint("busy", i), ParentID: "root", Status: db.StatusBusy, TimeUpdated: 9})
+	}
+	b.detail.SessionTree = append(b.detail.SessionTree, db.Session{ID: "blocked", ParentID: "root", Status: db.StatusWaiting, PendingPermission: true})
+	if got, _ := callGet(t, &fakeSessionDetail{detail: b.detail}, map[string]any{}); got.Subagents.Sessions[0].ID != "blocked" || got.Subagents.Running != 12 {
+		t.Fatalf("subagents = %+v", got.Subagents)
 	}
 }
 
