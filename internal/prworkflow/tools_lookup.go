@@ -50,7 +50,7 @@ func (m *Module) lookupToolSession(ctx context.Context, req mcplib.CallToolReque
 		return req, fmt.Errorf("directory must be absolute for session lookup")
 	}
 	if m.d.FindSessions == nil {
-		return req, fmt.Errorf("session lookup unavailable; supply session_id and platform")
+		return req, fmt.Errorf("session lookup unavailable; supply an ocm_ session_id, or a native one with its platform")
 	}
 	owner := req.GetString("remote_id", "")
 	candidates, err := m.d.FindSessions(ctx, directory, platform, owner)
@@ -66,7 +66,7 @@ func (m *Module) lookupToolSession(ctx context.Context, req mcplib.CallToolReque
 		}
 	}
 	if len(matches) == 0 {
-		return req, fmt.Errorf("no session matches the exact directory and identity scope; supply session_id and platform")
+		return req, fmt.Errorf("no session matches the exact directory and identity scope; supply an ocm_ session_id, or a native one with its platform")
 	}
 	if len(matches) > 1 {
 		// Return candidates in the same response, without picking by recency or status.

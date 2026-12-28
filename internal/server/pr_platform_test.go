@@ -126,3 +126,22 @@ func TestPRPlatformWithoutAConnection(t *testing.T) {
 	}
 	check(id, "cnx_other")
 }
+
+// A connection lookup that fails is not a missing connection: links and counts
+// must report it instead of leaving the session out.
+func TestPRPlatformReportsFailedConnectionLookup(t *testing.T) {
+	s, id := namedConnectionServer(t)
+	s.registry.Unregister("cnx_work")
+	unreadable := errors.New("connections unreadable")
+	for _, tc := range []struct{ resolver, want error }{
+		{unreadable, unreadable},
+		{platforms.ErrNotFound, nil},
+		{platforms.ErrPlatformUnreachable, nil},
+		{nil, nil}, // resolved, but the connection is disabled
+	} {
+		s.registry.SetSourceResolver(func(context.Context, string, string, string) (platforms.ID, error) { return "cnx_work", tc.resolver })
+		if got, err := s.prPlatform(t.Context(), id); got != "" || !errors.Is(err, tc.want) {
+			t.Errorf("resolver error %v: platform %q, %v; want %v", tc.resolver, got, err, tc.want)
+		}
+	}
+}

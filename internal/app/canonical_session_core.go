@@ -102,13 +102,7 @@ func composeConnectionSessionCore(ctx context.Context, core *state.DB, history *
 			c, err := connections.Legacy(ctx, scope)
 			return platforms.ID(c.ID), err
 		})
-		registry.SetSourceResolver(func(ctx context.Context, selectedOwner, kind, source string) (platforms.ID, error) {
-			if selectedOwner != owner {
-				return "", platforms.ErrPlatformUnreachable
-			}
-			id, err := connections.SourceConnection(ctx, kind, source)
-			return platforms.ID(id), err
-		})
+		registry.SetSourceResolver(sourceResolver(owner, connections))
 	}
 	if err := registry.EnableCanonicalSessions(); err != nil {
 		return nil, err
@@ -148,4 +142,19 @@ func composeConnectionSessionCore(ctx context.Context, core *state.DB, history *
 		}
 		return references.CompletePreparation(ctx, owner, history.FilePath(), signature+receipt)
 	}, nil
+}
+
+// sourceResolver names the connection that recorded one of owner's sources. Only
+// an unrecorded source is platforms.ErrNotFound; a failed read stays an error.
+func sourceResolver(owner string, connections *platformconnections.Store) func(context.Context, string, string, string) (platforms.ID, error) {
+	return func(ctx context.Context, selectedOwner, kind, source string) (platforms.ID, error) {
+		if selectedOwner != owner {
+			return "", platforms.ErrPlatformUnreachable
+		}
+		id, err := connections.SourceConnection(ctx, kind, source)
+		if errors.Is(err, platformconnections.ErrNotFound) {
+			return "", platforms.ErrNotFound
+		}
+		return platforms.ID(id), err
+	}
 }

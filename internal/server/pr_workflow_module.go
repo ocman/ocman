@@ -184,15 +184,19 @@ func (s *Server) prPlatform(ctx context.Context, id string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if _, key, ok := s.registry.PlatformForCanonicalSource(ctx, row.OwnerID, row.Platform, row.SourceKey); ok {
+	_, key, err := s.registry.ResolveCanonicalSource(ctx, row.OwnerID, row.Platform, row.SourceKey)
+	if err == nil {
 		return string(key), nil
+	}
+	if !errors.Is(err, platforms.ErrNotFound) && !errors.Is(err, platforms.ErrPlatformUnreachable) {
+		return "", fmt.Errorf("resolving the session's connection: %w", err)
 	}
 	if s.historyOwner != "" && row.OwnerID != s.historyOwner {
 		// Its machine is disconnected. Name it, so nothing falls back to this one.
 		return platforms.CompoundPlatformID(row.OwnerID, row.Platform), nil
 	}
-	key, _ := s.legacySessionPlatform("", row)
-	return key, nil
+	legacy, _ := s.legacySessionPlatform("", row)
+	return legacy, nil
 }
 
 // prExecution names the active execution of a switched conversation, by which

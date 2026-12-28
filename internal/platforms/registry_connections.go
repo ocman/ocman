@@ -38,7 +38,18 @@ func (r *Registry) SetSourceResolver(resolve func(context.Context, string, strin
 	r.mu.Unlock()
 }
 
+// PlatformForCanonicalSource is ResolveCanonicalSource for callers that treat a
+// failed lookup like a missing connection.
 func (r *Registry) PlatformForCanonicalSource(ctx context.Context, owner, kind, source string) (Platform, ID, bool) {
+	p, key, err := r.ResolveCanonicalSource(ctx, owner, kind, source)
+	return p, key, err == nil
+}
+
+// ResolveCanonicalSource finds the connection a session's source was recorded
+// on. ErrNotFound means none is known or the match is ambiguous,
+// ErrPlatformUnreachable that it is not connected. Any other error means the
+// lookup itself failed.
+func (r *Registry) ResolveCanonicalSource(ctx context.Context, owner, kind, source string) (Platform, ID, error) {
 	var matched *RegistryEntry
 	for _, entry := range r.Entries() {
 		var o, k string
@@ -56,27 +67,30 @@ func (r *Registry) PlatformForCanonicalSource(ctx context.Context, owner, kind, 
 		}
 		if source != "" && o == owner && k == kind && slices.Contains(sources, source) {
 			if matched != nil {
-				return nil, "", false
+				return nil, "", ErrNotFound
 			}
 			copy := entry
 			matched = &copy
 		}
 	}
 	if matched != nil {
-		return matched.Platform, matched.Key, true
+		return matched.Platform, matched.Key, nil
 	}
 	r.mu.RLock()
 	resolve := r.sourceResolver
 	r.mu.RUnlock()
 	if resolve == nil {
-		return nil, "", false
+		return nil, "", ErrNotFound
 	}
 	key, err := resolve(ctx, owner, kind, source)
 	if err != nil {
-		return nil, "", false
+		return nil, "", err
 	}
 	p, ok := r.Get(key)
-	return p, key, ok
+	if !ok {
+		return nil, key, ErrPlatformUnreachable
+	}
+	return p, key, nil
 }
 
 func (r *Registry) SetLegacyResolver(resolve func(context.Context, string) (ID, error)) {
