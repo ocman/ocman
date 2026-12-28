@@ -163,7 +163,7 @@ func TestLaunchReportsAnUnconfirmedFirstPrompt(t *testing.T) {
 		"initial prompt was not sent": errors.New("refused"),
 	} {
 		response := map[string]interface{}{}
-		NewModule(Deps{Sessions: failingSend{err: err}}).sendPrompt(t.Context(), "opencode", "s1", "go", response)
+		NewModule(Deps{Sessions: failingSend{err: err}}).sendPrompt(t.Context(), handleRequest{}, "opencode", "s1", "go", response)
 		if response["promptError"] != want {
 			t.Errorf("after %v: promptError = %v, want %q", err, response["promptError"], want)
 		}
