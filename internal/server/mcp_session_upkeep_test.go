@@ -221,19 +221,21 @@ func TestMCPForkSessionUncertainOutcome(t *testing.T) {
 	hook := logtest.NewGlobal()
 	t.Cleanup(func() { log.StandardLogger().ReplaceHooks(make(log.LevelHooks)) })
 	for _, test := range []struct {
-		err       error
-		uncertain bool
+		err               error
+		uncertain, logged bool
 	}{
-		{status.Error(codes.DeadlineExceeded, "deadline"), true},
-		{errors.Join(platforms.ErrPlatformUnreachable, status.Error(codes.Unavailable, "transport is closing")), true},
-		{&platforms.CreationPendingError{SessionID: "maybe", Err: platforms.ErrBusy}, true},
-		{errors.Join(platforms.ErrCreationRejected, platforms.ErrPlatformUnreachable), false},
-		{errors.Join(platforms.ErrCreationRejected, errors.New("no messages")), false},
-		{platforms.ErrNotRunning, false},
-		{platforms.ErrRemoteOffline, false},
-		{platforms.ErrNotFound, false},
-		{platforms.ErrUnsupported, false},
-		{platforms.ErrBusy, false},
+		{status.Error(codes.DeadlineExceeded, "deadline"), true, true},
+		{errors.Join(platforms.ErrPlatformUnreachable, status.Error(codes.Unavailable, "transport is closing")), true, true},
+		{&platforms.CreationPendingError{SessionID: "maybe", Err: platforms.ErrBusy}, true, true},
+		// Rejected before creation is not always a refusal: the platform may be broken.
+		{errors.Join(platforms.ErrCreationRejected, errors.New("installation is unavailable")), false, true},
+		{errors.Join(platforms.ErrCreationRejected, platforms.ErrPlatformUnreachable), false, false},
+		{errors.Join(platforms.ErrCreationRejected, platforms.ErrBusy), false, false},
+		{platforms.ErrNotRunning, false, false},
+		{platforms.ErrRemoteOffline, false, false},
+		{platforms.ErrNotFound, false, false},
+		{platforms.ErrUnsupported, false, false},
+		{platforms.ErrBusy, false, false},
 	} {
 		hook.Reset()
 		p.ForkSessionFn = func(platforms.ForkSessionRequest) (*platforms.CreateSessionResponse, error) { return nil, test.err }
@@ -241,9 +243,9 @@ func TestMCPForkSessionUncertainOutcome(t *testing.T) {
 		if !errors.Is(err, test.err) || errors.Is(err, internalmcp.ErrForkUncertain) != test.uncertain {
 			t.Errorf("%v: fork = %v", test.err, err)
 		}
-		// The agent never sees the cause of an uncertain fork, so the log keeps
-		// it. Refusals are ordinary answers.
-		if logged := len(hook.AllEntries()) > 0; logged != test.uncertain {
+		// The agent never sees the cause of an uncertain or failed fork, so the
+		// log keeps it. Refusals are ordinary answers.
+		if logged := len(hook.AllEntries()) > 0; logged != test.logged {
 			t.Errorf("%v: logged = %v", test.err, logged)
 		}
 	}

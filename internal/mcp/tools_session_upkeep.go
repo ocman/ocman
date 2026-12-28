@@ -125,7 +125,7 @@ func (t *sessionTools) fork(ctx context.Context, req mcplib.CallToolRequest, svc
 		return mcplib.NewToolResultError("the fork's outcome is uncertain: session " + pending.SessionID + " may exist; check it with get, and do not fork again without asking the user")
 	case errors.Is(err, ErrForkUncertain):
 		return mcplib.NewToolResultError(ErrForkUncertain.Error())
-	case errors.Is(err, platforms.ErrCreationRejected) && !errors.Is(err, platforms.ErrSessionOwnedElsewhere) && !errors.Is(err, platforms.ErrNotFound) && !errors.Is(err, platforms.ErrUnsupported):
+	case errors.Is(err, platforms.ErrCreationRejected) && !errors.Is(err, platforms.ErrSessionOwnedElsewhere) && !errors.Is(err, platforms.ErrPlatformUnreachable) && !errors.Is(err, platforms.ErrNotFound) && !errors.Is(err, platforms.ErrUnsupported):
 		return mcplib.NewToolResultError(errForkRejected)
 	case errors.Is(err, ErrInvalidSessionCreate):
 		return mcplib.NewToolResultError(err.Error())

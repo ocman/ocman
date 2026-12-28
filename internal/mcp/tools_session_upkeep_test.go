@@ -137,6 +137,7 @@ func TestSessionUpkeepErrors(t *testing.T) {
 	}
 	check("fork", &platforms.CreationPendingError{SessionID: "ocm_maybe", Err: errors.New("private")}, "session ocm_maybe may exist")
 	check("fork", errors.Join(platforms.ErrCreationRejected, errors.New("private")), "refused to fork")
+	check("fork", errors.Join(platforms.ErrCreationRejected, platforms.ErrPlatformUnreachable), "not reachable")
 	// A platform reports a session without messages as busy; retrying never helps.
 	check("fork", errors.Join(platforms.ErrCreationRejected, platforms.ErrBusy), "may be busy or have no messages yet")
 	owned := &platforms.BusyError{Message: "private", Cause: platforms.ErrSessionOwnedElsewhere}
