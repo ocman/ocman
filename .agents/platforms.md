@@ -118,7 +118,9 @@ Session schedules (CronCreate, ScheduleWakeup, `/loop`) live in the child and
 are read from the SDK Stop hook's `session_crons`; the CLI cannot cancel one,
 so `StopNativeWork` ends that session's child only. A child with
 reported schedules is never idle-stopped, and gives up its slot only after
-`scheduleGrace`, when no other idle child on the machine did.
+`scheduleGrace`, when no other idle child on the machine did. The `yield`
+lock in `SlotDir` coordinates that between supervisors, so one waiter ends one
+child's schedules at most.
 
 The hook plugin checks `OCMAN_MANAGED=1`, so standalone Claude skips it.
 `ocman hook <event>` posts to MCP `/hook`, with the bearer token read from

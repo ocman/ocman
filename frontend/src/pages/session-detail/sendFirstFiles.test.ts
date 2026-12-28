@@ -47,3 +47,15 @@ it('leaves other failures to the first-delivery retry', async () => {
   await expect(sendFirstFiles({ message: 'look' }, [file])('child', 'p')).rejects.toThrow('offline');
   expect(listFailedSends('child')).toEqual([]);
 });
+
+it('retries a delivery whose answer was lost under the same send ID', async () => {
+  vi.mocked(api.sendMessage).mockRejectedValueOnce(new Error('offline')).mockResolvedValue(undefined);
+  const deliver = sendFirstFiles({ message: 'look' }, [file]);
+  await expect(deliver('child', 'p')).rejects.toThrow('offline');
+  await deliver('child', 'p');
+  await sendFirstFiles({ message: 'look' }, [file])('child', 'p');
+  const [first, retry, other] = vi.mocked(api.sendMessage).mock.calls.map((call) => call[9]);
+  expect(first).toEqual(expect.any(String));
+  expect(retry).toBe(first);
+  expect(other).not.toBe(first);
+});

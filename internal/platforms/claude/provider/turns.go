@@ -57,8 +57,9 @@ func (l *live) resultFor(p *proc, raw []byte, expected *uint64) {
 	// A successful turn whose only output is the result text (a local
 	// command such as /cost) renders it, once (spike §4).
 	resultOnly := !failed && !aborted && r.Result != "" && !p.replied
+	shown := expected != nil && p.deferredShown
 	if len(p.pending) == 0 && p.state != "" && p.state != "idle" {
-		p.deferredResult = slices.Clone(raw)
+		p.deferredResult, p.deferredShown = slices.Clone(raw), shown
 		p.deferredGen = l.accepted[p.id]
 		l.armRunCeilingLocked(p)
 		l.mu.Unlock()
@@ -67,10 +68,10 @@ func (l *live) resultFor(p *proc, raw []byte, expected *uint64) {
 	p.replied = false
 	if len(p.pending) > 0 {
 		if aborted {
-			p.deferredResult = slices.Clone(raw) // interrupt acknowledgment decides which inputs survived
+			p.deferredResult, p.deferredShown = slices.Clone(raw), false // interrupt acknowledgment decides which inputs survived
 			p.deferredGen = l.accepted[p.id]
 		} else {
-			p.ended = true
+			p.ended = slices.Clone(raw)
 		}
 		l.mu.Unlock()
 		var err error
@@ -84,7 +85,7 @@ func (l *live) resultFor(p *proc, raw []byte, expected *uint64) {
 		}
 		return
 	}
-	p.deferredResult, p.ended = nil, false
+	p.deferredResult, p.ended = nil, nil
 	l.stopRunCeilingLocked(p)
 	p.busy, p.aborted = false, false
 	if p.refused != nil {
@@ -99,7 +100,7 @@ func (l *live) resultFor(p *proc, raw []byte, expected *uint64) {
 	if err := l.flushTitle(context.Background(), p.id); err != nil {
 		log.WithError(err).Warn("writing claude session title")
 	}
-	if resultOnly {
+	if resultOnly && !shown {
 		// The turn is over: a refusal is its outcome, not that of a turn
 		// accepted meanwhile.
 		if err := l.resultMessage(p.id, r.Result); err != nil {
@@ -108,6 +109,8 @@ func (l *live) resultFor(p *proc, raw []byte, expected *uint64) {
 		}
 	}
 	switch {
+	case failed && shown:
+		l.settle(p.id, db.StatusError, gen)
 	case failed:
 		l.fail(p.id, errors.New(reason), gen)
 	default:
@@ -117,7 +120,7 @@ func (l *live) resultFor(p *proc, raw []byte, expected *uint64) {
 
 // releaseLocked frees a child whose turn is over without a result to handle.
 func (l *live) releaseLocked(p *proc) {
-	p.busy, p.ended = false, false
+	p.busy, p.ended = false, nil
 	l.armProcessIdleLocked(p)
 	l.slots.Broadcast()
 }
@@ -128,6 +131,7 @@ func (l *live) armProcessIdleLocked(p *proc) {
 	if p.idle != nil {
 		p.idle.Stop()
 	}
+	l.claimYieldLocked()
 	if p.busy || len(p.tasks) > 0 || len(p.schedules) > 0 {
 		return
 	}

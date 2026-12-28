@@ -308,8 +308,11 @@ func (l *live) turn(ctx context.Context, id, text string, images []platforms.Ima
 				if (unsent || errors.Is(err, errAborted)) && p.pending[input] {
 					// Joined a running turn, whose own result settles it.
 					delete(p.pending, input)
-					if p.ended && len(p.pending) == 0 {
-						l.releaseLocked(p) // that result came first
+					if p.ended != nil && len(p.pending) == 0 {
+						// That result came first; it settles the turn once the
+						// SDK is idle.
+						p.deferredResult, p.deferredShown, p.deferredGen = p.ended, true, l.accepted[id]
+						l.armRunCeilingLocked(p)
 					}
 					l.mu.Unlock()
 					l.finishDeferredResult(p)

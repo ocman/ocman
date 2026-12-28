@@ -10,6 +10,7 @@ import type { AttachedFileRef } from '../../components/assistant/useComposerAtta
 export function sendFirstFiles(send: NonNullable<StartSessionRequest['send']>, files: File[]) {
   messageBody(send, files); // refuse before a session is created and files are uploaded
   const uploaded: AttachedFileRef[] = [];
+  const sendId = randomId(); // a retry after a lost answer must not deliver twice
   return async (sessionId: string, platform: string) => {
     for (let i = uploaded.length; i < files.length; i++) {
       const file = files[i];
@@ -19,7 +20,7 @@ export function sendFirstFiles(send: NonNullable<StartSessionRequest['send']>, f
     const references = `Attached files saved on disk:\n${uploaded.map((file) => `- ${file.path} (${file.mime})`).join('\n')}`;
     const text = [send.message, references].filter(Boolean).join('\n\n');
     try {
-      await api.sendMessage(sessionId, text, send.images, send.model, send.agent, send.reasoning, platform);
+      await api.sendMessage(sessionId, text, send.images, send.model, send.agent, send.reasoning, platform, undefined, undefined, sendId);
     } catch (error) {
       if (!(error instanceof MessageTooLargeError)) throw error;
       // A server or proxy with a lower limit: retrying the same payload cannot

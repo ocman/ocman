@@ -192,12 +192,76 @@ func (l *live) evictLocked(scheduled bool) bool {
 			return true
 		}
 	}
-	if last == nil || !scheduled || len(l.retiring) > 0 {
+	if last == nil || !scheduled || len(l.retiring) > 0 || !l.claimScheduledLocked() {
 		return false
 	}
 	log.WithFields(log.Fields{"sessionID": last.id, "schedules": len(last.schedules)}).
 		Warn("claude: ending a session's schedules to free a process slot")
 	l.stopLocked(last)
+	return true
+}
+
+// The yield lock tells supervisors whether another one is already freeing a
+// slot. It is shared by those with a plain idle child or one still exiting, and
+// exclusive to the one ending schedules, until that child has exited.
+func (l *live) lockYield(how int) *os.File {
+	f, err := os.OpenFile(filepath.Join(l.opts.SlotDir, "yield"), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil
+	}
+	if syscall.Flock(int(f.Fd()), how|syscall.LOCK_NB) != nil {
+		_ = f.Close()
+		return nil
+	}
+	return f
+}
+
+// claimYieldLocked takes or drops this supervisor's share of the yield lock. A
+// claim refused because schedules are ending elsewhere is retried by yieldSlots.
+func (l *live) claimYieldLocked() {
+	if l.opts.SlotDir == "" {
+		return
+	}
+	yielding := len(l.retiring) > 0
+	for _, p := range l.procs {
+		yielding = yielding || (!p.busy && len(p.tasks)+len(p.schedules) == 0)
+	}
+	switch {
+	case !yielding:
+		l.dropYieldLocked()
+	case l.yield == nil:
+		l.yield = l.lockYield(syscall.LOCK_SH)
+	}
+}
+
+func (l *live) dropYieldLocked() {
+	if l.yield != nil {
+		_ = l.yield.Close()
+		l.yield = nil
+	}
+}
+
+// claimScheduledLocked reports whether a schedule must end for a waiter: no
+// supervisor is freeing a slot, none is free and the waiter still waits.
+func (l *live) claimScheduledLocked() bool {
+	if l.opts.SlotDir == "" {
+		return true
+	}
+	l.claimYieldLocked()
+	if l.yield != nil {
+		return false
+	}
+	if l.yield = l.lockYield(syscall.LOCK_EX); l.yield == nil {
+		return false
+	}
+	release, free, err := l.takeSlotLocked()
+	if free {
+		release()
+	}
+	if free || err != nil || !othersWaiting(l.opts.SlotDir) {
+		l.dropYieldLocked()
+		return false
+	}
 	return true
 }
 
@@ -209,6 +273,7 @@ func (l *live) yieldSlots(ctx context.Context) {
 	grace := cmp.Or(l.opts.scheduleGrace, scheduleGrace)
 	ticker := time.NewTicker(slotPoll)
 	defer ticker.Stop()
+	defer func() { l.mu.Lock(); defer l.mu.Unlock(); l.dropYieldLocked() }()
 	for {
 		select {
 		case <-ctx.Done():
@@ -216,6 +281,7 @@ func (l *live) yieldSlots(ctx context.Context) {
 		case <-ticker.C:
 		}
 		l.mu.Lock()
+		l.claimYieldLocked()
 		idle := false
 		for _, p := range l.procs {
 			idle = idle || (!p.busy && len(p.tasks) == 0)

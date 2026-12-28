@@ -239,7 +239,7 @@ func (l *live) system(p *proc, raw []byte) {
 func (l *live) started(p *proc, input string) {
 	l.mu.Lock()
 	if p.pending[input] {
-		p.aborted, p.deferredResult, p.ended = false, nil, false
+		p.aborted, p.deferredResult, p.ended = false, nil, nil
 	}
 	delete(p.pending, input)
 	err := l.markStartedLocked(p.id)

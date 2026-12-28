@@ -94,7 +94,7 @@ func (l *live) finishDeferredResult(p *proc) {
 // A background completion can wake Claude without a new user prompt.
 func (l *live) resumeRun(p *proc) {
 	l.mu.Lock()
-	p.deferredResult, p.ended = nil, false // assistant activity means another result is now owed
+	p.deferredResult, p.ended = nil, nil // assistant activity means another result is now owed
 	l.stopRunCeilingLocked(p)
 	wake := !p.busy
 	l.mu.Unlock()

@@ -94,3 +94,61 @@ func TestSlotWaiterTakesAScheduledChildAfterTheGrace(t *testing.T) {
 		t.Fatal("two children ran in one slot")
 	}
 }
+
+// Every project sees the same waiter, but one freed slot is enough for it.
+func TestSlotWaiterEndsOneProjectsSchedulesOnly(t *testing.T) {
+	slots := t.TempDir()
+	shared := func(o *Options) {
+		o.SlotDir, o.MaxProcs, o.IdleTimeout, o.scheduleGrace = slots, 3, time.Hour, 2*slotPoll
+	}
+	projects := []*liveHarness{startScheduled(t, shared), startScheduled(t, shared), startScheduled(t, shared)}
+	waiting := startLive(t, claudetest.Fixture("plain.jsonl"), shared)
+	waiting.turn(t, waiting.create(t), 1)
+	time.Sleep(3 * slotPoll)
+	left := 0
+	for _, project := range projects {
+		left += project.procs()
+	}
+	if left != 2 {
+		t.Fatalf("%d of 3 scheduled children left, want 2", left)
+	}
+}
+
+// However late another project's plain child turns idle, it gives way first,
+// also while it is still exiting.
+func TestScheduledChildOutlivesAnExitingPlainChild(t *testing.T) {
+	slots := t.TempDir()
+	shared := func(o *Options) {
+		o.SlotDir, o.MaxProcs, o.IdleTimeout, o.scheduleGrace = slots, 1, time.Hour, time.Nanosecond
+	}
+	scheduled := startScheduled(t, shared)
+	opts := Options{}
+	shared(&opts)
+	other := newLive(nil, opts, "2.1.289")
+	plain := &proc{id: "plain", done: make(chan struct{}), stdin: nopStdin{}}
+	other.mu.Lock()
+	other.procs["plain"] = plain
+	other.armProcessIdleLocked(plain)
+	delete(other.procs, "plain")
+	other.retiring = map[*proc]bool{plain: true}
+	other.claimYieldLocked()
+	other.mu.Unlock()
+	waiter, err := prepareSlotWaiter(slots)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dropWaiter(waiter)
+	if err := waiter.publish(); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(4 * slotPoll)
+	if scheduled.procs() != 1 {
+		t.Fatal("schedules ended while a plain child was giving way")
+	}
+	other.mu.Lock()
+	plain.idle.Stop()
+	delete(other.retiring, plain)
+	other.claimYieldLocked()
+	other.mu.Unlock()
+	waitFor(t, "schedules give way once nothing else can", func() bool { return scheduled.procs() == 0 })
+}

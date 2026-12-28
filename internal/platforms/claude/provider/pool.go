@@ -62,9 +62,10 @@ type proc struct {
 	taskDetails    map[string]string
 	deferredResult []byte
 	deferredGen    uint64
-	// ended: a result arrived while inputs were pending. The next input's
-	// turn settles the session, unless no input remains (under l.mu).
-	ended      bool
+	deferredShown  bool // deferredResult's message was published already
+	// ended is a result that arrived while inputs were pending. The next
+	// input's turn settles the session, unless no input remains (under l.mu).
+	ended      []byte
 	runCeiling *time.Timer
 	// schedules is session_crons from the latest Stop hook (under l.mu);
 	// schedulesKnown is false until one arrives and after a schedule tool.
@@ -198,6 +199,8 @@ func (l *live) acquire(ctx context.Context, id, model, effort, input string, w *
 			return nil, err // a broken slot store fails the turn; it is not contention
 		}
 		if ok {
+			dropWaiter(waiter) // before the spawn, so that nothing else gives way for it
+			waiter = nil
 			p, err := l.spawnLocked(id, model, effort)
 			if err != nil {
 				release()

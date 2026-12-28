@@ -183,3 +183,22 @@ func TestFetchPRHeadRecoversAfterARefusedUpdate(t *testing.T) {
 		t.Fatalf("after the worktree is gone = %s, %v; want %s", got, err, rewritten)
 	}
 }
+
+// A launch cut off between moving the branch and recording the PR head leaves
+// the old record. The PR's own commits must still not count as local ones.
+func TestFetchPRHeadRecoversFromAnInterruptedRecord(t *testing.T) {
+	f := newPRFixture(t)
+	first := f.push(t, "first")
+	if _, err := f.fetch(t); err != nil {
+		t.Fatal(err)
+	}
+	f.push(t, "second")
+	if _, err := f.fetch(t); err != nil {
+		t.Fatal(err)
+	}
+	runFetchGit(t, f.target, "update-ref", "refs/ocman/pr-7", first)
+	rewritten := f.push(t, "rewritten", "--amend")
+	if got, err := f.fetch(t); err != nil || got != rewritten {
+		t.Fatalf("branch = %s, %v; want %s", got, err, rewritten)
+	}
+}

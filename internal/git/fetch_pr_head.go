@@ -37,6 +37,13 @@ func FetchPRHead(ctx context.Context, repoRoot, remoteName string, prNumber int)
 	// moves only after the branch: a refused update must not lose that record.
 	incoming := "refs/ocman/incoming/pr-" + strconv.Itoa(prNumber)
 	tracked := "refs/ocman/pr-" + strconv.Itoa(prNumber)
+	// A launch cut off between the two leaves the branch at the last fetched
+	// head. Record that now: the fetch overwrites the only proof of it.
+	if last := fetchedCommit(ctx, repoRoot, incoming); last != "" && last == fetchedCommit(ctx, repoRoot, "refs/heads/"+branch) {
+		if err := recordPRHead(ctx, repoRoot, tracked, last); err != nil {
+			return "", err
+		}
+	}
 	refspec := fmt.Sprintf("+refs/pull/%d/head:%s", prNumber, incoming)
 	if err := gitexec.Command(ctx, "-C", repoRoot, "fetch", "--", remoteName, refspec).Run(); err != nil {
 		return "", fmt.Errorf("git fetch PR head: %w", err)
@@ -62,10 +69,17 @@ func FetchPRHead(ctx context.Context, repoRoot, remoteName string, prNumber int)
 			return "", fmt.Errorf("update PR branch: %w", err)
 		}
 	}
-	if err := gitexec.Command(ctx, "-C", repoRoot, "update-ref", tracked, head).Run(); err != nil {
-		return "", fmt.Errorf("record PR head: %w", err)
+	if err := recordPRHead(ctx, repoRoot, tracked, head); err != nil {
+		return "", err
 	}
 	return branch, nil
+}
+
+func recordPRHead(ctx context.Context, repoRoot, ref, head string) error {
+	if err := gitexec.Command(ctx, "-C", repoRoot, "update-ref", ref, head).Run(); err != nil {
+		return fmt.Errorf("record PR head: %w", err)
+	}
+	return nil
 }
 
 // fetchedCommit resolves ref, or returns "" when it does not exist.

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -96,6 +97,7 @@ type live struct {
 	// retiring holds stopped children until read() reaps them: out of the
 	// reusable pool, but still able to run their session's schedules.
 	retiring map[*proc]bool
+	yield    *os.File // held yield lock (claimYieldLocked)
 	// ctx ends when the live is stopped (provider shutdown or the test
 	// harness tearing it down).
 	ctx  context.Context
