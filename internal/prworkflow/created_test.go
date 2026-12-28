@@ -69,8 +69,9 @@ func TestCreatedPRsFindsCreateCommands(t *testing.T) {
 func createdFixture(t *testing.T, transcripts ...Transcript) *fixture {
 	x := newFixture(t)
 	x.f.pr.CreatedAt = createdAt.Add(time.Second)
-	x.m.d.Transcripts = func(_ context.Context, platform, id string) (Target, []Transcript, error) {
-		return Target{Platform: platform, SessionID: id, Directory: "/repo", RemoteID: "local"}, transcripts, nil
+	x.m.createdRetry = []time.Duration{0, 0}
+	x.m.d.Output = func(_ context.Context, platform, id string) (Output, error) {
+		return Output{Target{Platform: platform, SessionID: id, Directory: "/repo", RemoteID: "local"}, transcripts, time.Now()}, nil
 	}
 	return x
 }
@@ -156,17 +157,15 @@ func TestUnlinkedPRIsNotLinkedAgain(t *testing.T) {
 
 func TestFailedCreatedLinkRetriesOnNextTurn(t *testing.T) {
 	x := createdFixture(t, Transcript{ghCreate})
-	transcripts := x.m.d.Transcripts
+	output := x.m.d.Output
 	for name, fail := range map[string]func() func(){
 		"forge": func() func() {
 			x.f.err = errors.New("unavailable")
 			return func() { x.f.err = nil }
 		},
 		"transcript": func() func() {
-			x.m.d.Transcripts = func(context.Context, string, string) (Target, []Transcript, error) {
-				return Target{}, nil, errors.New("not stored")
-			}
-			return func() { x.m.d.Transcripts = transcripts }
+			x.m.d.Output = func(context.Context, string, string) (Output, error) { return Output{}, errors.New("not stored") }
+			return func() { x.m.d.Output = output }
 		},
 		"unknown forge": func() func() {
 			resolve := x.m.d.ResolveForge
@@ -213,6 +212,38 @@ func TestCreatedPRBelongsToTheHubConversationRoutedHere(t *testing.T) {
 	if x.count(t, "hub") != 1 || x.count(t, "s1") != 0 {
 		t.Fatalf("hub=%d s1=%d", x.count(t, "hub"), x.count(t, "s1"))
 	}
+}
+
+// A turn's end can be announced before its last output is in history.
+func TestEndedTurnIsReadAgainUntilStored(t *testing.T) {
+	for name, tc := range map[string]struct {
+		storedOn, wantReads, wantLinks int
+	}{"stored at once": {1, 1, 1}, "stored late": {3, 3, 1}, "never stored": {9, 3, 0}} {
+		t.Run(name, func(t *testing.T) {
+			x := createdFixture(t, Transcript{ghCreate})
+			stored, reads := x.m.d.Output, 0
+			x.m.d.Output = func(ctx context.Context, platform, id string) (Output, error) {
+				reads++
+				out, err := stored(ctx, platform, id)
+				if reads < tc.storedOn {
+					out.Transcripts, out.CompletedAt = nil, time.Now().Add(-time.Hour) // the previous turn
+				}
+				return out, err
+			}
+			x.idle(t)
+			if reads != tc.wantReads || x.count(t, "s1") != tc.wantLinks {
+				t.Fatalf("reads=%d links=%d", reads, x.count(t, "s1"))
+			}
+		})
+	}
+}
+
+func TestShutdownStopsWaitingForTheStoredTurn(t *testing.T) {
+	x := createdFixture(t)
+	x.m.createdRetry = []time.Duration{time.Hour}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	x.m.linkTurnPRs(ctx, "cnx_work", "s1", time.Now().Add(time.Hour))
 }
 
 func TestOneTurnReadsAFewPRs(t *testing.T) {

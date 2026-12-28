@@ -627,7 +627,7 @@ Feature-specific designs live with their feature documentation:
   Checks and due feedback are refreshed too; forge rate-limit deadlines still apply.
   When a local session goes idle, its owner scans the stored turn and native
   subagents for PR create commands and links PRs whose forge creation time
-  matches.
+  matches. A subagent that ends later is scanned for its root session.
   A separate owner-local worker rereads unfinished, unwatched PRs in small
   batches so saved statuses do not go stale.
   The Pull requests page reads `GET /api/pull-requests`, which merges local links

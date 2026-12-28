@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/platforms"
@@ -29,23 +30,27 @@ func (s *Server) prToolCaller(ctx context.Context, kind, native string) (prworkf
 	return prworkflow.Target{Platform: row.Platform, SessionID: row.ID, Directory: row.Directory, RemoteID: "local"}, nil
 }
 
-// prTranscripts reads a local session's recent output with that of the native
-// subagents active in the same period.
-func (s *Server) prTranscripts(ctx context.Context, platform, id string) (prworkflow.Target, []prworkflow.Transcript, error) {
+// prOutput reads a local session's recent output with that of the native
+// subagents active in the same period. A subagent can outlive its parent's
+// turn, so its own output is read when it ends, for its root session.
+func (s *Server) prOutput(ctx context.Context, platform, id string) (prworkflow.Output, error) {
 	adapter, ok := s.registry.Get(platforms.ID(platform))
 	if !ok {
-		return prworkflow.Target{}, nil, platforms.ErrPlatformUnreachable
+		return prworkflow.Output{}, platforms.ErrPlatformUnreachable
 	}
 	detail, err := recentSession(ctx, adapter, id)
 	if err != nil {
-		return prworkflow.Target{}, nil, err
+		return prworkflow.Output{}, err
 	}
-	t := prworkflow.Target{Platform: platform, SessionID: id, Directory: detail.Session.Directory, RemoteID: "local"}
-	parent := detail.Session.ParentID
-	if parent != "" && slices.ContainsFunc(detail.SessionTree, func(row db.Session) bool { return row.ID == parent }) {
-		return t, nil, nil // a native subagent; its parent reads it
+	root := rootSession(detail)
+	out := prworkflow.Output{
+		Target:      prworkflow.Target{Platform: platform, SessionID: root.ID, Directory: root.Directory, RemoteID: "local"},
+		Transcripts: []prworkflow.Transcript{detail.Parts},
+		CompletedAt: time.UnixMilli(detail.Session.LastTurnCompletedAt),
 	}
-	transcripts := []prworkflow.Transcript{detail.Parts}
+	if root.ID != id {
+		return out, nil
+	}
 	var since int64
 	if len(detail.Messages) > 0 {
 		since = detail.Messages[0].TimeCreated
@@ -53,10 +58,25 @@ func (s *Server) prTranscripts(ctx context.Context, platform, id string) (prwork
 	for _, child := range recentSubagents(detail.SessionTree, id, since) {
 		// One unreadable subagent must not hide what the session itself created.
 		if d, err := recentSession(ctx, adapter, child); err == nil {
-			transcripts = append(transcripts, d.Parts)
+			out.Transcripts = append(out.Transcripts, d.Parts)
 		}
 	}
-	return t, transcripts, ctx.Err()
+	return out, ctx.Err()
+}
+
+// rootSession is the session itself, or the root above a native subagent. A
+// session tree holds only native relatives, so a session that an agent started
+// as its own conversation has no parent there.
+func rootSession(detail *platforms.SessionDetail) db.Session {
+	root := *detail.Session
+	for range detail.SessionTree { // bounds a cyclic tree
+		i := slices.IndexFunc(detail.SessionTree, func(row db.Session) bool { return row.ID == root.ParentID })
+		if root.ParentID == "" || i < 0 {
+			break
+		}
+		root = detail.SessionTree[i]
+	}
+	return root
 }
 
 // recentSession reads id after its latest output is stored: a turn's end can be

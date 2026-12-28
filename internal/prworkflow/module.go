@@ -57,9 +57,9 @@ type Deps struct {
 	// Caller resolves the local session that an MCP request's caller context
 	// names by platform kind and native ID.
 	Caller func(ctx context.Context, kind, nativeID string) (Target, error)
-	// Transcripts reads the recent output of a local session and its native
-	// subagents. It returns none for a subagent, whose parent covers it.
-	Transcripts  func(ctx context.Context, platform, id string) (Target, []Transcript, error)
+	// Output reads the recent output of a local session and its native
+	// subagents. A subagent's own output belongs to its root session.
+	Output       func(ctx context.Context, platform, id string) (Output, error)
 	DB           *state.DB
 	Target       func(http.ResponseWriter, *http.Request, string) (Target, bool)
 	Owner        func(context.Context, Target) (hostsvc.Host, error)
@@ -112,10 +112,12 @@ type Module struct {
 	created    module.Workers
 	createdMu  sync.Mutex
 	notCreated map[createdPR]struct{}
+	// createdRetry spaces the rereads of a turn that is not stored yet.
+	createdRetry []time.Duration
 }
 
 func New(d Deps) *Module {
-	return &Module{d: d, paused: make(map[string]time.Time), starts: make(map[*watchStart]struct{}), sidebar: newSidebarLookups(), statusRetry: make(map[string]statusRetry), overviewState: newOverviewState(), notCreated: make(map[createdPR]struct{})}
+	return &Module{d: d, paused: make(map[string]time.Time), starts: make(map[*watchStart]struct{}), sidebar: newSidebarLookups(), statusRetry: make(map[string]statusRetry), overviewState: newOverviewState(), notCreated: make(map[createdPR]struct{}), createdRetry: []time.Duration{2 * time.Second, 10 * time.Second, 30 * time.Second}}
 }
 
 type watchStart struct {

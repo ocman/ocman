@@ -19,7 +19,18 @@ import (
 // native subagent has its own.
 type Transcript []db.Part
 
+// Output is what a session and its subagents did recently.
+type Output struct {
+	// Target is the root session, which gets the links.
+	Target      Target
+	Transcripts []Transcript
+	// CompletedAt is when the latest stored turn of the session read ended.
+	CompletedAt time.Time
+}
+
 const (
+	// storedTurnSlack allows for the time between a turn's end and its event.
+	storedTurnSlack = 5 * time.Second
 	// createdClockSkew allows for the forge's clock differing from this machine's.
 	createdClockSkew = 2 * time.Minute
 	// maxCreatedPRs bounds the forge reads one ended turn can cause.
@@ -120,28 +131,49 @@ func prRefs(text string) []prRef {
 // often do not.
 func (m *Module) Subscribe(b *module.Bus) {
 	b.OnSessionIdle(func(_ context.Context, e module.SessionIdle) {
-		if m.d.DB == nil || m.d.Transcripts == nil {
+		if m.d.DB == nil || m.d.Output == nil {
 			return
 		}
+		ended := m.now()
 		m.created.Go(func(ctx context.Context) {
-			module.RunWithRecover("pr-created-links", func() { m.linkCreatedPRs(ctx, e.Route, e.SessionID) })
+			module.RunWithRecover("pr-created-links", func() { m.linkTurnPRs(ctx, e.Route, e.SessionID, ended) })
 		})
 	})
 }
 
-// linkCreatedPRs links PRs created in the session's recent turns. Failed reads
-// are retried when the next turn ends.
-func (m *Module) linkCreatedPRs(ctx context.Context, platform, id string) {
-	entry := log.WithFields(log.Fields{"platform": platform, "session_id": id})
-	t, transcripts, err := m.d.Transcripts(ctx, platform, id)
-	if err != nil {
-		if ctx.Err() == nil {
-			entry.WithError(err).Warn("reading the turn's output for created PRs")
+// linkTurnPRs links the PRs of the turn that ended. The event can precede the
+// turn's last output in history, so it reads again until that turn is stored.
+// An interrupted turn may never be, so the rereads are bounded.
+func (m *Module) linkTurnPRs(ctx context.Context, platform, id string, ended time.Time) {
+	for attempt := 0; ; attempt++ {
+		out, err := m.d.Output(ctx, platform, id)
+		if err == nil {
+			m.linkCreatedPRs(ctx, out)
+			if !out.CompletedAt.Before(ended.Add(-storedTurnSlack)) {
+				return
+			}
 		}
-		return
+		if attempt == len(m.createdRetry) {
+			if err != nil && ctx.Err() == nil {
+				log.WithError(err).WithFields(log.Fields{"platform": platform, "session_id": id}).Warn("reading the turn's output for created PRs")
+			}
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(m.createdRetry[attempt]):
+		}
 	}
+}
+
+// linkCreatedPRs links PRs created in a session's recent turns. Failed forge
+// reads are retried when the next turn ends.
+func (m *Module) linkCreatedPRs(ctx context.Context, out Output) {
+	t := out.Target
+	entry := log.WithFields(log.Fields{"platform": t.Platform, "session_id": t.SessionID})
 	var found []createdPR
-	for _, transcript := range transcripts {
+	for _, transcript := range out.Transcripts {
 		found = append(found, createdPRs(transcript)...)
 	}
 	if len(found) == 0 {
