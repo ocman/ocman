@@ -17,6 +17,8 @@ var sessionOrigins = []string{"user", "routine", "plugin", "factory", "external"
 type sessionListFilter struct {
 	since            int64
 	include, exclude []string
+	platform         string
+	offset           int
 	detail           bool
 }
 
@@ -55,6 +57,10 @@ func parseSessionListFilter(req mcplib.CallToolRequest) (sessionListFilter, erro
 		if f.detail, ok = value.(bool); !ok {
 			return f, fmt.Errorf("detail must be a boolean")
 		}
+	}
+	f.platform = strings.TrimSpace(req.GetString("platform", ""))
+	if f.offset = req.GetInt("offset", 0); f.offset < 0 {
+		return f, fmt.Errorf("offset must be 0 or more")
 	}
 	return f, nil
 }
@@ -95,8 +101,11 @@ func sessionOrigin(s db.Session) string {
 	return "user"
 }
 
+// apply narrows sessions by age, origin and platform, then skips offset
+// matching rows. The caller applies the page limit to the result, so each
+// page is counted over the same filtered list.
 func (f sessionListFilter) apply(sessions []db.Session) []db.Session {
-	if f.since == 0 && f.include == nil && f.exclude == nil {
+	if f.since == 0 && f.include == nil && f.exclude == nil && f.platform == "" && f.offset == 0 {
 		return sessions
 	}
 	out := make([]db.Session, 0, len(sessions))
@@ -105,9 +114,15 @@ func (f sessionListFilter) apply(sessions []db.Session) []db.Session {
 		if s.TimeUpdated < f.since || (f.include != nil && !slices.Contains(f.include, origin)) || slices.Contains(f.exclude, origin) {
 			continue
 		}
+		if f.platform != "" && s.Platform != f.platform {
+			continue
+		}
 		out = append(out, s)
 	}
-	return out
+	if f.offset > len(out) {
+		return out[:0]
+	}
+	return out[f.offset:]
 }
 
 // compactSession is the default list row. Accounting and read-state fields

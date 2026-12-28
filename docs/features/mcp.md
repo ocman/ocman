@@ -176,7 +176,13 @@ drops comma-separated creation origins (`user`, `routine`, `plugin`, `factory`,
 `external`). For example, `exclude_origin: "plugin,routine"` hides automated
 sessions. Plugin sessions are hidden by default in `list` and `search`; pass `origin` naming `plugin` to include them, which replaces the default. `search` accepts the same `origin` and `exclude_origin` filters. Owners report the origin recorded in their session catalogue, including remote machines. Rows without a recorded origin count as `user`, or as `routine` or
 `factory` when linked to one. Filters apply before `limit`, so automated sessions
-cannot push matching sessions past the cap.
+cannot push matching sessions past the cap. `platform` keeps rows whose `platform`
+matches exactly, as shown in the rows; remote machines use compound IDs such as
+`r-box:opencode`. Each call returns at most `limit` rows (default 100, maximum 500).
+To read further, pass `offset` (the number of matching rows to skip) and keep
+requesting pages until one returns fewer than `limit` rows. Rows reflect the
+catalogue at call time, so sessions updated between pages can shift them. `offset`
+applies to `list` only; `search` still returns its first 500 matches.
 
 `sessions` with `action: "send"` wraps the prompt in an agent-message envelope
 before using the existing direct-send path. Native history retains that envelope;

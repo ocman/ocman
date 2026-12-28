@@ -2,6 +2,7 @@ package mcp_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"testing"
 	"time"
 
@@ -143,5 +144,83 @@ func TestSessionSearchExcludesPluginByDefault(t *testing.T) {
 	}
 	if result := testutil.CallTool(t, srv, "sessions", map[string]any{"action": "search", "query": "build", "origin": "robot"}); !result.IsError {
 		t.Fatalf("invalid origin accepted: %s", testutil.ResultText(result))
+	}
+}
+
+// listPageSessions returns n opencode sessions, newest first, named s0000 onward.
+func listPageSessions(n int, now int64) []db.Session {
+	out := make([]db.Session, 0, n)
+	for i := range n {
+		out = append(out, db.Session{ID: fmt.Sprintf("s%04d", i), Platform: "opencode", TimeUpdated: now - int64(i)})
+	}
+	return out
+}
+
+func TestSessionListPagesPastTheFirst500(t *testing.T) {
+	svc := &fakeSessionService{sessions: listPageSessions(1200, time.Now().UnixMilli())}
+	srv := sessionServer(t, svc)
+	var all []string
+	for _, offset := range []int{0, 500, 1000} {
+		result := testutil.CallTool(t, srv, "sessions", map[string]any{"action": "list", "limit": 500, "offset": offset})
+		if result.IsError {
+			t.Fatalf("offset %d: %s", offset, testutil.ResultText(result))
+		}
+		all = append(all, listIDs(t, testutil.ResultText(result))...)
+	}
+	if len(all) != 1200 {
+		t.Fatalf("paged %d sessions, want 1200", len(all))
+	}
+	for i, id := range all {
+		if want := fmt.Sprintf("s%04d", i); id != want {
+			t.Fatalf("row %d = %s, want %s (pages overlap or skip)", i, id, want)
+		}
+	}
+	past := testutil.CallTool(t, srv, "sessions", map[string]any{"action": "list", "limit": 500, "offset": 1200})
+	if past.IsError || len(listIDs(t, testutil.ResultText(past))) != 0 {
+		t.Fatalf("offset past the end = %q, want an empty page", testutil.ResultText(past))
+	}
+}
+
+func TestSessionListCapStillAppliesWithoutOffset(t *testing.T) {
+	svc := &fakeSessionService{sessions: listPageSessions(1200, time.Now().UnixMilli())}
+	srv := sessionServer(t, svc)
+	if got := listIDs(t, testutil.ResultText(testutil.CallTool(t, srv, "sessions", map[string]any{"action": "list"}))); len(got) != 100 {
+		t.Fatalf("default page = %d rows, want 100", len(got))
+	}
+	if got := listIDs(t, testutil.ResultText(testutil.CallTool(t, srv, "sessions", map[string]any{"action": "list", "limit": 500}))); len(got) != 500 || got[0] != "s0000" {
+		t.Fatalf("first page = %d rows starting %v, want 500 from s0000", len(got), got[:1])
+	}
+	for _, args := range []map[string]any{{"limit": 501}, {"offset": -1}} {
+		args["action"] = "list"
+		if result := testutil.CallTool(t, srv, "sessions", args); !result.IsError {
+			t.Fatalf("args %v accepted: %s", args, testutil.ResultText(result))
+		}
+	}
+}
+
+func TestSessionListOffsetCountsFilteredRows(t *testing.T) {
+	now := time.Now().UnixMilli()
+	day := int64(24 * time.Hour / time.Millisecond)
+	sessions := listPageSessions(600, now-2*day)
+	sessions = append(sessions, db.Session{ID: "recent-a", Platform: "opencode", TimeUpdated: now}, db.Session{ID: "recent-b", Platform: "opencode", TimeUpdated: now - 1})
+	svc := &fakeSessionService{sessions: sessions}
+	srv := sessionServer(t, svc)
+	got := listIDs(t, testutil.ResultText(testutil.CallTool(t, srv, "sessions", map[string]any{"action": "list", "since_days": 1, "offset": 1})))
+	if len(got) != 1 || got[0] != "recent-b" {
+		t.Fatalf("offset after since_days = %v, want [recent-b]", got)
+	}
+}
+
+func TestSessionListFiltersByPlatform(t *testing.T) {
+	now := time.Now().UnixMilli()
+	svc := &fakeSessionService{sessions: []db.Session{
+		{ID: "oc", Platform: "opencode", TimeUpdated: now},
+		{ID: "cc", Platform: "claudecode", TimeUpdated: now - 1},
+		{ID: "remote-cc", Platform: "r-box:claudecode", TimeUpdated: now - 2},
+	}}
+	srv := sessionServer(t, svc)
+	got := listIDs(t, testutil.ResultText(testutil.CallTool(t, srv, "sessions", map[string]any{"action": "list", "platform": "claudecode"})))
+	if len(got) != 1 || got[0] != "cc" {
+		t.Fatalf("platform claudecode = %v, want [cc]", got)
 	}
 }

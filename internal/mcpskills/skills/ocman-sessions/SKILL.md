@@ -110,9 +110,11 @@ Use the `sessions` MCP tool. Start with `{"action":"help","intent":"Check how to
 schemas, limits, examples, and errors. Its actions:
 
 - `list` — recent sessions as compact rows, optionally scoped to a `directory`.
-  Narrow it before raising `limit`: `since_days` keeps recently updated
-  sessions, and `origin` / `exclude_origin` select or drop `user`, `routine`,
-  `plugin`, `factory` or `external` sessions. Plugin sessions are hidden by
+  Narrow it before paging: `since_days` keeps recently updated sessions,
+  `platform` keeps one exact platform ID, and `origin` / `exclude_origin`
+  select or drop `user`, `routine`, `plugin`, `factory` or `external` sessions.
+  Each call returns at most `limit` rows (maximum 500). For more, pass `offset`
+  and request pages until one returns fewer than `limit` rows. Plugin sessions are hidden by
   default; pass `origin: "plugin"` to see them. For example,
   `exclude_origin: "routine"` hides routines and plugin sessions stay hidden.
   Pass `detail: true` only when you need costs, tokens or read state.
