@@ -76,7 +76,7 @@ func (s sessionMCPService) finalizeCreatedSession(ctx context.Context, created i
 	}
 	if err := s.server.stateDB.RecordSessionCreator(writeCtx, state.SessionCreator{
 		Platform: created.Platform, SessionID: created.SessionID,
-		CreatorPlatform: caller.Platform, CreatorSessionID: caller.ID, CreatorOrigin: string(caller.Origin),
+		CreatorPlatform: caller.Platform, CreatorSessionID: caller.ID, CreatorOrigin: caller.Origin,
 	}); err != nil {
 		return created, fmt.Errorf("recording session creator: %w", err)
 	}

@@ -90,3 +90,18 @@ func TestLocalCallerFailsClosed(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestLocalCallerCarriesCatalogOrigin(t *testing.T) {
+	g, _, store, id := callerGateway(t)
+	want, err := store.GetCanonical(t.Context(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row, err := g.LocalCaller(t.Context(), "test", id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want.Origin == "" || row.Origin != string(want.Origin) {
+		t.Fatalf("caller origin = %q, want catalog origin %q", row.Origin, want.Origin)
+	}
+}

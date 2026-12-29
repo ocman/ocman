@@ -41,5 +41,5 @@ func (g *IdentityGateway) LocalCaller(ctx context.Context, kind, reference strin
 	if _, err := reader.StoredSessionIdentity(ctx, row.ID); err != nil {
 		return nil, err
 	}
-	return &db.Session{ID: row.ID, Platform: registryPlatformKey(g.registry(), p), Directory: row.Directory, Title: row.Title}, nil
+	return &db.Session{ID: row.ID, Platform: registryPlatformKey(g.registry(), p), Directory: row.Directory, Title: row.Title, Origin: string(row.Origin)}, nil
 }
