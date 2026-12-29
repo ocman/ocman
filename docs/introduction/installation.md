@@ -8,7 +8,7 @@ weight: 2
 Install the latest stable release from [ocman/homebrew-tap](https://github.com/ocman/homebrew-tap). Homebrew
 downloads the GitHub release binary for macOS or Linux, on arm64 or amd64,
 and verifies its SHA-256 checksum. Use Homebrew 7.0.11 or newer for the
-generated casks. No Go, Node.js or local build is needed.
+generated casks. Homebrew installs tmux and Node.js as dependencies.
 
 ```sh
 brew tap ocman/tap
@@ -58,7 +58,8 @@ brew install --cask ocman/tap/ocman-desktop
 Update the stable app with `brew upgrade --cask ocman/tap/ocman-desktop`, then
 reopen it. For nightly builds, use `ocman/tap/ocman-desktop-nightly` instead.
 Install only one desktop channel. Like the CLI casks, these print the
-commands that install the agent CLIs, but don't install them.
+commands that install the agent CLIs. Homebrew installs tmux and Node.js
+automatically.
 
 If you installed `ocman.app` from the DMG before, quit it and move it to the
 Trash first, or Homebrew stops because an app is already there. The desktop
@@ -88,7 +89,10 @@ curl -fsSL https://raw.githubusercontent.com/ocman/ocman/main/install.sh | bash 
 To inspect the script before executing it, download it to a file and run
 `bash install.sh install stable` after reviewing it.
 
-Installation requires Bash, curl, tar and git. The binary goes to
+Before running the installer, install tmux and [Node.js](https://nodejs.org)
+and make sure `tmux` and `node` are on your PATH. On macOS, use
+`brew install tmux node`. The installer also requires Bash, curl, tar and git.
+The binary goes to
 `~/.local/bin/ocman`. Add `~/.local/bin` to your shell's PATH. By default,
 the installer starts ocman in the background at <http://127.0.0.1:8228>.
 It does not install agent CLIs or configure their accounts. See the

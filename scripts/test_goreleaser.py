@@ -63,7 +63,7 @@ class ReleaseConfigTest(unittest.TestCase):
             self.assertIn(f'version "{tag[1:]}"', cask)
             self.assertIn(f'"{conflict}"', cask)
             self.assertIn('binary "ocman"', cask)
-            self.assertRegex(cask, r'depends_on formula:\s*\[\s*"tmux"')
+            self.assertRegex(cask, r'depends_on formula:\s*\[\s*"node",\s*"tmux"')
             self.assertIn('on_macos do', cask)
             self.assertIn('on_linux do', cask)
             self.assertEqual(cask.count('sha256 "'), 4)

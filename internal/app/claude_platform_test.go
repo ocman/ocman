@@ -168,7 +168,7 @@ func assertClaudeOnlyWorkflows(t *testing.T, base string, terminal platforms.Ses
 	}
 	getJSON(t, base+"/api/doctor", &doctor)
 	for _, c := range doctor.Checks {
-		if c.Required && !c.OK {
+		if strings.HasPrefix(c.ID, "opencode") && c.Required && !c.OK {
 			t.Fatalf("required check %s fails in a Claude-only ocman", c.ID)
 		}
 	}

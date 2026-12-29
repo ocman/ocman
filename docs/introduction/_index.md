@@ -27,16 +27,17 @@ Required:
   Claude Code are enabled by default. For Codex, install the
   `codex` CLI, Node.js 22+ and `codex-acp`, sign in, and enable it in
   Settings → Platform connections. Settings shows the adapter install command, and setup
-  checks these prerequisites only when Codex is enabled. See
+  checks the Codex CLI and adapter when Codex is enabled. See
   [Codex setup](../platforms/codex.md#setup). For Antigravity, install `agy` and tmux,
   sign in and [enable the connection](../platforms/antigravity.md#setup).
 - **git**: `brew install git`.
+- **tmux and Node.js** must be on Ocman’s PATH before onboarding. On macOS,
+  use `brew install tmux node`.
 
 Optional:
 
 | Tool | Unlocks | Hint |
 |------|---------|------|
-| tmux | launching managed OpenCode, Claude or Codex sessions, worktree sessions and browser terminals | `brew install tmux` |
 | OpenCode database | OpenCode history import and live actions | Run OpenCode once to create its database, then restart ocman. |
 
 A missing or empty OpenCode database does not prevent using the dashboard,

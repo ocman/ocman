@@ -62,7 +62,8 @@ doctor() {
 	req git "https://git-scm.com/downloads"
 	req curl "https://curl.se/download.html"
 	req tar "install tar with your package manager"
-	opt tmux "needed to launch OpenCode sessions from ocman"
+	req tmux "install tmux with your package manager (macOS: brew install tmux)"
+	req node "install Node.js from https://nodejs.org and make sure node is on PATH"
 	opt opencode "the agent ocman drives: https://opencode.ai"
 
 	[ "$missing" -eq 0 ] || die "install the missing tools above, then re-run"

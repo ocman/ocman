@@ -96,7 +96,7 @@ class PublishDesktopCaskTest(unittest.TestCase):
         self.assertIn('/download/v#{version}/ocman-darwin-arm64.dmg"', cask)
         self.assertIn('app "ocman.app"', cask)
         self.assertIn("depends_on arch: :arm64", cask)
-        self.assertIn('depends_on formula: "tmux"', cask)
+        self.assertIn('depends_on formula: ["tmux", "node"]', cask)
         self.assertIn('"-dr", "com.apple.quarantine", "{{appdir}}/ocman.app"', cask)
         self.assertIn("caveats <<~EOS", cask)
         self.assertNotIn("brew install opencode", cask)

@@ -17,7 +17,8 @@ func (h *Host) Doctor(ctx context.Context) []hostsvc.DoctorCheck {
 	kinds := h.enabledConnectionKinds(ctx)
 	antigravity := kinds["antigravity"] || (h.deps.PlatformEnabled != nil && h.deps.PlatformEnabled("antigravity"))
 	checks := []hostsvc.DoctorCheck{
-		binCheck("tmux", "tmux", false, "brew install tmux"),
+		binCheck("tmux", "tmux", true, "Install tmux with your package manager (macOS: brew install tmux), then re-check."),
+		binCheck("node", "Node.js", true, "Install Node.js from https://nodejs.org, then re-check."),
 		binCheck("git", "git", true, "brew install git"),
 	}
 	if h.deps.PlatformEnabled == nil || h.deps.PlatformEnabled(string(platforms.OpenCodeID)) {
@@ -26,12 +27,10 @@ func (h *Host) Doctor(ctx context.Context) []hostsvc.DoctorCheck {
 	if kinds["codex"] || (h.deps.PlatformEnabled != nil && h.deps.PlatformEnabled("codex")) {
 		checks = append(checks,
 			binCheck("codex", "Codex CLI", true, "Install Codex CLI, then run codex login: https://developers.openai.com/codex/cli"),
-			binCheck("node", "Node.js for Codex ACP", true, "Install Node.js 22 or newer: https://nodejs.org"),
 			binCheck("codex-acp", "Codex ACP adapter", true, "With Node.js 22+ installed, run pnpm add -g @agentclientprotocol/codex-acp@2.5.0. If pnpm has no global bin directory, run pnpm setup and reopen your terminal. Ensure PNPM_HOME is on Ocman's PATH, then re-check."))
 	}
 	if antigravity {
-		// agy and tmux gate only Antigravity execution. Its history and other
-		// platforms stay usable, and the connection check reports readiness.
+		// agy gates Antigravity execution, and the connection check reports readiness.
 		agy := antigravityCLICheck()
 		agy.Required = false
 		checks = append(checks, agy)

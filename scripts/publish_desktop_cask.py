@@ -56,7 +56,7 @@ cask "{name}" do
 
   conflicts_with cask: "{other}"
   depends_on arch: :arm64
-  depends_on formula: "tmux"
+  depends_on formula: ["tmux", "node"]
   depends_on :macos
 
   app "ocman.app"

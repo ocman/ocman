@@ -4,6 +4,7 @@ import io
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import tarfile
 import tempfile
@@ -59,7 +60,7 @@ class InstallTest(unittest.TestCase):
         self.base = Path(self.temp.name)
         tools = self.base / 'tools'
         tools.mkdir()
-        for name in ('curl', 'git', 'go', 'pnpm', 'node', 'uname'):
+        for name in ('curl', 'git', 'go', 'pnpm', 'node', 'tmux', 'uname'):
             tool = tools / name
             tool.write_text(FAKE)
             tool.chmod(0o755)
@@ -89,6 +90,26 @@ class InstallTest(unittest.TestCase):
 
     def calls(self):
         return (self.base / 'calls').read_text()
+
+    def test_missing_runtime_tools_block_install_before_download(self):
+        tools = self.base / 'tools'
+        # Exclude host-installed copies of the missing executables.
+        for name in ('bash', 'python3', 'tar', 'sed', 'mktemp', 'cp', 'mkdir', 'dirname', 'install', 'mv', 'rm'):
+            (tools / name).symlink_to(shutil.which(name))
+        self.env['PATH'] = str(tools)
+        for missing in (('tmux',), ('node',), ('tmux', 'node')):
+            with self.subTest(missing=missing):
+                for name in missing:
+                    (tools / name).rename(tools / (name + '.disabled'))
+                try:
+                    result = self.run_install('install', '--no-start', success=False)
+                    for name in missing:
+                        self.assertIn(f'MISSING {name}', result.stdout)
+                    self.assertNotIn('curl ', self.calls())
+                    self.assertFalse(self.prefix.exists())
+                finally:
+                    for name in missing:
+                        (tools / (name + '.disabled')).rename(tools / name)
 
     def test_stable_binary_without_build(self):
         self.run_install('install', '--no-start')

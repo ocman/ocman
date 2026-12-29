@@ -58,6 +58,7 @@ homebrew_casks:
     commit_msg_template: 'chore(homebrew): update {{ .ProjectName }} to {{ .Tag }}'
     dependencies:
       - formula: tmux
+      - formula: node
     conflicts:
       - cask: '{{ if .Prerelease }}ocman{{ else }}ocman-nightly{{ end }}'
     hooks:

@@ -33,22 +33,22 @@ function report(...checks: DoctorCheck[]): DoctorReport {
 
 function renderPrompt() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(<QueryClientProvider client={client}><SetupPrompt /><SetupStatus /></QueryClientProvider>);
+  return render(<QueryClientProvider client={client}><SetupPrompt><p>Platform setup</p></SetupPrompt><SetupStatus /></QueryClientProvider>);
 }
 
 describe('SetupPrompt', () => {
 
   it('blocks with a panel when a required check fails, and re-checks', async () => {
     mocks.getDoctor.mockResolvedValueOnce(report(
-      check('opencode-db', { required: true, ok: false, label: 'OpenCode database', hint: 'Run OpenCode once' }),
-      check('tmux', { ok: false }),
+      check('tmux', { required: true, ok: false, hint: 'brew install tmux' }),
+      check('node', { required: true, ok: false, label: 'Node.js' }),
     ));
     renderPrompt();
     const panel = await screen.findByTestId('setup-panel');
-    expect(panel.textContent).toContain('OpenCode database');
-    expect(panel.textContent).toContain('Run OpenCode once');
+    expect(panel.textContent).toContain('Node.js');
+    expect(panel.textContent).toContain('brew install tmux');
     expect(panel.textContent).toContain('/tmp/ocman.log');
-    expect(panel.textContent).not.toContain('tmux');
+    expect(screen.queryByText('Platform setup')).toBeNull();
     expect(screen.getByTestId('setup-recheck')).toHaveClass('oc-button');
 
     let resolveCheck!: (value: DoctorReport) => void;
@@ -60,6 +60,7 @@ describe('SetupPrompt', () => {
     expect(mocks.getDoctor).toHaveBeenCalledTimes(2);
     resolveCheck(report(check('opencode-db', { required: true })));
     await waitFor(() => expect(screen.queryByTestId('setup-panel')).toBeNull());
+    expect(screen.getByText('Platform setup')).toBeVisible();
     expect(mocks.getDoctor).toHaveBeenCalledTimes(2);
   });
 

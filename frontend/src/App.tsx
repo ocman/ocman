@@ -310,7 +310,9 @@ function AuthenticatedApp() {
     <AuthGate>
       <HeaderProvider>
         <ConfirmProvider>
-          <ConnectionOnboarding><AuthenticatedShell /></ConnectionOnboarding>
+          <SetupPrompt>
+            <ConnectionOnboarding><AuthenticatedShell /></ConnectionOnboarding>
+          </SetupPrompt>
         </ConfirmProvider>
       </HeaderProvider>
     </AuthGate>
@@ -329,7 +331,6 @@ function AuthenticatedShell() {
       <PromptToastNotify />
       <McpConfigPrompt />
       <HookPluginPrompt />
-      <SetupPrompt />
       <ServiceWorkerNavListener />
       <PerfDevHandle />
       <GlobalHotkeys />

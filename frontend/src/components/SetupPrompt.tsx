@@ -1,9 +1,10 @@
-import { useId, useRef, useState, type CSSProperties } from 'react';
+import { useId, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../lib/api';
 import type { DoctorCheck } from '../lib/api.types';
 import { readStorage, writeStorage } from '../lib/storage';
 import { Button, ButtonGroup } from './Control';
+import { LoadingState } from './LoadingState';
 import { ErrorState } from './ErrorState';
 import { Popover } from './Popover';
 import styles from './SetupPrompt.module.css';
@@ -55,10 +56,15 @@ function Recheck({ q }: { q: ReturnType<typeof useDoctor> }) {
  * SetupPrompt blocks the app with a full-screen panel while a required
  * /api/doctor check fails. Optional checks are SetupStatus's job.
  */
-export function SetupPrompt() {
+export function SetupPrompt({ children }: { children: ReactNode }) {
   const q = useDoctor();
   const required = (q.data?.checks ?? []).filter((c) => !c.ok && c.required);
-  if (required.length === 0) return null;
+  if (!q.data) {
+    return q.error
+      ? <ErrorState title="Could not check setup"><Recheck q={q} /></ErrorState>
+      : <LoadingState>Checking setup…</LoadingState>;
+  }
+  if (required.length === 0) return children;
   return (
     <div className={styles.panel} data-testid="setup-panel" role="alertdialog" aria-label="Setup required">
       <ErrorState title="ocman needs a few things before it can start">
