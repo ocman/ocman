@@ -3,9 +3,11 @@ package antigravityhistory
 import (
 	"bufio"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,11 +15,17 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/ocman/ocman/internal/db"
+	"github.com/ocman/ocman/internal/httpx"
 )
 
 type transcriptToolCall struct {
 	Name string         `json:"name"`
 	Args map[string]any `json:"args"`
+}
+
+type transcriptMedia struct {
+	MimeType string `json:"mime_type"`
+	URI      string `json:"uri"`
 }
 
 type transcriptStep struct {
@@ -31,6 +39,7 @@ type transcriptStep struct {
 	Content   string               `json:"content"`
 	Thinking  string               `json:"thinking"`
 	ToolCalls []transcriptToolCall `json:"tool_calls"`
+	Media     []transcriptMedia    `json:"media"`
 }
 
 // maxRecord bounds one transcript line in memory.
@@ -68,7 +77,7 @@ func (i *Index) HistorySnapshot(ctx context.Context, id string) (*db.HistorySnap
 	// Missing records must never authorize removal of previously imported rows.
 	snapshot := &db.HistorySnapshot{Session: *session, Partial: true, ProjectDirectory: session.Directory, Version: historyVersion(modified, before)}
 	if file != nil {
-		err = readTranscript(ctx, file, snapshot)
+		err = readTranscript(ctx, root, file, snapshot)
 	}
 	after, statErr := fileFingerprint(root, path)
 	if statErr != nil || before != after {
@@ -163,7 +172,7 @@ type pendingTool struct {
 	started   int64
 }
 
-func readTranscript(ctx context.Context, file *os.File, snapshot *db.HistorySnapshot) error {
+func readTranscript(ctx context.Context, root *os.Root, file *os.File, snapshot *db.HistorySnapshot) error {
 	scanner := bufio.NewScanner(file)
 	scanner.Buffer(make([]byte, 64<<10), maxRecord)
 	seen := make(map[uint64]bool)
@@ -187,7 +196,7 @@ func readTranscript(ctx context.Context, file *os.File, snapshot *db.HistorySnap
 			pending = pending[1:]
 			continue
 		}
-		pending, err = appendStep(snapshot, step)
+		pending, err = appendStep(root, snapshot, step)
 		if err != nil {
 			return err
 		}
@@ -198,7 +207,7 @@ func readTranscript(ctx context.Context, file *os.File, snapshot *db.HistorySnap
 	return nil
 }
 
-func appendStep(out *db.HistorySnapshot, step transcriptStep) ([]pendingTool, error) {
+func appendStep(root *os.Root, out *db.HistorySnapshot, step transcriptStep) ([]pendingTool, error) {
 	if step.At.IsZero() {
 		return nil, nil
 	}
@@ -206,7 +215,7 @@ func appendStep(out *db.HistorySnapshot, step transcriptStep) ([]pendingTool, er
 	if out.Session.TimeCreated == 0 || created < out.Session.TimeCreated {
 		out.Session.TimeCreated = created
 	}
-	message, parts, pending, err := stepProjection(out.Session.ID, step)
+	message, parts, pending, err := stepProjection(root, out.Session.ID, step)
 	if err != nil || message == nil {
 		return nil, err
 	}
@@ -222,11 +231,11 @@ func appendStep(out *db.HistorySnapshot, step transcriptStep) ([]pendingTool, er
 // stepMessage projects one transcript step, returning nil for steps that do
 // not start a user or assistant message.
 func stepMessage(sessionID string, step transcriptStep) (*db.Message, []db.Part, error) {
-	msg, parts, _, err := stepProjection(sessionID, step)
+	msg, parts, _, err := stepProjection(nil, sessionID, step)
 	return msg, parts, err
 }
 
-func stepProjection(sessionID string, step transcriptStep) (*db.Message, []db.Part, []pendingTool, error) {
+func stepProjection(root *os.Root, sessionID string, step transcriptStep) (*db.Message, []db.Part, []pendingTool, error) {
 	if step.At.IsZero() {
 		return nil, nil, nil, nil
 	}
@@ -247,14 +256,22 @@ func stepProjection(sessionID string, step transcriptStep) (*db.Message, []db.Pa
 			}
 			text = body[:end]
 		}
-		if text == "" {
-			return nil, nil, nil, nil
+		if text != "" {
+			part, err := json.Marshal(map[string]string{"type": "text", "text": text})
+			if err != nil {
+				return nil, nil, nil, err
+			}
+			parts = append(parts, db.Part{ID: id + ":text", MessageID: id, SessionID: sessionID, TimeCreated: created, Data: part})
 		}
-		part, err := json.Marshal(map[string]string{"type": "text", "text": text})
-		if err != nil {
-			return nil, nil, nil, err
+		for idx, media := range step.Media {
+			part, ok, err := projectUploadedMedia(root, sessionID, id, idx, created, media)
+			if err != nil {
+				return nil, nil, nil, err
+			}
+			if ok {
+				parts = append(parts, part)
+			}
 		}
-		parts = append(parts, db.Part{ID: id + ":text", MessageID: id, SessionID: sessionID, TimeCreated: created, Data: part})
 
 	case step.Type == "PLANNER_RESPONSE" && step.Source == "MODEL":
 		data.Role, data.ModelID = "assistant", step.Model
@@ -451,4 +468,59 @@ func parseStep(line []byte) (transcriptStep, error) {
 		return step, indexError(errors.New("invalid native transcript record"))
 	}
 	return step, nil
+}
+
+// projectUploadedMedia reads an image saved by Antigravity under
+// brain/<sessionID>/.user_uploaded/<name> via root and projects it as a v1
+// file part with a base64 data URL. Files outside that directory, symlinks,
+// missing files, or oversized files are skipped without failing the transcript.
+func projectUploadedMedia(root *os.Root, sessionID, messageID string, index int, created int64, media transcriptMedia) (db.Part, bool, error) {
+	if !strings.HasPrefix(media.MimeType, "image/") || media.URI == "" {
+		return db.Part{}, false, nil
+	}
+	if root == nil {
+		// LatestMessage only needs message metadata, not image bytes.
+		data, err := json.Marshal(map[string]string{"type": "file", "mime": media.MimeType})
+		if err != nil {
+			return db.Part{}, false, err
+		}
+		return db.Part{ID: fmt.Sprintf("%s:image:%d", messageID, index), MessageID: messageID, SessionID: sessionID, TimeCreated: created, Data: data}, true, nil
+	}
+	marker := filepath.ToSlash(filepath.Join("brain", sessionID, ".user_uploaded")) + "/"
+	slashURI := filepath.ToSlash(media.URI)
+	pos := strings.Index(slashURI, marker)
+	if pos < 0 {
+		return db.Part{}, false, nil
+	}
+	name := slashURI[pos+len(marker):]
+	if name == "" || strings.Contains(name, "/") || name == "." || name == ".." {
+		return db.Part{}, false, nil
+	}
+	rel := filepath.Join("brain", sessionID, ".user_uploaded", name)
+	f, _, err := openRegular(root, rel)
+	if err != nil {
+		return db.Part{}, false, nil
+	}
+	defer f.Close()
+	raw, err := io.ReadAll(io.LimitReader(f, httpx.MaxSendMessageBody+1))
+	if err != nil || len(raw) == 0 || len(raw) > httpx.MaxSendMessageBody {
+		return db.Part{}, false, nil
+	}
+	url := "data:" + media.MimeType + ";base64," + base64.StdEncoding.EncodeToString(raw)
+	data, err := json.Marshal(map[string]string{
+		"type":     "file",
+		"mime":     media.MimeType,
+		"url":      url,
+		"filename": name,
+	})
+	if err != nil {
+		return db.Part{}, false, err
+	}
+	return db.Part{
+		ID:          fmt.Sprintf("%s:image:%d", messageID, index),
+		MessageID:   messageID,
+		SessionID:   sessionID,
+		TimeCreated: created,
+		Data:        data,
+	}, true, nil
 }

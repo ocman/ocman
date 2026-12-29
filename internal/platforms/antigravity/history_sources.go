@@ -14,7 +14,6 @@ import (
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/platforms"
 	acpexec "github.com/ocman/ocman/internal/platforms/acp"
-	"github.com/ocman/ocman/internal/platforms/antigravity/backend"
 	"github.com/ocman/ocman/internal/platforms/antigravity/history"
 )
 
@@ -241,9 +240,6 @@ func (p *Platform) HistoryInventory(ctx context.Context) ([]db.HistoryEntry, err
 		if err != nil {
 			return nil, err
 		}
-		for i := range local {
-			local[i].Version += backend.PromptImagesVersion(p.runtime.stateDir, p.runtime.root, local[i].ID)
-		}
 	}
 	external, err := p.runtime.externalInventory(ctx, p.external, p.acpExternal)
 	if err != nil {
@@ -309,11 +305,7 @@ func (p *Platform) HistorySnapshot(ctx context.Context, id string) (*db.HistoryS
 		return nil, err
 	}
 	if index == p.owned {
-		snap, err := index.HistorySnapshot(ctx, id)
-		if err != nil {
-			return nil, err
-		}
-		return backend.MergePromptImages(p.runtime.stateDir, p.runtime.root, id, snap)
+		return index.HistorySnapshot(ctx, id)
 	}
 	resolved := ""
 	if identity, err := p.external.HistoryIdentity(ctx); err == nil {

@@ -48,7 +48,7 @@ func TestTurnAbortedBeforePromptIsNotRetained(t *testing.T) {
 		t.Fatal(err)
 	}
 	tr.cancel() // abort lands between admission and session/prompt
-	b.run(c, s, tr, "never sent", nil, nil, nil)
+	b.run(c, s, tr, "never sent", nil, nil)
 	if got := b.lifecycle(s).Status; got != db.StatusInterrupted {
 		t.Fatalf("status %s", got)
 	}

@@ -10,8 +10,6 @@ import (
 	"time"
 
 	"github.com/ocman/ocman/internal/httpx"
-	"github.com/ocman/ocman/internal/platforms"
-	"github.com/ocman/ocman/internal/sessioncatalog"
 )
 
 // Bounded striped locks order archival against durable completion without
@@ -100,16 +98,8 @@ func (m *Module) archiveDraft(w http.ResponseWriter, r *http.Request) {
 		}
 		watermark, err = m.d.ArchiveWatermark(r.Context(), first.Platform, draft.ID)
 		if err != nil {
-			// A failed or interrupted setup may have bound a native session whose
-			// first prompt never ran, so no stored history exists yet. Fall back
-			// to the minimum watermark instead of stranding the draft unarchivable.
-			if (draft.Phase == "failed" || draft.Phase == "interrupted") &&
-				(errors.Is(err, platforms.ErrNotFound) || errors.Is(err, platforms.ErrHistoryUnavailable) || errors.Is(err, sessioncatalog.ErrCreating)) {
-				watermark = 1
-			} else {
-				httpx.ServerError(w, "reading archive watermark", err)
-				return
-			}
+			httpx.ServerError(w, "reading archive watermark", err)
+			return
 		}
 	}
 	if err := m.d.Archive(r.Context(), first.Platform, draft.ID, watermark, true); err != nil {

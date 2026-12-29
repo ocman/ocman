@@ -67,40 +67,32 @@ type settledTurn struct {
 	settled    time.Time
 }
 
-func (b *backend) historySnapshot(ctx context.Context, id string) (*db.HistorySnapshot, error) {
-	snapshot, err := b.history.HistorySnapshot(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-	return mergePromptImagesDir(b.bindings, id, snapshot)
-}
-
 // historyBaseline reads where the next turn starts, retrying briefly because
 // the native transcript is unreadable while the agent rewrites it.
-func (b *backend) historyBaseline(ctx context.Context, s *session) (baseline, *db.HistorySnapshot) {
+func (b *backend) historyBaseline(ctx context.Context, s *session) baseline {
 	if s.fresh {
-		return baseline{known: true}, nil
+		return baseline{known: true}
 	}
 	ctx, cancel := context.WithTimeout(ctx, b.timings.baseline)
 	defer cancel()
 	for {
 		read, stop := context.WithTimeout(ctx, b.timings.baselineRead)
-		snapshot, err := b.historySnapshot(read, s.id)
+		snapshot, err := b.history.HistorySnapshot(read, s.id)
 		stop()
 		switch {
 		case err == nil && (snapshot == nil || len(snapshot.Messages) == 0):
-			return baseline{known: true}, snapshot
+			return baseline{known: true}
 		case err == nil:
-			return baseline{after: snapshot.Messages[len(snapshot.Messages)-1].ID, known: true}, snapshot
+			return baseline{after: snapshot.Messages[len(snapshot.Messages)-1].ID, known: true}
 		case s.fresh:
-			return baseline{known: true}, nil
+			return baseline{known: true}
 		}
 		timer := time.NewTimer(b.timings.baselineRetry)
 		select {
 		case <-timer.C:
 		case <-ctx.Done():
 			timer.Stop()
-			return baseline{}, nil
+			return baseline{}
 		}
 	}
 }
@@ -118,7 +110,7 @@ func (b *backend) settledView(s *session, t *turn, reason acp.StopReason, unfini
 		ctx, cancel := context.WithTimeout(b.ctx, b.timings.settle)
 		defer cancel()
 		for {
-			snapshot, err := b.historySnapshot(ctx, s.id)
+			snapshot, err := b.history.HistorySnapshot(ctx, s.id)
 			if err == nil {
 				if native := locate(snapshot, pending)[len(pending)-1]; native != nil {
 					events = removals(s, view)
@@ -378,7 +370,7 @@ func (b *backend) reconcile(ctx context.Context, s *session, req providerprotoco
 			if !native[0].native {
 				if natives == nil {
 					var err error
-					if snapshot, err = b.historySnapshot(ctx, s.id); err != nil {
+					if snapshot, err = b.history.HistorySnapshot(ctx, s.id); err != nil {
 						// Ingestion may retry after the native file stops changing.
 						if ctx.Err() != nil || time.Since(turn.settled) < retainTimeout+unreadableGrace {
 							return nil

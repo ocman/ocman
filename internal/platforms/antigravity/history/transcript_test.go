@@ -219,3 +219,88 @@ func TestReadsThinkingAndToolSteps(t *testing.T) {
 		t.Fatalf("invalid FirstStepTime = %v, want ErrHistoryUnavailable", err)
 	}
 }
+
+func TestReadsUploadedUserImagesFromTranscript(t *testing.T) {
+	root, conn := nativeIndex(t)
+	const id = "f47ac10b-58cc-4372-a567-0e02b2c3d479"
+	if _, err := conn.Exec(`INSERT INTO conversation_summaries VALUES
+		(?, 'Image session', '', '2026-12-29 20:31:46+00:00', '["file:///workspace"]', '', '2026-12-29 20:31:43+00:00')`, id); err != nil {
+		t.Fatal(err)
+	}
+	logsDir := filepath.Join(root, "brain", id, ".system_generated", "logs")
+	uploadDir := filepath.Join(root, "brain", id, ".user_uploaded")
+	if err := os.MkdirAll(logsDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(uploadDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	pngBytes := []byte{0x89, 'P', 'N', 'G'}
+	jpgBytes := []byte{0xff, 0xd8, 0xff}
+	pngPath := filepath.Join(uploadDir, "uploaded_0.png")
+	jpgPath := filepath.Join(uploadDir, "uploaded_1.jpg")
+	if err := os.WriteFile(pngPath, pngBytes, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(jpgPath, jpgBytes, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	outside := filepath.Join(t.TempDir(), "secret.png")
+	if err := os.WriteFile(outside, pngBytes, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	symlinkPath := filepath.Join(uploadDir, "link.png")
+	if err := os.Symlink(outside, symlinkPath); err != nil {
+		t.Fatal(err)
+	}
+
+	step0, _ := json.Marshal(map[string]any{
+		"step_index": 0, "source": "USER_EXPLICIT", "type": "USER_INPUT", "status": "DONE",
+		"created_at": "2026-12-29T20:31:43Z",
+		"content":    "<USER_REQUEST>\nLook at these\n</USER_REQUEST>",
+		"media": []map[string]string{
+			{"mime_type": "image/png", "uri": pngPath},
+			{"mime_type": "image/jpeg", "uri": jpgPath},
+			{"mime_type": "image/png", "uri": symlinkPath},
+			{"mime_type": "image/png", "uri": outside},
+			{"mime_type": "image/png", "uri": filepath.Join(uploadDir, "missing.png")},
+			{"mime_type": "application/pdf", "uri": pngPath},
+		},
+	})
+	step1, _ := json.Marshal(map[string]any{
+		"step_index": 1, "source": "USER_EXPLICIT", "type": "USER_INPUT", "status": "DONE",
+		"created_at": "2026-12-29T20:31:46Z",
+		"content":    "<USER_REQUEST>\n\n</USER_REQUEST>",
+		"media":      []map[string]string{{"mime_type": "image/png", "uri": pngPath}},
+	})
+	if err := os.WriteFile(filepath.Join(logsDir, "transcript.jsonl"), append(append(step0, '\n'), append(step1, '\n')...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	r := openIndex(t, root)
+	snap, err := r.HistorySnapshot(t.Context(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(snap.Messages) != 2 {
+		t.Fatalf("messages = %d, want 2 (text+images and image-only)", len(snap.Messages))
+	}
+	if len(snap.Parts) != 4 {
+		t.Fatalf("parts = %d, want 4 (text, image 0, image 1, image-only image 0): %+v", len(snap.Parts), snap.Parts)
+	}
+	type filePart struct{ Type, Mime, URL, Filename string }
+	var p1, p2, p3 filePart
+	if err := json.Unmarshal(snap.Parts[1].Data, &p1); err != nil || p1.Type != "file" || p1.Mime != "image/png" || p1.Filename != "uploaded_0.png" || !strings.HasPrefix(p1.URL, "data:image/png;base64,") {
+		t.Fatalf("part 1 = %+v, %v", p1, err)
+	}
+	if err := json.Unmarshal(snap.Parts[2].Data, &p2); err != nil || p2.Type != "file" || p2.Mime != "image/jpeg" || p2.Filename != "uploaded_1.jpg" || !strings.HasPrefix(p2.URL, "data:image/jpeg;base64,") {
+		t.Fatalf("part 2 = %+v, %v", p2, err)
+	}
+	if err := json.Unmarshal(snap.Parts[3].Data, &p3); err != nil || snap.Parts[3].ID != id+":step:1:image:0" || p3.Type != "file" || p3.Mime != "image/png" {
+		t.Fatalf("part 3 = %+v (id=%s), %v", p3, snap.Parts[3].ID, err)
+	}
+	latest, err := r.LatestMessage(t.Context(), id)
+	if err != nil || latest == nil || latest.ID != id+":step:1" {
+		t.Fatalf("LatestMessage = %+v, %v", latest, err)
+	}
+}

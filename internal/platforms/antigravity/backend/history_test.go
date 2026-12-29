@@ -136,11 +136,11 @@ func TestUnreadableHistoryDoesNotAuthorizeMatchingOldTurns(t *testing.T) {
 	t.Cleanup(stop)
 	s := &session{id: fakeID, fresh: true}
 	b.history = &historyResult{err: errors.New("native transcript temporarily unavailable")}
-	if got, _ := b.historyBaseline(t.Context(), s); got != (baseline{known: true}) {
+	if got := b.historyBaseline(t.Context(), s); got != (baseline{known: true}) {
 		t.Fatalf("a new allocation should have an empty history, got %+v", got)
 	}
 	s.fresh = false
-	unknown, _ := b.historyBaseline(t.Context(), s)
+	unknown := b.historyBaseline(t.Context(), s)
 	if unknown.known {
 		t.Fatalf("an unreadable prior transcript is not empty history, got %+v", unknown)
 	}
