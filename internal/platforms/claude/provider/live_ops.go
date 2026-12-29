@@ -248,13 +248,6 @@ func (l *live) turn(ctx context.Context, id, text string, images []platforms.Ima
 	if l.foreign(&o) {
 		return l.foreignError(o)
 	}
-	if keepEffort {
-		effort = o.Effort
-	} else if effort != o.Effort {
-		if err := l.recordEffort(id, effort); err != nil {
-			return err
-		}
-	}
 	input := uuid.NewString() // echoed by --replay-user-messages when the CLI starts it
 	w := &waitTicket{input: input}
 	done := make(chan struct{})
@@ -286,7 +279,11 @@ func (l *live) turn(ctx context.Context, id, text string, images []platforms.Ima
 		}
 		defer close(done)
 		testHook("acquire", id)
-		p, err := l.acquire(l.ctx, id, model, effort, input, w)
+		var p *proc
+		effort, err := l.selectEffort(id, effort, keepEffort, w)
+		if err == nil {
+			p, err = l.acquire(l.ctx, id, model, effort, input, w)
+		}
 		if err == nil {
 			err = l.initializeProc(p)
 			unsent := false // the model change failed, so Claude never saw this input

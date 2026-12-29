@@ -1,6 +1,8 @@
 package claudeprovider
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"slices"
 	"strings"
@@ -97,6 +99,17 @@ func TestPreservedSelectionsKeepReasoningEffort(t *testing.T) {
 	}
 	send(1, platforms.SendMessageRequest{Model: "anthropic/opus", Reasoning: "low"})
 	first := process()
+	// A turn refused by a drain never ran, so its effort must not stick.
+	post := func(path string) string {
+		rec := httptest.NewRecorder()
+		h.live.sup.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, path, nil))
+		return rec.Body.String()
+	}
+	waitFor(t, "drain", func() bool { return strings.Contains(post("/drain-idle?token=t"), `"idle":true`) })
+	if err := h.live.turn(t.Context(), id, "hi", nil, "anthropic/opus", "high", false); err == nil {
+		t.Fatal("a draining supervisor admitted a turn")
+	}
+	post("/resume?token=t")
 	send(2, platforms.SendMessageRequest{PreserveSelections: true})
 	if process() != first {
 		t.Fatal("a preserved effort restarted Claude")

@@ -114,11 +114,23 @@ func readOwnedSession(statePath, id string) (owned, bool) {
 	return o, ok
 }
 
-// recordEffort stores the selected effort for turns that preserve it.
-func (l *live) recordEffort(id, effort string) error {
+// selectEffort returns the effort a turn runs at and stores a new choice for
+// later turns that preserve it. Call it in admission order, once the turn is
+// admitted, so a rejected or cancelled turn never changes a later one.
+func (l *live) selectEffort(id, effort string, keep bool, w *waitTicket) (string, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return l.updateOwnedLocked(func() {
+	if w.cancelled {
+		return "", errAborted
+	}
+	o := l.owned[id]
+	if o == nil {
+		return "", errReadOnly
+	}
+	if keep || effort == o.Effort {
+		return o.Effort, nil
+	}
+	return effort, l.updateOwnedLocked(func() {
 		if o := l.owned[id]; o != nil {
 			o.Effort = effort
 		}
