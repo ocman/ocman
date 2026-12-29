@@ -6,9 +6,9 @@ import (
 )
 
 // SessionsCreated reads when sessions started, by session ID, in Unix
-// milliseconds. The time comes from the platform, never from discovery;
-// sessions without one are left out. Where a platform does not report the start,
-// it is the earliest activity time stored, which callers accept as the start.
+// milliseconds. Sessions without a stored time are left out. Where a platform
+// does not report the start, the stored time is an estimate: its earliest known
+// activity or, without any, the import. Callers accept that as the start.
 func (d *DB) SessionsCreated(ctx context.Context, ids []string) (map[string]int64, error) {
 	raw, err := json.Marshal(ids)
 	if err != nil {

@@ -79,9 +79,9 @@ func (s *Server) prSessionTitle(ctx context.Context, platform, id string) string
 	return ""
 }
 
-// prSessionsCreated reads the retained history, which keeps the platform's own
-// time. The session catalogue is no substitute: it stores the time of discovery
-// for sessions imported without one.
+// prSessionsCreated reads the retained history, which prefers the platform's own
+// time. The session catalogue is less exact: it keeps the time of discovery even
+// when the history learns the real start later.
 func (s *Server) prSessionsCreated(ctx context.Context, ids []string) (map[string]time.Time, error) {
 	if s.historyAnalytics == nil || s.historyAnalytics.Store == nil {
 		return nil, nil
