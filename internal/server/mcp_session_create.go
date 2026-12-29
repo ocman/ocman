@@ -75,6 +75,15 @@ func (s sessionMCPService) CreateSession(ctx context.Context, in internalmcp.Cre
 	if !s.server.sessions.KnownPlatform(platformID) {
 		return internalmcp.CreatedSession{}, mcpSelectionError("unknown platform %q", platformID)
 	}
+	// A merged project lives on in its target. Only an explicit directory with
+	// worktree false asks for exactly that checkout.
+	if in.Directory == "" || in.Worktree == nil || *in.Worktree {
+		merges, err := s.server.stateDB.ProjectMerges(ctx)
+		if err != nil {
+			return internalmcp.CreatedSession{}, err
+		}
+		dir = merges.Directory(remoteIDForPlatform(platformID), dir)
+	}
 	if in.Model != "" {
 		if err := s.validateCreateModel(ctx, platformID, dir, in.Model); err != nil {
 			return internalmcp.CreatedSession{}, err

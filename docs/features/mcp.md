@@ -245,6 +245,8 @@ don't know:
 - A project with checkouts on several machines has one row per machine and
   directory, all with the same `project_id`. A `directory` exists only on the
   machine in that row's `remote_id`.
+- A project merged into another on the same machine is part of
+  that project's row. A `query` for the old directory still finds it.
 - `remote_id` limits the list to one machine. It returns an error if that
   machine isn't connected.
 - `unavailable_machines` names machines whose projects couldn't be read, so a
@@ -625,6 +627,9 @@ when the directory is eligible. Non-repositories, existing linked worktrees,
 and repositories without a usable base use the current checkout. Set
 `worktree: false` to use the given directory, or `worktree: true` to require a
 fresh worktree. Git probe failures return an error rather than choosing a target.
+A `directory` whose project was merged into another on the same machine starts
+the session in that project, unless you set `worktree: false`. Existing worktrees
+of the merged project are used as given.
 `directory` must be absolute. When omitted, the target is the project root of the
 calling session, identified by transport context or `platform` and `session_id`. `platform` also
 selects the machine that runs the new session. Without caller identity, all three

@@ -486,7 +486,9 @@ flowchart LR
   crossed upstream groups keep all saved merge members together. If a component
   has multiple saved destinations, the lowest stable checkout key selects its
   display representative independently of inventory order.
-  Session directories, owners and transcripts stay intact. Successful merges
+  Session directories, owners and transcripts stay intact. The MCP `projects`
+  tool and `sessions` create follow saved merges to a target on the same machine,
+  so agents start new work in the merged project. Successful merges
   publish `ocman.projects.changed` so other browsers refresh their project list
   and identity lookups. Directory scopes filter final projects, not private
   checkout rows. Archiving a final project updates every member on the backend.

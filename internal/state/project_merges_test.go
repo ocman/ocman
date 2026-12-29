@@ -141,3 +141,29 @@ func TestProjectMergeWriteFailurePreservesExistingMerge(t *testing.T) {
 		t.Fatal("accepted closed database write")
 	}
 }
+
+func TestProjectMergesDirectory(t *testing.T) {
+	target := func(remoteID, directory string) ProjectMergeTarget {
+		return ProjectMergeTarget{Key: ProjectMergeKey(remoteID, directory), Directory: directory, RemoteID: remoteID}
+	}
+	merges := ProjectMerges{
+		ProjectMergeKey("", "/a"):       target("", "/src/b"),
+		ProjectMergeKey("", "/src/b"):   target("local", "/c"),
+		ProjectMergeKey("", "/away"):    target("box", "/c"),
+		ProjectMergeKey("box", "/home"): target("box", "/work"),
+	}
+	for _, tc := range []struct{ remoteID, directory, want string }{
+		{"", "/a", "/c"},
+		{"local", "/a/", "/c"},
+		{"", "/src/.worktrees/b/topic", "/src/.worktrees/b/topic"},
+		{"", "/away", "/away"},
+		{"box", "/home", "/work"},
+		{"box", "/a", "/a"},
+		{"", "/other", "/other"},
+		{"", "", ""},
+	} {
+		if got := merges.Directory(tc.remoteID, tc.directory); got != tc.want {
+			t.Errorf("Directory(%q, %q) = %q, want %q", tc.remoteID, tc.directory, got, tc.want)
+		}
+	}
+}

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 )
 
@@ -34,6 +35,21 @@ func (m ProjectMerges) Resolve(target ProjectMergeTarget) ProjectMergeTarget {
 		target = next
 	}
 	return target
+}
+
+// Directory follows saved merges from a checkout to the project directory that
+// replaced it on the same machine. A linked worktree, an unmerged checkout and
+// one merged into another machine's project keep their own directory.
+func (m ProjectMerges) Directory(remoteID, directory string) string {
+	key := ProjectMergeKey(remoteID, directory)
+	if key != "dir:"+NormalizeRemoteID(remoteID)+":"+strings.TrimSuffix(directory, "/") {
+		return directory
+	}
+	target := m.Resolve(ProjectMergeTarget{Key: key})
+	if target.Directory == "" || NormalizeRemoteID(target.RemoteID) != NormalizeRemoteID(remoteID) {
+		return directory
+	}
+	return target.Directory
 }
 
 func readProjectMerges(ctx context.Context, q interface {

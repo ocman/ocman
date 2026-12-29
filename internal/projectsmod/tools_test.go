@@ -161,7 +161,7 @@ func TestProjectsToolNeverClearsArchiveMarkers(t *testing.T) {
 }
 
 func TestProjectLocationsArchiveWholeProjects(t *testing.T) {
-	rows := projectLocations([]db.ProjectStats{{Directory: "/a", ProjectKey: "k", Archived: true}, {Directory: "/b", RemoteID: "box", ProjectKey: "k"}})
+	rows := projectLocations([]db.ProjectStats{{Directory: "/a", ProjectKey: "k", Archived: true}, {Directory: "/b", RemoteID: "box", ProjectKey: "k"}}, nil)
 	if len(rows) != 2 || rows[0].Archived || rows[1].Archived {
 		t.Fatalf("a project with an active checkout is not archived: %+v", rows)
 	}

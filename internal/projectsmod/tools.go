@@ -69,8 +69,8 @@ type projectLocation struct {
 	LastActivity string `json:"last_activity,omitempty"`
 	Archived     bool   `json:"archived,omitempty"`
 
-	lastUsed  int64
-	upstreams []string
+	lastUsed int64
+	aliases  []string // repositories and merged directories a query also matches
 }
 
 type unavailableMachine struct {
@@ -169,6 +169,10 @@ func (m *Module) toolList(ctx context.Context, req mcplib.CallToolRequest) *mcpl
 	if err != nil {
 		return lookupFailed(ctx, "projects", err)
 	}
+	merges, err := m.d.Store.ProjectMerges(ctx)
+	if err != nil {
+		return lookupFailed(ctx, "projects", err)
+	}
 	// A machine that connected or dropped while the projects were read may be
 	// missing from them, so only one loaded both before and after counts.
 	machines, err := m.d.Machines(ctx)
@@ -204,7 +208,7 @@ func (m *Module) toolList(ctx context.Context, req mcplib.CallToolRequest) *mcpl
 		// Only the requested machine can hide matches.
 		result.UnavailableMachines = slices.DeleteFunc(result.UnavailableMachines, func(machine unavailableMachine) bool { return machine.RemoteID != filter.remoteID })
 	}
-	for _, row := range projectLocations(projects) {
+	for _, row := range projectLocations(projects, merges) {
 		// A dropped machine's cached projects can outlive its connection.
 		if !connected[row.RemoteID] {
 			continue
@@ -224,15 +228,16 @@ func (p projectLocation) matches(f lookupFilter) bool {
 		return false
 	}
 	query := strings.ToLower(f.query)
-	return slices.ContainsFunc(append([]string{p.Name, p.ProjectID, p.Directory, p.Machine}, p.upstreams...), func(text string) bool {
+	return slices.ContainsFunc(append([]string{p.Name, p.ProjectID, p.Directory, p.Machine}, p.aliases...), func(text string) bool {
 		return strings.Contains(strings.ToLower(text), query)
 	})
 }
 
 // projectLocations turns checkouts into one row per machine and directory,
 // newest first. Like the dashboard, it hides private plugin copies that no
-// project claims, and a project is archived only when all its checkouts are.
-func projectLocations(checkouts []db.ProjectStats) []projectLocation {
+// project claims, and a project is archived only when all its checkouts are. A
+// directory merged into another on its machine is part of that one's row.
+func projectLocations(checkouts []db.ProjectStats, merges state.ProjectMerges) []projectLocation {
 	active := map[string]bool{}
 	for _, p := range checkouts {
 		if !p.Archived {
@@ -250,6 +255,8 @@ func projectLocations(checkouts []db.ProjectStats) []projectLocation {
 		if p.AssociatedDirectory != "" {
 			at.directory = p.AssociatedDirectory
 		}
+		source := at.directory
+		at.directory = merges.Directory(at.remoteID, source)
 		i, seen := index[at]
 		if !seen {
 			i = len(rows)
@@ -257,7 +264,7 @@ func projectLocations(checkouts []db.ProjectStats) []projectLocation {
 			rows = append(rows, projectLocation{Name: path.Base(at.directory), ProjectID: p.ProjectKey, Directory: at.directory, RemoteID: at.remoteID, Archived: !active[p.ProjectKey]})
 		}
 		rows[i].lastUsed = max(rows[i].lastUsed, p.LastUsed)
-		rows[i].upstreams = append(rows[i].upstreams, p.UpstreamKeys...)
+		rows[i].aliases = append(append(rows[i].aliases, p.UpstreamKeys...), source)
 	}
 	for i := range rows {
 		if rows[i].lastUsed > 0 {
@@ -309,7 +316,7 @@ func lookupHelp() map[string]any {
 		"actions": []string{"help", "list", "machines"},
 		"help":    map[string]any{"action": "Describes the actions, inputs and outputs.", "example": `{"action":"help"}`},
 		"list": map[string]any{
-			"action":        "Lists projects by last activity, newest first, one row per machine and directory. Rows with the same project_id are one project. Worktrees are folded into their repository root.",
+			"action":        "Lists projects by last activity, newest first, one row per machine and directory. Rows with the same project_id are one project. Worktrees are folded into their repository root, and a merged project into the one it was merged into on the same machine.",
 			"required":      []string{},
 			"optional":      []string{"query", "remote_id", "include_archived", "limit"},
 			"example":       `{"action":"list","query":"ocman","remote_id":"local"}`,
