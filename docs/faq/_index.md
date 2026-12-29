@@ -78,8 +78,8 @@ and archive or unarchive anything by hand.
 
 ## Does the agent integration send my code anywhere?
 
-The [MCP server](../features/mcp/) is localhost-only and exposes Factory,
-routine, session inspection, creation and messaging, and file-embedding tools.
+The [MCP server](../features/mcp/) is localhost-only and exposes Inbox,
+routine, pull-request, session inspection, creation and messaging, and file-embedding tools.
 Model traffic uses the account and provider configured for the selected platform.
 A custom hosted permission reviewer receives tool input and review context;
 see [Reviewer configuration](../configuration/#custom-permission-reviewer).

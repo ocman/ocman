@@ -53,8 +53,6 @@
   "src/lib/useShareLinks.ts": 1,
   "src/lib/useUpstreamList.ts": 1,
   "src/lib/useWorkingTreeDiff.ts": 1,
-  "src/pages/FactoryConfiguration.tsx": 1,
-  "src/pages/FactoryEpics.tsx": 2,
   "src/pages/Inbox.tsx": 1,
   "src/pages/PluginPage.tsx": 1,
   "src/pages/ProjectSettingsView.tsx": 1,

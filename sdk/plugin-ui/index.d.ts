@@ -207,7 +207,7 @@ export declare function TabsContent(props: { value: string; children: ReactNode 
 // --- Display --------------------------------------------------------------
 
 /** Host Markdown prose renderer, including GFM and code blocks. Raw HTML is inert.
- * Does not expand session-specific Factory cards or link-preview strips. Since 1.4.0.
+ * Does not append link-preview strips. Since 1.4.0.
  */
 export declare function Markdown(props: { text: string }): JSX.Element;
 

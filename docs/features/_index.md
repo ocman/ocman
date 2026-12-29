@@ -216,7 +216,7 @@ and worktree conversations. Existing conversations keep their current permission
 
 At widths of 640px and below, **Sessions**, **Projects**, **Inbox**, and **More**
 sit in a bottom tab bar. More opens a sheet containing the other destinations,
-including Factory, Pull requests, Routines, Artifacts, Usage, and Settings. Conversations hide
+including Pull requests, Routines, Artifacts, Usage, and Settings. Conversations hide
 the tab bar to leave room for the composer and retain their session-list and
 details controls in the header.
 
@@ -271,7 +271,7 @@ to 10 times a minute. Automatic polling may refresh expired data at most 60
 times an hour. Over either limit, ocman shows the cached data. As a backstop
 ocman never spends more than half of the GitHub quota reported in the
 `X-RateLimit-*` headers (2,500 of 5,000 requests per hour for a token, 30 of
-60 anonymously). Factory delivery checks always read live data.
+60 anonymously).
 
 Each PR shows its CI status as soon as its row is visible. A running build is
 re-checked every 5 seconds while the row stays on screen. Once every check
@@ -305,7 +305,7 @@ Authorization and other permanent client errors wait for an explicit refresh.
 ## Guides
 
 {{< cards >}}
-  {{< card link="mcp" title="MCP server" subtitle="Factory, Inbox, routine, session inspection, and file display tools." >}}
+  {{< card link="mcp" title="MCP server" subtitle="Inbox, routine, pull-request, session inspection, and file display tools." >}}
   {{< card link="link-previews" title="Link previews" subtitle="Rich cards for forge, Slack, Notion, Linear and Jira links, fetched with this machine's tokens." >}}
   {{< card link="slack" title="Slack integration" subtitle="Run durable ocman conversations from channels and direct chats." >}}
   {{< card link="webhooks" title="Encrypted webhooks" subtitle="Queue provider requests safely while owners or relays are offline." >}}

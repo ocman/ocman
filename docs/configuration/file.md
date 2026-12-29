@@ -156,7 +156,7 @@ UI writes to them are refused rather than replacing the symlink.
 This first migration covers the shared settings API: platform selection and
 defaults, session defaults and resurfacing,
 reviewer configuration and prompt sections, archive settings, model fallthrough,
-notification badges, idle timeout, sharing, Factory's beta toggle, forge prompt
+notification badges, idle timeout, sharing, forge prompt
 templates, link-preview rules, saved preview application bundles, webhook relay
 settings, and per-project models and launch defaults.
 

@@ -8,7 +8,7 @@ Inbox, routine, pull-request, session inspection, creation and messaging, and
 file-embedding tools.
 
 Ocman works fine as a plain dashboard without this. Install it only if you
-want conversational Factory handoff, Inbox delivery, routine management,
+want conversational Inbox delivery, routine management, pull-request tools,
 session inspection, or embedded file display.
 
 ## Endpoint

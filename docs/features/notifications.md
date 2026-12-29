@@ -128,7 +128,7 @@ version 18 or later.
 
 Subscribed devices receive session alerts through push instead of also showing
 the page's polling notifications. Browsers without Web Push retain notifications
-while the page is running. Factory action notifications remain page-driven.
+while the page is running.
 
 While ocman is visible and focused, page-driven system alerts are suppressed;
 in-app alerts remain available. Web Push still displays a notification because

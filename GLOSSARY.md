@@ -93,7 +93,7 @@ See [Session permissions](docs/features/session-permissions.md), [Inbox](docs/fe
 | --- | --- |
 | Routine / routine run | A routine is a saved prompt with settings for where and how it runs. A run is one manual, scheduled, or webhook-triggered occurrence. A run can start or continue a session; its result is tracked separately. |
 | Webhook inbox / webhook delivery | A webhook inbox receives external requests through the relay. A webhook delivery is one received request. A matching subscription can trigger a routine run; the delivery and the run are different records. |
-| Factory | The part of Ocman that plans, dispatches, tracks, and delivers work using a local graph of Issues. |
+| Factory | An external Ocman plugin that plans, dispatches, tracks, and delivers work using a local graph of Issues. |
 | Work Epic / Formula / Mol | A Work Epic groups work under a goal. A Formula is a template. A Mol is a concrete group of Issues created from an exact Formula version or revision within an Epic or parent Mol. |
 | Factory Issue / dependency | An Issue is a node in the Factory graph. A parent-child relationship groups Issues; a dependency determines whether downstream work can proceed. Neither relationship implies the other. |
 | Plan / Plan approval / materialization | A Plan is an Issue containing a reviewable graph manifest. Approval accepts an exact Plan revision. Materialization applies that revision to the graph as a separate step. |

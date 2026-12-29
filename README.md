@@ -126,7 +126,7 @@ See [Configuration](docs/configuration/_index.md) for the full flag and environm
 ## Optional agent integration
 
 You don't need any of this to use ocman as a dashboard. It also embeds an
-optional, localhost-only MCP server exposing Factory, Inbox, routine, session
+optional, localhost-only MCP server exposing Inbox, routine, pull-request, session
 inspection, creation and messaging, and file-embedding tools.
 
 Point your OpenCode config at the dedicated listener,

@@ -91,9 +91,9 @@ task history does not retain private endpoints or credentials.
 
 Transport heartbeats, SSE keepalives, connection retries, debounce delays,
 subscription expiry, process shutdown grace periods and lock/capacity waits are
-not standalone maintenance tasks. Provider-internal history indexing and Factory
-dispatch retain their existing domain status rather than creating recurring
-Background tasks entries. History ingestion already records actual sync work;
+not standalone maintenance tasks. Provider-internal history indexing retains its
+existing domain status rather than creating recurring Background tasks entries.
+History ingestion already records actual sync work;
 its idle journal/feed polls do not create receipts.
 
 Observations do not enqueue another execution or bypass mutation fences. Queued

@@ -7,7 +7,7 @@ weight: 2
 Ocman can show and drive [Claude Code](https://docs.anthropic.com/en/docs/claude-code)
 sessions next to, or instead of, OpenCode sessions. Claude sessions use the same
 list, transcript view, composer, permission prompts, worktrees, routines,
-Factory and multi-remote support as OpenCode sessions.
+and multi-remote support as OpenCode sessions.
 
 ## Terms of use
 
@@ -37,7 +37,7 @@ reads, stores, copies or refreshes your Claude credentials.
    a prefix, `claudecode:anthropic/sonnet`; an unprefixed `provider/model` is
    OpenCode, so existing references keep working. Without a model the
    conversation starts on OpenCode when it is enabled, otherwise on a platform
-   the machine runs. Routines, Factory models, plugin conversations (`model`)
+   the machine runs. Routines, plugin conversations (`model`)
    and MCP `sessions create` (`model`) take the same references; child
    sessions, PR/Issue launches and MCP `sessions create` from a session use that
    session's platform. Project pickers list directories from both platforms.

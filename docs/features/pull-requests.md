@@ -392,7 +392,7 @@ flowchart LR
 ```
 
 - `sourcecontrol` owns privileged setup routes, verified per-host tokens and
-  live credential resolution for project PR operations, Factory and watches.
+  live credential resolution for project PR operations and watches.
   Saved tokens override CLI/environment discovery without altering Git auth.
   Discovery itself (`sourcecontrol.DiscoverClients`: `GITHUB_TOKEN`/`GH_TOKEN`,
   `gh`, `FORGEJO_TOKEN`/`GITEA_TOKEN`, tea logins) and its credential-source

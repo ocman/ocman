@@ -34,6 +34,6 @@ rules before the application's component imports. Keep responsive and state
 rules with their owner. Check cascade order when moving rules between files.
 
 For shell changes, run `e2e/shell-styles.spec.ts`. It checks desktop, collapsed,
-mobile, native-window and print geometry, plus Factory drawer isolation.
+mobile, native-window and print geometry.
 The fixture mocks every API request, so it needs only a frontend server.
 `src/tokens.test.ts` checks that shared and shell classes have one owner.
