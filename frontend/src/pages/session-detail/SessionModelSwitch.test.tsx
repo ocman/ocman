@@ -7,6 +7,7 @@ import type { ComposerHandle } from '../../components/assistant/Composer';
 import { SessionComposerSlot } from './SessionComposerSlot';
 import { ConfirmProvider } from '../../components/ConfirmDialog';
 import { keepRetry } from './switchRecovery';
+import { resetDraftTextsForTests } from '../../lib/composerDraft';
 
 vi.mock('../../lib/useCapabilities', async importOriginal => ({ ...await importOriginal<typeof import('../../lib/useCapabilities')>(), useMachinePlatforms: () => ['first', 'second'].map(id => ({ id, displayName: id === 'second' ? 'Second' : 'First', available: true, capabilities: { composer: true, handoff: { supported: true, queueSwitch: true } } })) }));
 vi.mock('./firstSubmission', () => ({ useSessionFirstSubmission: () => undefined }));
@@ -17,7 +18,8 @@ vi.mock('../../lib/api', async importOriginal => ({ ...await importOriginal<type
 } }));
 
 const fetchMock = vi.fn<typeof fetch>();
-beforeEach(() => { fetchMock.mockReset(); vi.stubGlobal('fetch', fetchMock); localStorage.clear(); });
+// The draft database starts empty per test. Drafts still in memory would be reset by a late write, dropping newer text.
+beforeEach(() => { resetDraftTextsForTests(); fetchMock.mockReset(); vi.stubGlobal('fetch', fetchMock); localStorage.clear(); });
 afterEach(() => { vi.unstubAllGlobals(); });
 
 function Location() {

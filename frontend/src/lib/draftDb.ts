@@ -25,6 +25,7 @@ let epoch = 0;
 function openDraftDb(): Promise<IDBDatabase> {
   if (connection) return Promise.resolve(connection);
   if (opening) return opening;
+  const started = epoch;
   opening = new Promise<IDBDatabase>((resolve, reject) => {
     if (typeof indexedDB === 'undefined') { reject(new Error('This browser cannot coordinate session starts.')); return; }
     const open = indexedDB.open(NAME, 1);
@@ -34,7 +35,7 @@ function openDraftDb(): Promise<IDBDatabase> {
     open.onblocked = () => { blocked = true; reject(new Error('Close other ocman tabs to update the draft database')); };
     open.onsuccess = () => {
       const db = open.result;
-      if (blocked) { db.close(); return; }
+      if (blocked || started !== epoch) { db.close(); return; }
       // A future schema upgrade in another tab must not wait on this connection.
       db.onversionchange = () => { db.close(); if (connection === db) connection = undefined; };
       // The browser can close it too (site data cleared, storage error): reopen on next use.
@@ -42,7 +43,7 @@ function openDraftDb(): Promise<IDBDatabase> {
       connection = db;
       resolve(db);
     };
-  }).finally(() => { opening = undefined; });
+  }).finally(() => { if (started === epoch) opening = undefined; });
   return opening;
 }
 
