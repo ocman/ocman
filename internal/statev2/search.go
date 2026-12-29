@@ -28,13 +28,29 @@ type SessionTextMatch struct {
 	ID        string `json:"id"`
 	Title     string `json:"title"`
 	Directory string `json:"directory"`
+	CreatedAt int64  `json:"timeCreated"`
 	UpdatedAt int64  `json:"timeUpdated"`
 	Snippet   string `json:"snippet"`
+}
+
+// SessionTextSearchFilter narrows SearchSessionTextFiltered before the 20-session limit.
+type SessionTextSearchFilter struct {
+	Directory   string
+	ExcludedIDs []string
+	// ArchivedAt maps session ID to the archived updated_at watermark; sessions
+	// with updated_at <= watermark are excluded before limiting.
+	ArchivedAt map[string]int64
 }
 
 // SearchSessionText returns at most 20 owner-local sessions, newest first.
 // Excluded session IDs do not count toward the limit.
 func (d *DB) SearchSessionText(ctx context.Context, owner, query string, excludedIDs ...string) ([]SessionTextMatch, error) {
+	return d.SearchSessionTextFiltered(ctx, owner, query, SessionTextSearchFilter{ExcludedIDs: excludedIDs})
+}
+
+// SearchSessionTextFiltered returns at most 20 owner-local sessions, newest first,
+// applying directory scope, excluded IDs, and archive watermarks before the limit.
+func (d *DB) SearchSessionTextFiltered(ctx context.Context, owner, query string, filter SessionTextSearchFilter) ([]SessionTextMatch, error) {
 	if owner == "" {
 		return nil, fmt.Errorf("statev2: invalid session search scope")
 	}
@@ -43,12 +59,24 @@ func (d *DB) SearchSessionText(ctx context.Context, owner, query string, exclude
 		return []SessionTextMatch{}, nil
 	}
 	excluded := "[]"
-	if len(excludedIDs) > 0 {
-		raw, err := json.Marshal(excludedIDs)
+	if len(filter.ExcludedIDs) > 0 {
+		raw, err := json.Marshal(filter.ExcludedIDs)
 		if err != nil {
 			return nil, err
 		}
 		excluded = string(raw)
+	}
+	archived := "{}"
+	if len(filter.ArchivedAt) > 0 {
+		raw, err := json.Marshal(filter.ArchivedAt)
+		if err != nil {
+			return nil, err
+		}
+		archived = string(raw)
+	}
+	dir := strings.TrimSpace(filter.Directory)
+	if dir != "/" {
+		dir = strings.TrimRight(dir, "/")
 	}
 	phrase := searchPhrase(needle)
 	var broad bool
@@ -60,7 +88,7 @@ func (d *DB) SearchSessionText(ctx context.Context, owner, query string, exclude
 		// sessions already fill the page, we don't need to rank older hits.
 		// Bound the probe for unusually long sessions or a sparse recent window.
 		probeCtx, cancel := context.WithTimeout(ctx, 40*time.Millisecond)
-		matches, err := d.readSessionSearch(probeCtx, needle, recentSessionSearchSQL, owner, excluded, needle)
+		matches, err := d.readSessionSearch(probeCtx, needle, recentSessionSearchSQL, owner, excluded, archived, dir, dir, dir, dir, dir, needle)
 		timedOut := errors.Is(probeCtx.Err(), context.DeadlineExceeded)
 		cancel()
 		if err == nil && len(matches) == 20 {
@@ -70,7 +98,7 @@ func (d *DB) SearchSessionText(ctx context.Context, owner, query string, exclude
 			return nil, err
 		}
 	}
-	return d.readSessionSearch(ctx, needle, indexedSessionSearchSQL, phrase, owner, excluded)
+	return d.readSessionSearch(ctx, needle, indexedSessionSearchSQL, phrase, owner, excluded, archived, dir, dir, dir, dir, dir)
 }
 
 // searchPhrase quotes for FTS's query grammar as well as binding for SQL. "OR",
@@ -88,6 +116,10 @@ const searchHitColumns = `d.instance_id,d.session_id,d.message_id,d.part_id,s.up
 const searchPartJoins = `JOIN message m ON (m.instance_id,m.session_id,m.id)=(d.instance_id,d.session_id,d.message_id)
 	JOIN part p ON (p.instance_id,p.session_id,p.message_id,p.id)=(d.instance_id,d.session_id,d.message_id,d.part_id)`
 
+const searchSessionScope = `s.id NOT IN (SELECT value FROM json_each(?))
+	AND NOT EXISTS (SELECT 1 FROM json_each(?) a WHERE a.key=s.id AND s.updated_at<=a.value)
+	AND (?='' OR ?='/' OR s.directory=? OR substr(s.directory,1,length(?)+1)=? || '/')`
+
 const indexedSessionSearchSQL = `WITH hits AS (
 		SELECT ` + searchHitColumns + `
 		FROM session_search_fts f
@@ -96,12 +128,12 @@ const indexedSessionSearchSQL = `WITH hits AS (
 		JOIN session s ON (s.instance_id,s.id)=(d.instance_id,d.session_id)
 		` + searchPartJoins + `
 		WHERE f.text MATCH ? AND i.owner_id=? AND s.source_deleted=0
-		AND s.id NOT IN (SELECT value FROM json_each(?)) AND ` + searchVisible + `
+		AND ` + searchSessionScope + ` AND ` + searchVisible + `
 	)` + searchResultsSQL
 
 const recentSessionSearchSQL = `WITH recent AS MATERIALIZED (
 		SELECT s.instance_id,s.id,s.updated_at FROM session s JOIN instance i ON i.id=s.instance_id
-		WHERE i.owner_id=? AND s.source_deleted=0 AND s.id NOT IN (SELECT value FROM json_each(?))
+		WHERE i.owner_id=? AND s.source_deleted=0 AND ` + searchSessionScope + `
 		ORDER BY s.updated_at DESC,s.id,s.instance_id LIMIT 32
 	), hits AS (
 		SELECT ` + searchHitColumns + ` FROM recent s
@@ -113,7 +145,7 @@ const recentSessionSearchSQL = `WITH recent AS MATERIALIZED (
 const searchResultsSQL = `, best AS MATERIALIZED (
 		SELECT * FROM hits WHERE n=1 ORDER BY updated_at DESC,session_id,instance_id LIMIT 20
 	)
-	SELECT b.session_id,s.title,s.directory,b.updated_at,p.text FROM best b
+	SELECT b.session_id,s.title,s.directory,s.created_at,b.updated_at,p.text FROM best b
 	JOIN session s ON (s.instance_id,s.id)=(b.instance_id,b.session_id)
 	JOIN part p ON (p.instance_id,p.session_id,p.message_id,p.id)=(b.instance_id,b.session_id,b.message_id,b.part_id)
 	ORDER BY b.updated_at DESC,b.session_id,b.instance_id`
@@ -127,7 +159,7 @@ func (d *DB) readSessionSearch(ctx context.Context, needle, query string, args .
 	out := []SessionTextMatch{}
 	for rows.Next() {
 		var match SessionTextMatch
-		if err := rows.Scan(&match.ID, &match.Title, &match.Directory, &match.UpdatedAt, &match.Snippet); err != nil {
+		if err := rows.Scan(&match.ID, &match.Title, &match.Directory, &match.CreatedAt, &match.UpdatedAt, &match.Snippet); err != nil {
 			return nil, err
 		}
 		match.Snippet = searchSnippet(match.Snippet, needle)

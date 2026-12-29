@@ -218,7 +218,14 @@ describe('session status filters', () => {
       fireEvent.change(screen.getByLabelText('Search sessions'), { target: { value: 'needle' } });
       expect(screen.getByRole('status')).toHaveTextContent('Searching conversations…');
       await act(async () => { await vi.advanceTimersByTimeAsync(250); });
-      expect(postJSON).toHaveBeenCalledWith('/api/sessions/search', { query: 'needle' }, { signal: expect.any(AbortSignal) });
+      expect(postJSON).toHaveBeenCalledWith('/api/sessions/search', {
+        query: 'needle',
+        directory: '/repo',
+        excludeArchived: true,
+        excludeSnoozed: true,
+        excludeFactory: true,
+        excludeRoutines: true,
+      }, { signal: expect.any(AbortSignal) });
       expect(screen.getByRole('status')).toHaveTextContent('Still indexing older conversations…');
       expect(screen.getByText('Running work')).toBeVisible();
       expect(screen.getByText('— …retry needle backoff…')).toBeVisible();
@@ -241,7 +248,14 @@ describe('session status filters', () => {
       fireEvent.change(screen.getByLabelText('Search sessions'), { target: { value: 'needle' } });
       fireEvent.click(screen.getByRole('checkbox', { name: 'Show plugins' }));
       await act(async () => { await vi.advanceTimersByTimeAsync(250); });
-      expect(postJSON).toHaveBeenCalledWith('/api/sessions/search', { query: 'needle', includePluginSessions: true }, { signal: expect.any(AbortSignal) });
+      expect(postJSON).toHaveBeenCalledWith('/api/sessions/search', {
+        query: 'needle',
+        includePluginSessions: true,
+        excludeArchived: true,
+        excludeSnoozed: true,
+        excludeFactory: true,
+        excludeRoutines: true,
+      }, { signal: expect.any(AbortSignal) });
       expect(screen.getByRole('status')).toHaveTextContent('Conversation search unavailable');
     } finally {
       vi.useRealTimers();

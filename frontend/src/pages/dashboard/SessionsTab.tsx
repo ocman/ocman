@@ -34,7 +34,7 @@ function contentMatchToSession(match: SessionMatch): Session {
     projectId: '',
     title: match.title,
     directory: match.directory,
-    timeCreated: match.timeUpdated,
+    timeCreated: match.timeCreated ?? 0,
     timeUpdated: match.timeUpdated,
     summaryAdditions: null,
     summaryDeletions: null,
@@ -80,14 +80,21 @@ export function SessionsTab() {
   };
 
   const q = search.trim();
-  const { matches: contentMatches, status: contentSearchStatus } = usePaletteContentSearch(!!q, search, filters.showPlugins);
+  const includeArchived = phone ? filters.showArchived : showArchived;
+  const { matches: contentMatches, status: contentSearchStatus } = usePaletteContentSearch(!!q, search, filters.showPlugins, {
+    directory: dirScope || undefined,
+    excludeArchived: !includeArchived,
+    excludeSnoozed: !(phone && showSnoozed),
+    excludeFactory: !filters.showFactory,
+    excludeRoutines: !filters.showRoutines,
+    excludeChildren: phone && !showChildren,
+  });
   const snippets = new Map<string, string>();
   for (const match of contentMatches) {
     if (match.snippet) snippets.set(match.id, match.snippet);
   }
   const contentMatchIds = new Set(contentMatches.map((match) => match.id));
   const hidden = hiddenSessionOrigins(sessions, filters);
-  const includeArchived = phone ? filters.showArchived : showArchived;
   const identity = useProjectIdentityIndex(projects, sessions, !!dirScope);
   const loadedIds = new Set(sessions.map((s) => s.id));
   const matchedLoadedSessions = sessions

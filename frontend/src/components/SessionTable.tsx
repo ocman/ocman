@@ -63,6 +63,15 @@ export function SessionTable({ sessions, showProject, loading, includeArchived, 
     );
   }
 
+  const sortedSessions = (() => {
+    if (!sort.key) return visibleSessions;
+    const key = sort.key;
+    const unknown = (s: Session) => !!summaryOnlyIds?.has(s.id) && (key !== 'started' || s.timeCreated <= 0);
+    const known = sortBy(visibleSessions.filter((s) => !unknown(s)), sort, sortValue);
+    const trailing = visibleSessions.filter(unknown);
+    return trailing.length > 0 ? [...known, ...trailing] : known;
+  })();
+
   return (
     <>
     {archiveError && <InlineAlert>{archiveError}</InlineAlert>}
@@ -79,7 +88,7 @@ export function SessionTable({ sessions, showProject, loading, includeArchived, 
         </tr>
       </thead>
       <tbody>
-        {nestSessions(sortBy(visibleSessions, sort, sortValue)).map(({ session, depth }) => <SessionTableRow
+        {nestSessions(sortedSessions).map(({ session, depth }) => <SessionTableRow
           key={session.id} session={session} depth={depth} showProject={showProject}
           activityPending={activityPendingKeys?.has(`${session.platform}:${session.id}`)}
           snippet={snippets?.get(session.id)}

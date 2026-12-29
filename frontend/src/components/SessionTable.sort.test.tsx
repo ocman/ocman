@@ -39,3 +39,23 @@ it('sorts by a numeric column from the header, largest first, keeping children u
   expect(screen.getByLabelText('search')).toHaveTextContent('?q=x');
 });
 
+it('keeps summary-only rows with unknown values at the end when sorting', () => {
+  render(<MemoryRouter initialEntries={['/sessions']}>
+    <SessionTable showProject={false} includeArchived summaryOnlyIds={new Set(['summary'])} sessions={[
+      session('a', { totalCost: 1, timeCreated: 100 }),
+      session('summary', { totalCost: 0, timeCreated: 0 }),
+      session('b', { totalCost: 5, timeCreated: 500 }),
+    ]} />
+  </MemoryRouter>);
+  const cost = screen.getByRole('columnheader', { name: /Cost/ });
+  fireEvent.click(within(cost).getByRole('button'));
+  expect(titles()).toEqual(['b', 'a', 'summary']);
+  fireEvent.click(within(cost).getByRole('button'));
+  expect(titles()).toEqual(['a', 'b', 'summary']);
+  const started = screen.getByRole('columnheader', { name: /Started/ });
+  fireEvent.click(within(started).getByRole('button'));
+  expect(titles()).toEqual(['b', 'a', 'summary']);
+  fireEvent.click(within(started).getByRole('button'));
+  expect(titles()).toEqual(['a', 'b', 'summary']);
+});
+

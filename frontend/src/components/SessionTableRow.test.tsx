@@ -97,11 +97,12 @@ describe('SessionTableRow hover and focus prefetch', () => {
     expect(api.session).not.toHaveBeenCalled();
   });
 
-  it('renders a search snippet and hides activity metrics and archive controls on summary-only rows', () => {
-    const session = makeSession('ses_summary');
-    renderRow(session, { snippet: '…matched message excerpt…', summaryOnly: true });
+  it('renders a search snippet and hides unknown status, start time, metrics and archive controls on summary-only rows', () => {
+    const session = { ...makeSession('ses_summary'), timeCreated: 0 };
+    const { container } = renderRow(session, { snippet: '…matched message excerpt…', summaryOnly: true });
     expect(screen.getByText('…matched message excerpt…')).toBeInTheDocument();
-    expect(screen.getAllByText('—')).toHaveLength(3);
+    expect(screen.getAllByText('—')).toHaveLength(4);
+    expect(container.querySelector('.status-badge')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Archive session' })).not.toBeInTheDocument();
   });
 });

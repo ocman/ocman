@@ -54,8 +54,8 @@ export function SessionTableRow({ session, depth, showProject, archiving, onArch
       <Link className="session-row-link" to={`/session/${session.id}`} onClick={event => event.stopPropagation()}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
           {depth > 0 && <span className="session-child-branch" style={{ '--depth': depth } as CSSProperties} aria-hidden="true">&#9492;&#9472;</span>}
-          <StatusBadge status={session.status} resetsAt={session.resetsAt} compact
-            seen={isTerminalStatus(session.status) && session.seen} pending={session.pendingPermission || session.pendingQuestion} />
+          {!summaryOnly && <StatusBadge status={session.status} resetsAt={session.resetsAt} compact
+            seen={isTerminalStatus(session.status) && session.seen} pending={session.pendingPermission || session.pendingQuestion} />}
           <span className="session-title" title={title}>{title}</span>
         </div>
         {snippet && <span className="session-search-snippet" title={snippet}>{snippet}</span>}
@@ -77,7 +77,7 @@ export function SessionTableRow({ session, depth, showProject, archiving, onArch
       <td className="mono list-numeric" title={sessionActivityDetails(session)}>{formatDuration(session.durationMs)}</td>
       <td className="mono list-numeric">{formatCost(sessionCost(session))}</td>
     </>}
-    <td><RelativeTimestamp value={session.timeCreated} /></td>
+    <td>{session.timeCreated > 0 ? <RelativeTimestamp value={session.timeCreated} /> : '—'}</td>
     <td className="session-action-cell session-swipe-actions">
       {!summaryOnly && phone && <SnoozeButton session={session} disabled={archiving} open={snoozeOpen} onOpenChange={setSnoozeOpen} onBusyChange={setSnoozing} />}
       {!summaryOnly && <ArchiveButton iconSize={14} label="Archive session" title="Archive session (reappears on new activity)"

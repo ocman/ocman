@@ -3,7 +3,7 @@ import { postJSON } from '../lib/api.requests';
 import type { Session } from '../lib/api';
 import { fuzzyRank } from '../lib/format';
 
-export type SessionSummary = Pick<Session, 'id' | 'title' | 'directory' | 'timeUpdated'>;
+export type SessionSummary = Pick<Session, 'id' | 'title' | 'directory' | 'timeUpdated'> & { timeCreated?: number };
 export type SessionMatch = SessionSummary & { snippet: string };
 export type PaletteSession = {
   kind: 'session';
@@ -51,29 +51,53 @@ export function rankPaletteSessions(sessions: Session[], matches: SessionMatch[]
   return [...results.values()];
 }
 
+export interface ContentSearchFilters {
+  directory?: string;
+  excludeArchived?: boolean;
+  excludeSnoozed?: boolean;
+  excludeFactory?: boolean;
+  excludeRoutines?: boolean;
+  excludeChildren?: boolean;
+}
+
 type ContentSearch = { matches: SessionMatch[]; status: string };
 const idle: ContentSearch = { matches: [], status: '' };
 const pending: ContentSearch = { matches: [], status: 'Searching conversations…' };
 
-export function usePaletteContentSearch(enabled: boolean, input: string, includePluginSessions: boolean): ContentSearch {
+export function usePaletteContentSearch(enabled: boolean, input: string, includePluginSessions: boolean, filters?: ContentSearchFilters): ContentSearch {
   const query = enabled ? input.trim() : '';
   const searchable = query.length <= 256 && [...query].length >= 3;
-  const [result, setResult] = useState<(ContentSearch & { query: string; includePluginSessions: boolean }) | null>(null);
+  const directory = filters?.directory || '';
+  const excludeArchived = !!filters?.excludeArchived;
+  const excludeSnoozed = !!filters?.excludeSnoozed;
+  const excludeFactory = !!filters?.excludeFactory;
+  const excludeRoutines = !!filters?.excludeRoutines;
+  const excludeChildren = !!filters?.excludeChildren;
+  const requestKey = `${query}\0${includePluginSessions ? 1 : 0}\0${directory}\0${excludeArchived ? 1 : 0}${excludeSnoozed ? 1 : 0}${excludeFactory ? 1 : 0}${excludeRoutines ? 1 : 0}${excludeChildren ? 1 : 0}`;
+  const [result, setResult] = useState<(ContentSearch & { requestKey: string }) | null>(null);
   useEffect(() => {
     if (!searchable) return;
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
-      void postJSON<{ matches: SessionMatch[]; indexing: boolean }>('/api/sessions/search', { query, ...(includePluginSessions ? { includePluginSessions } : {}) }, { signal: controller.signal }).then(({ matches, indexing }) => {
-        if (!controller.signal.aborted) setResult({ query, includePluginSessions, matches, status: indexing ? 'Still indexing older conversations…' : '' });
+      const payload: Record<string, unknown> = { query };
+      if (includePluginSessions) payload.includePluginSessions = true;
+      if (directory) payload.directory = directory;
+      if (excludeArchived) payload.excludeArchived = true;
+      if (excludeSnoozed) payload.excludeSnoozed = true;
+      if (excludeFactory) payload.excludeFactory = true;
+      if (excludeRoutines) payload.excludeRoutines = true;
+      if (excludeChildren) payload.excludeChildren = true;
+      void postJSON<{ matches: SessionMatch[]; indexing: boolean }>('/api/sessions/search', payload, { signal: controller.signal }).then(({ matches, indexing }) => {
+        if (!controller.signal.aborted) setResult({ requestKey, matches, status: indexing ? 'Still indexing older conversations…' : '' });
       }).catch(() => {
-        if (!controller.signal.aborted) setResult({ query, includePluginSessions, matches: [], status: 'Conversation search unavailable' });
+        if (!controller.signal.aborted) setResult({ requestKey, matches: [], status: 'Conversation search unavailable' });
       });
     }, 200);
     return () => {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [query, searchable, includePluginSessions]);
+  }, [query, searchable, includePluginSessions, directory, excludeArchived, excludeSnoozed, excludeFactory, excludeRoutines, excludeChildren, requestKey]);
   if (!searchable) return idle;
-  return result?.query === query && result.includePluginSessions === includePluginSessions ? result : pending;
+  return result?.requestKey === requestKey ? result : pending;
 }
