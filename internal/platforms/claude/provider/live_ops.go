@@ -61,15 +61,15 @@ func (l *live) serve(w http.ResponseWriter, r *http.Request) {
 	case "send":
 		var req platforms.SendMessageRequest
 		if err = providersupervisor.Decode(r, &req); err == nil {
-			err = l.turn(r.Context(), id, req.Message, req.Images, req.Model, req.Reasoning)
+			err = l.turn(r.Context(), id, req.Message, req.Images, req.Model, req.Reasoning, req.PreserveSelections)
 		}
 	case "command":
 		var req platforms.ExecuteCommandRequest
 		if err = providersupervisor.Decode(r, &req); err == nil {
-			err = l.turn(r.Context(), id, strings.TrimSpace("/"+req.Command+" "+req.Arguments), nil, req.Model, req.Reasoning)
+			err = l.turn(r.Context(), id, strings.TrimSpace("/"+req.Command+" "+req.Arguments), nil, req.Model, req.Reasoning, false)
 		}
 	case "compact":
-		err = l.turn(r.Context(), id, "/compact", nil, "", "")
+		err = l.turn(r.Context(), id, "/compact", nil, "", "", true)
 	case "abort":
 		err = l.abortRequest(r, id)
 	case "history-confirmed":
@@ -235,8 +235,9 @@ func (l *live) flushTitle(ctx context.Context, id string) error {
 }
 
 // turn starts a turn: BeginTurn synchronously, then the child is acquired
-// (which may wait for a pool slot) and the input written.
-func (l *live) turn(ctx context.Context, id, text string, images []platforms.ImageAttachment, model, effort string) error {
+// (which may wait for a pool slot) and the input written. keepEffort reuses the
+// effort selected earlier; otherwise an empty effort selects the CLI default.
+func (l *live) turn(ctx context.Context, id, text string, images []platforms.ImageAttachment, model, effort string, keepEffort bool) error {
 	if err := l.usable(); err != nil {
 		return err
 	}
@@ -246,6 +247,13 @@ func (l *live) turn(ctx context.Context, id, text string, images []platforms.Ima
 	}
 	if l.foreign(&o) {
 		return l.foreignError(o)
+	}
+	if keepEffort {
+		effort = o.Effort
+	} else if effort != o.Effort {
+		if err := l.recordEffort(id, effort); err != nil {
+			return err
+		}
 	}
 	input := uuid.NewString() // echoed by --replay-user-messages when the CLI starts it
 	w := &waitTicket{input: input}

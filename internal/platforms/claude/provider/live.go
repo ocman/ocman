@@ -47,6 +47,9 @@ type owned struct {
 	// launched under: its transcript lives in that configuration's history.
 	Config     string `json:"config,omitempty"`
 	NativeMode string `json:"nativeMode,omitempty"`
+	// Effort is the last selected reasoning effort. The CLI takes it only at
+	// launch, so turns that preserve selections need it for every relaunch.
+	Effort string `json:"effort,omitempty"`
 }
 
 // foreign reports a session launched under another Claude configuration: its

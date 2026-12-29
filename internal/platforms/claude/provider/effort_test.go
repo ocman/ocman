@@ -1,7 +1,9 @@
 package claudeprovider
 
 import (
+	"os"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/ocman/ocman/internal/platforms"
@@ -67,5 +69,49 @@ func TestReasoningEffortReachesClaude(t *testing.T) {
 		} else if j < 0 || j+1 >= len(args) || args[j+1] != effort {
 			t.Fatalf("effort %s missing from launch args: %q", effort, args)
 		}
+	}
+}
+
+// Plugin follow-ups name no effort but preserve the session's selections.
+func TestPreservedSelectionsKeepReasoningEffort(t *testing.T) {
+	plain, err := os.ReadFile(claudetest.Fixture("plain.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// One process answers several turns.
+	h := startLive(t, writeFixture(t, strings.Repeat(string(plain), 3)), nil)
+	id := h.create(t)
+	send := func(n int, req platforms.SendMessageRequest) []string {
+		t.Helper()
+		req.SessionID, req.Message = id, "hi"
+		if err := h.adapter.SendMessage(t.Context(), req); err != nil {
+			t.Fatal(err)
+		}
+		waitFor(t, "turn idle", func() bool { _, _, got := h.events.get(id); return got == n })
+		return h.launchArgs(t)
+	}
+	process := func() *proc {
+		h.live.mu.Lock()
+		defer h.live.mu.Unlock()
+		return h.live.procs[id]
+	}
+	send(1, platforms.SendMessageRequest{Model: "anthropic/opus", Reasoning: "low"})
+	first := process()
+	send(2, platforms.SendMessageRequest{PreserveSelections: true})
+	if process() != first {
+		t.Fatal("a preserved effort restarted Claude")
+	}
+	// An idle child can be evicted; the next launch needs the effort again.
+	h.live.mu.Lock()
+	h.live.stopLocked(first)
+	h.live.mu.Unlock()
+	args := send(3, platforms.SendMessageRequest{PreserveSelections: true})
+	if i := slices.Index(args, "--effort"); i < 0 || i+1 >= len(args) || args[i+1] != "low" {
+		t.Fatalf("relaunch lost the effort: %q", args)
+	}
+	// The composer's default still clears it, also for later preserved turns.
+	send(4, platforms.SendMessageRequest{Model: "anthropic/opus"})
+	if args := send(5, platforms.SendMessageRequest{PreserveSelections: true}); slices.Contains(args, "--effort") {
+		t.Fatalf("cleared effort came back: %q", args)
 	}
 }

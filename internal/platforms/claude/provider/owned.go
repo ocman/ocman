@@ -113,3 +113,14 @@ func readOwnedSession(statePath, id string) (owned, bool) {
 	o, ok := all[id]
 	return o, ok
 }
+
+// recordEffort stores the selected effort for turns that preserve it.
+func (l *live) recordEffort(id, effort string) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.updateOwnedLocked(func() {
+		if o := l.owned[id]; o != nil {
+			o.Effort = effort
+		}
+	})
+}
