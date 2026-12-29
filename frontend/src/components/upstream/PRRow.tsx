@@ -8,6 +8,7 @@ import { usePRChecks } from '../../lib/usePRChecks';
 import { usePRMergeability } from '../../lib/usePRMergeability';
 import type { ChecksState } from '../../lib/usePRChecks';
 import { ExpandableRow } from './ExpandableRow';
+import { SessionList } from '../PullRequestSessions';
 import { PRStatusBadge } from '../PRStatusBadge';
 import './PRRow.css';
 
@@ -80,17 +81,7 @@ export function PRRow({ pr: snapshot, directory, checksDirectory = directory ?? 
       summaryDescription={isCurrentBranch ? 'Matches current branch' : undefined}
       onVisibleChange={setVisible}
       summaryStatus={<PRStatusBadge status={pr.status} ci={ci} checks={checks.checks} checksPending={checksPending} checkError={checks.error} mergeable={mergeable} approved={approved} showLabel />}
-      sessionLinks={pr.sessions?.map(session => (
-        <Link
-          key={`${session.platform}:${session.sessionId}`}
-          className="oc-upstream-session-icon"
-          to={`/session/${encodeURIComponent(session.sessionId)}?platform=${encodeURIComponent(session.platform)}`}
-          aria-label={(pr.sessions?.length ?? 0) > 1 ? `Open session ${session.sessionId}` : 'Open session'}
-          title={`Open session: ${session.platform}: ${session.sessionId}`}
-        >
-          <i className="bi bi-chat-left-text" aria-hidden="true" />
-        </Link>
-      ))}
+      sessionLinks={<PRRowSessions sessions={pr.sessions ?? []} label={`PR #${pr.number}`} />}
       detailBeforeBody={pr.crossFork ? (
         <div className="oc-upstream-row-fork-note">
           Cross-fork PR — worktree launch will fetch the PR ref.
@@ -98,6 +89,26 @@ export function PRRow({ pr: snapshot, directory, checksDirectory = directory ?? 
       ) : undefined}
       detailAfterBody={sha ? <CIChecks checks={checks} prNumber={pr.number} /> : undefined}
     />
+  );
+}
+
+function PRRowSessions({ sessions, label }: { sessions: NonNullable<PR['sessions']>; label: string }) {
+  if (sessions.length === 0) return null;
+  if (sessions.length > 1) {
+    return <SessionList iconOnly label={label} sessions={sessions.map((session) => ({
+      ...session, title: session.title || session.sessionId, directory: session.directory ?? '',
+    }))} />;
+  }
+  const [{ platform, sessionId }] = sessions;
+  return (
+    <Link
+      className="oc-upstream-session-icon"
+      to={`/session/${encodeURIComponent(sessionId)}?platform=${encodeURIComponent(platform)}`}
+      aria-label="Open session"
+      title={`Open session: ${platform}: ${sessionId}`}
+    >
+      <i className="bi bi-chat-left-text" aria-hidden="true" />
+    </Link>
   );
 }
 

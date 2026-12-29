@@ -148,6 +148,7 @@ func (s *Server) projectForgeModule() *projectforge.Module {
 			LinkPR:            s.linkLaunchedPR,
 			PRSessions:        s.prLinkedSessions,
 			SidebarPRSessions: s.sidebarPRLinkedSessions,
+			SessionTitle:      s.prSessionTitle,
 			SidebarUpstreams:  s.sidebarUpstreams,
 		}
 		if s.stateDB != nil {

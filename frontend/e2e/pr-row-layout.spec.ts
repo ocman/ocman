@@ -129,3 +129,17 @@ test('forge label chips stop at half the row width', async ({ mockedPage: page }
   expect(g.labelWidth[0]).toBeLessThanOrEqual(g.metaWidth / 2 + 1);
   expect(await row.locator('.oc-upstream-row-label').evaluate(e => e.scrollWidth > e.clientWidth)).toBe(true);
 });
+
+test('sessions sharing a PR stay behind one icon and open in a popover', async ({ mockedPage: page }, testInfo) => {
+  const sessions = Array.from({ length: 6 }, (_, i) => ({ platform: 'opencode', sessionId: `s${i}`, title: `Shared session ${i}`, directory: `/src/worktree-${i}` }));
+  const row = await openUpstreamWith(page, 320, [pr({ sessions })], 'success');
+  const g = await measure(row);
+  expect(g.rowOverflows).toBe(false);
+  expect(g.timeRight).toBeLessThanOrEqual(g.rowRight);
+  expect(Math.abs(g.authorTop - g.badgeTop)).toBeLessThan(6);
+  await row.getByRole('button', { name: '6 sessions for PR #42' }).click();
+  const list = page.getByRole('dialog', { name: 'Sessions for PR #42' });
+  await expect(list.getByRole('link')).toHaveCount(6);
+  await expect(list.getByRole('link', { name: /Shared session 5/ })).toBeInViewport();
+  await page.screenshot({ path: testInfo.outputPath('sessions.png') });
+});

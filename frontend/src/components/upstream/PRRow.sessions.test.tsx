@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, within } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
 import { PRRow } from './PRRow';
@@ -41,11 +41,22 @@ describe('PR sidebar linked sessions', () => {
     expect(screen.queryByTestId('pr-detail-42')).not.toBeInTheDocument();
   });
 
-  it('shows every associated session when more than one is linked', () => {
-    mount([{ platform: 'opencode', sessionId: 'one' }, { platform: 'claude', sessionId: 'two' }]);
-    expect(screen.getByRole('link', { name: 'Open session one' })).toHaveAttribute('href', '/session/one?platform=opencode');
-    expect(screen.getByRole('link', { name: 'Open session two' })).toHaveAttribute('href', '/session/two?platform=claude');
+  it('lists sessions sharing a PR in a popover behind one icon', () => {
+    mount([{ platform: 'opencode', sessionId: 'one', title: 'First session', directory: '/repo' }, { platform: 'claude', sessionId: 'two' }]);
+    expect(screen.queryByRole('link', { name: /session/i })).not.toBeInTheDocument();
+    const trigger = screen.getByRole('button', { name: '2 sessions for PR #42' });
+    expect(trigger.textContent).toBe('');
+    fireEvent.click(trigger);
+    const list = within(screen.getByRole('dialog', { name: 'Sessions for PR #42' }));
+    expect(list.getAllByRole('link')).toHaveLength(2);
+    expect(list.getByRole('link', { name: /First session/ })).toHaveAttribute('href', '/session/one?platform=opencode');
+    // Without a known title, the session ID tells the entries apart.
+    fireEvent.click(list.getByRole('link', { name: /two/ }));
+    expect(screen.getByLabelText('Location')).toHaveTextContent('/session/two?platform=claude');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('pr-detail-42')).not.toBeInTheDocument();
   });
+
   it('does not show a session link for an unlinked PR', () => {
     mount();
     expect(screen.queryByRole('link', { name: /Open session/ })).not.toBeInTheDocument();

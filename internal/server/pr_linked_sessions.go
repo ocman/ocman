@@ -47,7 +47,7 @@ func (s *Server) readPRLinkedSessions(ctx context.Context, owner, host, repo str
 			}
 			for _, link := range links {
 				if link.Remote.Host == host && link.Remote.Repo == repo {
-					result[link.Number] = append(result[link.Number], projectforge.SessionRef{Platform: string(key), SessionID: link.SessionID})
+					result[link.Number] = append(result[link.Number], projectforge.SessionRef{Platform: string(key), SessionID: link.SessionID, Title: link.Title, Directory: link.Directory})
 				}
 			}
 			continue
@@ -57,7 +57,7 @@ func (s *Server) readPRLinkedSessions(ctx context.Context, owner, host, repo str
 			return nil, err
 		}
 		for _, link := range links {
-			result[link.Number] = append(result[link.Number], projectforge.SessionRef{Platform: link.Platform, SessionID: link.SessionID})
+			result[link.Number] = append(result[link.Number], projectforge.SessionRef{Platform: link.Platform, SessionID: link.SessionID, Directory: link.Directory})
 		}
 	}
 	for _, refs := range result {

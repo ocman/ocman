@@ -83,6 +83,11 @@ func TestSidebarPRLinkedSessionsDistinguishesUnavailableFromEmpty(t *testing.T) 
 	if got, err := s.sidebarPRLinkedSessions(t.Context(), "box", "github.com", "team/repo"); err != nil || got == nil || len(got) != 0 {
 		t.Fatalf("after empty sync: links=%+v err=%v", got, err)
 	}
+	p.links = []platforms.PullRequestSidebarLink{{SessionID: "s1", Title: "Remote work", Directory: "/box", Remote: forge.Remote{Host: "github.com", Repo: "team/repo"}, Number: 42}}
+	want := []projectforge.SessionRef{{Platform: "r-box:fake", SessionID: "s1", Title: "Remote work", Directory: "/box"}}
+	if got, err := s.sidebarPRLinkedSessions(t.Context(), "box", "github.com", "team/repo"); err != nil || !reflect.DeepEqual(got[42], want) {
+		t.Fatalf("synced link: links=%+v err=%v", got, err)
+	}
 }
 
 func TestRemotePRSidebarListDistinguishesPendingAndDisconnected(t *testing.T) {

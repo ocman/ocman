@@ -58,12 +58,17 @@ type Deps struct {
 	LinkPR            func(context.Context, string, string, string, string, string, int, *forge.PR)
 	PRSessions        func(context.Context, string, string, string) (map[int][]SessionRef, error)
 	SidebarPRSessions func(context.Context, string, string, string) (map[int][]SessionRef, error)
+	// SessionTitle names a session owned by this instance, or returns "".
+	SessionTitle func(ctx context.Context, platform, id string) string
 }
 
 // SessionRef identifies a linked session using its owner-qualified platform.
 type SessionRef struct {
 	Platform  string `json:"platform"`
 	SessionID string `json:"sessionId"`
+	// Title is set only when several sessions share the PR and it is known.
+	Title     string `json:"title,omitempty"`
+	Directory string `json:"directory,omitempty"`
 }
 
 // Module serves /api/project/{upstreams,prs,issues,pr-checks,

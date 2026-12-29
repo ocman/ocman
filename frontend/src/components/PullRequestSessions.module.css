@@ -1,5 +1,8 @@
 .single, .trigger { display: inline-flex; align-items: baseline; gap: 6px; max-width: 100%; min-width: 0; padding: 0; font-size: 13px; text-align: left; }
 .single, .trigger.trigger { color: var(--accent); }
+.trigger.iconOnly { flex-shrink: 0; align-items: center; justify-content: center; gap: 3px; height: 24px; min-height: 0; padding: 0 4px; font-size: 12px; }
+.trigger.iconOnly:hover { background: var(--surface0); }
+.iconOnly > :last-child { font-size: 9px; }
 .single { text-decoration: none; }
 .single:hover { text-decoration: underline; }
 .single > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

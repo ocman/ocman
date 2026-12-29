@@ -1,12 +1,15 @@
 import { useEffect, useId, useRef, useState, type CSSProperties } from 'react';
 import { Link } from 'react-router-dom';
 import { cleanTitle, shortPath } from '../lib/format';
-import type { PullRequestSession } from '../lib/pullRequestsApi';
+import type { PullRequestSession as LinkedSession } from '../lib/pullRequestsApi';
 import { Button } from './Control';
 import { HostBadge } from './HostBadge';
 import { Popover } from './Popover';
 import { TOOLTIP_DELAY_MS } from './Tooltip';
 import styles from './PullRequestSessions.module.css';
+
+/** The machine is left out where every session shares the list's machine. */
+type PullRequestSession = Pick<LinkedSession, 'platform' | 'sessionId' | 'title' | 'directory'> & Partial<Pick<LinkedSession, 'remoteId' | 'remoteName'>>;
 
 const sessionTitle = (session: PullRequestSession) => cleanTitle(session.title) || 'Untitled session';
 const sessionTo = ({ sessionId, platform }: PullRequestSession) => `/session/${encodeURIComponent(sessionId)}?platform=${encodeURIComponent(platform)}`;
@@ -20,7 +23,8 @@ export function PullRequestSessions({ sessions, label }: { sessions: PullRequest
   return <SessionList sessions={sessions} label={label} />;
 }
 
-function SessionList({ sessions, label }: { sessions: PullRequestSession[]; label: string }) {
+/** A trigger that lists every session on hover or click. `iconOnly` drops the count for tight rows. */
+export function SessionList({ sessions, label, iconOnly = false }: { sessions: PullRequestSession[]; label: string; iconOnly?: boolean }) {
   const trigger = useRef<HTMLButtonElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const id = useId();
@@ -58,11 +62,11 @@ function SessionList({ sessions, label }: { sessions: PullRequestSession[]; labe
   }, [open, id]);
 
   return <>
-    <Button ref={trigger} variant="link" size="small" className={styles.trigger}
+    <Button ref={trigger} variant="link" size="small" className={`${styles.trigger}${iconOnly ? ` ${styles.iconOnly}` : ''}`}
       aria-label={`${sessions.length} sessions for ${label}`} aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? id : undefined}
       onMouseEnter={enter} onMouseLeave={leave}
       onClick={() => { if (pinned) close(); else { show(); setPinned(true); } }}>
-      <i className="bi bi-chat-left-text" aria-hidden="true" />{sessions.length} sessions<i className="bi bi-chevron-down" aria-hidden="true" />
+      <i className="bi bi-chat-left-text" aria-hidden="true" />{!iconOnly && `${sessions.length} sessions`}<i className="bi bi-chevron-down" aria-hidden="true" />
     </Button>
     <Popover open={open} onClose={close} triggerRef={trigger} id={id} label={`Sessions for ${label}`} className={styles.popover} style={position ?? undefined} autoFocus={pinned}>
       <ul className={styles.list} onMouseEnter={cancelTimer} onMouseLeave={leave}>

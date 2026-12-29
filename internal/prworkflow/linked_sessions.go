@@ -16,6 +16,8 @@ type SessionLink struct {
 	Platform  string `json:"platform"`
 	SessionID string `json:"sessionId"`
 	Number    int    `json:"number"`
+	// Directory is empty from older owners.
+	Directory string `json:"directory,omitempty"`
 }
 
 // LinkedSessions reads durable links without contacting the forge. Remote state
@@ -43,11 +45,15 @@ func (m *Module) LinkedSessions(ctx context.Context, platform, host, repo string
 		link.Platform = platform
 		links = append(links, link)
 	}
-	seen := make(map[SessionLink]bool)
+	type identity struct {
+		sessionID string
+		number    int
+	}
+	seen := make(map[identity]bool)
 	result := []SessionLink{}
 	for _, link := range links {
-		if !seen[link] {
-			seen[link] = true
+		if key := (identity{link.SessionID, link.Number}); !seen[key] {
+			seen[key] = true
 			result = append(result, link)
 		}
 	}
@@ -73,7 +79,7 @@ func (m *Module) localSessionLinks(ctx context.Context, platform, host, repo str
 		return links[i].SessionID < links[j].SessionID
 	})
 	for _, l := range links {
-		result = append(result, SessionLink{Platform: platform, SessionID: l.SessionID, Number: l.Number})
+		result = append(result, SessionLink{Platform: platform, SessionID: l.SessionID, Number: l.Number, Directory: l.Directory})
 	}
 	return result, nil
 }

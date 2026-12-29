@@ -62,7 +62,8 @@ to open it on the forge in a new tab.
 
 Use the session icon just left of the PR timestamp, beside the forge link, to
 open a linked session, including sessions in sibling worktrees on that machine.
-If several sessions share a PR, each has its own icon. Links preserve the session's platform and
+If several sessions share a PR, the icon has a caret. Select it to list the
+sessions by name, then choose one. Links preserve the session's platform and
 remote owner and can open in a new tab. The current branch's PR row stays
 highlighted. Refresh the sidebar to reload associations.
 
@@ -410,7 +411,7 @@ flowchart LR
 - Project PR lists join durable session links by forge host, repository and PR
   number, scoped to the selected machine. The server reads each registered
   platform's reverse index through `prworkflow`; remote reads use the owning
-  platform's authenticated PR-workflow RPC. Only platform and session IDs reach
+  platform's authenticated PR-workflow RPC. Only platform and session IDs, titles and directories reach
   the list response, never watch snapshots or pending prompts.
 - Explicit `host` and `repo` links resolve through configured hub forge clients
   without consulting the session checkout's upstreams. The session retains its

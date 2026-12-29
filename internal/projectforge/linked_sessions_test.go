@@ -88,3 +88,29 @@ func TestRemoteSidebarUsesInventoryAndCachedSessionLinks(t *testing.T) {
 		}
 	}
 }
+
+func TestTitledSessionsNamesOnlySharedLocalSessions(t *testing.T) {
+	m := NewModule(Deps{SessionTitle: func(_ context.Context, platform, id string) string { return platform + " " + id }})
+	for _, tc := range []struct {
+		name string
+		refs []SessionRef
+		want []string
+	}{
+		{"none", nil, nil},
+		{"single", []SessionRef{{Platform: "claude", SessionID: "a"}}, []string{""}},
+		{"shared", []SessionRef{{Platform: "claude", SessionID: "a"}, {Platform: "opencode", SessionID: "b"}}, []string{"claude a", "opencode b"}},
+		{"remote", []SessionRef{{Platform: "r-box:claude", SessionID: "a", Title: "Synced"}, {Platform: "r-box:claude", SessionID: "b"}}, []string{"Synced", ""}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := m.titledSessions(t.Context(), tc.refs)
+			if len(got) != len(tc.want) {
+				t.Fatalf("sessions=%+v", got)
+			}
+			for i, ref := range got {
+				if ref.Title != tc.want[i] {
+					t.Errorf("title %d = %q, want %q", i, ref.Title, tc.want[i])
+				}
+			}
+		})
+	}
+}

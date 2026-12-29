@@ -11,6 +11,7 @@ import (
 	"github.com/ocman/ocman/internal/forge/github"
 	"github.com/ocman/ocman/internal/git"
 	"github.com/ocman/ocman/internal/httpx"
+	"github.com/ocman/ocman/internal/platforms"
 	log "github.com/sirupsen/logrus"
 )
 
@@ -60,9 +61,23 @@ func (m *Module) handlePRs(w http.ResponseWriter, r *http.Request) {
 	}
 	items := make([]sidebarPR, 0, len(prs))
 	for _, pr := range prs {
-		items = append(items, sidebarPR{PR: pr, Sessions: linked[pr.Number]})
+		items = append(items, sidebarPR{PR: pr, Sessions: m.titledSessions(r.Context(), linked[pr.Number])})
 	}
 	writeListResponse(w, "prs", items, rl, opts, hasMore)
+}
+
+// titledSessions names sessions that share a PR, so they can be told apart. A
+// remote owner's titles come from its snapshot, never from a live read.
+func (m *Module) titledSessions(ctx context.Context, refs []SessionRef) []SessionRef {
+	if len(refs) < 2 || m.SessionTitle == nil {
+		return refs
+	}
+	for i := range refs {
+		if owner, _ := platforms.SplitPlatformID(refs[i].Platform); owner == "" {
+			refs[i].Title = m.SessionTitle(ctx, refs[i].Platform, refs[i].SessionID)
+		}
+	}
+	return refs
 }
 
 func (m *Module) handleIssues(w http.ResponseWriter, r *http.Request) {

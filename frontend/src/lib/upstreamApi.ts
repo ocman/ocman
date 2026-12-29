@@ -25,7 +25,8 @@ export interface ForgeUser {
 }
 
 export interface PR {
-  sessions?: { platform: string; sessionId: string }[];
+  /** Titles are sent only when several sessions share the PR. */
+  sessions?: { platform: string; sessionId: string; title?: string; directory?: string }[];
   number: number;
   title: string;
   body: string;

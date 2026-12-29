@@ -68,7 +68,7 @@ func TestLinkedSessionsScope(t *testing.T) {
 		}
 	}
 	got, err := x.m.LinkedSessions(t.Context(), "opencode", "github.com", "team/repo")
-	want := []SessionLink{{"opencode", "one", 42}, {"opencode", "two", 42}}
+	want := []SessionLink{{Platform: "opencode", SessionID: "one", Number: 42}, {Platform: "opencode", SessionID: "two", Number: 42, Directory: "/worktree"}}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("links=%+v err=%v", got, err)
 	}
@@ -86,11 +86,12 @@ func TestLinkedSessionsRemoteAndLegacy(t *testing.T) {
 	owner.link(t)
 	legacy := ownerLink(t, owner)
 	legacy.Platform = "r-box:opencode"
+	legacy.Directory = "/saved-by-hub"
 	if err := hub.m.put(t.Context(), legacy); err != nil {
 		t.Fatal(err)
 	}
 	got, err := hub.m.LinkedSessions(t.Context(), legacy.Platform, "github.com", "team/repo")
-	if err != nil || !reflect.DeepEqual(got, []SessionLink{{legacy.Platform, "s1", 42}}) {
+	if err != nil || !reflect.DeepEqual(got, []SessionLink{{Platform: legacy.Platform, SessionID: "s1", Number: 42, Directory: "/saved-by-hub"}}) {
 		t.Fatalf("remote identity/dedup: %+v %v", got, err)
 	}
 	bridge.err = errors.New("offline")
