@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/httpx"
@@ -223,7 +224,11 @@ func applyPromptImages(snapshot *db.HistorySnapshot, records []promptImageRecord
 		}
 		start := cursor
 		if rec.After != "" {
-			if idx := slices.IndexFunc(snapshot.Messages, func(m db.Message) bool { return m.ID == rec.After }); idx >= 0 && idx+1 > start {
+			idx := slices.IndexFunc(snapshot.Messages, func(m db.Message) bool { return m.ID == rec.After })
+			if idx < 0 {
+				continue
+			}
+			if idx+1 > start {
 				start = idx + 1
 			}
 		}
@@ -269,16 +274,10 @@ func applyPromptImages(snapshot *db.HistorySnapshot, records []promptImageRecord
 			}
 		}
 		// A pending image-only record (in-flight or interrupted by shutdown) is
-		// promoted only once native history has an assistant reply at/after start.
+		// promoted only when an assistant reply appears immediately at start,
+		// never across an intervening user turn.
 		if rec.State == promptImagePending {
-			hasReply := false
-			for i := start; i < len(snapshot.Messages); i++ {
-				if roles[snapshot.Messages[i].ID] == "assistant" {
-					hasReply = true
-					break
-				}
-			}
-			if !hasReply {
+			if start >= len(snapshot.Messages) || roles[snapshot.Messages[start].ID] != "assistant" {
 				continue
 			}
 		}
@@ -321,5 +320,60 @@ func appendImageParts(snapshot *db.HistorySnapshot, msgID string, created int64,
 			TimeCreated: created,
 			Data:        data,
 		})
+	}
+}
+
+// reconcilePendingImages resolves any stale pending records left by an earlier
+// crashed or stopped turn before a new turn is admitted on the same session:
+// records already matched in baseSnap are confirmed; unmatched ones are rejected
+// so an unsent prompt cannot attach to a later turn.
+func (b *backend) reconcilePendingImages(s *session, baseSnap *db.HistorySnapshot) {
+	records, _, err := readPromptImagesDir(b.bindings, s.id)
+	if err != nil || len(records) == 0 {
+		return
+	}
+	hasPending := false
+	for _, rec := range records {
+		if rec.State == promptImagePending {
+			hasPending = true
+			break
+		}
+	}
+	if !hasPending {
+		return
+	}
+	merged := &db.HistorySnapshot{}
+	if baseSnap != nil {
+		*merged = *baseSnap
+		merged.Messages = slices.Clone(baseSnap.Messages)
+		merged.Parts = slices.Clone(baseSnap.Parts)
+	}
+	applyPromptImages(merged, records)
+	presentParts := map[string]string{}
+	for _, p := range merged.Parts {
+		if strings.HasSuffix(p.ID, ":image:0") {
+			presentParts[p.MessageID] = p.ID
+		}
+	}
+	for _, rec := range records {
+		if rec.State != promptImagePending {
+			continue
+		}
+		state := promptImageRejected
+		if rec.Text == "" {
+			if _, ok := presentParts[rec.ID]; ok {
+				state = promptImageConfirmed
+			}
+		} else if len(presentParts) != 0 {
+			for _, p := range merged.Parts {
+				if p.ID == p.MessageID+":text" && strings.Contains(string(p.Data), rec.Text) {
+					if _, ok := presentParts[p.MessageID]; ok {
+						state = promptImageConfirmed
+						break
+					}
+				}
+			}
+		}
+		_ = b.appendPromptImageRecord(s, promptImageRecord{ID: rec.ID, State: state})
 	}
 }

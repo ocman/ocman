@@ -149,6 +149,7 @@ func (b *backend) send(ctx context.Context, s *session, req platforms.SendMessag
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	b.reconcilePendingImages(s, baseSnap)
 	if !t.baseline.known {
 		b.mu.Lock()
 		anchored := len(s.retained) != 0 || s.latest.native

@@ -318,13 +318,30 @@ func TestInFlightImagePromptSurvivesBackendShutdown(t *testing.T) {
 		t.Fatal("in-flight image prompt lost after backend shutdown")
 	}
 
-	// Pending image-only record is promoted only once an assistant reply exists.
+	// Pending image-only record is promoted only when an assistant reply is
+	// immediately at start, never across an intervening user turn.
 	pendingOnly := &db.HistorySnapshot{Session: db.Session{ID: created.ID}}
 	applyPromptImages(pendingOnly, []promptImageRecord{{
 		ID: "pending:user", State: promptImagePending, Created: 10, Images: []platforms.ImageAttachment{{URL: pngURL, Mime: "image/png"}},
 	}})
 	if len(pendingOnly.Messages) != 0 {
 		t.Fatalf("pending image-only record promoted without assistant reply: %+v", pendingOnly.Messages)
+	}
+	interveningUser := &db.HistorySnapshot{
+		Session: db.Session{ID: created.ID},
+		Messages: []db.Message{
+			{ID: "u_later", SessionID: created.ID, TimeCreated: 15, Data: json.RawMessage(`{"role":"user","time":{"created":15}}`)},
+			{ID: "a_later", SessionID: created.ID, TimeCreated: 20, Data: json.RawMessage(`{"role":"assistant","time":{"created":20,"completed":21},"finish":"stop"}`)},
+		},
+		Parts: []db.Part{
+			{ID: "u_later:text", MessageID: "u_later", SessionID: created.ID, Data: json.RawMessage(`{"type":"text","text":"unrelated"}`)},
+		},
+	}
+	applyPromptImages(interveningUser, []promptImageRecord{{
+		ID: "pending:user", State: promptImagePending, Created: 10, Images: []platforms.ImageAttachment{{URL: pngURL, Mime: "image/png"}},
+	}})
+	if len(interveningUser.Messages) != 2 {
+		t.Fatalf("pending image-only record promoted across intervening user turn: %+v", interveningUser.Messages)
 	}
 	withReply := &db.HistorySnapshot{
 		Session:  db.Session{ID: created.ID},
