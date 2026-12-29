@@ -109,7 +109,7 @@ test('subscription burndown compares accounts per window and fits a phone', asyn
 test('provider usage popover colors quotas by their projected pace', async ({ mockedPage: page }) => {
   const reset = (hours: number) => new Date(Date.now() + hours * 3_600_000).toISOString();
   await page.route(/\/api\/provider-usage(\?.*)?$/, route => route.fulfill({ json: { providers: [{
-    id: 'claude', name: 'Work', status: 'ok', windows: [
+    id: 'claude', name: 'Work', status: 'ok', refreshedAt: reset(0), windows: [
       { name: '5 hours', usedPercent: 88, resetsAt: reset(0.25) },
       { name: '7 days', usedPercent: 55, resetsAt: reset(108) },
     ],
@@ -125,5 +125,6 @@ test('provider usage popover colors quotas by their projected pace', async ({ mo
     return color;
   });
   await expect(popover.getByText('55% used')).toHaveCSS('color', warning);
+  await expect(popover.getByRole('progressbar', { name: 'Work 7 days usage' })).toHaveAccessibleDescription('Runs out before the reset at this pace');
   await expect(popover.getByText('88% used')).not.toHaveCSS('color', warning);
 });

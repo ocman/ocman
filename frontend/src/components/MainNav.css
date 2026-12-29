@@ -140,7 +140,7 @@
 .subscription-usage-popover .subscription-window { gap: 4px; }
 .subscription-usage-popover .subscription-window-label { font-size: 11px; }
 .subscription-usage-popover .subscription-window progress { height: 5px; }
-.subscription-usage-popover .subscription-reset { font-size: 10px; }
+.subscription-usage-popover :is(.subscription-reset, .subscription-usage-note) { font-size: 10px; }
 
 @media (max-width: 720px) {
   .subscription-usage-popover {

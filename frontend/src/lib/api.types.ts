@@ -601,6 +601,8 @@ export interface SubscriptionProviderUsage {
   plan?: string;
   status: SubscriptionProviderStatus;
   windows: SubscriptionUsageWindow[];
+  /** When this usage was read; absent without a successful reading. */
+  refreshedAt?: string;
   spend?: import('./api.providerUsage').ProviderSpend;
   budgets?: import('./api.providerUsage').ProviderBudget[];
 }

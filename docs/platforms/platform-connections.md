@@ -84,7 +84,9 @@ The dot on a bar marks how much of the quota period has passed. When the reset
 time and period length are known, a bar turns yellow if your average pace would
 use up the quota before the reset, so 88% used just before a reset is not a
 warning. In the first seventh of a period, or when the period is unknown, a bar
-turns yellow above 80%. Red means the quota is used up.
+turns yellow above 80%. Red means the quota is used up. A short note under the
+bar says the same in words. A card whose usage was read more than five minutes
+ago shows when that was; select **Refresh** to update it.
 
 **Analytics → Subscription** keeps history samples under stable
 connection IDs. While a connection is enabled and registered, history uses its

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { fireEvent, render as renderUI, screen, within } from '@testing-library/react';
+import { act, fireEvent, render as renderUI, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import type { ReactElement } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -53,12 +53,32 @@ describe('SubscriptionUsage', () => {
     ['Monthly', 88, 1, 'normal'], ['Rolling', 88, 0.5, 'warning'], ['7 days', 88, -1, 'warning'],
   ])('colors %s at %s percent, %s days before its reset, as %s', (name, usedPercent, days, level) => {
     vi.mocked(useSubscriptionUsage).mockReturnValue({
-      data: { providers: [{ id: 'codex', name: 'Codex', status: 'ok', windows: [
+      data: { providers: [{ id: 'codex', name: 'Codex', status: 'ok', refreshedAt: new Date().toISOString(), windows: [
         { name, usedPercent, resetsAt: new Date(Date.now() + days * 86_400_000).toISOString() },
       ] }] },
     } as never);
     render(<SubscriptionUsageContent />);
     expect(screen.getByRole('progressbar').closest('.subscription-window')).toHaveAttribute('data-usage-level', level);
+  });
+
+  it('keeps a pace warning and marks the reading stale while the panel stays open', () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-09-11T12:00:00Z'));
+      vi.mocked(useSubscriptionUsage).mockReturnValue({
+        data: { providers: [{ id: 'codex', name: 'Codex', status: 'ok', refreshedAt: '2026-09-11T12:00:00Z', windows: [
+          { name: '5 hours', usedPercent: 50, resetsAt: '2026-09-11T15:00:00Z' },
+        ] }] },
+      } as never);
+      render(<SubscriptionUsageContent />);
+      const bar = screen.getByRole('progressbar');
+      expect(bar).toHaveAccessibleDescription('Runs out before the reset at this pace');
+      expect(screen.queryByText(/Last reading/)).not.toBeInTheDocument();
+      act(() => vi.advanceTimersByTime(60 * 60_000));
+      expect(screen.getByRole('img')).toHaveStyle({ left: '60%' });
+      expect(bar.closest('.subscription-window')).toHaveAttribute('data-usage-level', 'warning');
+      expect(screen.getByText(/^Last reading Sep 11, .* Refresh for current usage\.$/)).toBeInTheDocument();
+    } finally { vi.useRealTimers(); }
   });
 
   it('shows remaining platform-reported budgets without a token estimate', () => {

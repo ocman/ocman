@@ -1,5 +1,5 @@
 import { useSubscriptionUsage } from '../lib/queries';
-import { formatSubscriptionResetDate, timeUntilISO } from '../lib/format';
+import { formatExactDate, formatSubscriptionResetDate, timeUntilISO } from '../lib/format';
 import type { SubscriptionProviderUsage, SubscriptionUsageWindow } from '../lib/api';
 import { RefreshButton } from '../components/RefreshButton';
 import { InlineAlert } from '../components/InlineAlert';
@@ -8,8 +8,8 @@ import { LoadingState } from '../components/LoadingState';
 import { ProviderSpend } from './ProviderSpend';
 import { ProviderBudget } from './ProviderBudget';
 import { UsageWindowProgress } from './UsageWindowProgress';
-import { providerUsageLevel } from '../lib/providerUsageLevel';
-import { useQuotaElapsed } from '../lib/useQuotaElapsed';
+import { isUsageStale, quotaPace, type UsageClock } from '../lib/providerUsageLevel';
+import { useMinuteClock } from '../lib/useMinuteClock';
 import { ProviderUsageSource } from './ProviderUsageSource';
 import './SubscriptionUsage.css';
 
@@ -21,15 +21,15 @@ const STATUS_LABELS: Record<string, string> = {
   upstream_error: 'Usage unavailable',
 };
 
-function UsageWindow({ providerName, window, compact }: { providerName: string; window: SubscriptionUsageWindow; compact: boolean }) {
-  const elapsed = useQuotaElapsed(window.name, window.resetsAt);
+function UsageWindow({ providerName, window, clock, compact }: { providerName: string; window: SubscriptionUsageWindow; clock: UsageClock; compact: boolean }) {
+  const { elapsed, level, note } = quotaPace(window.name, window.usedPercent, window.resetsAt, clock);
   return (
-    <div className="subscription-window" data-usage-level={providerUsageLevel(window.usedPercent, elapsed)}>
+    <div className="subscription-window" data-usage-level={level}>
       <div className="subscription-window-label">
         <strong>{window.name}</strong>
         <span>{Math.round(window.usedPercent)}% used</span>
       </div>
-      <UsageWindowProgress label={`${providerName} ${window.name} usage`} usedPercent={window.usedPercent} elapsed={elapsed} />
+      <UsageWindowProgress label={`${providerName} ${window.name} usage`} usedPercent={window.usedPercent} elapsed={elapsed} note={note} />
       {window.resetsAt && (
         <span className="subscription-reset">
           {compact && timeUntilISO(window.resetsAt)
@@ -44,7 +44,8 @@ function UsageWindow({ providerName, window, compact }: { providerName: string; 
   );
 }
 
-function ProviderCard({ provider, compact = false }: { provider: SubscriptionProviderUsage; compact?: boolean }) {
+function ProviderCard({ provider, clock, compact }: { provider: SubscriptionProviderUsage; clock: UsageClock; compact: boolean }) {
+  const hasQuota = provider.windows.length > 0 || !!provider.budgets?.length;
   return (
     <section className="subscription-card" aria-labelledby={`subscription-${provider.id}`}>
       <header className="subscription-card-header">
@@ -56,11 +57,12 @@ function ProviderCard({ provider, compact = false }: { provider: SubscriptionPro
       </header>
       {provider.status !== 'ok' && <p className="subscription-status">{STATUS_LABELS[provider.status] ?? 'Usage unavailable'}</p>}
       {provider.status === 'ok' && provider.windows.length === 0 && !provider.spend && !provider.budgets?.length && <p className="subscription-status">No quota windows reported.</p>}
+      {hasQuota && isUsageStale(clock) && <p className="subscription-status">Last reading {formatExactDate(clock.readAt, clock.now)}. Refresh for current usage.</p>}
       {provider.spend && <ProviderSpend spend={provider.spend} />}
       <div className="subscription-windows">
-        {provider.budgets?.map((budget) => <ProviderBudget key={budget.id ?? budget.name} budget={budget} />)}
+        {provider.budgets?.map((budget) => <ProviderBudget key={budget.id ?? budget.name} budget={budget} clock={clock} />)}
         {provider.windows.map((window) => (
-          <UsageWindow providerName={provider.name} window={window} compact={compact} key={`${window.name}-${window.resetsAt ?? ''}`} />
+          <UsageWindow providerName={provider.name} window={window} clock={clock} compact={compact} key={`${window.name}-${window.resetsAt ?? ''}`} />
         ))}
       </div>
     </section>
@@ -69,6 +71,7 @@ function ProviderCard({ provider, compact = false }: { provider: SubscriptionPro
 
 export function SubscriptionUsageContent({ compact = false }: { compact?: boolean }) {
   const usage = useSubscriptionUsage();
+  const now = useMinuteClock();
 
   return (
     <div className="subscription-content">
@@ -88,7 +91,8 @@ export function SubscriptionUsageContent({ compact = false }: { compact?: boolea
       {usage.data?.providers.length === 0 && <EmptyState>No enabled platform apps report provider usage.</EmptyState>}
       {usage.data && usage.data.providers.length > 0 && (
         <div className="subscription-grid">
-          {usage.data.providers.map((provider) => <ProviderCard provider={provider} compact={compact} key={provider.id} />)}
+          {usage.data.providers.map((provider) => <ProviderCard provider={provider} compact={compact} key={provider.id}
+            clock={{ now, readAt: provider.refreshedAt ? Date.parse(provider.refreshedAt) : usage.dataUpdatedAt }} />)}
         </div>
       )}
     </div>

@@ -381,7 +381,8 @@ flowchart LR
   The Provider usage popover and account settings retain their live progress
   indicators. Their color uses the same projection: a warning means the average
   pace runs out before the reset. Without a known period, or in its first
-  seventh, a warning means more than 80% used.
+  seventh, a warning means more than 80% used. The pace is rated at the time of
+  the reading (`refreshedAt`), and a reading older than five minutes is marked.
   History is per platform on this machine, not a cumulative token estimate.
   `/api/provider-usage` also reads
   the analytics-owned `provider_usage` ledger in state.db. The server injects

@@ -2,11 +2,12 @@
 import { act, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SubscriptionUsageWindow } from '../lib/api';
-import { useQuotaElapsed } from '../lib/useQuotaElapsed';
+import { quotaElapsed } from '../lib/providerUsageLevel';
+import { useMinuteClock } from '../lib/useMinuteClock';
 import { UsageWindowProgress } from './UsageWindowProgress';
 
 function Progress({ label, window }: { label: string; window: SubscriptionUsageWindow }) {
-  return <UsageWindowProgress label={label} usedPercent={window.usedPercent} elapsed={useQuotaElapsed(window.name, window.resetsAt)} />;
+  return <UsageWindowProgress label={label} usedPercent={window.usedPercent} elapsed={quotaElapsed(window.name, window.resetsAt, useMinuteClock())} />;
 }
 
 describe('UsageWindowProgress', () => {
