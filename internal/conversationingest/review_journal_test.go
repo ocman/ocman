@@ -13,7 +13,7 @@ func TestJournalRetriesStartupFailureWithoutNewHooks(t *testing.T) {
 	m, src, store := journalModule(t, 20*time.Millisecond)
 	src.inventoryErr = errors.New("temporarily unavailable")
 	attempted := make(chan struct{}, 1)
-	m.deps.OnError = func(_, _ string, _ error) {
+	m.deps.OnError = func(_, _, _ string, _ error) {
 		select {
 		case attempted <- struct{}{}:
 		default:

@@ -53,7 +53,7 @@ func (f *connectionFactory) buildCollection(ctx context.Context, store *platform
 		}
 		p, err := f.build(ctx, c)
 		if err != nil {
-			log.WithError(err).WithField("connection", c.ID).Warn("connection unavailable at startup")
+			log.WithError(err).WithFields(log.Fields{"connection": c.ID, "platform_type": c.Kind}).Warn("connection unavailable at startup")
 			f.buildErrors[c.ID] = err
 			continue
 		}

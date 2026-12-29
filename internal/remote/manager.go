@@ -304,7 +304,7 @@ func prefetchCapabilities(ctx context.Context, localID int64, adapters []*remote
 	defer cancel()
 	for _, platform := range adapters {
 		if _, err := platform.loadCapabilities(ctx); err != nil {
-			log.WithError(err).WithFields(log.Fields{"remote": localID, "platform": platform.base}).Warn("remote: prefetch platform capabilities failed")
+			log.WithError(err).WithFields(log.Fields{"remote": localID, "platform": platform.base, "platform_type": platform.NativeKind()}).Warn("remote: prefetch platform capabilities failed")
 		}
 	}
 	if _, err := host.loadCapabilities(ctx); err != nil {

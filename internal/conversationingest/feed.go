@@ -152,7 +152,7 @@ func (w *sourceWorker) watchFeed(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		log.WithError(err).WithField("source", w.source.AdapterID).Debug("conversation history feed disconnected; reconnecting")
+		log.WithError(err).WithField("platform", w.source.AdapterID).Debug("conversation history feed disconnected; reconnecting")
 		if !waitReconnect(ctx, w.reconnect, retry.after(uptime)) {
 			return
 		}

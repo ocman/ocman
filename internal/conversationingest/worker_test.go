@@ -223,7 +223,7 @@ func TestFailedInventoriesAndSnapshotsPreserveHistory(t *testing.T) {
 	f.entries = []db.HistoryEntry{{ID: "session", Version: "v2"}}
 	f.snapshotErr = errors.New("temporarily unavailable")
 	var failures int
-	m.deps.OnError = func(_, _ string, _ error) { failures++ }
+	m.deps.OnError = func(_, _, _ string, _ error) { failures++ }
 	if err := w.repair(t.Context(), nil); err == nil {
 		t.Fatal("failed session looked like a successful scan")
 	}
@@ -259,7 +259,7 @@ func TestConcurrentRepairRereadsAfterNewerCommit(t *testing.T) {
 	}
 	f.snapshots["session"] = historySnapshot("stale snapshot")
 	var failure error
-	m.deps.OnError = func(_, _ string, err error) { failure = err }
+	m.deps.OnError = func(_, _, _ string, err error) { failure = err }
 	if err := w.repair(t.Context(), map[string]bool{"session": true}); err != nil {
 		t.Fatalf("repair did not recover from the conflict: %v", err)
 	}

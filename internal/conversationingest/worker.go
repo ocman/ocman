@@ -178,7 +178,7 @@ func (w *sourceWorker) reportPass(err error) {
 	}
 	if err.Error() != w.reported {
 		w.reported = err.Error()
-		w.module.report(w.instance.ID, "", err)
+		w.module.report(w.source.AdapterID, w.instance.ID, "", err)
 	}
 }
 

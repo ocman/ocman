@@ -169,7 +169,7 @@ func (f connectionFactory) openCode(ctx context.Context, c platformconnections.C
 		}
 		if err := opencodeskills.InstallAt(cfg.DataDir, cfg.ConfigDir, skillCatalog); c.LegacyKind != "" && errors.Is(err, opencodeskills.ErrUserOwned) {
 			// The machine's own configuration keeps working without the skills.
-			log.WithError(err).WithField("connection", c.ID).Warn("bundled OpenCode skills not installed")
+			log.WithError(err).WithFields(log.Fields{"connection": c.ID, "platform_type": c.Kind}).Warn("bundled OpenCode skills not installed")
 		} else if err != nil {
 			return fmt.Errorf("provisioning bundled OpenCode skills: %w", err)
 		}

@@ -136,6 +136,9 @@ func TestConversationHistoryLogsRepairFailures(t *testing.T) {
 	for deadline := time.Now().Add(4 * time.Second); ; {
 		for _, entry := range hook.AllEntries() {
 			if entry.Message == "conversation history repair failed; will retry" && entry.Level == log.WarnLevel {
+				if entry.Data["platform"] != "test" {
+					t.Fatalf("platform = %v, want test", entry.Data["platform"])
+				}
 				return
 			}
 		}

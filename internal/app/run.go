@@ -73,6 +73,9 @@ func run() {
 	// color when stdout isn't a TTY — which it isn't under `make dev`/air
 	// (piped). ForceColors keeps the color; FullTimestamp adds the date.
 	log.SetFormatter(&log.TextFormatter{ForceColors: true, FullTimestamp: true})
+	// Before the log file and OTel hooks, so they export the type too.
+	platformTypes := &platforms.LogTypeHook{}
+	log.AddHook(platformTypes)
 
 	// When started by launchd / a login item after a reboot, ocman
 	// inherits a minimal PATH that omits homebrew and version-manager
@@ -262,6 +265,7 @@ func run() {
 
 		// Saved named connections are authoritative.
 		registry := platforms.NewRegistry()
+		platformTypes.UseRegistry(registry)
 		factory := connectionFactory{state: stateDB, dataDir: filepath.Dir(stateDBPath), mcpAddr: *mcpAddr, openCodeDB: openCodeDBPath, legacyAuth: opencodeAuth}
 		blocked, issues, err := blockedConnectionKinds(ctx, connections)
 		if err != nil {

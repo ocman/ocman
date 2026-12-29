@@ -41,7 +41,7 @@ func (w *sourceWorker) servePriority(ctx context.Context) string {
 		// rather than the aggregate pass error, so retries stay recognisable.
 		if _, recorded := w.failing[id]; w.feed != nil || !recorded {
 			if w.failing[id] != err.Error() {
-				w.module.report(w.instance.ID, id, err)
+				w.module.report(w.source.AdapterID, w.instance.ID, id, err)
 			}
 			w.failing[id] = err.Error()
 		}

@@ -24,6 +24,9 @@ type Registry struct {
 	canonical      bool
 	sourceResolver func(context.Context, string, string, string) (ID, error)
 	legacyResolver func(context.Context, string) (ID, error)
+	// kinds keeps each registered ID's platform type for log entries. It is
+	// lock-free, since entries are logged under mu, and outlives Unregister.
+	kinds sync.Map // ID -> ID
 }
 
 // NewRegistry returns an empty registry.
@@ -59,6 +62,7 @@ func (r *Registry) register(id ID, p Platform, replace bool) error {
 	if _, exists := r.byID[id]; exists && !replace {
 		return fmt.Errorf("connection %s already registered", id)
 	}
+	r.kinds.Store(id, nativeKind(p))
 	if r.canonical && !CanonicalAdapter(p) {
 		log.WithField("platform", id).Error("refusing non-canonical session adapter after identity cutover")
 		return fmt.Errorf("connection %s has no canonical session boundary", id)

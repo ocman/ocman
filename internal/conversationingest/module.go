@@ -34,7 +34,7 @@ type Deps struct {
 	// BackfillDutyPercent bounds background work relative to rest time. Zero
 	// defaults to 20; 100 disables pauses but still serializes backfill sources.
 	BackfillDutyPercent int
-	OnError             func(instanceID, sessionID string, err error)
+	OnError             func(platform, instanceID, sessionID string, err error)
 	// OnInitialImport runs after a fresh source's first complete import. Errors
 	// keep the import pending for retry; existing histories never invoke it.
 	OnInitialImport func(context.Context, string, []statev2.Session) error
@@ -166,8 +166,8 @@ func instanceID(owner string, identity platforms.HistoryIdentity) string {
 	return statev2.SourceInstanceID(owner, identity.Platform, identity.SourceKey)
 }
 
-func (m *Module) report(instanceID, sessionID string, err error) {
+func (m *Module) report(platform, instanceID, sessionID string, err error) {
 	if err != nil && m.deps.OnError != nil {
-		m.deps.OnError(instanceID, sessionID, err)
+		m.deps.OnError(platform, instanceID, sessionID, err)
 	}
 }

@@ -63,7 +63,7 @@ func (w *sourceWorker) execute(ctx context.Context, p pass, report func(tasksvc.
 				w.withdraw(ctx, entry.ID)
 				// Failed sessions are retried every pass; report new causes only.
 				if ctx.Err() == nil && w.failing[entry.ID] != cause {
-					w.module.report(w.instance.ID, entry.ID, err)
+					w.module.report(w.source.AdapterID, w.instance.ID, entry.ID, err)
 				}
 			} else {
 				if p.verify {

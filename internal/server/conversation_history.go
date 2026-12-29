@@ -25,8 +25,8 @@ func (s *Server) WithConversationHistory(store *statev2.DB, ownerID string) *Ser
 	s.historyCommits = newHistoryCommits()
 	store.OnCommitted(s.historyCommits.observe)
 	deps := conversationingest.Deps{Store: store, OwnerID: ownerID,
-		OnError: func(instanceID, sessionID string, err error) {
-			log.WithError(err).WithFields(log.Fields{"instance_id": instanceID, "session_id": sessionID}).Warn("conversation history repair failed; will retry")
+		OnError: func(platform, instanceID, sessionID string, err error) {
+			log.WithError(err).WithFields(log.Fields{"platform": platform, "instance_id": instanceID, "session_id": sessionID}).Warn("conversation history repair failed; will retry")
 		}}
 	if s.stateDB != nil {
 		deps.OnInitialImport = s.autoArchiveModule().InitialImport

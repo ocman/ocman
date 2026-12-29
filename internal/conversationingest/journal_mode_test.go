@@ -136,7 +136,7 @@ func TestJournalModeActivityHintsDoNotResetFailureBackoff(t *testing.T) {
 	m, src, _ := journalModule(t, time.Hour)
 	var mu sync.Mutex
 	failures := 0
-	m.deps.OnError = func(string, string, error) { mu.Lock(); failures++; mu.Unlock() }
+	m.deps.OnError = func(string, string, string, error) { mu.Lock(); failures++; mu.Unlock() }
 	stop := runModule(t, m)
 	defer stop()
 	eventually(t, "startup import did not finish", func() bool { _, ready := m.ReadyInstances(); return ready })

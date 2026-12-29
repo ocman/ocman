@@ -34,7 +34,7 @@ func disappearanceWorker(t *testing.T) (*sourceWorker, *fakeFeed) {
 func TestDeletedHelperDoesNotWarnOrDelayHealthySession(t *testing.T) {
 	w, f := disappearanceWorker(t)
 	var warnings []error
-	w.module.deps.OnError = func(_, _ string, err error) { warnings = append(warnings, err) }
+	w.module.deps.OnError = func(_, _, _ string, err error) { warnings = append(warnings, err) }
 	f.snapshots["session"] = historySnapshot("healthy new reply")
 	f.sequences["session"] = 4
 	w.enqueue(platforms.HistoryChange{SessionID: "a-helper", Seq: 2})

@@ -72,6 +72,9 @@ recovery because the bus cannot recover a panic in a separate goroutine.
 - Log unexpected failures where they are handled, with the operation, underlying
   error and relevant session, task, platform or owner IDs as structured fields.
   An error without an identifiable operation or resource is not enough to debug.
+- Log a platform or connection ID as `platform`. `platforms.LogTypeHook` then adds
+  `platform_type`. Set `platform_type` yourself for a connection that may not be
+  registered yet.
 - Keep server failures visible without DEBUG. Routine polls, expected client
   errors and ordinary cancellation must not generate warning/error noise.
 - Recovered panics need a stack and operation identity. Never log the panic value,

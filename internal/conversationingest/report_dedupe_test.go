@@ -14,7 +14,7 @@ func TestPersistentFailuresReportOnlyChanges(t *testing.T) {
 	m, _ := testImporter(t, f)
 	w := m.workers[0]
 	reports := map[string][]string{}
-	m.deps.OnError = func(_, session string, err error) { reports[session] = append(reports[session], err.Error()) }
+	m.deps.OnError = func(_, _, session string, err error) { reports[session] = append(reports[session], err.Error()) }
 	sweep := func(want map[string]int) {
 		t.Helper()
 		_ = w.sweepChecked(t.Context())
