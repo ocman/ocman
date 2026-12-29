@@ -35,7 +35,8 @@ export type PullRequestStatsDay = {
   deletions: number;
 };
 
-/** Linked PRs counted once each, on the hub-local day they were created. */
+/** Linked PRs counted once each, on the hub-local day they were created or,
+ * if later, the day their earliest linked session started. */
 export type PullRequestStats = {
   daily: PullRequestStatsDay[];
   /** Linked PRs left out because their creation date is unknown. */

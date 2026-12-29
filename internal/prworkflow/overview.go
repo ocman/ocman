@@ -57,6 +57,7 @@ type overviewLink struct {
 	Link
 	title, machine string
 	local          bool
+	sessionCreated time.Time // zero when unknown; read only for statistics
 }
 
 type overviewChecks struct {
@@ -274,7 +275,7 @@ func (m *Module) addRemoteOverview(machines []Machine, prs map[string]*overviewP
 				if row.Number <= 0 || !forge.ValidRepo(row.Remote.Repo) {
 					continue
 				}
-				addOverviewLink(prs, overviewLink{title: row.Title, machine: machine.Name, Link: Link{Platform: platform, SessionID: row.SessionID,
+				addOverviewLink(prs, overviewLink{title: row.Title, machine: machine.Name, sessionCreated: row.SessionCreatedAt, Link: Link{Platform: platform, SessionID: row.SessionID,
 					Directory: row.Directory, RemoteID: machine.ID, Remote: row.Remote, Number: row.Number, PR: row.PR, Watching: row.Watching}})
 			}
 		}

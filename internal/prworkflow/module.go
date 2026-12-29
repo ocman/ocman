@@ -75,6 +75,9 @@ type Deps struct {
 	Machines func(context.Context) ([]Machine, error)
 	// SessionTitle names a session owned by this instance, or returns "".
 	SessionTitle func(ctx context.Context, platform, id string) string
+	// SessionsCreated reads when local conversations started, by Ocman ID. A
+	// platform switch does not change it. Unknown sessions are left out.
+	SessionsCreated func(ctx context.Context, ids []string) (map[string]time.Time, error)
 	// Conversation maps a local platform and session ID to the platform the
 	// conversation is active on and its Ocman ID, which keys its links,
 	// without opening the session. Nil leaves the pair unchanged.

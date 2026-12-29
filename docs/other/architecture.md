@@ -635,7 +635,8 @@ Feature-specific designs live with their feature documentation:
   outdated statuses and checks in one bounded background run and announces the
   result with `ocman.pr.metadata`.
   Analytics → Pull requests reads `GET /api/analytics/pull-requests`, daily
-  counts from the same links and snapshots. The status worker also backfills
+  counts from the same links and snapshots. Session start dates come from the
+  session catalogue; owners send theirs with the snapshot. The status worker also backfills
   creation dates and changed lines missing from links saved by older versions.
   Owner-local invalidations cross the authenticated `StreamSessionChanges`
   gRPC stream before the hub publishes them with connection-qualified identity.

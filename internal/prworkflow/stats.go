@@ -16,8 +16,8 @@ import (
 	"github.com/ocman/ocman/internal/state"
 )
 
-// statsDay counts the linked PRs created on one local day by their current
-// status, with the lines they change.
+// statsDay counts the linked PRs placed on one local day (see statsDate) by
+// their current status, with the lines they change.
 type statsDay struct {
 	Date      string `json:"date"`
 	Open      int    `json:"open"`
@@ -103,9 +103,13 @@ func (m *Module) readStats(ctx context.Context, window statsWindow, dir string) 
 	if err != nil {
 		return result, fmt.Errorf("loading linked PRs: %w", err)
 	}
+	created, err := m.sessionsCreated(ctx, links)
+	if err != nil {
+		return result, err
+	}
 	prs := map[string]*overviewPR{}
 	for _, l := range links {
-		addOverviewLink(prs, overviewLink{Link: l, local: true})
+		addOverviewLink(prs, overviewLink{Link: l, local: true, sessionCreated: created[l.SessionID]})
 	}
 	if m.d.Machines != nil && m.d.SidebarLinks != nil {
 		machines, err := m.d.Machines(ctx)
@@ -126,7 +130,7 @@ func (m *Module) readStats(ctx context.Context, window statsWindow, dir string) 
 			result.Undated++
 			continue
 		}
-		date := pr.CreatedAt.In(time.Local).Format(time.DateOnly)
+		date := p.statsDate(pr.CreatedAt).In(time.Local).Format(time.DateOnly)
 		if date < window.from || date > window.to {
 			continue
 		}
@@ -160,6 +164,38 @@ func (m *Module) statsPR(ctx context.Context, p *overviewPR) forge.PR {
 		pr.Deletions = cmp.Or(pr.Deletions, l.PR.Deletions)
 	}
 	return pr
+}
+
+// statsDate places a PR on the day it was created, or on the day its earliest
+// session started when that is later. The day it was linked is not used, so
+// linking past PRs in bulk does not move them all to one day.
+func (p *overviewPR) statsDate(created time.Time) time.Time {
+	var session time.Time
+	for _, l := range p.links {
+		if !l.sessionCreated.IsZero() && (session.IsZero() || l.sessionCreated.Before(session)) {
+			session = l.sessionCreated
+		}
+	}
+	if session.After(created) {
+		return session
+	}
+	return created
+}
+
+// sessionsCreated reads when the sessions of links started, by session ID.
+func (m *Module) sessionsCreated(ctx context.Context, links []Link) (map[string]time.Time, error) {
+	if m.d.SessionsCreated == nil || len(links) == 0 {
+		return nil, nil
+	}
+	ids := make([]string, len(links))
+	for i, l := range links {
+		ids[i] = l.SessionID
+	}
+	created, err := m.d.SessionsCreated(ctx, ids)
+	if err != nil {
+		return nil, fmt.Errorf("reading session dates: %w", err)
+	}
+	return created, nil
 }
 
 // inDirectory reports whether a session of p runs in dir. Managed worktrees live

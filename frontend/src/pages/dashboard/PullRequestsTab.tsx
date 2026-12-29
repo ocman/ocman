@@ -49,7 +49,7 @@ export function PullRequestsTab() {
     <>
       {/* Links are not filtered by machine, so the filter bar must not say they are. */}
       <AnalyticsFilters view={{ ...view, machineId: undefined }} days={v.days} onDaysChange={onDaysChange} />
-      {stats.isLoading && <ChartSkeletons labels={['Loading pull requests created', 'Loading lines changed']} />}
+      {stats.isLoading && <ChartSkeletons labels={['Loading linked pull requests', 'Loading lines changed']} />}
       {stats.error && !stats.data && (
         <PageState error title="Pull request stats unavailable" description="Could not read the linked pull requests." onRetry={retry} />
       )}
@@ -66,7 +66,7 @@ export function PullRequestsTab() {
 function PullRequestCharts({ stats }: { stats: PullRequestStats }) {
   const { daily, undated, unsized, unavailableMachines } = stats;
   const sum = (key: Exclude<keyof PullRequestStatsDay, 'date'>) => daily.reduce((total, day) => total + day[key], 0);
-  const created = states.reduce((total, [key]) => total + sum(key), 0);
+  const linked = states.reduce((total, [key]) => total + sum(key), 0);
   const merged = sum('merged');
   const partial = unsized ? `Excludes ${prs(unsized)} of unknown size` : undefined;
   const labels = daily.map((day) => day.date);
@@ -79,17 +79,17 @@ function PullRequestCharts({ stats }: { stats: PullRequestStats }) {
         </InlineAlert>
       )}
       <div className="metrics-summary-grid">
-        <MetricCard label="PRs created" value={formatNumber(created)} tone="blue" subvalue={`${formatNumber(sum('open') + sum('draft'))} still open`} />
-        <MetricCard label="Merged" value={formatNumber(merged)} tone="purple" subvalue={created ? `${formatPercent(merged / created)} of created` : undefined} />
+        <MetricCard label="Linked PRs" value={formatNumber(linked)} tone="blue" subvalue={`${formatNumber(sum('open') + sum('draft'))} still open`} />
+        <MetricCard label="Merged" value={formatNumber(merged)} tone="purple" subvalue={linked ? `${formatPercent(merged / linked)} of linked PRs` : undefined} />
         <MetricCard label="Lines added" value={formatNumber(sum('additions'))} tone="green" subvalue={partial} />
         <MetricCard label="Lines removed" value={formatNumber(sum('deletions'))} tone="orange" subvalue={partial} />
       </div>
       <ChartCard
-        title="Pull requests created per day"
-        caption={`PRs linked to a session, counted once on the day they were created and coloured by their current state.${undated ? ` ${prs(undated)} not shown: creation date unknown.` : ''}`}
+        title="Linked pull requests per day"
+        caption={`PRs linked to a session, counted once and coloured by their current state. A PR older than its session counts on the day the session started, any other PR on the day it was created.${undated ? ` ${prs(undated)} not shown: creation date unknown.` : ''}`}
       >
-        {created === 0 ? (
-          <EmptyState>No linked pull requests were created in this range.</EmptyState>
+        {linked === 0 ? (
+          <EmptyState>No linked pull requests in this range.</EmptyState>
         ) : (
           <Bar
             data={{
@@ -102,10 +102,10 @@ function PullRequestCharts({ stats }: { stats: PullRequestStats }) {
       </ChartCard>
       <ChartCard
         title="Lines added and removed per day"
-        caption={`Total size of the PRs created that day, whatever their state.${unsized ? ` ${prs(unsized)} not included: size unknown.` : ''}`}
+        caption={`Total size of the PRs counted that day, whatever their state, including changes made before the session.${unsized ? ` ${prs(unsized)} not included: size unknown.` : ''}`}
       >
-        {created === 0 ? (
-          <EmptyState>No linked pull requests were created in this range.</EmptyState>
+        {linked === 0 ? (
+          <EmptyState>No linked pull requests in this range.</EmptyState>
         ) : (
           <Line
             data={{

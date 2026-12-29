@@ -139,9 +139,16 @@ before its branch is fetched.
 ## Pull request statistics
 
 **Analytics → Pull requests** has two daily charts. The first counts the PRs
-created each day, stacked by their current state: merged, open, draft or closed.
+for each day, stacked by their current state: merged, open, draft or closed.
 The second shows the lines those PRs add and remove, whatever their state. Both
 follow the project and date filters.
+
+A PR counts on the day it was created. If it is older than the session it is
+linked to, it counts on the day that session started instead, so linking an old
+PR today does not place it far in the past. With several linked sessions, the
+earliest one decides. When you linked the PR does not matter. If no session's
+start date is known, for example because a connected machine runs an older ocman,
+the creation day is used.
 
 Only PRs linked to a session count, on this machine and on connected ones, and
 each PR counts once however many sessions share it. The project filter includes

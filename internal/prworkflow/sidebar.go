@@ -147,6 +147,11 @@ func (m *Module) sidebarLinksOperation(w http.ResponseWriter, r *http.Request, p
 		http.Error(w, "Could not read PR sidebar links", http.StatusInternalServerError)
 		return
 	}
+	created, err := m.sessionsCreated(r.Context(), links)
+	if err != nil {
+		http.Error(w, "Could not read session dates", http.StatusInternalServerError)
+		return
+	}
 	result := make([]platforms.PullRequestSidebarLink, 0, len(links))
 	for _, l := range links {
 		l.PR.Body = "" // the linked card doesn't render the description
@@ -156,7 +161,7 @@ func (m *Module) sidebarLinksOperation(w http.ResponseWriter, r *http.Request, p
 			title = m.sessionTitle(r.Context(), l)
 		}
 		result = append(result, platforms.PullRequestSidebarLink{Title: title, SessionID: l.SessionID, Directory: l.Directory,
-			Remote: l.Remote, Number: l.Number, PR: l.PR, Watching: l.Watching, LastError: l.LastError})
+			Remote: l.Remote, Number: l.Number, PR: l.PR, Watching: l.Watching, LastError: l.LastError, SessionCreatedAt: created[l.SessionID]})
 	}
 	httpx.WriteJSON(w, result)
 }

@@ -15,6 +15,7 @@ import (
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/prworkflow"
 	"github.com/ocman/ocman/internal/remote"
+	"github.com/ocman/ocman/internal/sessioncatalog"
 	"github.com/ocman/ocman/internal/state"
 )
 
@@ -227,5 +228,35 @@ func TestPRSessionTitle(t *testing.T) {
 	}
 	if got := s.prSessionTitle(t.Context(), "fake", "gone"); got != "" {
 		t.Fatalf("missing session title=%q", got)
+	}
+}
+
+func TestPRSessionsCreated(t *testing.T) {
+	if _, err := (&Server{}).prSessionsCreated(t.Context(), []string{"s1"}); err == nil {
+		t.Fatal("missing state must be reported")
+	}
+	s := testServer(t)
+	catalogue, err := sessioncatalog.New(s.stateDB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	started := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	source := sessioncatalog.Source{OwnerID: "owner", Platform: "fake", SourceKey: "source"}
+	if _, err := catalogue.Reconcile(t.Context(), source, []sessioncatalog.NativeSession{{ID: "n1", Directory: "/repo", CreatedAt: started.UnixMilli()}}); err != nil {
+		t.Fatal(err)
+	}
+	row, err := catalogue.FindBinding(t.Context(), sessioncatalog.Binding{OwnerID: "owner", Platform: "fake", SourceKey: "source", NativeID: "n1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.prSessionsCreated(t.Context(), []string{row.ID, "gone"})
+	if err != nil || len(got) != 1 || !got[row.ID].Equal(started) {
+		t.Fatalf("created=%v err=%v", got, err)
+	}
+	if err := s.stateDB.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.prSessionsCreated(t.Context(), []string{row.ID}); err == nil {
+		t.Fatal("unreadable catalogue must be reported")
 	}
 }

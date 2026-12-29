@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"time"
 
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/forge"
@@ -34,12 +35,13 @@ func (s *Server) prWorkflowModule() *prworkflow.Module {
 			Caller:         s.prToolCaller,
 			Output:         s.prOutput,
 			DB:             s.stateDB, Target: s.prTarget, Owner: s.prOwner, ResolveForge: s.resolveForge, Ready: s.prWatchReady,
-			Remote:       s.remotePRWorkflow,
-			SidebarLinks: s.cachedPRSidebarLinks,
-			Conversation: s.prConversation,
-			Platform:     s.prPlatform,
-			Machines:     s.prMachines,
-			SessionTitle: s.prSessionTitle,
+			Remote:          s.remotePRWorkflow,
+			SidebarLinks:    s.cachedPRSidebarLinks,
+			Conversation:    s.prConversation,
+			Platform:        s.prPlatform,
+			Machines:        s.prMachines,
+			SessionTitle:    s.prSessionTitle,
+			SessionsCreated: s.prSessionsCreated,
 			AdmitChange: func(ctx context.Context, id string) (func(), error) {
 				_, release, err := s.admitConversation(ctx, id)
 				return release, err
@@ -75,6 +77,24 @@ func (s *Server) prSessionTitle(ctx context.Context, platform, id string) string
 		return row.Title
 	}
 	return ""
+}
+
+// prSessionsCreated reads the catalogue, whose creation time stays that of the
+// conversation when it switches platform.
+func (s *Server) prSessionsCreated(ctx context.Context, ids []string) (map[string]time.Time, error) {
+	catalogue, err := sessioncatalog.New(s.stateDB)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := catalogue.GetMany(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	created := make(map[string]time.Time, len(rows))
+	for id, row := range rows {
+		created[id] = time.UnixMilli(row.CreatedAt).UTC()
+	}
+	return created, nil
 }
 
 // prMachines includes enabled remotes that are disconnected, so the overview

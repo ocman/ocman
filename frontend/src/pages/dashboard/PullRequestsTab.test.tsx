@@ -45,7 +45,7 @@ it('stacks states and mirrors removed lines for the selected range', async () =>
   expect(created.datasets.map((d: { label: string; data: number[] }) => [d.label, d.data[0]])).toEqual([['Merged', 3], ['Open', 1], ['Draft', 1], ['Closed', 0]]);
   expect(lines.datasets.map((d: { data: number[] }) => d.data[0])).toEqual([40, -15]);
   expect(lines.datasets.map((d: { fill: string }) => d.fill)).toEqual(['origin', 'origin']);
-  expect(screen.getByText('60% of created')).toBeInTheDocument();
+  expect(screen.getByText('60% of linked PRs')).toBeInTheDocument();
   expect(screen.getByText('2 still open')).toBeInTheDocument();
   expect(screen.queryByText(/Machine:/)).not.toBeInTheDocument();
   const url = new URL(String(fetchMock.mock.calls[0][0]), 'http://x');
@@ -56,7 +56,7 @@ it('stacks states and mirrors removed lines for the selected range', async () =>
 it('says what is missing', async () => {
   fetchMock.mockImplementation(async () => reply({ daily: [], undated: 1, unsized: 2, unavailableMachines: 2 }));
   show();
-  expect(await screen.findAllByText('No linked pull requests were created in this range.')).toHaveLength(2);
+  expect(await screen.findAllByText('No linked pull requests in this range.')).toHaveLength(2);
   expect(screen.getByText(/1 linked PR not shown: creation date unknown/)).toBeInTheDocument();
   expect(screen.getByText(/2 linked PRs not included: size unknown/)).toBeInTheDocument();
   expect(screen.getAllByText('Excludes 2 linked PRs of unknown size')).toHaveLength(2);

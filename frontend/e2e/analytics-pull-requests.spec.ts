@@ -18,7 +18,7 @@ test('charts linked pull requests by state and lines changed', async ({ mockedPa
   );
   await page.goto('/analytics/overview');
   await page.getByRole('navigation', { name: 'Analytics sections' }).getByRole('link', { name: 'Pull requests' }).click();
-  await expect(page.getByRole('heading', { name: 'Pull requests created per day' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Linked pull requests per day' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Lines added and removed per day' })).toBeVisible();
   await expect(page.locator('canvas')).toHaveCount(2);
 });

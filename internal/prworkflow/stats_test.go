@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"testing"
 	"time"
@@ -268,5 +269,78 @@ func TestBackfillStatsSavesAMergeItSees(t *testing.T) {
 	// A watch still has to report the merge itself.
 	if pr := x.saved(t, "s2"); pr.Status != "open" || missingStats(pr) {
 		t.Fatalf("watched=%+v", pr)
+	}
+}
+
+func (x *refreshFixture) sessionsCreated(created map[string]time.Time) {
+	x.m.d.SessionsCreated = func(context.Context, []string) (map[string]time.Time, error) { return created, nil }
+}
+
+func TestStatsCountsAnOldPROnTheDayItsSessionStarted(t *testing.T) {
+	t.Parallel()
+	day := func(d int) time.Time { return time.Date(2026, 12, d, 12, 0, 0, 0, time.Local) }
+	for name, tc := range map[string]struct {
+		sessions map[string]time.Time // of s1 and s2, both linked to the PR
+		want     string
+	}{
+		"session after the PR":   {map[string]time.Time{"s1": day(20), "s2": day(20)}, "2026-12-20"},
+		"session before the PR":  {map[string]time.Time{"s1": day(1), "s2": day(20)}, "2026-12-10"},
+		"earliest session":       {map[string]time.Time{"s1": day(22), "s2": day(15)}, "2026-12-15"},
+		"one session is unknown": {map[string]time.Time{"s2": day(15)}, "2026-12-15"},
+		"no session is known":    {nil, "2026-12-10"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			x := newRefreshFixture(t)
+			x.sessionsCreated(tc.sessions)
+			for _, session := range []string{"s1", "s2"} {
+				x.store(t, session, 1, func(l *Link) { l.PR = sizedPR(1, "merged", day(10), 1, 1) })
+			}
+			got := x.stats(t, "")
+			if len(got.Daily) == 0 || got.Daily[0].Date != tc.want || got.Daily[0].Merged != 1 {
+				t.Fatalf("stats=%+v want %s", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestStatsUsesSessionDatesFromRemoteOwners(t *testing.T) {
+	t.Parallel()
+	owner := newRefreshFixture(t)
+	started := owner.now.Add(-24 * time.Hour)
+	owner.sessionsCreated(map[string]time.Time{"s1": started})
+	owner.store(t, "s1", 1, func(l *Link) { l.PR = sizedPR(1, "merged", owner.now.Add(-240*time.Hour), 1, 1) })
+	w := httptest.NewRecorder()
+	owner.m.sidebarLinksOperation(w, httptest.NewRequest(http.MethodPost, "/", nil), "opencode")
+	var rows []platforms.PullRequestSidebarLink
+	if err := json.Unmarshal(w.Body.Bytes(), &rows); err != nil || len(rows) != 1 {
+		t.Fatalf("%s %v", w.Body, err)
+	}
+
+	hub := newRefreshFixture(t)
+	hub.m.d.Machines = func(context.Context) ([]Machine, error) {
+		return []Machine{{ID: "box", Name: "box", Platforms: []string{"r-box:opencode"}}}, nil
+	}
+	hub.m.d.SidebarLinks = func(string) ([]platforms.PullRequestSidebarLink, platforms.PullRequestSidebarStatus) {
+		return rows, platforms.PRSidebarReady
+	}
+	got := hub.stats(t, "")
+	if want := started.In(time.Local).Format(time.DateOnly); len(got.Daily) == 0 || got.Daily[0].Date != want || got.Daily[0].Merged != 1 {
+		t.Fatalf("stats=%+v want %s", got, want)
+	}
+}
+
+func TestUnreadableSessionDatesAreReported(t *testing.T) {
+	t.Parallel()
+	x := newRefreshFixture(t)
+	x.store(t, "s1", 1)
+	x.m.d.SessionsCreated = func(context.Context, []string) (map[string]time.Time, error) { return nil, errors.New("broken") }
+	if w := moduletest.Do(moduletest.Mount(x.m), http.MethodGet, "/api/analytics/pull-requests", "", ""); w.Code != http.StatusInternalServerError {
+		t.Errorf("stats status=%d", w.Code)
+	}
+	w := httptest.NewRecorder()
+	x.m.sidebarLinksOperation(w, httptest.NewRequest(http.MethodPost, "/", nil), "opencode")
+	if w.Code != http.StatusInternalServerError {
+		t.Errorf("sidebar status=%d", w.Code)
 	}
 }

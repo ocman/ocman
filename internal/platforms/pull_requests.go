@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/url"
+	"time"
 
 	"github.com/ocman/ocman/internal/forge"
 )
@@ -43,6 +44,8 @@ type PullRequestSidebarLink struct {
 	LastError string       `json:"lastError,omitempty"`
 	// Title is empty for merged and closed PRs and from older owners.
 	Title string `json:"title,omitempty"`
+	// SessionCreatedAt is zero when unknown and from older owners.
+	SessionCreatedAt time.Time `json:"sessionCreatedAt,omitzero"`
 }
 
 type PullRequestSidebarStatus string
