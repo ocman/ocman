@@ -77,20 +77,22 @@ var defaultProcessPolicy = processPolicy{ReadyTimeout, 3 * time.Second, 100 * ti
 // Process owns one plugin's lifecycle. Its owner must serialize enable/disable
 // and keep only one Process per plugin ID. Failures never replay calls.
 type Process struct {
-	config   LaunchConfig
-	policy   processPolicy
-	ctx      context.Context
-	cancel   context.CancelFunc
-	done     chan struct{}
-	calls    chan *invocation
-	events   chan Event
-	requests chan Request
-	mu       sync.Mutex
-	health   Health
-	navBadge NavBadge
-	notices  []Notice
-	stderr   []byte // Sensitive, bounded, memory-only; never exported or logged.
-	tokens   []string
+	config          LaunchConfig
+	policy          processPolicy
+	ctx             context.Context
+	cancel          context.CancelFunc
+	done            chan struct{}
+	calls           chan *invocation
+	events          chan Event
+	requests        chan Request
+	mu              sync.Mutex
+	health          Health
+	navBadge        NavBadge
+	notices         []Notice
+	microphone      MicrophoneClaim
+	microphoneUntil time.Time
+	stderr          []byte // Sensitive, bounded, memory-only; never exported or logged.
+	tokens          []string
 }
 
 func StartProcess(ctx context.Context, config LaunchConfig) (*Process, error) {

@@ -167,6 +167,7 @@ func (p *Process) serve(attempt int) error {
 	defer drainTimer.Stop()
 	defer p.setNavBadge(NavBadge{})
 	defer p.setNotices(nil)
+	defer p.setMicrophone(MicrophoneClaim{}, time.Time{})
 	for {
 		select {
 		case <-p.ctx.Done():
@@ -187,6 +188,7 @@ func (p *Process) serve(attempt int) error {
 			exitSignal = nil
 			p.setNavBadge(NavBadge{})
 			p.setNotices(nil)
+			p.setMicrophone(MicrophoneClaim{}, time.Time{})
 			drainTimer.Reset(100 * time.Millisecond)
 			drain = drainTimer.C
 		case <-drain:
@@ -300,6 +302,13 @@ func (p *Process) serve(attempt int) error {
 					// previous valid one; frames drained after exit are ignored.
 					if snapshot, err := DecodeNoticeSnapshot(*e.Event); err == nil && exitSignal != nil {
 						p.setNotices(snapshot.Notices)
+					}
+					continue
+				}
+				if e.Event.Capability == MicrophoneCapability.Name {
+					// A malformed claim keeps the previous one until it expires.
+					if claim, err := DecodeMicrophoneClaim(*e.Event); err == nil && exitSignal != nil {
+						p.setMicrophone(claim, time.Now())
 					}
 					continue
 				}

@@ -229,6 +229,9 @@ func (d Description) Validate() error {
 	if d.offersNotice() && !d.NoticeAllowed(d.RequestedGrants) {
 		return ErrInvalidMessage
 	}
+	if d.offersMicrophone() && !d.MicrophoneClaimAllowed(d.RequestedGrants) && !d.MicrophoneReadAllowed(d.RequestedGrants) {
+		return ErrInvalidMessage
+	}
 	if err := d.validateActions(); err != nil {
 		return err
 	}

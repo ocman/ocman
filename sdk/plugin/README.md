@@ -285,6 +285,34 @@ an empty snapshot on stop, failure or loss of confirmation. On serve startup,
 publish nothing until capture is confirmed. Keep meeting titles, participants
 and transcript text out of the notice.
 
+## Microphone use
+
+A plugin that opens a microphone can tell other plugins, so that one watching
+for microphone activity does not mistake it for something else. Add
+`plugin.MicrophoneCapability` to `Description.Capabilities`, and request
+`plugin.MicrophoneClaimGrant` to publish, `plugin.MicrophoneReadGrant` to read,
+or both.
+
+```go
+event, err := plugin.NewMicrophoneClaim(plugin.MicrophoneViaBrowser)
+// Later, when the microphone closes:
+event, err = plugin.NewMicrophoneClaim(plugin.MicrophoneViaNone)
+```
+
+Send the events like notices. A claim expires after `plugin.MicrophoneClaimTTL`
+(30 seconds), so send it again while the microphone stays open. Use
+`MicrophoneViaBrowser` for a browser tab and `MicrophoneViaNative` for your own
+process or helper: the operating system attributes them to different apps.
+
+To read, send `plugin.NewMicrophoneStatus(operationID)` through
+`RunWithRequests` and decode the result into `plugin.MicrophoneStatus`. It lists
+the other plugins on the same ocman machine. An older host or a missing grant
+gives an error result; treat that as "unknown" and carry on without it.
+
+A claim is information, not a lock. Two plugins can use the microphone at once,
+and each decides for itself how to react. A browser claim does not say which
+computer the browser runs on.
+
 ## In-app UI
 
 `ui.v1` lets a plugin ship a routed React index built with

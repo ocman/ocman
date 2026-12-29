@@ -1021,6 +1021,36 @@ command-palette actions. The browser invokes them through
 `POST /api/plugins/actions/invoke`. A remote owner's read returns no actions,
 because global actions always run on the hub. An offline owner fails closed.
 
+## microphone.v1
+
+Declare capability `microphone` version `1.0` and request `microphone.claim`,
+`microphone.read` or both. The host negotiates it when at least one is approved.
+Neither grant implies the other. The capability only shares a fact between
+plugins. It does not open, reserve or block a device.
+
+A serve process with `microphone.claim` publishes its claim with one event:
+
+```json
+{"type":"event","event":{"capability":"microphone","name":"set","data":{"via":"browser"}}}
+```
+
+`via` is `browser` for capture in an ocman browser tab, `native` for capture by
+the plugin's process or a helper, or `none` to release the claim. The schema is
+closed; the host ignores a malformed claim and keeps the previous one. A claim
+expires after 30 seconds unless it is sent again. The supervisor also drops it
+when the child disconnects, including on automatic restart. Disable and grant
+revocation hide it. The host does not persist it.
+
+A process with `microphone.read` calls method `status` with params `{}`:
+
+```json
+{"uses":[{"pluginId":"org.example.voice","via":"browser"}]}
+```
+
+`uses` holds the current claims of other plugins on the same owner, ordered by
+plugin ID, and never the caller's own. Without the read grant the result is
+`permission_denied`. Any parameter is an `invalid_argument`.
+
 ## pane.v1
 
 The `pane` capability, major 1 minor 0, contributes read-only project trees to

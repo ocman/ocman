@@ -165,6 +165,24 @@ flowchart LR
 See the [Go SDK notice contract](https://github.com/ocman/ocman/blob/main/sdk/plugin/README.md#toast-notices)
 for the backend API.
 
+### Microphone use
+
+Plugins can tell each other that they are using a microphone. For example, a
+meeting recorder that starts on microphone activity can ignore a voice plugin
+that listens in the browser.
+
+- `microphone.claim` lets a plugin say that it is using a microphone, and whether
+  that is in a browser tab or in its own process.
+- `microphone.read` lets a plugin see which other plugins on the same machine
+  are using one.
+
+Ocman only passes this on. It does not open or block a microphone, and it never
+receives audio through this capability. A claim ends when the plugin releases
+it, stops or is disabled, or after 30 seconds without renewal.
+
+See the [Go SDK microphone contract](https://github.com/ocman/ocman/blob/main/sdk/plugin/README.md#microphone-use)
+for the backend API.
+
 ## In-app plugin UI
 
 `page.v1` and `pane.v1` are the declarative tier: the plugin returns typed data

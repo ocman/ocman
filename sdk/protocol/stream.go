@@ -98,7 +98,7 @@ func (s *Stream) accept(direction Direction, e Envelope) error {
 	case TypeCall:
 		c := e.Call
 		if direction == FromPlugin {
-			if !sessionRequestMethod(*c) || c.ID <= s.pluginLastID || len(s.pluginActive) >= s.limit || !s.hasCapabilityVersion(c.Capability, c.Version) {
+			if !sessionRequestMethod(*c) && !microphoneRequestMethod(*c) || c.ID <= s.pluginLastID || len(s.pluginActive) >= s.limit || !s.hasCapabilityVersion(c.Capability, c.Version) {
 				return ErrStreamOrder
 			}
 			s.pluginLastID = c.ID

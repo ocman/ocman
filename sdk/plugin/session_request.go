@@ -23,6 +23,9 @@ func sessionStopVersion(call Call, stream *Stream) (Call, bool) {
 // a constructor's minimum version. Reject unsupported execution options
 // locally. Streaming is only a delivery preference and can fall back safely.
 func sessionRequestVersion(call Call, stream *Stream) (Call, bool) {
+	if call.Capability == MicrophoneCapability.Name {
+		return microphoneRequestVersion(call, stream)
+	}
 	if call.Capability == SessionCapability.Name && call.Method == "stop" {
 		return sessionStopVersion(call, stream)
 	}

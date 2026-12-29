@@ -23,9 +23,12 @@ type sessionJob struct {
 	request  plugins.Request
 }
 
-// key orders a plugin's jobs. Control calls have their own lane, so an abort
-// does not wait for a run that is still launching.
+// key orders a plugin's jobs. Control and microphone calls have their own lanes,
+// so they do not wait for a run that is still launching.
 func (j sessionJob) key() string {
+	if j.request.Call.Capability == plugins.MicrophoneCapability.Name {
+		return j.pluginID + "\x00microphone"
+	}
 	if plugins.IsSessionControl(j.request.Call) {
 		return j.pluginID + "\x00control"
 	}
@@ -79,6 +82,12 @@ func (m *Module) buildSessions() {
 
 func (m *Module) runSessionJob(job sessionJob) {
 	r := job.request
+	if r.Call.Capability == plugins.MicrophoneCapability.Name {
+		result, err := m.microphoneStatus(r.Context, job.pluginID, r.Call)
+		value, _ := json.Marshal(result)
+		r.Respond(value, err)
+		return
+	}
 	if plugins.IsSessionControl(r.Call) {
 		result, err := m.SessionBroker().Control(r.Context, job.pluginID, r.Call)
 		value, _ := json.Marshal(result)

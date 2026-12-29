@@ -142,6 +142,9 @@ func (m *Module) syncPluginProcessesLocked(ctx context.Context) error {
 		if registration.Description.NoticeAllowed(registration.Grants) {
 			supported = append(supported, plugins.NoticeCapability)
 		}
+		if d := registration.Description; d.MicrophoneClaimAllowed(registration.Grants) || d.MicrophoneReadAllowed(registration.Grants) {
+			supported = append(supported, plugins.MicrophoneCapability)
+		}
 		process, err := plugins.StartProcess(m.ctx, plugins.LaunchConfig{
 			ReadyTimeout:     m.deps.ReadyTimeout,
 			Candidate:        plugins.Discovery{Path: registration.ExecutablePath, Checksum: registration.Checksum, Description: registration.Description},
