@@ -72,6 +72,19 @@ recovery because the bus cannot recover a panic in a separate goroutine.
 - Log unexpected failures where they are handled, with the operation, underlying
   error and relevant session, task, platform or owner IDs as structured fields.
   An error without an identifiable operation or resource is not enough to debug.
+- In HTTP handlers, name the resource once with `httpx.AddLogFields(w, …)` as soon
+  as it is known. `httpx.ServerError`, `WritePlatformError`, `Fail` and the
+  middleware's "request failed" line then carry it. Session, owner and draft
+  resolution already do this. Start other handler logs with `httpx.LogEntry(w)`.
+  A new `ResponseWriter` wrapper must implement `Unwrap`, or the fields are lost.
+- Never answer a 5xx or a generic MCP error without its cause: use `httpx.Fail`,
+  `httpx.Unavailable` for expected conditions such as a disconnected machine, or
+  `mcp.RequestFailed` in tools. Wrap a recorder that calls a handler directly in
+  `httpx.WithRequestLog` or `mcp.WithToolLog`.
+- Use `session_id`, `native_session_id`, `platform`, `remote_id`, `directory`,
+  `permission_id`, `message_id` and `plugin_id` as field names in new logs.
+- Forge and git remote errors can hold credentials. Log `forgehttp.FailureCause`
+  and the upstream status, never their text.
 - Log a platform or connection ID as `platform`. `platforms.LogTypeHook` then adds
   `platform_type`. Set `platform_type` yourself for a connection that may not be
   registered yet.

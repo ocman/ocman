@@ -108,7 +108,7 @@ func queueRequested(req mcplib.CallToolRequest) (bool, error) {
 }
 
 func (t *sessionTools) sendQueued(ctx context.Context, req mcplib.CallToolRequest, platform, id, prompt string) *mcplib.CallToolResult {
-	return t.withQueue(req, func(q sessionQueuer, caller *SessionCaller) (any, error) {
+	return t.withQueue(ctx, req, func(q sessionQueuer, caller *SessionCaller) (any, error) {
 		return q.QueueSessionMessage(ctx, caller, platform, id, prompt)
 	})
 }
@@ -118,7 +118,7 @@ func (t *sessionTools) queued(ctx context.Context, req mcplib.CallToolRequest) *
 	if err != nil {
 		return mcplib.NewToolResultError(err.Error())
 	}
-	return t.withQueue(req, func(q sessionQueuer, caller *SessionCaller) (any, error) {
+	return t.withQueue(ctx, req, func(q sessionQueuer, caller *SessionCaller) (any, error) {
 		return q.HeldSessionMessages(ctx, caller, platform, id)
 	})
 }
@@ -132,12 +132,12 @@ func (t *sessionTools) cancelQueued(ctx context.Context, req mcplib.CallToolRequ
 	if messageID == "" {
 		return mcplib.NewToolResultError("message_id is required")
 	}
-	return t.withQueue(req, func(q sessionQueuer, caller *SessionCaller) (any, error) {
+	return t.withQueue(ctx, req, func(q sessionQueuer, caller *SessionCaller) (any, error) {
 		return q.CancelHeldMessage(ctx, caller, platform, id, messageID)
 	})
 }
 
-func (t *sessionTools) withQueue(req mcplib.CallToolRequest, run func(sessionQueuer, *SessionCaller) (any, error)) *mcplib.CallToolResult {
+func (t *sessionTools) withQueue(ctx context.Context, req mcplib.CallToolRequest, run func(sessionQueuer, *SessionCaller) (any, error)) *mcplib.CallToolResult {
 	queuer, ok := t.svc.(sessionQueuer)
 	if !ok {
 		return mcplib.NewToolResultError("session queues are unavailable")
@@ -159,5 +159,5 @@ func (t *sessionTools) withQueue(req mcplib.CallToolRequest, run func(sessionQue
 	case errors.As(err, &ambiguous):
 		return mcplib.NewToolResultError(ambiguous.Error())
 	}
-	return mcplib.NewToolResultError("session request failed")
+	return sessionRequestFailed(ctx, req.GetString("action", ""), strings.TrimSpace(req.GetString("platform", "")), strings.TrimSpace(req.GetString("session_id", "")), err)
 }

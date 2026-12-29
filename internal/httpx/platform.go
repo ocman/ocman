@@ -17,13 +17,13 @@ const (
 
 // WritePlatformError maps a Platform error to an appropriate HTTP response.
 func WritePlatformError(w http.ResponseWriter, msg string, err error) {
-	writePlatformError(w, msg, err, "", log.NewEntry(log.StandardLogger()))
+	writePlatformError(w, msg, err, "", LogEntry(w))
 }
 
 // WriteSessionPlatformError adds the resolved connection and session to diagnostics.
 func WriteSessionPlatformError(w http.ResponseWriter, msg string, err error, platformID platforms.ID, platformName, sessionID string) {
 	suffix := fmt.Sprintf(" (platform %q, platform ID %q, session ID %q)", platformName, platformID, sessionID)
-	entry := log.WithFields(log.Fields{"platform": platformID, "platform_name": platformName, "session_id": sessionID})
+	entry := LogEntry(w).WithFields(log.Fields{"platform": platformID, "platform_name": platformName, "session_id": sessionID})
 	writePlatformError(w, msg, err, suffix, entry)
 }
 
@@ -66,7 +66,7 @@ func writePlatformError(w http.ResponseWriter, msg string, err error, historyCon
 	}
 	if errors.Is(err, platforms.ErrHistoryUnavailable) {
 		w.Header().Set(ConversationErrorHeader, "history-unavailable")
-		http.Error(w, err.Error()+historyContext, http.StatusServiceUnavailable)
+		Unavailable(w, err, err.Error()+historyContext)
 		return
 	}
 	if errors.Is(err, platforms.ErrBusy) {
@@ -79,7 +79,7 @@ func writePlatformError(w http.ResponseWriter, msg string, err error, historyCon
 		return
 	}
 	if errors.Is(err, platforms.ErrPlatformUnreachable) {
-		http.Error(w, "no running platform instance for this location", http.StatusServiceUnavailable)
+		Unavailable(w, err, "no running platform instance for this location")
 		return
 	}
 	if errors.Is(err, platforms.ErrPlatformUnauthenticated) {

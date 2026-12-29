@@ -402,7 +402,7 @@ func writeError(w http.ResponseWriter, err error) {
 	case errors.Is(err, platforms.ErrUnsupported):
 		http.Error(w, "Update Ocman on the session's machine to use side questions.", http.StatusNotImplemented)
 	case errors.Is(err, platforms.ErrRemoteOffline), errors.Is(err, platforms.ErrPlatformUnreachable):
-		http.Error(w, "The session's machine or agent is not connected.", http.StatusServiceUnavailable)
+		httpx.Unavailable(w, err, "The session's machine or agent is not connected.")
 	default:
 		httpx.WritePlatformError(w, "side question", err)
 	}

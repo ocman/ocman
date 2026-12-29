@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 
+	log "github.com/sirupsen/logrus"
+
 	mcplib "github.com/mark3labs/mcp-go/mcp"
 	"github.com/mark3labs/mcp-go/server"
 	internalmcp "github.com/ocman/ocman/internal/mcp"
@@ -113,7 +115,7 @@ func (t *routineTools) handle(ctx context.Context, req mcplib.CallToolRequest) (
 	case "list":
 		items, err := t.svc.List(ctx, false)
 		if err != nil {
-			return routineToolError(err), nil
+			return routineToolError(ctx, req, err), nil
 		}
 		views := make([]routineLink, 0, len(items))
 		for _, item := range items {
@@ -123,13 +125,13 @@ func (t *routineTools) handle(ctx context.Context, req mcplib.CallToolRequest) (
 	case "get":
 		item, err := t.svc.Get(ctx, req.GetString("routine_id", ""))
 		if err != nil {
-			return routineToolError(err), nil
+			return routineToolError(ctx, req, err), nil
 		}
 		return internalmcp.ToolResultJSON(routineLink{item, routinePageURL(item.ID, "")}), nil
 	case "create", "update":
 		input, err := routineInput(req, arguments)
 		if err != nil {
-			return routineToolError(err), nil
+			return routineToolError(ctx, req, err), nil
 		}
 		var item state.Routine
 		if action == "create" {
@@ -138,39 +140,39 @@ func (t *routineTools) handle(ctx context.Context, req mcplib.CallToolRequest) (
 			item, err = t.svc.Update(ctx, req.GetString("routine_id", ""), input)
 		}
 		if err != nil {
-			return routineToolError(err), nil
+			return routineToolError(ctx, req, err), nil
 		}
 		return internalmcp.ToolResultJSON(routineLink{item, routinePageURL(item.ID, "settings")}), nil
 	case "patch":
 		id := req.GetString("routine_id", "")
 		existing, err := t.svc.Get(ctx, id)
 		if err != nil {
-			return routineToolError(err), nil
+			return routineToolError(ctx, req, err), nil
 		}
 		input, err := patchRoutineInput(existing, req, arguments, time.Now())
 		if err != nil {
-			return routineToolError(err), nil
+			return routineToolError(ctx, req, err), nil
 		}
 		item, err := t.svc.Update(ctx, id, input)
 		if err != nil {
-			return routineToolError(err), nil
+			return routineToolError(ctx, req, err), nil
 		}
 		return internalmcp.ToolResultJSON(routineLink{item, routinePageURL(item.ID, "settings")}), nil
 	case "delete":
 		if err := t.svc.Delete(ctx, req.GetString("routine_id", "")); err != nil {
-			return routineToolError(err), nil
+			return routineToolError(ctx, req, err), nil
 		}
 		return internalmcp.ToolResultJSON(map[string]string{"status": "deleted"}), nil
 	case "run":
 		run, err := t.svc.RunNowInProject(ctx, req.GetString("routine_id", ""), req.GetString("project", ""))
 		if err != nil {
-			return routineToolError(err), nil
+			return routineToolError(ctx, req, err), nil
 		}
 		return internalmcp.ToolResultJSON(routineRunLink{run, routinePageURL(req.GetString("routine_id", ""), "")}), nil
 	case "history":
 		runs, err := t.svc.History(ctx, req.GetString("routine_id", ""))
 		if err != nil {
-			return routineToolError(err), nil
+			return routineToolError(ctx, req, err), nil
 		}
 		views := make([]routineRunLink, 0, len(runs))
 		link := routinePageURL(req.GetString("routine_id", ""), "")
@@ -294,7 +296,7 @@ func boolArgument(arguments map[string]any, name string) bool {
 	return value
 }
 
-func routineToolError(err error) *mcplib.CallToolResult {
+func routineToolError(ctx context.Context, req mcplib.CallToolRequest, err error) *mcplib.CallToolResult {
 	switch {
 	case errors.Is(err, ErrValidation), errors.Is(err, state.ErrRoutineProject):
 		return mcplib.NewToolResultError(err.Error())
@@ -305,6 +307,6 @@ func routineToolError(err error) *mcplib.CallToolResult {
 	case errors.Is(err, state.ErrRoutineRunActive):
 		return mcplib.NewToolResultError("routine already has an active shared-session run")
 	default:
-		return mcplib.NewToolResultError("routine request failed")
+		return internalmcp.RequestFailed(ctx, "routines", req.GetString("action", ""), "routine request failed", err, log.Fields{"routine_id": req.GetString("routine_id", "")})
 	}
 }

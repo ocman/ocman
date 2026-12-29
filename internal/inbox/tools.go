@@ -7,6 +7,7 @@ import (
 
 	mcplib "github.com/mark3labs/mcp-go/mcp"
 	"github.com/mark3labs/mcp-go/server"
+	log "github.com/sirupsen/logrus"
 
 	internalmcp "github.com/ocman/ocman/internal/mcp"
 
@@ -80,7 +81,7 @@ func (t *inboxTools) handle(ctx context.Context, req mcplib.CallToolRequest) (*m
 		}
 		item, err := t.store.CreateSessionInboxItem(ctx, title, body, category, session)
 		if err != nil {
-			return mcplib.NewToolResultError("inbox request failed"), nil
+			return internalmcp.RequestFailed(ctx, "inbox", action, "inbox request failed", err, log.Fields{"platform": platform, "session_id": sessionID}), nil
 		}
 		owner := "local"
 		if t.instanceID != nil {
@@ -95,7 +96,7 @@ func (t *inboxTools) handle(ctx context.Context, req mcplib.CallToolRequest) (*m
 			return mcplib.NewToolResultError("item_id is required"), nil
 		}
 		if err := t.store.RecallInboxItem(ctx, id); err != nil {
-			return mcplib.NewToolResultError("inbox request failed"), nil
+			return internalmcp.RequestFailed(ctx, "inbox", action, "inbox request failed", err, log.Fields{"item_id": id}), nil
 		}
 		return internalmcp.ToolResultJSON(map[string]string{"status": "recalled"}), nil
 	default:

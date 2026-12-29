@@ -54,6 +54,7 @@ func (m *Module) retryDraftSetup(w http.ResponseWriter, r *http.Request) {
 		httpx.ServerError(w, "reading saved setup", err)
 		return
 	}
+	draft.logFields(w)
 	if !draft.SetupRetryable {
 		http.Error(w, "Setup cannot be safely repeated because session creation may have started. Your submitted message is still saved.", http.StatusConflict)
 		return

@@ -1,0 +1,105 @@
+package httpx
+
+import (
+	"maps"
+	"net/http"
+	"sync"
+
+	log "github.com/sirupsen/logrus"
+)
+
+// RequestLog collects the fields that identify what a request is about, such as
+// its session, platform and directory. A nil RequestLog records nothing.
+type RequestLog struct {
+	mu     sync.Mutex
+	fields log.Fields
+}
+
+// Fields returns a copy of what was recorded so far.
+func (l *RequestLog) Fields() log.Fields {
+	if l == nil {
+		return log.Fields{}
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	out := make(log.Fields, len(l.fields))
+	maps.Copy(out, l.fields)
+	return out
+}
+
+func (l *RequestLog) add(fields log.Fields) {
+	if l == nil {
+		return
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.fields == nil {
+		l.fields = make(log.Fields, len(fields))
+	}
+	for key, value := range fields {
+		if value != "" && value != nil {
+			l.fields[key] = value
+		}
+	}
+}
+
+// RequestLogger is a ResponseWriter that carries its request's log fields. It
+// returns nil to defer to the writer it wraps.
+type RequestLogger interface{ RequestLog() *RequestLog }
+
+type requestLogWriter struct {
+	http.ResponseWriter
+	log RequestLog
+}
+
+func (w *requestLogWriter) RequestLog() *RequestLog     { return &w.log }
+func (w *requestLogWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
+// WithRequestLog gives log fields to a request that bypasses the server's
+// middleware, such as an MCP tool or remote owner calling a handler directly.
+func WithRequestLog(w http.ResponseWriter) http.ResponseWriter {
+	return &requestLogWriter{ResponseWriter: w}
+}
+
+func requestLogOf(w http.ResponseWriter) *RequestLog {
+	for w != nil {
+		if carrier, ok := w.(RequestLogger); ok {
+			if l := carrier.RequestLog(); l != nil {
+				return l
+			}
+		}
+		wrapped, ok := w.(interface{ Unwrap() http.ResponseWriter })
+		if !ok {
+			return nil
+		}
+		w = wrapped.Unwrap()
+	}
+	return nil
+}
+
+// AddLogFields names what the request is about in every later diagnostic for
+// it, including the middleware's own failure line. Empty values are skipped.
+// Never add request bodies, prompts, credentials or query strings.
+func AddLogFields(w http.ResponseWriter, fields log.Fields) { requestLogOf(w).add(fields) }
+
+// LogEntry starts a log line carrying the request's fields.
+func LogEntry(w http.ResponseWriter) *log.Entry {
+	return log.WithFields(requestLogOf(w).Fields())
+}
+
+// Fail logs err with the request's fields and answers with a message that is
+// safe to show. Use ServerError when a generic 500 is enough.
+func Fail(w http.ResponseWriter, operation string, err error, message string, code int) {
+	if WriteCancellation(w, operation, err) {
+		return
+	}
+	LogEntry(w).WithError(err).Warn(operation)
+	http.Error(w, message, code)
+}
+
+// Unavailable answers 503 for an expected condition such as a disconnected
+// machine. The cause appears on the request's failure line, not on its own.
+func Unavailable(w http.ResponseWriter, err error, message string) {
+	AddLogFields(w, log.Fields{log.ErrorKey: err})
+	http.Error(w, message, http.StatusServiceUnavailable)
+}

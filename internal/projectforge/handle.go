@@ -13,6 +13,7 @@ import (
 	log "github.com/sirupsen/logrus"
 
 	"github.com/ocman/ocman/internal/forge"
+	"github.com/ocman/ocman/internal/forge/forgehttp"
 	"github.com/ocman/ocman/internal/git"
 	"github.com/ocman/ocman/internal/hostsvc"
 	"github.com/ocman/ocman/internal/httpx"
@@ -78,6 +79,7 @@ func (m *Module) launch(w http.ResponseWriter, r *http.Request, req handleReques
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	httpx.AddLogFields(w, log.Fields{"item": req.Type, "number": req.Number, "mode": req.Mode})
 	host, ok := m.Owner(w, req.Dir, req.RemoteID)
 	if !ok {
 		return
@@ -88,7 +90,7 @@ func (m *Module) launch(w http.ResponseWriter, r *http.Request, req handleReques
 			http.Error(w, "dir is not a git repository", http.StatusNotFound)
 			return
 		}
-		log.WithError(err).Warn("handle: detect upstreams")
+		httpx.LogEntry(w).WithError(err).Warn("handle: detect upstreams")
 		http.Error(w, "failed to detect upstreams", http.StatusBadGateway)
 		return
 	}
@@ -102,6 +104,7 @@ func (m *Module) launch(w http.ResponseWriter, r *http.Request, req handleReques
 		return
 	}
 	req.Remote = rem.Name
+	httpx.AddLogFields(w, log.Fields{"forge_host": rem.Host, "repo": rem.Repo})
 	if req.Repository != nil && (!strings.EqualFold(req.Repository.Host, rem.Host) || !strings.EqualFold(req.Repository.Repo, rem.Repo)) {
 		writeListError(w, http.StatusConflict, "upstream_changed", "The checkout's upstream changed. Refresh the PR sidebar before launching.")
 		return
@@ -114,12 +117,12 @@ func (m *Module) launch(w http.ResponseWriter, r *http.Request, req handleReques
 	// prompt: the user can recover inside the agent.
 	prompt, vars, pr, err := m.renderPrompt(r.Context(), f, rem, req)
 	if err != nil && req.requireItem {
-		log.WithError(err).WithFields(log.Fields{"host": rem.Host, "repo": rem.Repo, "number": req.Number}).Warn("handle: item unreadable; launch refused")
+		httpx.LogEntry(w).WithError(err).Warn("handle: item unreadable; launch refused")
 		writeListError(w, http.StatusBadGateway, req.Type+"_unreadable", fmt.Sprintf("Could not read %s #%d on %s/%s. Nothing was started. Check the number and the forge connection, then retry.", req.Type, req.Number, rem.Host, rem.Repo))
 		return
 	}
 	if err != nil {
-		log.WithError(err).Warn("handle: render prompt; falling back to minimal")
+		httpx.LogEntry(w).WithError(err).Warn("handle: render prompt; falling back to minimal")
 		prompt = markUntrusted(fallbackPrompt(req, rem, vars))
 	}
 	prompt = req.withIntent(prompt)
@@ -128,9 +131,10 @@ func (m *Module) launch(w http.ResponseWriter, r *http.Request, req handleReques
 	}
 	platform, _, err := m.CreatePlatform(r.Context(), host, req.Platform, req.Model)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusServiceUnavailable)
+		httpx.Fail(w, "handle: resolve platform", err, err.Error(), http.StatusServiceUnavailable)
 		return
 	}
+	httpx.AddLogFields(w, log.Fields{"platform": platform})
 	if m.Registered == nil || !m.Registered(platform) {
 		http.Error(w, "platform not registered", http.StatusServiceUnavailable)
 		return
@@ -161,7 +165,7 @@ func (m *Module) createSession(w http.ResponseWriter, r *http.Request, req handl
 	_, base := platforms.SplitPlatformID(platform)
 	ensured, err := host.EnsureRuntime(r.Context(), base, projectRoot)
 	if err != nil && base != string(platforms.OpenCodeID) {
-		http.Error(w, "launching runtime: "+err.Error(), http.StatusBadGateway)
+		httpx.Fail(w, "handle session: launch runtime", err, "launching runtime: "+err.Error(), http.StatusBadGateway)
 		return "", false
 	}
 	if err == nil && ensured != nil {
@@ -169,7 +173,7 @@ func (m *Module) createSession(w http.ResponseWriter, r *http.Request, req handl
 	}
 	created, err := m.Sessions.Create(r.Context(), platform, platforms.CreateSessionRequest{Directory: dir, Port: port, Creation: req.creation()})
 	if err != nil {
-		log.WithError(err).Warn("handle session: launch")
+		httpx.LogEntry(w).WithError(err).Warn("handle session: launch")
 		http.Error(w, "launching session: "+err.Error(), http.StatusBadGateway)
 		return "", false
 	}
@@ -194,7 +198,7 @@ func (m *Module) launchWorktree(
 		if pr == nil {
 			fetched, err := f.LookupPR(r.Context(), rem.Repo, req.Number)
 			if err != nil {
-				log.WithError(err).Warn("handle worktree: fetch pr metadata")
+				httpx.LogEntry(w).WithError(err).Warn("handle worktree: fetch pr metadata")
 				http.Error(w, "failed to read PR metadata: "+err.Error(), http.StatusBadGateway)
 				return
 			}
@@ -218,12 +222,12 @@ func (m *Module) launchWorktree(
 	_, base := platforms.SplitPlatformID(platform)
 	res, err := host.CreateWorktreeSession(r.Context(), hostsvc.WorktreeSessionRequest{Creation: req.creation(), Platform: base, ProjectDir: repoRoot, Branch: branch, NewBranch: newBranch})
 	if err != nil {
-		log.WithError(err).Warn("handle worktree: launch")
+		httpx.LogEntry(w).WithError(err).Warn("handle worktree: launch")
 		http.Error(w, "launching worktree session: "+err.Error(), http.StatusBadGateway)
 		return
 	}
 	if res == nil || strings.TrimSpace(res.SessionID) == "" || !filepath.IsAbs(res.WorktreePath) || res.Branch != branch {
-		log.Warn("handle worktree: owner returned no session")
+		httpx.LogEntry(w).WithField("branch", branch).Warn("handle worktree: owner returned no session")
 		http.Error(w, "launching worktree session: owner returned no session", http.StatusBadGateway)
 		return
 	}
@@ -254,7 +258,7 @@ func forkBranch(number int) string { return fmt.Sprintf("ocman/pr-%d", number) }
 func prCheckout(ctx context.Context, host hostsvc.Host, repoRoot string, number int, pr *forge.PR) (git.Worktree, bool) {
 	worktrees, err := host.ListWorktrees(ctx, repoRoot)
 	if err != nil {
-		log.WithError(err).Warn("handle worktree: list checkouts")
+		log.WithError(err).WithFields(log.Fields{"remote_id": host.RemoteID(), "directory": repoRoot, "number": number}).Warn("handle worktree: list checkouts")
 		return git.Worktree{}, false
 	}
 	branch := pr.Branch
@@ -311,12 +315,13 @@ func (m *Module) fetchForkHead(w http.ResponseWriter, r *http.Request, req handl
 		return "", false
 	}
 	if err != nil {
-		log.Warn("handle worktree: fetch pr head failed")
+		// Not the error: git can echo a remote URL that holds credentials.
+		httpx.LogEntry(w).WithFields(log.Fields{"remote": req.Remote, "cause": forgehttp.FailureCause(err)}).Warn("handle worktree: fetch pr head failed")
 		http.Error(w, "failed to fetch PR head", http.StatusBadGateway)
 		return "", false
 	}
 	if fetched != expected {
-		log.Warn("handle worktree: owner returned unexpected PR branch")
+		httpx.LogEntry(w).WithFields(log.Fields{"branch": fetched, "expected_branch": expected}).Warn("handle worktree: owner returned unexpected PR branch")
 		http.Error(w, "failed to fetch PR head", http.StatusBadGateway)
 		return "", false
 	}
@@ -327,7 +332,7 @@ func (m *Module) fetchForkHead(w http.ResponseWriter, r *http.Request, req handl
 // and is reported as promptError.
 func (m *Module) sendPrompt(ctx context.Context, req handleRequest, platform, sessionID, prompt string, response map[string]interface{}) {
 	if err := m.Sessions.SendMessage(ctx, platform, platforms.SendMessageRequest{SessionID: sessionID, Message: prompt, Model: req.Model, Reasoning: req.Reasoning}); err != nil {
-		log.WithError(err).WithField("session", sessionID).Warn("handle: send prompt")
+		log.WithError(err).WithFields(log.Fields{"platform": platform, "session_id": sessionID}).Warn("handle: send prompt")
 		response["promptError"] = "initial prompt was not sent"
 		if errors.Is(err, platforms.ErrDeliveryUnconfirmed) {
 			response["promptError"] = httpx.UnconfirmedDelivery

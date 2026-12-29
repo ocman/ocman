@@ -4,21 +4,22 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+
 	"github.com/ocman/ocman/internal/asides"
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/forge"
 	"github.com/ocman/ocman/internal/httpx"
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/platforms/identity"
-	"github.com/ocman/ocman/internal/platforms/opencode/apiv2"
-	"github.com/ocman/ocman/internal/platforms/opencode/provider"
+	ocv2 "github.com/ocman/ocman/internal/platforms/opencode/apiv2"
+	opencode "github.com/ocman/ocman/internal/platforms/opencode/provider"
 	"github.com/ocman/ocman/internal/queuesvc"
 	"github.com/ocman/ocman/internal/sessionsvc"
 	"github.com/ocman/ocman/internal/sourcecontrol"
-	"net/http"
-	"strings"
-	"sync"
-	"time"
 )
 
 func (r registryRef) PlatformForCanonicalSource(ctx context.Context, owner, kind, source string) (platforms.Platform, platforms.ID, bool) {
@@ -277,7 +278,7 @@ func writeSessionSvcError(w http.ResponseWriter, msg string, err error) {
 		return
 	}
 	if errors.Is(err, sessionsvc.ErrNoPlatformAvailable) {
-		http.Error(w, err.Error(), http.StatusServiceUnavailable)
+		httpx.Unavailable(w, err, err.Error())
 		return
 	}
 	if errors.Is(err, platforms.ErrMessageTooLarge) {

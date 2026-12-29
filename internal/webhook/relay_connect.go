@@ -78,12 +78,13 @@ func (m *Module) handleConnect(w http.ResponseWriter, r *http.Request) {
 		ExpiresAt        int64  `json:"expiresAt"`
 	}
 	if _, err := relayAuthRequest(r, relay, "/auth/connect", "", &result); err != nil {
-		http.Error(w, err.Error(), http.StatusBadGateway)
+		httpx.Fail(w, "starting relay sign-in", err, err.Error(), http.StatusBadGateway)
 		return
 	}
 	u, err := url.Parse(result.AuthorizationURL)
 	base, baseErr := url.Parse(relay)
 	if err != nil || baseErr != nil || u.Scheme != base.Scheme || u.Host != base.Host || u.User != nil || !strings.HasPrefix(u.Path, "/auth/connect/") || result.PollToken == "" || result.ExpiresAt <= time.Now().UnixMilli() {
+		httpx.LogEntry(w).WithField("relay_url", relay).Warn("relay returned an invalid sign-in connection")
 		http.Error(w, "invalid relay connection", http.StatusBadGateway)
 		return
 	}
@@ -106,7 +107,7 @@ func (m *Module) handleConnectPoll(w http.ResponseWriter, r *http.Request) {
 	}
 	status, err := relayAuthRequest(r, relay, "/auth/poll", m.connection.pollToken, &result)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadGateway)
+		httpx.Fail(w, "polling relay sign-in", err, err.Error(), http.StatusBadGateway)
 		return
 	}
 	if status == http.StatusAccepted {

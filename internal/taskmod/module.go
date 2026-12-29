@@ -9,6 +9,8 @@ import (
 	"sort"
 	"strconv"
 
+	log "github.com/sirupsen/logrus"
+
 	"github.com/ocman/ocman/internal/httpx"
 	"github.com/ocman/ocman/internal/module"
 	"github.com/ocman/ocman/internal/tasksvc"
@@ -174,7 +176,8 @@ func (m *Module) get(w http.ResponseWriter, r *http.Request) {
 
 func ownerTaskError(w http.ResponseWriter, owner string, err error) {
 	if owner != "local" && !errors.Is(err, tasksvc.ErrNotFound) {
-		http.Error(w, "background task owner unavailable", http.StatusServiceUnavailable)
+		httpx.AddLogFields(w, log.Fields{"remote_id": owner})
+		httpx.Unavailable(w, err, "background task owner unavailable")
 		return
 	}
 	taskError(w, err)
@@ -183,10 +186,10 @@ func ownerTaskError(w http.ResponseWriter, owner string, err error) {
 func taskError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, tasksvc.ErrUnavailable):
-		http.Error(w, err.Error(), http.StatusServiceUnavailable)
+		httpx.Unavailable(w, err, err.Error())
 	case errors.Is(err, tasksvc.ErrNotFound):
 		http.Error(w, err.Error(), http.StatusNotFound)
 	default:
-		http.Error(w, "could not read background task status", http.StatusInternalServerError)
+		httpx.Fail(w, "reading background task status", err, "could not read background task status", http.StatusInternalServerError)
 	}
 }

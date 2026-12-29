@@ -37,10 +37,10 @@ func (m *Module) createChildDraft(w http.ResponseWriter, r *http.Request) {
 	if _, ok := m.d.Owner(w, req.Directory, req.RemoteID); !ok {
 		return
 	}
-	logger := log.WithContext(r.Context()).WithField("parent_session_id", req.ParentSessionID)
+	httpx.AddLogFields(w, log.Fields{"parent_session_id": req.ParentSessionID, "platform": req.Platform})
 	parent, err := m.d.InvestigationParent(r.Context(), req.ParentSessionID, req.Directory, nil)
 	if err != nil || parent.Platform == "" || parent.SessionID == "" {
-		logger.WithError(err).Warn("resolving child draft parent")
+		httpx.LogEntry(w).WithContext(r.Context()).WithError(err).Warn("resolving child draft parent")
 		if errors.Is(err, platforms.ErrPlatformUnreachable) || errors.Is(err, platforms.ErrRemoteOffline) {
 			http.Error(w, "the parent session's machine or platform is unavailable; reconnect it and retry", http.StatusServiceUnavailable)
 			return

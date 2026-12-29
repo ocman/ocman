@@ -48,7 +48,7 @@ func writeError(w http.ResponseWriter, err error) {
 	case errors.Is(err, platforms.ErrUnsupported), status.Code(err) == codes.Unimplemented:
 		http.Error(w, "connection management unsupported", http.StatusNotImplemented)
 	case errors.Is(err, platforms.ErrRemoteOffline), status.Code(err) == codes.Unavailable:
-		http.Error(w, "owner disconnected", http.StatusServiceUnavailable)
+		httpx.Unavailable(w, err, "owner disconnected")
 	default:
 		httpx.ServerError(w, "platform connection operation failed", err)
 	}

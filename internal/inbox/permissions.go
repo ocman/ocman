@@ -30,7 +30,7 @@ func (m *Module) NotifyPermission(permission state.InboxPermission) {
 		permission.ConnectionID = identity.route
 	}
 	if err := m.Store.EnsurePermissionInboxItem(ctx, permission); err != nil {
-		log.WithError(err).Warn("creating permission Inbox item")
+		log.WithError(err).WithFields(log.Fields{"platform": permission.Platform, "session_id": permission.SessionID, "permission_id": permission.PermissionID}).Warn("creating permission Inbox item")
 		return
 	}
 	m.changed()
@@ -49,7 +49,7 @@ func (m *Module) ResolvePermission(ctx context.Context, platform, sessionID, per
 		return
 	}
 	if err := m.Store.ResolvePermissionInboxItemScopes(ctx, identity.key, identity.route, identity.platform, sessionID, permissionID); err != nil {
-		log.WithError(err).Warn("archiving resolved permission Inbox item")
+		log.WithError(err).WithFields(log.Fields{"platform": identity.platform, "session_id": sessionID, "permission_id": permissionID}).Warn("archiving resolved permission Inbox item")
 		return
 	}
 	m.changed()

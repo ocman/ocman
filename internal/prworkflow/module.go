@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -20,6 +19,7 @@ import (
 	"github.com/ocman/ocman/internal/module"
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/state"
+	log "github.com/sirupsen/logrus"
 )
 
 // Target names the conversation whose links are read or changed. SessionID is
@@ -182,7 +182,7 @@ func (m *Module) listLinks(w http.ResponseWriter, r *http.Request, ownerRPC bool
 	refresh := refreshRequested(q)
 	links, err := m.targetLinks(r.Context(), t, false)
 	if err != nil {
-		http.Error(w, "Could not load linked PRs", http.StatusInternalServerError)
+		httpx.Fail(w, "loading linked PRs", err, "Could not load linked PRs", http.StatusInternalServerError)
 		return
 	}
 	// Filter before forge reads so one PR costs one lookup.
@@ -274,6 +274,8 @@ func (m *Module) change(w http.ResponseWriter, r *http.Request) {
 	if !httpx.ReadJSON(w, r, 4096, &req) {
 		return
 	}
+	httpx.AddLogFields(w, log.Fields{"action": req.Action, "remote": req.Remote})
+	logPR(w, forge.Remote{Host: req.Host, Repo: req.Repo}, req.Number)
 	if req.Number <= 0 {
 		http.Error(w, "A positive PR number is required", http.StatusBadRequest)
 		return
@@ -307,7 +309,7 @@ func (m *Module) change(w http.ResponseWriter, r *http.Request) {
 			l, err = m.newLink(r.Context(), t, req.Remote, req.Number)
 		}
 		if err != nil {
-			http.Error(w, "Could not link PR. Check its number, repository, forge configuration and owner connection.", http.StatusBadGateway)
+			forgeFailed(w, "linking PR", err, forge.RateLimit{}, "Could not link PR. Check its number, repository, forge configuration and owner connection.")
 			return
 		}
 		m.mu.Lock()
@@ -315,7 +317,7 @@ func (m *Module) change(w http.ResponseWriter, r *http.Request) {
 		// Linking twice must not reset an existing watch.
 		links, err := m.targetLinks(r.Context(), t, true)
 		if err != nil {
-			http.Error(w, "PR storage unavailable", http.StatusInternalServerError)
+			httpx.Fail(w, "reading linked PRs", err, "PR storage unavailable", http.StatusInternalServerError)
 			return
 		}
 		for _, existing := range links {
@@ -336,14 +338,14 @@ func (m *Module) change(w http.ResponseWriter, r *http.Request) {
 			m.stopStarts(l)
 			// First, so a failure cannot leave the PR to be linked again.
 			if err := m.recordUnlinked(r.Context(), l); err != nil {
-				http.Error(w, "Could not unlink PR", http.StatusInternalServerError)
+				httpx.Fail(w, "unlinking PR", err, "Could not unlink PR", http.StatusInternalServerError)
 				return
 			}
 			if err := m.remove(r.Context(), l); errors.Is(err, errLinkGone) {
 				http.Error(w, "Linked PR changed during the unlink. Retry the unlink.", http.StatusConflict)
 				return
 			} else if err != nil {
-				http.Error(w, "Could not unlink PR", http.StatusInternalServerError)
+				httpx.Fail(w, "unlinking PR", err, "Could not unlink PR", http.StatusInternalServerError)
 				return
 			}
 			w.WriteHeader(http.StatusNoContent)
@@ -370,7 +372,7 @@ func (m *Module) change(w http.ResponseWriter, r *http.Request) {
 func (m *Module) requestedLink(w http.ResponseWriter, r *http.Request, t Target, req changeRequest) (Link, bool) {
 	links, err := m.targetLinks(r.Context(), t, true)
 	if err != nil {
-		http.Error(w, "PR storage unavailable", http.StatusInternalServerError)
+		httpx.Fail(w, "reading linked PRs", err, "PR storage unavailable", http.StatusInternalServerError)
 		return Link{}, false
 	}
 	for _, l := range links {
@@ -394,7 +396,7 @@ func (m *Module) watch(w http.ResponseWriter, r *http.Request, t Target, req cha
 		return
 	}
 	if err := m.checkOwner(r.Context(), l); err != nil {
-		http.Error(w, "Session owner unavailable", http.StatusServiceUnavailable)
+		httpx.Unavailable(w, err, "Session owner unavailable")
 		return
 	}
 	start := &watchStart{link: l}
@@ -406,7 +408,7 @@ func (m *Module) watch(w http.ResponseWriter, r *http.Request, t Target, req cha
 	defer m.mu.Unlock()
 	delete(m.starts, start)
 	if err != nil {
-		http.Error(w, "Could not read PR checks and feedback", http.StatusBadGateway)
+		forgeFailed(w, "reading PR checks and feedback", err, forge.RateLimit{}, "Could not read PR checks and feedback")
 		return
 	}
 	if l, ok = m.requestedLink(w, r, t, req); !ok {
@@ -434,7 +436,7 @@ func writeSaved(w http.ResponseWriter, l Link, err error) {
 		http.Error(w, "Linked PR not found", http.StatusNotFound)
 		return
 	} else if err != nil {
-		http.Error(w, "Could not save linked PR", http.StatusInternalServerError)
+		httpx.Fail(w, "saving linked PR", err, "Could not save linked PR", http.StatusInternalServerError)
 		return
 	}
 	l.BackgroundTask = l.hasBackgroundTask()
@@ -443,7 +445,7 @@ func writeSaved(w http.ResponseWriter, l Link, err error) {
 
 func (m *Module) newLink(ctx context.Context, t Target, remote string, number int, known ...*forge.PR) (Link, error) {
 	if m.d.Owner == nil {
-		return Link{}, fmt.Errorf("owner unavailable")
+		return Link{}, errNoOwner
 	}
 	h, err := m.d.Owner(ctx, t)
 	if err != nil {
@@ -459,7 +461,7 @@ func (m *Module) newLink(ctx context.Context, t Target, remote string, number in
 		}
 		f, ok := m.d.ResolveForge(rem)
 		if !ok {
-			return Link{}, fmt.Errorf("forge unavailable")
+			return Link{}, errForgeUnavailable
 		}
 		var pr forge.PR
 		if len(known) > 0 && known[0] != nil {
@@ -472,7 +474,7 @@ func (m *Module) newLink(ctx context.Context, t Target, remote string, number in
 		}
 		return Link{Platform: t.Platform, SessionID: t.SessionID, Directory: t.Directory, RemoteID: t.RemoteID, Remote: rem, Number: number, PR: pr}, nil
 	}
-	return Link{}, fmt.Errorf("upstream not found")
+	return Link{}, errUpstreamNotFound
 }
 
 // LinkCreated is called after an explicit PR launch. Errors never undo the launch.
@@ -502,7 +504,7 @@ func (m *Module) LinkCreated(ctx context.Context, t Target, remote string, numbe
 
 func (m *Module) checkOwner(ctx context.Context, l Link) error {
 	if m.d.Owner == nil {
-		return fmt.Errorf("owner unavailable")
+		return errNoOwner
 	}
 	_, err := m.d.Owner(ctx, targetOf(l))
 	return err

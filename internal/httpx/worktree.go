@@ -4,8 +4,6 @@ import (
 	"errors"
 	"net/http"
 
-	log "github.com/sirupsen/logrus"
-
 	"github.com/ocman/ocman/internal/git"
 )
 
@@ -17,7 +15,7 @@ func WriteCreateError(w http.ResponseWriter, err error) {
 	case errors.Is(err, git.ErrBranchCheckedOutElsewhere), errors.Is(err, git.ErrPathConflict):
 		http.Error(w, err.Error(), http.StatusConflict)
 	default:
-		log.WithError(err).Warn("worktree: create and launch")
+		LogEntry(w).WithError(err).Warn("worktree: create and launch")
 		http.Error(w, "worktree create/launch failed: "+err.Error(), http.StatusBadGateway)
 	}
 }

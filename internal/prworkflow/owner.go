@@ -17,6 +17,7 @@ import (
 	"github.com/ocman/ocman/internal/forge/forgehttp"
 	"github.com/ocman/ocman/internal/httpx"
 	"github.com/ocman/ocman/internal/platforms"
+	log "github.com/sirupsen/logrus"
 )
 
 type createdLink struct {
@@ -55,7 +56,7 @@ func (m *Module) forward(w http.ResponseWriter, r *http.Request, t Target, opera
 		return false
 	}
 	if err != nil {
-		http.Error(w, "PR workflow owner unavailable", http.StatusServiceUnavailable)
+		httpx.Unavailable(w, err, "PR workflow owner unavailable")
 		return true
 	}
 	body, err := io.ReadAll(io.LimitReader(r.Body, 4097))
@@ -64,7 +65,7 @@ func (m *Module) forward(w http.ResponseWriter, r *http.Request, t Target, opera
 		return true
 	}
 	if err := m.migrate(r.Context(), t, owner); err != nil {
-		http.Error(w, "Could not transfer PR state to its owner", http.StatusServiceUnavailable)
+		httpx.Fail(w, "transferring PR state to its owner", err, "Could not transfer PR state to its owner", http.StatusServiceUnavailable)
 		return true
 	}
 	query := r.URL.Query()
@@ -77,7 +78,7 @@ func (m *Module) forward(w http.ResponseWriter, r *http.Request, t Target, opera
 	}
 	response, err := owner.PullRequestOperation(r.Context(), platforms.PullRequestRequest{Operation: operation, SessionID: t.ownerSession(), Conversation: t.ownerConversation(), Query: query, Body: body})
 	if err != nil {
-		http.Error(w, "PR workflow owner unavailable", http.StatusServiceUnavailable)
+		httpx.Unavailable(w, err, "PR workflow owner unavailable")
 		return true
 	}
 	if operation == "change" && response.Status >= 200 && response.Status < 300 && m.d.Changed != nil {
@@ -153,7 +154,9 @@ func (m *Module) migrate(ctx context.Context, t Target, owner platforms.PullRequ
 // and feature handlers as REST and MCP. There is no caller-selected URL/method.
 func (m *Module) Operation(ctx context.Context, platform string, req platforms.PullRequestRequest) platforms.PullRequestResponse {
 	ctx = withOwnerCall(ctx, req.Conversation)
-	w := httptest.NewRecorder()
+	recorder := httptest.NewRecorder()
+	w := httpx.WithRequestLog(recorder)
+	httpx.AddLogFields(w, log.Fields{"operation": req.Operation, "session_id": req.SessionID, "platform": platform})
 	method := http.MethodGet
 	if req.Operation == "change" || req.Operation == "feedback" {
 		method = http.MethodPost
@@ -175,7 +178,7 @@ func (m *Module) Operation(ctx context.Context, platform string, req platforms.P
 	case "counts":
 		counts, err := m.BackgroundCounts(ctx)
 		if err != nil {
-			http.Error(w, "Could not read PR watches", http.StatusInternalServerError)
+			httpx.Fail(w, "reading PR watches", err, "Could not read PR watches", http.StatusInternalServerError)
 			break
 		}
 		result := map[string]int{}
@@ -208,7 +211,7 @@ func (m *Module) Operation(ctx context.Context, platform string, req platforms.P
 			if json.Unmarshal(req.Body, &input) != nil || input.Number <= 0 || input.Remote == "" {
 				http.Error(w, "Invalid PR link", http.StatusBadRequest)
 			} else if err := m.LinkCreated(ctx, t, input.Remote, input.Number, input.Known...); err != nil {
-				http.Error(w, "Could not link PR", http.StatusBadGateway)
+				forgeFailed(w, "linking created PR", err, forge.RateLimit{}, "Could not link PR")
 			}
 		} else {
 			m.importLink(w, r, t, req.Body)
@@ -216,7 +219,7 @@ func (m *Module) Operation(ctx context.Context, platform string, req platforms.P
 	default:
 		http.Error(w, "Unknown PR operation", http.StatusBadRequest)
 	}
-	return recordedResponse(w)
+	return recordedResponse(recorder)
 }
 
 func recordedResponse(w *httptest.ResponseRecorder) platforms.PullRequestResponse {
@@ -239,7 +242,7 @@ func (m *Module) importLink(w http.ResponseWriter, r *http.Request, t Target, bo
 	}
 	err := m.saveImport(r.Context(), l, body)
 	if err != nil {
-		http.Error(w, "Could not import PR state", http.StatusInternalServerError)
+		httpx.Fail(w, "importing PR state", err, "Could not import PR state", http.StatusInternalServerError)
 		return
 	}
 	httpx.WriteJSON(w, map[string]bool{"imported": true})

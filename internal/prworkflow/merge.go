@@ -9,13 +9,12 @@ import (
 	"github.com/ocman/ocman/internal/forge/forgehttp"
 	"github.com/ocman/ocman/internal/forge/github"
 	"github.com/ocman/ocman/internal/httpx"
-	log "github.com/sirupsen/logrus"
 )
 
 // merge runs without m.mu: the forge refuses a second merge of the same PR.
 func (m *Module) merge(w http.ResponseWriter, r *http.Request, l Link, expectedHead string) {
 	if err := m.checkOwner(r.Context(), l); err != nil {
-		http.Error(w, "Session owner unavailable", http.StatusServiceUnavailable)
+		httpx.Unavailable(w, err, "Session owner unavailable")
 		return
 	}
 	f, ok := m.d.ResolveForge(l.Remote)
@@ -32,7 +31,7 @@ func (m *Module) merge(w http.ResponseWriter, r *http.Request, l Link, expectedH
 	defer cancel()
 	pr, err := f.LookupPR(ctx, l.Remote.Repo, l.Number)
 	if err != nil {
-		http.Error(w, "Could not refresh PR before merging", http.StatusBadGateway)
+		forgeFailed(w, "refreshing PR before merging", err, forge.RateLimit{}, "Could not refresh PR before merging")
 		return
 	}
 	if expectedHead == "" || expectedHead != pr.HeadSHA || pr.Status != "open" || pr.Mergeable == nil || !*pr.Mergeable {
@@ -41,7 +40,7 @@ func (m *Module) merge(w http.ResponseWriter, r *http.Request, l Link, expectedH
 	}
 	ci, rl, err := f.Checks(ctx, l.Remote.Repo, pr.HeadSHA)
 	if err != nil || rl.Limited || rl.Stale {
-		http.Error(w, "Could not verify current PR checks", http.StatusBadGateway)
+		forgeFailed(w, "verifying PR checks before merging", err, rl, "Could not verify current PR checks")
 		return
 	}
 	if ci.State != forge.CIStateSuccess || len(ci.Checks) == 0 || forge.RollUp(ci.Checks) != forge.CIStateSuccess {
@@ -49,12 +48,12 @@ func (m *Module) merge(w http.ResponseWriter, r *http.Request, l Link, expectedH
 		return
 	}
 	if err := merger.MergePR(ctx, l.Remote.Repo, l.Number, pr.HeadSHA); err != nil {
-		http.Error(w, "Forge refused the merge. Check permissions, branch rules and the default merge method on the PR.", http.StatusBadGateway)
+		forgeFailed(w, "merging PR", err, forge.RateLimit{}, "Forge refused the merge. Check permissions, branch rules and the default merge method on the PR.")
 		return
 	}
 	pr.Status, pr.Mergeable = "merged", nil
 	if err := m.recordMerge(r.Context(), l, pr); err != nil {
-		log.WithError(err).WithFields(log.Fields{"host": l.Remote.Host, "repo": l.Remote.Repo, "number": l.Number}).Error("save merged PR links")
+		httpx.LogEntry(w).WithError(err).Error("save merged PR links")
 		http.Error(w, "PR merged, but its linked status could not be saved. Refresh the linked PRs.", http.StatusInternalServerError)
 		return
 	}

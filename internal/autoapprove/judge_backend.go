@@ -54,7 +54,7 @@ func (s *Service) judgePermission(ctx context.Context, platformID platforms.ID, 
 	if config.Format != "" {
 		backendName = config.Format
 	}
-	return evaluateJudge(func() JudgeResult {
+	return evaluateJudge(ctx, func() JudgeResult {
 		return backend.JudgeWithCallback(ctx, directory, permission, patterns, metadata, sections, onSessionCreated)
 	})
 }
@@ -64,11 +64,11 @@ func (s *Service) judgePermission(ctx context.Context, platformID platforms.ID, 
 // the failed evaluation an unreachable backend reports: the caller completes
 // the lifecycle and hands the prompt to the user, instead of the job dying
 // with the browser still "checking" and no needs-user report.
-func evaluateJudge(call func() JudgeResult) (result JudgeResult) {
+func evaluateJudge(ctx context.Context, call func() JudgeResult) (result JudgeResult) {
 	defer func() {
 		if r := recover(); r != nil {
 			// Never the value: it can hold the judged command.
-			log.WithFields(log.Fields{"type": fmt.Sprintf("%T", r), "stack": string(debug.Stack())}).Error("auto-approve judge panicked")
+			judgeLog(ctx).WithFields(log.Fields{"type": fmt.Sprintf("%T", r), "stack": string(debug.Stack())}).Error("auto-approve judge panicked")
 			result = JudgeResult{Verdict: verdictUnsafe, EvaluationFailed: true, Reasoning: "The auto-approve judge failed; please review this permission."}
 		}
 	}()

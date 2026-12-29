@@ -76,7 +76,7 @@ func (m *Module) handleSessionShares(w http.ResponseWriter, r *http.Request, ses
 func (m *Module) handleCreateSessionShare(w http.ResponseWriter, r *http.Request, sessionID string, adapter platforms.Platform) {
 	enabled, err := m.sharingEnabled(r.Context())
 	if err != nil {
-		log.WithError(err).Error("reading sharing setting")
+		httpx.LogEntry(w).WithError(err).Error("reading sharing setting")
 		http.Error(w, "sharing state unavailable", http.StatusServiceUnavailable)
 		return
 	}
@@ -110,7 +110,7 @@ func (m *Module) handleCreateSessionShare(w http.ResponseWriter, r *http.Request
 		// The local row is useless without its relay copy, so drop
 		// it rather than leaving a link that resolves to nothing.
 		if _, rerr := m.Store.RevokeShareLink(r.Context(), string(adapter.ID()), sessionID, link.Token); rerr != nil {
-			log.WithError(rerr).Warn("rolling back share link after relay failure")
+			httpx.LogEntry(w).WithError(rerr).Warn("rolling back share link after relay failure")
 		}
 		share.WriteRelayError(w, m.RelayURL(), err)
 		return
@@ -139,7 +139,7 @@ func (m *Module) handleRevokeSessionShare(w http.ResponseWriter, r *http.Request
 	if link.RelayID != "" {
 		allocation := share.RelayAllocation{ID: link.RelayID, DeleteToken: link.RelayDeleteToken}
 		if err := share.NewRelayClient(link.RelayURL).Delete(r.Context(), allocation); err != nil {
-			log.WithError(err).WithFields(log.Fields{"session_id": sessionID, "relay_url": link.RelayURL}).Error("revoking share on relay")
+			httpx.LogEntry(w).WithError(err).WithFields(log.Fields{"session_id": sessionID, "relay_url": link.RelayURL}).Error("revoking share on relay")
 			// Not 502, which the dashboard reads as ocman itself being down.
 			http.Error(w, "The share may still be public: the relay did not confirm the deletion. Try again.", http.StatusServiceUnavailable)
 			return
@@ -197,7 +197,7 @@ func (m *Module) handleSharingSetting(w http.ResponseWriter, r *http.Request) {
 	case http.MethodGet:
 		enabled, err := m.sharingEnabled(r.Context())
 		if err != nil {
-			log.WithError(err).Error("reading sharing setting")
+			httpx.LogEntry(w).WithError(err).Error("reading sharing setting")
 			http.Error(w, "sharing state unavailable", http.StatusServiceUnavailable)
 			return
 		}

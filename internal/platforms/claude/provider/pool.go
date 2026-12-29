@@ -84,7 +84,7 @@ func removeMCPFile(path string) {
 		return
 	}
 	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-		log.WithError(err).Warn("removing a Claude MCP config")
+		log.WithError(err).WithField("path", path).Warn("removing a Claude MCP config")
 	}
 }
 

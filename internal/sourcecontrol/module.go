@@ -11,6 +11,8 @@ import (
 	"sync"
 	"time"
 
+	log "github.com/sirupsen/logrus"
+
 	"github.com/ocman/ocman/internal/forge"
 	"github.com/ocman/ocman/internal/forge/forgehttp"
 	"github.com/ocman/ocman/internal/forge/forgejo"
@@ -164,7 +166,7 @@ func (m *Module) list(w http.ResponseWriter, r *http.Request) {
 	m.mu.Lock()
 	if err := m.load(r.Context()); err != nil {
 		m.mu.Unlock()
-		http.Error(w, "Credential store unavailable", http.StatusServiceUnavailable)
+		httpx.Fail(w, "loading source control credentials", err, "Credential store unavailable", http.StatusServiceUnavailable)
 		return
 	}
 	entries := make([]Discovered, 0, len(m.clients))
@@ -226,7 +228,8 @@ func (m *Module) save(w http.ResponseWriter, r *http.Request) {
 		_, err = m.d.DB.SQL().ExecContext(r.Context(), `INSERT INTO source_control_credential VALUES (?,?,?) ON CONFLICT(host) DO UPDATE SET provider=excluded.provider,token=excluded.token`, body.Host, body.Provider, body.Token)
 	}
 	if err != nil {
-		http.Error(w, "Could not save credentials", http.StatusInternalServerError)
+		httpx.AddLogFields(w, log.Fields{"forge_host": body.Host})
+		httpx.Fail(w, "saving source control credentials", err, "Could not save credentials", http.StatusInternalServerError)
 		return
 	}
 	m.loaded = false

@@ -79,7 +79,7 @@ func TestRoutineToolErrorMessages(t *testing.T) {
 		state.ErrRoutineRunActive:            "routine already has an active shared-session run",
 		errors.New("disk on fire"):           "routine request failed",
 	} {
-		res := routineToolError(err)
+		res := routineToolError(t.Context(), mcplib.CallToolRequest{}, err)
 		if !res.IsError || len(res.Content) != 1 || res.Content[0].(mcplib.TextContent).Text != want {
 			t.Errorf("%v → %+v, want %q", err, res, want)
 		}

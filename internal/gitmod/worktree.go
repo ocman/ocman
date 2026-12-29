@@ -82,7 +82,7 @@ func (m *Module) handleWorktreeList(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "directory is not a git repository", http.StatusNotFound)
 			return
 		}
-		log.WithError(err).Warn("worktree: list")
+		httpx.LogEntry(w).WithError(err).Warn("worktree: list")
 		http.Error(w, "git worktree list failed", http.StatusBadGateway)
 		return
 	}
@@ -109,7 +109,7 @@ func (m *Module) handleWorktreeDefaultBaseRef(w http.ResponseWriter, r *http.Req
 			http.Error(w, "directory is not a git repository", http.StatusNotFound)
 			return
 		}
-		log.WithError(err).Warn("worktree: resolve base ref")
+		httpx.LogEntry(w).WithError(err).Warn("worktree: resolve base ref")
 		http.Error(w, "failed to resolve repo root", http.StatusBadGateway)
 		return
 	}
@@ -178,7 +178,7 @@ func (m *Module) handleWorktreeRemove(w http.ResponseWriter, r *http.Request) {
 			errors.Is(err, git.ErrWorktreeDirty):
 			http.Error(w, err.Error(), http.StatusConflict)
 		default:
-			log.WithError(err).Warn("worktree: remove")
+			httpx.LogEntry(w).WithError(err).WithFields(log.Fields{"path": req.Path, "force": req.Force}).Warn("worktree: remove")
 			http.Error(w, "worktree remove failed: "+err.Error(), http.StatusBadGateway)
 		}
 		return
@@ -295,6 +295,7 @@ func (m *Module) handleWorktreeCreateAndLaunch(w http.ResponseWriter, r *http.Re
 		Prompt:     req.Prompt,
 	})
 	if err != nil {
+		httpx.AddLogFields(w, log.Fields{"platform": platform, "branch": req.Branch, "base_ref": req.BaseRef})
 		WriteCreateError(w, err)
 		return
 	}
@@ -309,7 +310,7 @@ func (m *Module) handleWorktreeCreateAndLaunch(w http.ResponseWriter, r *http.Re
 			SessionID: res.SessionID, Message: req.Send.Message, Images: images,
 			Model: req.Send.Model, Agent: req.Send.Agent, Reasoning: req.Send.Reasoning,
 		}); err != nil {
-			log.WithError(err).Warn("worktree: sending first message")
+			httpx.LogEntry(w).WithError(err).WithFields(log.Fields{"platform": platform, "session_id": res.SessionID, "path": res.WorktreePath}).Warn("worktree: sending first message")
 			sendErr = err.Error()
 		} else {
 			sent = true

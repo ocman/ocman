@@ -189,7 +189,7 @@ func TestJudgePanicValueIsNotLogged(t *testing.T) {
 	oldHooks := log.StandardLogger().ReplaceHooks(make(log.LevelHooks))
 	t.Cleanup(func() { log.StandardLogger().ReplaceHooks(oldHooks) })
 	hook := logtest.NewGlobal()
-	if result := evaluateJudge(func() JudgeResult { panic("a user's command") }); !result.EvaluationFailed {
+	if result := evaluateJudge(t.Context(), func() JudgeResult { panic("a user's command") }); !result.EvaluationFailed {
 		t.Fatalf("result = %+v", result)
 	}
 	entry := hook.LastEntry()
@@ -289,4 +289,22 @@ func fakeLifecycleJudgeServer(t *testing.T, response string, failCreate bool) *h
 func quotedJSON(value string) string {
 	b, _ := json.Marshal(value)
 	return string(b)
+}
+
+func TestJudgeFailureNamesPermission(t *testing.T) {
+	oldHooks := log.StandardLogger().ReplaceHooks(make(log.LevelHooks))
+	t.Cleanup(func() { log.StandardLogger().ReplaceHooks(oldHooks) })
+	hook := logtest.NewGlobal()
+	ctx := withJudgeLog(t.Context(), log.Fields{"platform": "claudecode", "session_id": "s1", "permission_id": "p1"})
+	ClaudeJudge{CLI: "/missing"}.JudgeWithCallback(ctx, "", "bash", nil, nil, nil, nil)
+	logInvalidVerdict(ctx, false)
+	entries := hook.AllEntries()
+	if len(entries) != 2 {
+		t.Fatalf("entries = %v", entries)
+	}
+	for _, entry := range entries {
+		if entry.Data["session_id"] != "s1" || entry.Data["permission_id"] != "p1" || entry.Data["platform"] != "claudecode" {
+			t.Errorf("entry = %+v", entry)
+		}
+	}
 }

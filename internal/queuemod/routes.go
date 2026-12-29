@@ -3,8 +3,6 @@ package queuemod
 import (
 	"net/http"
 
-	log "github.com/sirupsen/logrus"
-
 	"github.com/ocman/ocman/internal/httpx"
 	"github.com/ocman/ocman/internal/state"
 )
@@ -58,7 +56,7 @@ func (s *Module) list(w http.ResponseWriter, r *http.Request, native bool) {
 		if httpx.WriteCancellation(w, "listing message queue", err) {
 			return
 		}
-		log.WithError(err).WithField("session", sessionID).Error("listing message queue")
+		httpx.LogEntry(w).WithError(err).Error("listing message queue")
 		http.Error(w, "failed to list queue", http.StatusInternalServerError)
 		return
 	}
@@ -98,7 +96,7 @@ func (s *Module) delete(w http.ResponseWriter, r *http.Request, native bool) {
 	}
 	if handled, err := s.cancelNativeQueuedIf(native, r, sessionID, qmid); handled {
 		if err != nil {
-			log.WithError(err).WithField("queued", qmid).Error("cancelling native follow-up")
+			httpx.LogEntry(w).WithError(err).WithField("message_id", qmid).Error("cancelling native follow-up")
 			http.Error(w, "failed to remove queued message", http.StatusInternalServerError)
 			return
 		}
@@ -106,7 +104,7 @@ func (s *Module) delete(w http.ResponseWriter, r *http.Request, native bool) {
 		return
 	}
 	if _, err := s.queue.Remove(r.Context(), sessionID, qmid, httpx.PlatformHint(r)); err != nil {
-		log.WithError(err).WithField("queued", qmid).Error("removing queued message")
+		httpx.LogEntry(w).WithError(err).WithField("message_id", qmid).Error("removing queued message")
 		http.Error(w, "failed to remove queued message", http.StatusInternalServerError)
 		return
 	}
@@ -143,7 +141,7 @@ func (s *Module) Move(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, err := s.queue.Move(r.Context(), sessionID, qmid, req.Direction, httpx.PlatformHint(r)); err != nil {
-		log.WithError(err).WithField("queued", qmid).Error("moving queued message")
+		httpx.LogEntry(w).WithError(err).WithField("message_id", qmid).Error("moving queued message")
 		http.Error(w, "failed to move queued message", http.StatusInternalServerError)
 		return
 	}

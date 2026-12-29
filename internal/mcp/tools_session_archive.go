@@ -49,7 +49,7 @@ func (t *sessionTools) archive(ctx context.Context, req mcplib.CallToolRequest, 
 	case errors.Is(err, ErrArchiveBusyRemote):
 		return mcplib.NewToolResultError(ErrArchiveBusyRemote.Error())
 	case err != nil:
-		return mcplib.NewToolResultError("session request failed")
+		return sessionRequestFailed(ctx, req.GetString("action", ""), strings.TrimSpace(platform), id, err)
 	}
 	return toolResultJSON(result)
 }

@@ -96,7 +96,7 @@ func (m *Module) conversationNoticeFor(ctx context.Context, kind, platformID, se
 	if err != nil {
 		// A missing binding is not permission to publish a guessed native link.
 		// Keep the notice actionable at the app root without leaking content.
-		log.WithError(err).Warn("resolving conversation notice session link")
+		log.WithError(err).WithFields(log.Fields{"platform": platformID, "session_id": sessionID, "kind": kind}).Warn("resolving conversation notice session link")
 		link = m.deps.PublicURL("/")
 	}
 	return conversationReplyText(sentence + "\n" + link)

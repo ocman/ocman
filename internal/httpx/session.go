@@ -4,6 +4,8 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
+
+	log "github.com/sirupsen/logrus"
 )
 
 var validIDPattern = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
@@ -19,5 +21,6 @@ func SessionID(w http.ResponseWriter, r *http.Request) (string, bool) {
 		http.Error(w, "invalid session ID", http.StatusBadRequest)
 		return "", false
 	}
+	AddLogFields(w, log.Fields{"session_id": id, "platform": PlatformHint(r)})
 	return id, true
 }

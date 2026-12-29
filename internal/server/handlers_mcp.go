@@ -73,7 +73,7 @@ func (s *Server) handleMCPConfigInstall(w http.ResponseWriter, _ *http.Request) 
 	}
 	st, err := opencodeconfig.Check(url, s.mcpClientTokenFile())
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		httpx.Fail(w, "mcp: checking opencode config", err, err.Error(), http.StatusInternalServerError)
 		return
 	}
 	log.WithFields(log.Fields{"path": st.Path, "backup": backup, "url": url}).

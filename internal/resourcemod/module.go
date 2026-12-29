@@ -45,7 +45,7 @@ func (m *Module) resources(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		http.Error(w, "could not read process resources", http.StatusServiceUnavailable)
+		httpx.Fail(w, "reading process resources", err, "could not read process resources", http.StatusServiceUnavailable)
 		return
 	}
 	if m.Sessions != nil {

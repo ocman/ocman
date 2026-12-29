@@ -25,6 +25,7 @@ func (m *Module) retryDraftDelivery(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	draft.logFields(w)
 	var request startRequest
 	var result map[string]any
 	if draft.Phase != "failed" && draft.Phase != "interrupted" || json.Unmarshal(draft.Request, &request) != nil || request.Send == nil ||

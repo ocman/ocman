@@ -253,7 +253,7 @@ func (m *Module) startSessionRun(ctx context.Context, pluginID string, config pl
 	defer func() {
 		if !creationMayExist {
 			if err := association.release(ctx); err != nil {
-				log.WithError(err).Warn("releasing plugin project association")
+				log.WithError(err).WithFields(log.Fields{"plugin_id": pluginID, "operation_id": operationID}).Warn("releasing plugin project association")
 			}
 		}
 	}()

@@ -7,9 +7,7 @@ import (
 	"strings"
 	"time"
 
-	log "github.com/sirupsen/logrus"
-
-	"github.com/ocman/ocman/internal/platforms/claude/launch"
+	claudecli "github.com/ocman/ocman/internal/platforms/claude/launch"
 )
 
 // ClaudeJudge is the judge backend used when no OpenCode instance is
@@ -41,7 +39,7 @@ func (j ClaudeJudge) JudgeWithCallback(ctx context.Context, _, permission string
 	if j.Slot != nil {
 		release, err := j.Slot(ctx)
 		if err != nil {
-			log.WithError(err).Warn("auto-approve judge: no claude helper slot")
+			judgeLog(ctx).WithError(err).Warn("auto-approve judge: no claude helper slot")
 			return JudgeResult{Verdict: verdictUnsafe, EvaluationFailed: true}
 		}
 		defer release()
@@ -51,7 +49,7 @@ func (j ClaudeJudge) JudgeWithCallback(ctx context.Context, _, permission string
 	// loaded into the judge and could steer its verdict.
 	neutral, err := os.MkdirTemp("", "ocman-judge-")
 	if err != nil {
-		log.WithError(err).Warn("auto-approve judge: no neutral directory for claude -p")
+		judgeLog(ctx).WithError(err).Warn("auto-approve judge: no neutral directory for claude -p")
 		return JudgeResult{Verdict: verdictUnsafe, EvaluationFailed: true}
 	}
 	defer func() { _ = os.RemoveAll(neutral) }()
@@ -75,9 +73,10 @@ func (j ClaudeJudge) JudgeWithCallback(ctx context.Context, _, permission string
 	}
 	out, err := output(cmd)
 	if err != nil {
-		log.WithError(err).Warn("auto-approve judge: claude -p failed")
+		judgeLog(ctx).WithError(err).Warn("auto-approve judge: claude -p failed")
 		return JudgeResult{Verdict: verdictUnsafe, EvaluationFailed: true}
 	}
 	verdict, reasoning, valid := parseJudgeResponse(string(out))
+	logInvalidVerdict(ctx, valid)
 	return JudgeResult{Verdict: verdict, Reasoning: reasoning, EvaluationFailed: !valid}
 }

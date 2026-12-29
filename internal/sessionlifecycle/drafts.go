@@ -19,20 +19,26 @@ import (
 )
 
 func (m *Module) draftRoutes(r module.Router) {
+	draft := func(pattern string, h http.HandlerFunc) {
+		r.Local(pattern, func(w http.ResponseWriter, r *http.Request) {
+			httpx.AddLogFields(w, log.Fields{"session_id": r.PathValue("id")})
+			h(w, r)
+		})
+	}
 	r.Local("GET /api/session-drafts", m.listDrafts)
 	r.Local("POST /api/session-drafts", m.createChildDraft)
-	r.Local("GET /api/session-drafts/{id}", m.getDraft)
-	r.Local("PUT /api/session-drafts/{id}", m.saveDraft)
-	r.Local("DELETE /api/session-drafts/{id}", m.deleteDraft)
-	r.Local("POST /api/session-drafts/{id}/archive", m.archiveDraft)
-	r.Local("POST /api/session-drafts/{id}/start", m.acceptDraft)
-	r.Local("POST /api/session-drafts/{id}/messages", m.enqueueDraft)
-	r.Local("POST /api/session-drafts/{id}/attachment", m.draftAttachment)
-	r.Local("POST /api/session-drafts/{id}/retry-delivery", m.retryDraftDelivery)
-	r.Local("POST /api/session-drafts/{id}/retry-setup", m.retryDraftSetup)
-	r.Local("GET /api/session-drafts/{id}/queue", m.withDraftQueue(m.d.QueueList))
-	r.Local("DELETE /api/session-drafts/{id}/queue/{qmid}", m.withDraftQueue(m.d.QueueDelete))
-	r.Local("POST /api/session-drafts/{id}/queue/{qmid}/move", m.withDraftQueue(m.d.QueueMove))
+	draft("GET /api/session-drafts/{id}", m.getDraft)
+	draft("PUT /api/session-drafts/{id}", m.saveDraft)
+	draft("DELETE /api/session-drafts/{id}", m.deleteDraft)
+	draft("POST /api/session-drafts/{id}/archive", m.archiveDraft)
+	draft("POST /api/session-drafts/{id}/start", m.acceptDraft)
+	draft("POST /api/session-drafts/{id}/messages", m.enqueueDraft)
+	draft("POST /api/session-drafts/{id}/attachment", m.draftAttachment)
+	draft("POST /api/session-drafts/{id}/retry-delivery", m.retryDraftDelivery)
+	draft("POST /api/session-drafts/{id}/retry-setup", m.retryDraftSetup)
+	draft("GET /api/session-drafts/{id}/queue", m.withDraftQueue(m.d.QueueList))
+	draft("DELETE /api/session-drafts/{id}/queue/{qmid}", m.withDraftQueue(m.d.QueueDelete))
+	draft("POST /api/session-drafts/{id}/queue/{qmid}/move", m.withDraftQueue(m.d.QueueMove))
 }
 
 func (m *Module) Start(ctx context.Context) error {
@@ -200,7 +206,7 @@ func (m *Module) launchDraft(ctx context.Context, id string, raw []byte) {
 	if err != nil {
 		return
 	}
-	m.HandleStartSession(response, request)
+	m.HandleStartSession(httpx.WithRequestLog(response), request)
 	var result struct{ SessionID, FirstMessageError string }
 	var message string
 	if response.Code >= 400 || json.Unmarshal(response.Body.Bytes(), &result) != nil || result.SessionID != id {
@@ -250,6 +256,7 @@ func (m *Module) enqueueDraft(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	draft.logFields(w)
 	var first startRequest
 	if json.Unmarshal(draft.Request, &first) != nil || draft.Phase == "draft" {
 		http.Error(w, "submit the first prompt before queueing follow-ups", http.StatusConflict)

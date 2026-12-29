@@ -246,6 +246,7 @@ func (m *Module) ownerRemote(w http.ResponseWriter, r *http.Request, dir, remote
 		if notARepo404 && errors.Is(err, git.ErrNotARepo) {
 			http.Error(w, "directory is not a git repository", http.StatusNotFound)
 		} else {
+			httpx.LogEntry(w).WithError(err).Warn("detecting upstreams")
 			http.Error(w, "failed to detect upstreams", http.StatusBadGateway)
 		}
 		return forge.Remote{}, false

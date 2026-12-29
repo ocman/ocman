@@ -83,6 +83,7 @@ func (m *Module) archiveDraft(w http.ResponseWriter, r *http.Request) {
 		httpx.ServerError(w, "reading setup", err)
 		return
 	}
+	draft.logFields(w)
 	var first startRequest
 	if draft.Phase == "draft" || draft.Phase == "discarded" || json.Unmarshal(draft.Request, &first) != nil || first.Platform == "" {
 		http.Error(w, "submit the first prompt before archiving", http.StatusConflict)

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/ocman/ocman/internal/httpx"
 	"github.com/ocman/ocman/internal/platforms"
 	log "github.com/sirupsen/logrus"
 )
@@ -47,6 +48,7 @@ func (m *Module) target(w http.ResponseWriter, r *http.Request, id string) (Targ
 	if !ok {
 		return t, false
 	}
+	logTarget(w, t)
 	call, ok := ownerCallFrom(r.Context())
 	if !ok {
 		// The owner's own dashboard names the execution a hub conversation
@@ -63,7 +65,7 @@ func (m *Module) target(w http.ResponseWriter, r *http.Request, id string) (Targ
 		err = m.setRoute(r.Context(), call.conversation, t.Platform, t.SessionID)
 	}
 	if err != nil {
-		http.Error(w, "Could not record the conversation's active execution", http.StatusInternalServerError)
+		httpx.Fail(w, "recording the conversation's active execution", err, "Could not record the conversation's active execution", http.StatusInternalServerError)
 		return Target{}, false
 	}
 	if call.conversation != "" {

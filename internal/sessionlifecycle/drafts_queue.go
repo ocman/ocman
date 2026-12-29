@@ -25,13 +25,17 @@ func (m *Module) withDraftQueue(next http.HandlerFunc) http.HandlerFunc {
 			httpx.ServerError(w, "reading draft queue admission", err)
 			return
 		}
+		draft.logFields(w)
 		var first startRequest
 		if draft.Phase == "draft" || draft.Phase == "discarded" || len(draft.Request) == 0 {
 			http.Error(w, "submit the first prompt before accessing follow-ups", http.StatusConflict)
 			return
 		}
 		if err := json.Unmarshal(draft.Request, &first); err != nil || first.Platform == "" {
-			http.Error(w, "draft queue owner unavailable", http.StatusServiceUnavailable)
+			if err == nil {
+				err = errors.New("draft request names no platform")
+			}
+			httpx.Fail(w, "reading draft queue owner", err, "draft queue owner unavailable", http.StatusServiceUnavailable)
 			return
 		}
 		if next == nil {

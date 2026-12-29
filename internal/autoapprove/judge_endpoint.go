@@ -141,5 +141,6 @@ func judgeEndpoint(ctx context.Context, config JudgeEndpoint, directory, permiss
 		return endpointFailure("Reviewer did not complete a verdict.")
 	}
 	verdict, reason, valid := parseJudgeResponse(choice.Message.Content)
+	logInvalidVerdict(ctx, valid)
 	return JudgeResult{Verdict: verdict, Reasoning: reason, EvaluationFailed: !valid}
 }

@@ -44,6 +44,7 @@ const contentSecurityPolicy = httpx.BrowserCSP
 type statusRecorder struct {
 	http.ResponseWriter
 	timings     *srvtiming.Collector
+	log         *httpx.RequestLog // nil on a recorder nested in another
 	status      int
 	wroteHeader bool
 }
@@ -102,6 +103,9 @@ func (r *statusRecorder) FlushError() error {
 // Unwrap lets http.ResponseController reach the connection, e.g. for the
 // per-write deadlines on /api/events.
 func (r *statusRecorder) Unwrap() http.ResponseWriter { return r.ResponseWriter }
+
+// RequestLog implements httpx.RequestLogger.
+func (r *statusRecorder) RequestLog() *httpx.RequestLog { return r.log }
 
 // flushTiming writes the Server-Timing header from the collector, if
 // any entries were recorded. Safe to call multiple times — the
@@ -336,6 +340,8 @@ const headerExpectedRejection = "X-Ocman-Expected"
 //   - route       — matched mux pattern, when available, for endpoint aggregation
 //   - status      — HTTP status code as an int (200, 500, ...)
 //   - duration_ms — handler wall-clock latency in milliseconds
+//   - session_id, platform, directory, … — whatever the handlers added with
+//     httpx.AddLogFields
 //   - timings     — pipe-separated "phase=ms" pairs for failed or slow
 //     requests, useful when devtools isn't available
 //     (e.g. cron-driven calls or curl)
@@ -348,23 +354,23 @@ func withRequestTiming(next http.Handler) http.Handler {
 func withRequestTimingClock(next http.Handler, now func() time.Time) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if noiseSkip(r.URL.Path) {
-			next.ServeHTTP(w, r)
+			// Handler diagnostics still need the request's fields.
+			next.ServeHTTP(&statusRecorder{ResponseWriter: w, log: &httpx.RequestLog{}}, r)
 			return
 		}
 
 		start := now()
 		collector := srvtiming.NewCollector()
 		r = r.WithContext(srvtiming.WithCollector(r.Context(), collector))
-		rec := &statusRecorder{ResponseWriter: w, timings: collector}
+		rec := &statusRecorder{ResponseWriter: w, timings: collector, log: &httpx.RequestLog{}}
 		next.ServeHTTP(rec, r)
 		dur := now().Sub(start)
 
-		fields := log.Fields{
-			"method":      r.Method,
-			"path":        r.URL.Path,
-			"status":      rec.status,
-			"duration_ms": dur.Milliseconds(),
-		}
+		fields := rec.log.Fields() // what the handlers recorded about the request
+		fields["method"] = r.Method
+		fields["path"] = r.URL.Path
+		fields["status"] = rec.status
+		fields["duration_ms"] = dur.Milliseconds()
 		if r.Pattern != "" {
 			fields["route"] = r.Pattern
 		}

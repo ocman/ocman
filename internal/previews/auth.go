@@ -144,7 +144,8 @@ func (m *Module) handlePreviewConnect(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, previewauth.ErrUnknownProvider), errors.Is(err, previewauth.ErrNoOAuth):
 		http.Error(w, "provider has no sign-in app", http.StatusNotFound)
 	case err != nil:
-		http.Error(w, "connect unavailable", http.StatusInternalServerError)
+		httpx.AddLogFields(w, log.Fields{"provider": req.Provider})
+		httpx.Fail(w, "preview auth: starting sign-in", err, "connect unavailable", http.StatusInternalServerError)
 	default:
 		httpx.WriteJSON(w, map[string]string{"authorizeUrl": authURL})
 	}
@@ -199,7 +200,8 @@ func (m *Module) handlePreviewDisconnect(w http.ResponseWriter, r *http.Request)
 	}
 	m.resetPreviews()
 	if err != nil {
-		http.Error(w, "disconnect failed", http.StatusInternalServerError)
+		httpx.AddLogFields(w, log.Fields{"provider": req.Provider})
+		httpx.Fail(w, "preview auth: disconnecting", err, "disconnect failed", http.StatusInternalServerError)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)

@@ -127,6 +127,8 @@ func (w *settingsResponse) WriteHeader(status int) {
 	w.ResponseWriter.WriteHeader(status)
 }
 
+func (w *settingsResponse) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
 // settingsHandler invalidates every client's settings cache after a successful save.
 func (s *Server) settingsHandler(handler http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {

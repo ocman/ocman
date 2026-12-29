@@ -92,7 +92,7 @@ func (m *Module) linkedSessionsOperation(w http.ResponseWriter, r *http.Request,
 	}
 	links, err := m.localSessionLinks(r.Context(), platform, host, repo)
 	if err != nil {
-		http.Error(w, "Could not read linked sessions", http.StatusInternalServerError)
+		httpx.Fail(w, "reading linked sessions", err, "Could not read linked sessions", http.StatusInternalServerError)
 		return
 	}
 	httpx.WriteJSON(w, links)

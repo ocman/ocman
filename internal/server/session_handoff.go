@@ -17,12 +17,14 @@ import (
 	"github.com/ocman/ocman/internal/sessionhandoff"
 	"github.com/ocman/ocman/internal/state"
 	"github.com/ocman/ocman/internal/statev2"
+	log "github.com/sirupsen/logrus"
 )
 
 // stateTarget resolves the state platform for a seen, pin, archive or snooze
 // write. A switched conversation's flags live under its original platform and
 // public ID, which survive every switch.
 func (s *Server) stateTarget(w http.ResponseWriter, r *http.Request, id, hint string) (string, sessionhandoff.Segment, bool) {
+	httpx.AddLogFields(w, log.Fields{"session_id": id, "platform": hint})
 	a, err := s.handoffModule().Active(r.Context(), id)
 	if err != nil {
 		httpx.ServerError(w, "reading conversation binding", err)

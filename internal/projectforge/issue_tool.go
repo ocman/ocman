@@ -180,7 +180,7 @@ func callIssueRoute(ctx context.Context, handler http.HandlerFunc, method, path 
 		return mcplib.NewToolResultError("invalid issue request")
 	}
 	w := httptest.NewRecorder()
-	handler(w, r)
+	handler(internalmcp.WithToolLog(w, "forge_issues", path), r)
 	if w.Code >= http.StatusBadRequest {
 		return mcplib.NewToolResultError(fmt.Sprintf("issue request failed (%d): %s", w.Code, strings.TrimSpace(w.Body.String())))
 	}

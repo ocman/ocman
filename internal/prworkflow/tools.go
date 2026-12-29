@@ -72,7 +72,7 @@ func handlePRTool(ctx context.Context, handler http.Handler, req mcplib.CallTool
 	}
 	r.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
-	handler.ServeHTTP(w, r)
+	handler.ServeHTTP(internalmcp.WithToolLog(w, "pull_requests", action), r)
 	if w.Code >= http.StatusBadRequest {
 		return mcplib.NewToolResultError(fmt.Sprintf("PR request failed (%d): %s", w.Code, strings.TrimSpace(w.Body.String())))
 	}

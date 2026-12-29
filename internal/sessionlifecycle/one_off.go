@@ -25,7 +25,7 @@ func (m *Module) HandleOneOffDirectory(w http.ResponseWriter, r *http.Request) {
 	}
 	directory, err := host.CreateOneOffDirectory(r.Context())
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadGateway)
+		httpx.Fail(w, "creating one-off directory", err, err.Error(), http.StatusBadGateway)
 		return
 	}
 	httpx.WriteJSON(w, struct {

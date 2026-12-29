@@ -7,10 +7,8 @@ import (
 	"sync"
 	"time"
 
-	log "github.com/sirupsen/logrus"
-
 	"github.com/ocman/ocman/internal/platforms"
-	"github.com/ocman/ocman/internal/platforms/opencode/api"
+	ocapi "github.com/ocman/ocman/internal/platforms/opencode/api"
 	"github.com/ocman/ocman/internal/state"
 )
 
@@ -165,18 +163,18 @@ func (j *PermissionJudge) JudgeWithCallback(ctx context.Context, directory, perm
 	run := j.snapshotReviewerRun(directory)
 	port := run.port
 	if port == "" {
-		log.WithField("directory", directory).Warn("auto-approve judge: no running OpenCode instance found, falling through to human")
+		judgeLog(ctx).WithField("directory", directory).Warn("auto-approve judge: no running OpenCode instance found, falling through to human")
 		return JudgeResult{Verdict: verdictNeedsUser}
 	}
 	release, err := j.acquireSlot(ctx)
 	if err != nil {
-		log.WithError(err).Warn("auto-approve judge: no judge slot before the timeout, falling through to human")
+		judgeLog(ctx).WithError(err).Warn("auto-approve judge: no judge slot before the timeout, falling through to human")
 		return JudgeResult{Verdict: verdictUnsafe, EvaluationFailed: true}
 	}
 	defer release()
 	sessionID, err := run.createSession(ctx, port, directory, "(auto-approve subagent)")
 	if err != nil {
-		log.WithError(err).Warn("auto-approve judge: failed to create judge session")
+		judgeLog(ctx).WithError(err).Warn("auto-approve judge: failed to create judge session")
 		return JudgeResult{Verdict: verdictUnsafe, EvaluationFailed: true}
 	}
 	defer j.trackHelper(sessionID)()
@@ -185,7 +183,7 @@ func (j *PermissionJudge) JudgeWithCallback(ctx context.Context, directory, perm
 		delCtx, delCancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer delCancel()
 		if err := run.deleteSession(delCtx, port, sessionID); err != nil {
-			log.WithError(err).WithField("judgeSessionID", sessionID).Warn("auto-approve judge: failed to delete judge session")
+			judgeLog(ctx).WithError(err).WithField("judgeSessionID", sessionID).Warn("auto-approve judge: failed to delete judge session")
 		}
 	}()
 	publicID := sessionID
@@ -202,14 +200,15 @@ func (j *PermissionJudge) JudgeWithCallback(ctx context.Context, directory, perm
 		onSessionCreated(publicID)
 	}
 	if err := run.sendPrompt(ctx, port, sessionID, permission, patterns, metadata, customSections); err != nil {
-		log.WithError(err).Warn("auto-approve judge: failed to send prompt")
+		judgeLog(ctx).WithError(err).Warn("auto-approve judge: failed to send prompt")
 		return JudgeResult{Verdict: verdictUnsafe, EvaluationFailed: true}
 	}
 	text, err := run.collectResponse(ctx, port, sessionID)
 	if err != nil {
-		log.WithError(err).Warn("auto-approve judge: failed to collect response")
+		judgeLog(ctx).WithError(err).Warn("auto-approve judge: failed to collect response")
 		return JudgeResult{Verdict: verdictUnsafe, EvaluationFailed: true}
 	}
 	verdict, reasoning, valid := parseJudgeResponse(text)
+	logInvalidVerdict(ctx, valid)
 	return JudgeResult{Verdict: verdict, Reasoning: reasoning, EvaluationFailed: !valid}
 }

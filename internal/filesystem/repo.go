@@ -4,8 +4,6 @@ import (
 	"errors"
 	"net/http"
 
-	log "github.com/sirupsen/logrus"
-
 	"github.com/ocman/ocman/internal/git"
 	"github.com/ocman/ocman/internal/httpx"
 )
@@ -15,7 +13,7 @@ func writeRepoFilesError(w http.ResponseWriter, err error, what string) {
 		http.Error(w, err.Error(), http.StatusNotFound)
 		return
 	}
-	log.WithError(err).Warn(what + " failed")
+	httpx.LogEntry(w).WithError(err).Warn(what + " failed")
 	http.Error(w, what+" failed", http.StatusBadGateway)
 }
 

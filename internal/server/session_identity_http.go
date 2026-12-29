@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"strings"
 
+	log "github.com/sirupsen/logrus"
+
 	"github.com/ocman/ocman/internal/httpx"
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/platforms/identity"
@@ -43,6 +45,7 @@ func (s *Server) handleSessionIdentity(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	httpx.AddLogFields(w, log.Fields{"session_id": q.Get("id"), "native_session_id": q.Get("nativeId"), "platform": scope})
 	info, err := s.sessions.LookupSessionIdentity(r.Context(), scope, platforms.SessionIdentityRequest{ID: q.Get("id"), NativeID: q.Get("nativeId")})
 	if err != nil {
 		writeIdentityError(w, err)
@@ -87,6 +90,7 @@ func (s *Server) withOwnedSessionPath(next http.HandlerFunc) http.HandlerFunc {
 		}
 		s.requireAuth(func(w http.ResponseWriter, r *http.Request) {
 			platform := r.URL.Query().Get("platform")
+			httpx.AddLogFields(w, log.Fields{"session_id": id, "platform": platform})
 			if identity.IsSessionID(id) {
 				m := s.handoffModule()
 				if r.Method != http.MethodGet && !isAsidePath(r) {
@@ -117,6 +121,7 @@ func (s *Server) withOwnedSessionPath(next http.HandlerFunc) http.HandlerFunc {
 					r = r.WithContext(sessionhandoff.WithSegment(r.Context(), a))
 					platform = a.Platform
 					id = a.Binding
+					httpx.AddLogFields(w, log.Fields{"conversation_id": a.Root, "session_id": id, "platform": platform})
 				}
 			}
 			info, err := s.sessions.LookupSessionReference(r.Context(), platform, id)
@@ -140,6 +145,7 @@ func (s *Server) withOwnedSessionPath(next http.HandlerFunc) http.HandlerFunc {
 				route = string(key)
 			}
 			q.Set("platform", route)
+			httpx.AddLogFields(w, log.Fields{"session_id": coreID, "platform": route})
 			resolved.URL.RawQuery = q.Encode()
 			resolved.SetPathValue("id", coreID)
 			public := info.ID

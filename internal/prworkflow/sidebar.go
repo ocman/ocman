@@ -60,7 +60,7 @@ func savedLinksRequested(q url.Values) bool {
 func (m *Module) writeSavedLinks(w http.ResponseWriter, r *http.Request, t Target) {
 	links, err := m.targetLinks(r.Context(), t, false)
 	if err != nil {
-		http.Error(w, "Could not load linked PRs", http.StatusInternalServerError)
+		httpx.Fail(w, "loading linked PRs", err, "Could not load linked PRs", http.StatusInternalServerError)
 		return
 	}
 	httpx.WriteJSON(w, map[string]any{"pullRequests": filterLinks(links, r.URL.Query())})
@@ -144,12 +144,12 @@ func (m *Module) refreshRemoteMetadata(ctx context.Context, links []Link, freshM
 func (m *Module) sidebarLinksOperation(w http.ResponseWriter, r *http.Request, platform string) {
 	links, sharing, err := m.readPlatformLinks(r.Context(), platform)
 	if err != nil {
-		http.Error(w, "Could not read PR sidebar links", http.StatusInternalServerError)
+		httpx.Fail(w, "reading PR sidebar links", err, "Could not read PR sidebar links", http.StatusInternalServerError)
 		return
 	}
 	created, err := m.sessionsCreated(r.Context(), links)
 	if err != nil {
-		http.Error(w, "Could not read session dates", http.StatusInternalServerError)
+		httpx.Fail(w, "reading session dates", err, "Could not read session dates", http.StatusInternalServerError)
 		return
 	}
 	result := make([]platforms.PullRequestSidebarLink, 0, len(links))

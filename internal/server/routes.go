@@ -9,6 +9,9 @@ import (
 	"regexp"
 	"strings"
 
+	log "github.com/sirupsen/logrus"
+
+	"github.com/ocman/ocman/internal/httpx"
 	"github.com/ocman/ocman/internal/webui"
 )
 
@@ -78,7 +81,7 @@ func (s *Server) routes() (*http.ServeMux, error) {
 	api.HandleFunc("POST /api/debug/log", s.requireLocalhost(s.handleDebugLog))
 
 	mux := http.NewServeMux()
-	mux.Handle("/api/", s.invalidateSessionWrites(api))
+	mux.Handle("/api/", withLogRoute(api, s.invalidateSessionWrites(api)))
 
 	// MCP server — localhost-only, enabled by default.
 	// Password auth applies here like everywhere else. Clients that
@@ -95,6 +98,16 @@ func (s *Server) routes() (*http.ServeMux, error) {
 	}
 	mux.Handle("/", staticHandler(staticContent))
 	return mux, nil
+}
+
+// withLogRoute records the matched route for diagnostics. The timing middleware
+// cannot read it from its own request, because otelhttp serves a copy.
+func withLogRoute(mux *http.ServeMux, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, route := mux.Handler(r)
+		httpx.AddLogFields(w, log.Fields{"route": route, "path": r.URL.Path})
+		next.ServeHTTP(w, r)
+	})
 }
 
 // Vite content-addressed output only; plugin-shared URLs are deliberately stable.

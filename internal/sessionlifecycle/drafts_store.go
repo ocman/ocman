@@ -5,10 +5,13 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/ocman/ocman/internal/httpx"
 	"github.com/ocman/ocman/internal/state"
+	log "github.com/sirupsen/logrus"
 )
 
 var Schema = state.ModuleSchema{
@@ -59,6 +62,15 @@ type ConversationDraft struct {
 	SetupRetryable    bool              `json:"setupRetryable"`
 	ParentSessionID   string            `json:"parentSessionId,omitempty"`
 	updatedAt         int64
+}
+
+// logFields names the draft's platform and progress in the request's diagnostics.
+func (d ConversationDraft) logFields(w http.ResponseWriter) {
+	var target Target
+	if json.Unmarshal(d.Request, &target) != nil {
+		_ = json.Unmarshal(d.Metadata, &target)
+	}
+	httpx.AddLogFields(w, log.Fields{"draft_phase": d.Phase, "platform": target.Platform, "directory": target.Directory})
 }
 
 type draftStore struct{ db *sql.DB }

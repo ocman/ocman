@@ -8,6 +8,7 @@ import (
 	log "github.com/sirupsen/logrus"
 
 	"github.com/ocman/ocman/internal/hostsvc"
+	"github.com/ocman/ocman/internal/httpx"
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/state"
 )
@@ -45,6 +46,7 @@ func (t *Target) ResolvePlatform(ctx context.Context, m *Module, w http.Response
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return false
 	}
+	httpx.AddLogFields(w, log.Fields{"platform": t.Platform})
 	if !m.d.Sessions().KnownPlatform(t.Platform) {
 		http.Error(w, "unknown platform", http.StatusBadRequest)
 		return false
@@ -72,6 +74,7 @@ func remoteIDForPlatform(platform string) string {
 }
 
 func (m *Module) draftOwner(w http.ResponseWriter, platform, directory string) (hostsvc.Host, bool) {
+	httpx.AddLogFields(w, log.Fields{"platform": platform})
 	host, ok := m.d.Owner(w, directory, remoteIDForPlatform(platform))
 	if !ok {
 		return nil, false

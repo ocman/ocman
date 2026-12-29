@@ -8,6 +8,7 @@ import (
 	mcplib "github.com/mark3labs/mcp-go/mcp"
 	"github.com/mark3labs/mcp-go/server"
 	"github.com/ocman/ocman/internal/platforms"
+	log "github.com/sirupsen/logrus"
 )
 
 func modelServerTools(deps Deps) []server.ServerTool {
@@ -34,7 +35,7 @@ func modelServerTools(deps Deps) []server.ServerTool {
 			}
 			catalog, platform, err := deps.ModelCatalog(ctx, strings.TrimSpace(platform), platforms.DirectoryCatalogRequest{Directory: directory})
 			if err != nil {
-				return mcplib.NewToolResultError("model catalog request failed; check directory and platform"), nil
+				return RequestFailed(ctx, "models", "", "model catalog request failed; check directory and platform", err, log.Fields{"directory": directory, "platform": strings.TrimSpace(req.GetString("platform", ""))}), nil
 			}
 			if catalog == nil {
 				catalog = &platforms.DirectoryCatalog{}

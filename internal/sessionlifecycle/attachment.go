@@ -69,6 +69,7 @@ func (m *Module) draftAttachment(w http.ResponseWriter, r *http.Request) {
 	if !target.Validate(w) || !target.NormalizeOwner(w) {
 		return
 	}
+	draft.logFields(w)
 	owner, ok := m.d.Owner(w, target.Directory, target.RemoteID)
 	if !ok {
 		return

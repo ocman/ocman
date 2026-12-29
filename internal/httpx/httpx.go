@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"time"
 
-	log "github.com/sirupsen/logrus"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -42,7 +41,7 @@ func WriteJSONStatus(w http.ResponseWriter, code int, data any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(code)
 	if err := json.NewEncoder(w).Encode(data); err != nil {
-		log.WithError(err).Error("failed to encode JSON response")
+		LogEntry(w).WithError(err).Error("failed to encode JSON response")
 	}
 }
 
@@ -55,17 +54,18 @@ func WriteCancellation(w http.ResponseWriter, msg string, err error) bool {
 		return false
 	}
 	// The error may wrap a URL with credentials or remote-controlled text.
-	log.Debug(msg)
+	LogEntry(w).Debug(msg)
 	http.Error(w, "request canceled", 499)
 	return true
 }
 
-// ServerError logs the real error and returns a generic message to the client.
+// ServerError logs the real error with the request's fields (see AddLogFields)
+// and returns a generic message to the client.
 func ServerError(w http.ResponseWriter, msg string, err error) {
 	if WriteCancellation(w, msg, err) {
 		return
 	}
-	log.WithError(err).Error(msg)
+	LogEntry(w).WithError(err).Error(msg)
 	http.Error(w, "internal server error", http.StatusInternalServerError)
 }
 

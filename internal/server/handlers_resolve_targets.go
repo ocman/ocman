@@ -63,7 +63,7 @@ func (s *Server) handleResolveTargets(w http.ResponseWriter, r *http.Request) {
 	var keys []string
 	project, err := owner.ProjectUpstreams(r.Context(), req.Dir)
 	if err != nil && req.RemoteID != "" && req.RemoteID != "local" {
-		http.Error(w, "Could not read the source project's git remotes", http.StatusBadGateway)
+		httpx.Fail(w, "reading the source project's git remotes", err, "Could not read the source project's git remotes", http.StatusBadGateway)
 		return
 	}
 	if err == nil && project != nil {

@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	log "github.com/sirupsen/logrus"
+
 	mcplib "github.com/mark3labs/mcp-go/mcp"
 	"github.com/mark3labs/mcp-go/server"
 
@@ -128,7 +130,7 @@ func (t *artifactTools) handle(ctx context.Context, req mcplib.CallToolRequest) 
 		}
 		a, err := t.svc.CreateArtifact(ctx, in)
 		if err != nil {
-			return artifactError(err), nil
+			return artifactError(ctx, req, err), nil
 		}
 		return internalmcp.ToolResultJSON(t.created(a)), nil
 	case "list":
@@ -142,7 +144,7 @@ func (t *artifactTools) handle(ctx context.Context, req mcplib.CallToolRequest) 
 		}
 		list, next, err := t.svc.ListArtifacts(ctx, f)
 		if err != nil {
-			return artifactError(err), nil
+			return artifactError(ctx, req, err), nil
 		}
 		views := make([]artifactPageView, 0, len(list))
 		for _, a := range list {
@@ -152,7 +154,7 @@ func (t *artifactTools) handle(ctx context.Context, req mcplib.CallToolRequest) 
 	default: // get
 		a, err := t.svc.GetArtifact(ctx, strings.TrimSpace(req.GetString("artifact_id", "")))
 		if err != nil {
-			return artifactError(err), nil
+			return artifactError(ctx, req, err), nil
 		}
 		return internalmcp.ToolResultJSON(artifactPageView{a, t.svc.ArtifactPageURL(a.ID)}), nil
 	}
@@ -173,14 +175,17 @@ func decodeArtifactArg(args map[string]any, field string, dst any) error {
 	return nil
 }
 
-func artifactError(err error) *mcplib.CallToolResult {
+func artifactError(ctx context.Context, req mcplib.CallToolRequest, err error) *mcplib.CallToolResult {
 	switch {
 	case errors.Is(err, state.ErrArtifactNotFound):
 		return mcplib.NewToolResultError("artifact not found")
 	case errors.Is(err, state.ErrArtifactInvalid):
 		return mcplib.NewToolResultError(err.Error())
 	}
-	return mcplib.NewToolResultError("artifact request failed")
+	return internalmcp.RequestFailed(ctx, "artifacts", req.GetString("action", ""), "artifact request failed", err, log.Fields{
+		"artifact_id": req.GetString("artifact_id", ""), "directory": req.GetString("directory", ""),
+		"platform": req.GetString("platform", ""), "session_id": req.GetString("session_id", ""),
+	})
 }
 
 type createdArtifactItem struct {

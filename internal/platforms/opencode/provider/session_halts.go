@@ -33,7 +33,7 @@ func (r *livePromptRegistry) recordHalt(kind string, prompt platforms.LivePrompt
 			at, err = r.haltStore.RecordSessionHalt(context.Background(), storedID, kind, requestID, at)
 		}
 		if err != nil {
-			log.WithError(err).Warn("recording session halt")
+			log.WithError(err).WithFields(log.Fields{"native_session_id": sessionID, "kind": kind, "request_id": requestID}).Warn("recording session halt")
 			return
 		}
 	}

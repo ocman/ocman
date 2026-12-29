@@ -11,6 +11,7 @@ import (
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/sessioncatalog"
+	log "github.com/sirupsen/logrus"
 )
 
 type sessionService interface {
@@ -137,7 +138,7 @@ func (t *sessionTools) handle(ctx context.Context, req mcplib.CallToolRequest) (
 		directory := req.GetString("directory", "")
 		sessions, err := t.svc.ListSessions(ctx, directory)
 		if err != nil {
-			return mcplib.NewToolResultError("session request failed"), nil
+			return RequestFailed(ctx, "sessions", action, "session request failed", err, log.Fields{"directory": directory}), nil
 		}
 		// Origin filters apply before content search and the limit, so
 		// excluded sessions neither match nor crowd out results.
@@ -146,7 +147,7 @@ func (t *sessionTools) handle(ctx context.Context, req mcplib.CallToolRequest) (
 			since := time.Now().AddDate(0, 0, -sinceDays).UnixMilli()
 			matches, err := t.svc.SearchSessionText(ctx, query, directory, since, sessions)
 			if err != nil {
-				return mcplib.NewToolResultError("session request failed"), nil
+				return RequestFailed(ctx, "sessions", action, "session request failed", err, log.Fields{"directory": directory}), nil
 			}
 			results := searchSessionsWithContent(sessions, query, matches)
 			if len(results) > limit {

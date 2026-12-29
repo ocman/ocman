@@ -44,7 +44,7 @@ func (m *Module) checks(w http.ResponseWriter, r *http.Request) {
 	} else {
 		links, err = m.targetLinks(r.Context(), t, false)
 		if err != nil {
-			http.Error(w, "Could not load linked PRs", http.StatusInternalServerError)
+			httpx.Fail(w, "loading linked PRs", err, "Could not load linked PRs", http.StatusInternalServerError)
 			return
 		}
 	}
@@ -52,10 +52,13 @@ func (m *Module) checks(w http.ResponseWriter, r *http.Request) {
 		if l.Number != number || l.Remote.Host != q.Get("host") || l.Remote.Repo != q.Get("repo") {
 			continue
 		}
-		if !remote && m.checkOwner(r.Context(), l) != nil {
-			http.Error(w, "Session owner unavailable", http.StatusServiceUnavailable)
-			return
+		if !remote {
+			if err := m.checkOwner(r.Context(), l); err != nil {
+				httpx.Unavailable(w, err, "Session owner unavailable")
+				return
+			}
 		}
+		logPR(w, l.Remote, l.Number)
 		f, ok := m.d.ResolveForge(l.Remote)
 		if !ok {
 			http.Error(w, "Forge unavailable", http.StatusServiceUnavailable)
@@ -70,14 +73,14 @@ func (m *Module) checks(w http.ResponseWriter, r *http.Request) {
 		if sha == "" {
 			pr, err := f.LookupPR(ctx, l.Remote.Repo, number)
 			if err != nil || pr.HeadSHA == "" {
-				http.Error(w, "Could not read the PR head commit", http.StatusBadGateway)
+				forgeFailed(w, "reading PR head commit", err, forge.RateLimit{}, "Could not read the PR head commit")
 				return
 			}
 			sha = pr.HeadSHA
 		}
 		ci, rl, err := f.Checks(ctx, l.Remote.Repo, sha)
 		if err != nil {
-			http.Error(w, "Could not read PR checks", http.StatusBadGateway)
+			forgeFailed(w, "reading PR checks", err, rl, "Could not read PR checks")
 			return
 		}
 		if ci.Checks == nil {

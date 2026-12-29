@@ -9,6 +9,7 @@ import (
 	"github.com/ocman/ocman/internal/httpx"
 	"github.com/ocman/ocman/internal/linkpreview"
 	"github.com/ocman/ocman/internal/previewauth"
+	log "github.com/sirupsen/logrus"
 )
 
 type previewProviderView struct {
@@ -43,7 +44,7 @@ func (m *Module) handlePreviewProviders(w http.ResponseWriter, r *http.Request) 
 	mgr, _, catalog := m.previewBuilt()
 	status, err := mgr.Status(r.Context(), machineViewer, home)
 	if err != nil {
-		http.Error(w, "status unavailable", http.StatusInternalServerError)
+		httpx.Fail(w, "preview auth: reading provider status", err, "status unavailable", http.StatusInternalServerError)
 		return
 	}
 	byID := map[string]previewauth.ProviderStatus{}
@@ -119,7 +120,8 @@ func (m *Module) handlePreviewToken(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, previewauth.ErrExchange):
 		http.Error(w, "the provider rejected this token", http.StatusBadRequest)
 	case err != nil:
-		http.Error(w, "saving the token failed", http.StatusInternalServerError)
+		httpx.AddLogFields(w, log.Fields{"provider": req.Provider})
+		httpx.Fail(w, "preview auth: saving token", err, "saving the token failed", http.StatusInternalServerError)
 	default:
 		m.resetPreviews()
 		w.WriteHeader(http.StatusNoContent)

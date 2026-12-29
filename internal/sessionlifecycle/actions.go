@@ -23,7 +23,7 @@ func writeSessionError(w http.ResponseWriter, msg string, err error) {
 		return
 	}
 	if errors.Is(err, sessionsvc.ErrNoPlatformAvailable) || errors.Is(err, platforms.ErrRemoteOffline) {
-		http.Error(w, err.Error(), http.StatusServiceUnavailable)
+		httpx.Unavailable(w, err, err.Error())
 		return
 	}
 	httpx.WritePlatformError(w, msg, err)

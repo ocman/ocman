@@ -100,7 +100,7 @@ func (s *SupervisorSlot) startWatchLocked() bool {
 	s.unwatch = cancel
 	s.wg.Go(func() {
 		if err := a.WatchEvents(ctx); err != nil && ctx.Err() == nil {
-			log.WithError(err).Warnf("%s: headless event stream ended", s.LogPrefix)
+			log.WithError(err).WithField("platform", a.ID()).Warnf("%s: headless event stream ended", s.LogPrefix)
 		}
 	})
 	return true

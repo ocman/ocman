@@ -157,7 +157,7 @@ func (t *sessionTools) get(ctx context.Context, req mcplib.CallToolRequest) *mcp
 	case errors.As(err, &ambiguous):
 		return mcplib.NewToolResultError(ambiguous.Error())
 	case err != nil:
-		return mcplib.NewToolResultError("session request failed")
+		return sessionRequestFailed(ctx, "get", req.GetString("platform", ""), req.GetString("session_id", ""), err)
 	}
 	if messageID != "" {
 		missing := errMessageNotFound

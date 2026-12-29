@@ -98,7 +98,7 @@ func (l *live) resultFor(p *proc, raw []byte, expected *uint64) {
 	l.mu.Unlock()
 	testHook("result", p.id)
 	if err := l.flushTitle(context.Background(), p.id); err != nil {
-		log.WithError(err).Warn("writing claude session title")
+		log.WithError(err).WithField("sessionID", p.id).Warn("writing claude session title")
 	}
 	if resultOnly && !shown {
 		// The turn is over: a refusal is its outcome, not that of a turn

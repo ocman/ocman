@@ -3,6 +3,7 @@ package sessionlifecycle
 import (
 	"net/http"
 
+	"github.com/ocman/ocman/internal/forge/forgehttp"
 	"github.com/ocman/ocman/internal/hostsvc"
 	"github.com/ocman/ocman/internal/httpx"
 )
@@ -44,6 +45,8 @@ func (m *Module) cloneForStart(w http.ResponseWriter, r *http.Request, target Ta
 	err := host.CloneProject(r.Context(), hostsvc.ProjectClone{URL: target.CloneURL, Directory: target.Directory})
 	hostsvc.FinishStep(r.Context(), "clone", err)
 	if err != nil {
+		// Not the error: git can echo a clone URL that holds credentials.
+		httpx.LogEntry(w).WithField("cause", forgehttp.FailureCause(err)).Warn("cloning project")
 		http.Error(w, err.Error(), http.StatusBadGateway)
 		return false
 	}

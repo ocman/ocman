@@ -6,8 +6,6 @@ import (
 	"net/url"
 	"strings"
 	"time"
-
-	log "github.com/sirupsen/logrus"
 )
 
 // HostedTypeSafe excludes unkeyed and custom compatible servers from paid usage.
@@ -42,6 +40,6 @@ func (j *PermissionJudge) recordTypeSafeUsage(ctx context.Context, config JudgeE
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
 	defer cancel()
 	if err := j.recordUsage(ctx, usage.Model, usage.Usage.Input, usage.Usage.Output); err != nil {
-		log.WithError(err).Warn("failed to record TypeSafe usage")
+		judgeLog(ctx).WithError(err).Warn("failed to record TypeSafe usage")
 	}
 }

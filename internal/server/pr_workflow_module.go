@@ -233,6 +233,7 @@ func (s *Server) prExecution(ctx context.Context, t prworkflow.Target) (string, 
 // execution of a switched conversation are stored under its Ocman ID, which
 // no switch changes.
 func (s *Server) prTarget(w http.ResponseWriter, r *http.Request, id string) (prworkflow.Target, bool) {
+	httpx.AddLogFields(w, log.Fields{"session_id": id, "platform": r.URL.Query().Get("platform")})
 	a, err := s.handoffModule().Active(r.Context(), id)
 	if err != nil {
 		httpx.ServerError(w, "reading conversation binding", err)
@@ -290,7 +291,7 @@ func (s *Server) prTarget(w http.ResponseWriter, r *http.Request, id string) (pr
 		t.SessionID, t.Execution = a.Root, a.Binding
 	}
 	if _, err := s.prOwner(r.Context(), t); err != nil {
-		http.Error(w, "Session owner disconnected", http.StatusServiceUnavailable)
+		httpx.Unavailable(w, err, "Session owner disconnected")
 		return prworkflow.Target{}, false
 	}
 	return t, true
@@ -347,6 +348,6 @@ func (s *Server) prWatchReady(ctx context.Context, t prworkflow.Target) bool {
 
 func (s *Server) linkLaunchedPR(ctx context.Context, platform, id, dir, owner, remote string, number int, pr *forge.PR) {
 	if err := s.prWorkflowModule().LinkCreated(ctx, prworkflow.Target{Platform: platform, SessionID: id, Directory: dir, RemoteID: owner}, remote, number, pr); err != nil {
-		log.WithError(err).Warn("linking launched PR session")
+		log.WithError(err).WithFields(log.Fields{"platform": platform, "session_id": id, "directory": dir, "remote_id": owner, "number": number}).Warn("linking launched PR session")
 	}
 }

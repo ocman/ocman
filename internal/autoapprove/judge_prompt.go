@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"sort"
 	"strings"
-
-	log "github.com/sirupsen/logrus"
 )
 
 const judgePromptTemplate = `You are a static security reviewer for an AI coding assistant. You must assess a permission request using ONLY the information provided below — do not read any files, run any commands, or use any tools. Answer from the text alone.
@@ -137,6 +135,5 @@ func parseJudgeResponse(text string) (judgeVerdict, string, bool) {
 			}
 		}
 	}
-	log.Warn("auto-approve judge: could not parse verdict, defaulting to unsafe")
 	return verdictUnsafe, "", false
 }

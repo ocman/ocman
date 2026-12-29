@@ -93,14 +93,14 @@ func (s *Service) EnrichInterruptionHistory(ctx context.Context, platform, sessi
 		if adapter, ok := s.deps.Platform(platforms.ID(platform)); ok {
 			lifecycle, err := interruptionLifecycle(ctx, adapter, sessionID)
 			if err != nil {
-				log.WithError(err).Warn("reading interrupted session lifecycle")
+				log.WithError(err).WithFields(log.Fields{"platform": platform, "session_id": sessionID}).Warn("reading interrupted session lifecycle")
 			} else if lifecycle != nil && lifecycle.Status == db.StatusInterrupted && lifecycle.LatestMessageID != "" {
 				err := s.deps.State.RecordSessionInterruption(ctx, platform, sessionID, state.SessionInterruption{
 					MessageID: lifecycle.LatestMessageID, ObservedAt: time.Now().UnixMilli(),
 					Message: "This unfinished turn was interrupted: ocman no longer has a live agent connection. Send a follow-up to continue.",
 				})
 				if err != nil {
-					log.WithError(err).Warn("persisting session interruption")
+					log.WithError(err).WithFields(log.Fields{"platform": platform, "session_id": sessionID}).Warn("persisting session interruption")
 				}
 			}
 		}

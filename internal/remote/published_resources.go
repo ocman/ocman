@@ -9,7 +9,9 @@ import (
 	"net/url"
 
 	"github.com/ocman/ocman/internal/hostsvc"
+	"github.com/ocman/ocman/internal/httpx"
 	pb "github.com/ocman/ocman/internal/remote/proto"
+	log "github.com/sirupsen/logrus"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -114,13 +116,14 @@ func (h *remoteHost) ServePublishedResource(w http.ResponseWriter, r *http.Reque
 	defer cancel()
 	stream, err := client.PublishedResource(ctx, &pb.JsonReq{Payload: payload})
 	if err != nil {
-		http.Error(w, "remote resources unavailable", http.StatusServiceUnavailable)
+		httpx.Unavailable(w, err, "remote resources unavailable")
 		return nil
 	}
 	first, err := stream.Recv()
 	var response hostsvc.PublishedResourceResponse
 	if err != nil || unmarshalJSON(first.GetData(), &response) != nil || response.Status < 200 || response.Status > 599 {
-		http.Error(w, "remote resources unavailable", http.StatusServiceUnavailable)
+		httpx.AddLogFields(w, log.Fields{"upstream_status": response.Status})
+		httpx.Unavailable(w, err, "remote resources unavailable")
 		return nil
 	}
 	// Never forward cookies, redirects or transport headers from an owner.

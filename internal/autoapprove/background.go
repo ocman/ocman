@@ -183,6 +183,7 @@ func (s *Service) backgroundAutoApprove(
 		JudgeStartedAt:   time.Now().UnixMilli(),
 		EvaluationMethod: state.PermissionEvaluationJudge,
 	})
+	ctx = withJudgeLog(ctx, log.Fields{"platform": string(platformID), "session_id": sessionID, "permission_id": permissionID})
 	result := s.judgePermission(ctx, platformID, inputs.directory, permission, patterns, metadata, inputs.sections, s.emitChecking(sessionID, permissionID))
 	if result.Verdict == verdictSafe && !s.ruleReviewCurrent(ctx, platformID, inputs.directory, sessionID, inputs.sections, result) {
 		result = JudgeResult{Verdict: verdictUnsafe, Reasoning: "Reviewer policy or user context changed during evaluation. Human review required."}

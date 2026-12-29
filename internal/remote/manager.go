@@ -397,7 +397,7 @@ func (m *Manager) publishAdapters(localID int64, mr *managedRemote, adapters []*
 				m.registry.Unregister(registered.ID())
 			}
 			mr.platforms, mr.host = nil, nil
-			log.WithError(err).Warn("remote: connection registration refused")
+			log.WithError(err).WithFields(log.Fields{"remote": mr.localID, "platform": platform.ID()}).Warn("remote: connection registration refused")
 			return false
 		}
 	}

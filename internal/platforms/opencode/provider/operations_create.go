@@ -92,7 +92,7 @@ func (a *Adapter) CreateSession(ctx context.Context, req platforms.CreateSession
 	// Older builds ignored create-time titles, so preserve the PATCH fallback.
 	if req.Title != "" && parsed.Title != req.Title {
 		if err := a.setSessionTitle(ctx, port, parsed.ID, req.Title); err != nil {
-			log.WithError(err).Warn("failed to set custom title on new session")
+			log.WithError(err).WithField("native_session_id", parsed.ID).Warn("failed to set custom title on new session")
 		}
 	}
 	a.rt.rememberSessionPort(parsed.ID, port)

@@ -73,7 +73,7 @@ func (s *Service) drainHead(ctx context.Context, key sessionKey, trustIdle bool,
 
 	head, err := s.unsentHead(ctx, key)
 	if err != nil {
-		log.WithError(err).WithField("sessionID", sessionID).
+		log.WithError(err).WithFields(log.Fields{"platform": key.Platform, "session_id": sessionID}).
 			Warn("queuesvc: reading queue head")
 		return
 	}
@@ -171,13 +171,11 @@ func (s *Service) drainHead(ctx context.Context, key sessionKey, trustIdle bool,
 			blocked, recErr = s.store.RecordQueuedMessageFailure(ctx, head.ID, reason)
 		}
 		if recErr != nil {
-			log.WithError(recErr).WithField("messageID", head.ID).
-				Warn("queuesvc: recording send failure")
+			log.WithError(recErr).WithFields(log.Fields{"platform": key.Platform, "session_id": sessionID, "message_id": head.ID}).Warn("queuesvc: recording send failure")
 		}
-		entry := log.WithError(err).WithField("sessionID", sessionID)
+		entry := log.WithError(err).WithFields(log.Fields{"platform": key.Platform, "session_id": sessionID, "message_id": head.ID})
 		if blocked {
-			entry.WithField("messageID", head.ID).
-				Error("queuesvc: queued message set aside after failing to send")
+			entry.Error("queuesvc: queued message set aside after failing to send")
 		} else {
 			entry.Warn("queuesvc: sending queued message")
 		}
@@ -192,8 +190,7 @@ func (s *Service) drainHead(ctx context.Context, key sessionKey, trustIdle bool,
 	// idle edge or a newer completed assistant message confirms it finished.
 	s.markDrained(key, latest.messageID, latest.createdAt)
 	if err := s.dequeueDelivered(ctx, key, head.ID); err != nil {
-		log.WithError(err).WithField("messageID", head.ID).
-			Warn("queuesvc: dequeuing sent message")
+		log.WithError(err).WithFields(log.Fields{"platform": key.Platform, "session_id": sessionID, "message_id": head.ID}).Warn("queuesvc: dequeuing sent message")
 	}
 	return sent
 }

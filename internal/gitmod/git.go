@@ -7,8 +7,6 @@ import (
 	"strings"
 	"time"
 
-	log "github.com/sirupsen/logrus"
-
 	"github.com/ocman/ocman/internal/git"
 	"github.com/ocman/ocman/internal/hostsvc"
 	"github.com/ocman/ocman/internal/httpx"
@@ -88,7 +86,7 @@ func (m *Module) handleGitInfo(w http.ResponseWriter, r *http.Request) {
 	observedAt := time.Now().UnixMilli()
 	infos, err := host.GitInfo(r.Context(), dirs)
 	if err != nil {
-		log.WithError(err).Warn("git info failed")
+		httpx.LogEntry(w).WithError(err).WithField("directories", len(dirs)).Warn("git info failed")
 		http.Error(w, "git info failed", http.StatusBadGateway)
 		return
 	}
@@ -123,7 +121,7 @@ func (m *Module) handleGitBranches(w http.ResponseWriter, r *http.Request) {
 	}
 	branches, err := host.GitBranches(r.Context(), dir)
 	if err != nil {
-		log.WithError(err).Warn("git branches failed")
+		httpx.LogEntry(w).WithError(err).Warn("git branches failed")
 		http.Error(w, "git branches failed", http.StatusBadGateway)
 		return
 	}
@@ -181,7 +179,7 @@ func (m *Module) handleGitCheckout(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "checkout would overwrite local changes; commit or stash first", http.StatusConflict)
 			return
 		}
-		log.WithError(err).Warn("git checkout failed")
+		httpx.LogEntry(w).WithError(err).WithField("branch", body.Branch).Warn("git checkout failed")
 		http.Error(w, "git checkout failed", http.StatusBadGateway)
 		return
 	}
@@ -241,7 +239,7 @@ func (m *Module) handleGitDiff(w http.ResponseWriter, r *http.Request) {
 		// permission error). 502 mirrors how platform errors are
 		// surfaced — "we tried to talk to an external thing and
 		// it didn't work".
-		log.WithError(err).Warn("git diff failed")
+		httpx.LogEntry(w).WithError(err).Warn("git diff failed")
 		http.Error(w, "git diff failed", http.StatusBadGateway)
 		return
 	}

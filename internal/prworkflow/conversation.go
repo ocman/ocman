@@ -3,6 +3,8 @@ package prworkflow
 import (
 	"context"
 	"net/http"
+
+	"github.com/ocman/ocman/internal/httpx"
 )
 
 // Resolve the public key without opening the session or taking the watch lock.
@@ -15,7 +17,7 @@ func (m *Module) localSnapshot(w http.ResponseWriter, r *http.Request) bool {
 	if m.d.Conversation != nil {
 		var err error
 		if platform, id, err = m.d.Conversation(r.Context(), platform, id); err != nil {
-			http.Error(w, "Could not load linked PRs", http.StatusInternalServerError)
+			httpx.Fail(w, "loading linked PRs", err, "Could not load linked PRs", http.StatusInternalServerError)
 			return true
 		}
 	}

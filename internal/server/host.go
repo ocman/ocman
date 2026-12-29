@@ -15,6 +15,7 @@ import (
 	"github.com/ocman/ocman/internal/projectforge"
 	"github.com/ocman/ocman/internal/remote"
 	"github.com/ocman/ocman/internal/tmux"
+	log "github.com/sirupsen/logrus"
 )
 
 // host.go wires the server-package host operations (tmux, projects,
@@ -60,6 +61,7 @@ func (s *Server) router() *hostsvc.Router {
 // envelope follows the `requires_fetch` precedent in
 // internal/projectforge/handle.go so clients can branch on a code, not prose.
 func (s *Server) resolveOwner(w http.ResponseWriter, dir, remoteID string) (hostsvc.Host, bool) {
+	httpx.AddLogFields(w, log.Fields{"directory": dir, "remote_id": remoteID})
 	if remoteID == "" {
 		return s.router().ForDir(dir), true
 	}

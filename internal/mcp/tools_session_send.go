@@ -50,7 +50,7 @@ func (t *sessionTools) send(ctx context.Context, req mcplib.CallToolRequest) *mc
 	case errors.As(err, &ambiguous):
 		return mcplib.NewToolResultError(ambiguous.Error())
 	case err != nil:
-		return mcplib.NewToolResultError("session request failed")
+		return sessionRequestFailed(ctx, "send", strings.TrimSpace(platform), id, err)
 	}
 	return toolResultJSON(sent)
 }
