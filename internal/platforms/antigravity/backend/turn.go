@@ -144,12 +144,12 @@ func (b *backend) send(ctx context.Context, s *session, req platforms.SendMessag
 	// An unknown baseline is not an empty history. Admit such a turn only
 	// behind a known one: a retained turn hands over its native end when
 	// released, and otherwise the latest native message is the anchor.
+	b.reconcilePendingImages(ctx, s)
 	var baseSnap *db.HistorySnapshot
 	t.baseline, baseSnap = b.historyBaseline(ctx, s)
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	b.reconcilePendingImages(s, baseSnap)
 	if !t.baseline.known {
 		b.mu.Lock()
 		anchored := len(s.retained) != 0 || s.latest.native

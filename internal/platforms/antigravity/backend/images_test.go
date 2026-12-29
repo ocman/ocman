@@ -355,6 +355,49 @@ func TestInFlightImagePromptSurvivesBackendShutdown(t *testing.T) {
 	}
 }
 
+func TestReconcilePendingImagesHandlesLaggingAndEscapedText(t *testing.T) {
+	opts := testOptions(t)
+	installFakeAgent(t, opts)
+	b, stop := testBackend(t, opts)
+	defer stop()
+
+	var created platforms.CreateSessionResponse
+	call(t, b, http.MethodPost, "/sessions", `{}`, 200, &created)
+	s := b.get(created.ID)
+
+	const pngURL = "data:image/png;base64,iVBORw0KGgo="
+	const escapedText = "line1\n\"quoted\""
+	if err := b.appendPromptImageRecord(s, promptImageRecord{
+		ID: "pending-escaped:user", State: promptImagePending, Text: escapedText, Created: 10,
+		Images: []platforms.ImageAttachment{{URL: pngURL, Mime: "image/png"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Lagging empty native snapshot must NOT reject the pending record.
+	b.history = &testHistory{snapshot: &db.HistorySnapshot{Session: db.Session{ID: created.ID}}}
+	b.reconcilePendingImages(t.Context(), s)
+
+	// Once native history arrives with JSON-escaped newlines/quotes, reconciliation
+	// confirms and binds the record to u1 cleanly.
+	partData, err := json.Marshal(map[string]string{"type": "text", "text": escapedText})
+	if err != nil {
+		t.Fatal(err)
+	}
+	caughtUp := &db.HistorySnapshot{
+		Session:  db.Session{ID: created.ID},
+		Messages: []db.Message{{ID: "u1", SessionID: created.ID, TimeCreated: 10, Data: json.RawMessage(`{"role":"user","time":{"created":10}}`)}},
+		Parts:    []db.Part{{ID: "u1:text", MessageID: "u1", SessionID: created.ID, Data: partData}},
+	}
+	b.history = &testHistory{snapshot: caughtUp}
+	b.reconcilePendingImages(t.Context(), s)
+
+	records, _, err := readPromptImagesDir(b.bindings, created.ID)
+	if err != nil || len(records) != 1 || records[0].State != promptImageConfirmed || records[0].NativeID != "u1" {
+		t.Fatalf("reconciled records = %+v, err = %v", records, err)
+	}
+}
+
 func TestFlushedButUnconfirmedRetainedTurnDoesNotSkipNextImageTurn(t *testing.T) {
 	opts := testOptions(t)
 	installFakeAgent(t, opts)

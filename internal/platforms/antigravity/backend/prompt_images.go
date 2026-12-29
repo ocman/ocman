@@ -2,13 +2,13 @@ package backend
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/httpx"
@@ -195,7 +195,10 @@ func mergePromptImagesDir(bindingsDir, id string, snapshot *db.HistorySnapshot) 
 	return &out, nil
 }
 
-func applyPromptImages(snapshot *db.HistorySnapshot, records []promptImageRecord) {
+// applyPromptImages overlays records onto snapshot and returns a map from each
+// matched record ID to the message ID that received its image parts.
+func applyPromptImages(snapshot *db.HistorySnapshot, records []promptImageRecord) map[string]string {
+	matchedByID := map[string]string{}
 	texts := map[string]string{}
 	roles := map[string]string{}
 	for _, p := range snapshot.Parts {
@@ -216,6 +219,9 @@ func applyPromptImages(snapshot *db.HistorySnapshot, records []promptImageRecord
 			if idx := slices.IndexFunc(snapshot.Messages, func(m db.Message) bool { return m.ID == rec.NativeID }); idx >= 0 {
 				msg := snapshot.Messages[idx]
 				appendImageParts(snapshot, msg.ID, msg.TimeCreated, rec.Images)
+				if rec.ID != "" {
+					matchedByID[rec.ID] = msg.ID
+				}
 				if idx+1 > cursor {
 					cursor = idx + 1
 				}
@@ -251,6 +257,9 @@ func applyPromptImages(snapshot *db.HistorySnapshot, records []promptImageRecord
 			}
 			msg := snapshot.Messages[matched]
 			appendImageParts(snapshot, msg.ID, msg.TimeCreated, rec.Images)
+			if rec.ID != "" {
+				matchedByID[rec.ID] = msg.ID
+			}
 			cursor = matched + 1
 			continue
 		}
@@ -296,11 +305,13 @@ func applyPromptImages(snapshot *db.HistorySnapshot, records []promptImageRecord
 		snapshot.Messages = slices.Insert(snapshot.Messages, start, msg)
 		roles[msg.ID] = "user"
 		appendImageParts(snapshot, msg.ID, created, rec.Images)
+		matchedByID[rec.ID] = rec.ID
 		if snapshot.Session.TimeCreated == 0 || (created > 0 && created < snapshot.Session.TimeCreated) {
 			snapshot.Session.TimeCreated = created
 		}
 		cursor = start + 1
 	}
+	return matchedByID
 }
 
 func appendImageParts(snapshot *db.HistorySnapshot, msgID string, created int64, images []platforms.ImageAttachment) {
@@ -323,11 +334,10 @@ func appendImageParts(snapshot *db.HistorySnapshot, msgID string, created int64,
 	}
 }
 
-// reconcilePendingImages resolves any stale pending records left by an earlier
-// crashed or stopped turn before a new turn is admitted on the same session:
-// records already matched in baseSnap are confirmed; unmatched ones are rejected
-// so an unsent prompt cannot attach to a later turn.
-func (b *backend) reconcilePendingImages(s *session, baseSnap *db.HistorySnapshot) {
+// reconcilePendingImages promotes pending records left by an earlier stopped
+// backend once they match the raw native snapshot, without rejecting records
+// whose native history is still lagging or unreadable.
+func (b *backend) reconcilePendingImages(ctx context.Context, s *session) {
 	records, _, err := readPromptImagesDir(b.bindings, s.id)
 	if err != nil || len(records) == 0 {
 		return
@@ -342,38 +352,26 @@ func (b *backend) reconcilePendingImages(s *session, baseSnap *db.HistorySnapsho
 	if !hasPending {
 		return
 	}
-	merged := &db.HistorySnapshot{}
-	if baseSnap != nil {
-		*merged = *baseSnap
-		merged.Messages = slices.Clone(baseSnap.Messages)
-		merged.Parts = slices.Clone(baseSnap.Parts)
+	rawSnap, err := b.history.HistorySnapshot(ctx, s.id)
+	if err != nil || rawSnap == nil || len(rawSnap.Messages) == 0 {
+		return
 	}
-	applyPromptImages(merged, records)
-	presentParts := map[string]string{}
-	for _, p := range merged.Parts {
-		if strings.HasSuffix(p.ID, ":image:0") {
-			presentParts[p.MessageID] = p.ID
-		}
-	}
+	merged := *rawSnap
+	merged.Messages = slices.Clone(rawSnap.Messages)
+	merged.Parts = slices.Clone(rawSnap.Parts)
+	matchedByID := applyPromptImages(&merged, records)
 	for _, rec := range records {
-		if rec.State != promptImagePending {
+		if rec.State != promptImagePending || rec.ID == "" {
 			continue
 		}
-		state := promptImageRejected
-		if rec.Text == "" {
-			if _, ok := presentParts[rec.ID]; ok {
-				state = promptImageConfirmed
-			}
-		} else if len(presentParts) != 0 {
-			for _, p := range merged.Parts {
-				if p.ID == p.MessageID+":text" && strings.Contains(string(p.Data), rec.Text) {
-					if _, ok := presentParts[p.MessageID]; ok {
-						state = promptImageConfirmed
-						break
-					}
-				}
-			}
+		msgID, ok := matchedByID[rec.ID]
+		if !ok {
+			continue
 		}
-		_ = b.appendPromptImageRecord(s, promptImageRecord{ID: rec.ID, State: state})
+		update := promptImageRecord{ID: rec.ID, State: promptImageConfirmed}
+		if rec.Text != "" && msgID != rec.ID {
+			update.NativeID = msgID
+		}
+		_ = b.appendPromptImageRecord(s, update)
 	}
 }
