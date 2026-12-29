@@ -35,3 +35,28 @@ test('shows the session family, expands branches and navigates to a sibling', as
   await expect(page).toHaveURL(/\/session\/research$/);
   await expect(pane.getByRole('link', { name: /Research providers/ })).toHaveAttribute('aria-current', 'page');
 });
+
+test('colors PR references like their status icon', async ({ mockedPage: page }) => {
+  const remote = { remote: 'origin', host: 'forge.example', type: 'forgejo', repo: 'acme/app' };
+  const statuses = ['open', 'draft', 'merged', 'closed'];
+  await page.route(`/api/session/${MOCK_SESSION.id}/pull-requests*`, route => route.fulfill({ json: {
+    pullRequests: statuses.map((status, index) => ({
+      platform: 'opencode', sessionId: MOCK_SESSION.id, remoteId: 'local', directory: MOCK_SESSION.directory, remote, number: index + 1, watching: false,
+      pr: { number: index + 1, title: `PR ${status}`, status, url: `https://forge.example/acme/app/pulls/${index + 1}`, author: 'dev', branch: 'fix', baseBranch: 'main', createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z' },
+    })),
+  } }));
+
+  await page.goto(`/session/${MOCK_SESSION.id}`);
+  await page.getByRole('tab', { name: 'Lineage', exact: true }).click();
+  const pane = page.getByRole('region', { name: 'Session lineage' });
+  const colors: string[] = [];
+  for (const [index, status] of statuses.entries()) {
+    const link = pane.getByRole('link', { name: new RegExp(`#${index + 1}$`) });
+    const icon = link.getByRole('img', { name: `PR status: ${status}`, exact: false });
+    await expect(icon).toBeVisible();
+    const color = await icon.evaluate(element => getComputedStyle(element).color);
+    await expect(link).toHaveCSS('color', color);
+    colors.push(color);
+  }
+  expect(new Set(colors).size).toBe(3); // open and draft share green
+});
