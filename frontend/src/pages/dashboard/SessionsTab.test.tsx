@@ -209,7 +209,7 @@ describe('session status filters', () => {
           matches: [
             { id: 'busy', title: 'Running work', directory: '/repo', timeUpdated: 1_700_000_000_000, snippet: '…retry needle backoff…' },
             { id: 'older', title: 'Older conversation', directory: '/repo', timeUpdated: 1_690_000_000_000, snippet: '…found needle in archive…' },
-            { id: 'outside', title: 'Out of scope', directory: '/other', timeUpdated: 1_690_000_000_000, snippet: '…needle in other repo…' },
+            { id: 'merged-source', title: 'Merged source conversation', directory: '/merged-source', timeUpdated: 1_680_000_000_000, snippet: '…needle from merged checkout…' },
           ],
           indexing: true,
         };
@@ -233,7 +233,10 @@ describe('session status filters', () => {
       expect(older).toBeVisible();
       expect(older).toHaveAttribute('data-summary', 'true');
       expect(screen.getByText('— …found needle in archive…')).toBeVisible();
-      expect(screen.queryByText('Out of scope')).not.toBeInTheDocument();
+      // Backend-scoped matches from merged source directories must not be dropped by the client fallback.
+      const merged = screen.getByText('Merged source conversation');
+      expect(merged).toBeVisible();
+      expect(merged).toHaveAttribute('data-summary', 'true');
     } finally {
       vi.useRealTimers();
     }

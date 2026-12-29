@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ocman/ocman/internal/db"
+	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/sessioncatalog"
 	"github.com/ocman/ocman/internal/state"
 	"github.com/ocman/ocman/internal/statev2"
@@ -240,5 +242,37 @@ func TestSessionContentSearchDirectoryScopeAndVisibilityFilters(t *testing.T) {
 	projArchived := search(`{"query":"needle","directory":"/src/archived-proj","excludeArchived":true}`)
 	if len(projArchived) != 0 {
 		t.Fatalf("expected archived project session to be excluded, got %+v", projArchived)
+	}
+
+	// Archived session with newer background work stays excluded under default halt-mode policy.
+	bgSession := db.Session{
+		ID:                  "ocm_bg_archived",
+		Platform:            "test",
+		Title:               "ocm_bg_archived",
+		Directory:           "/src/bg-proj",
+		Status:              db.StatusDone,
+		TimeCreated:         100,
+		TimeUpdated:         150,
+		BackgroundTaskCount: 1,
+	}
+	fake := &fakePlatform{
+		PlatformID:  "test",
+		SessionList: []db.Session{bgSession},
+		SessionFn: func(id string) (*platforms.SessionDetail, error) {
+			if id == bgSession.ID {
+				copy := bgSession
+				return &platforms.SessionDetail{Session: &copy}, nil
+			}
+			return nil, platforms.ErrNotFound
+		},
+	}
+	srv.registry.Register(fake)
+	commit("ocm_bg_archived", "/src/bg-proj", 100, 150)
+	if err := srv.stateDB.ArchiveSession(t.Context(), "test", "ocm_bg_archived", 120); err != nil {
+		t.Fatal(err)
+	}
+	bgArchived := search(`{"query":"needle","directory":"/src/bg-proj","excludeArchived":true}`)
+	if len(bgArchived) != 0 {
+		t.Fatalf("expected archived session with unfinished background work to stay excluded, got %+v", bgArchived)
 	}
 }

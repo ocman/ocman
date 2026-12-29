@@ -112,7 +112,6 @@ export function SessionsTab() {
   if (q) {
     for (const match of contentMatches) {
       if (loadedIds.has(match.id)) continue;
-      if (!matchesScope(identity(match.directory, undefined).directory, dirScope)) continue;
       extraContentSessions.push(contentMatchToSession(match));
       summaryOnlyIds.add(match.id);
     }

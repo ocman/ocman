@@ -9,6 +9,7 @@ import (
 
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/httpx"
+	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/sessioncatalog"
 	"github.com/ocman/ocman/internal/state"
 	"github.com/ocman/ocman/internal/statev2"
@@ -199,6 +200,11 @@ func (s *Server) filterContentMatchVisibility(
 	if err != nil {
 		return nil, err
 	}
+	if req.ExcludeArchived {
+		if err := s.hydrateArchivedCandidateActivity(ctx, rows); err != nil {
+			return nil, err
+		}
+	}
 	if err := s.applySessionStateReadOnly(ctx, rows); err != nil {
 		return nil, err
 	}
@@ -315,6 +321,51 @@ func (s *Server) effectiveSearchLineage(
 		}
 	}
 	return res, nil
+}
+
+func (s *Server) hydrateArchivedCandidateActivity(ctx context.Context, rows []db.Session) error {
+	archived, err := s.stateDB.ArchivedSessions(ctx)
+	if err != nil {
+		return err
+	}
+	if len(archived) == 0 {
+		return nil
+	}
+	archivedAtByID := make(map[string]int64, len(archived))
+	for key, at := range archived {
+		if prev, ok := archivedAtByID[key.SessionID]; !ok || at > prev {
+			archivedAtByID[key.SessionID] = at
+		}
+	}
+	for i := range rows {
+		row := &rows[i]
+		at, ok := archivedAtByID[row.ID]
+		if !ok || row.TimeUpdated <= at {
+			continue
+		}
+		sp := s.sessionStatePlatform(row.Platform)
+		route := row.Platform
+		if resolved, proven := s.publicSessionPlatform(sp, row.ID); proven {
+			route = resolved
+		}
+		adapter, ok := s.registry.Get(platforms.ID(route))
+		if !ok || !adapter.Available(ctx) {
+			continue
+		}
+		summary, err := platforms.ReadSessionSummary(ctx, adapter, row.ID)
+		if err != nil || summary == nil {
+			continue
+		}
+		row.Status = summary.Status
+		row.BackgroundTaskCount = summary.BackgroundTaskCount
+		row.BackgroundServiceCount = summary.BackgroundServiceCount
+		row.PendingPermission = summary.PendingPermission
+		row.PendingQuestion = summary.PendingQuestion
+		if summary.TimeUpdated > row.TimeUpdated {
+			row.TimeUpdated = summary.TimeUpdated
+		}
+	}
+	return nil
 }
 
 func lookupSessionCreator(creators map[state.Key]state.SessionCreator, platform, statePlatform, sessionID string) *state.SessionCreator {
