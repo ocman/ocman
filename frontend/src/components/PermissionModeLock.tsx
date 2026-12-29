@@ -1,7 +1,13 @@
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
+import { lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
+import { createPortal } from 'react-dom';
 import { api, type PermissionRule } from '../lib/api';
 import { classifyPermissionMode, PERMISSION_MODES, type PermissionMode } from '../lib/permissionModes';
-import { ErrorBoundary } from './ErrorBoundary';
+import { ErrorBoundary, ErrorFallback } from './ErrorBoundary';
+import { Modal } from './Modal';
+import { ModalHeader } from './ModalHeader';
+import { PhoneSettingsContext } from './assistant/phoneSettingsContext';
+import { PhoneSettingsRow } from './assistant/PhoneSettingsRow';
+import { useDismissOnEscape } from '../lib/useDismissOnEscape';
 import { LoadingState } from './LoadingState';
 import { onSessionChanged } from '../lib/useGlobalEvents';
 import { eventRefresh } from '../lib/eventRefresh';
@@ -10,20 +16,22 @@ import './PermissionModeLock.css';
 const LazyPermissionModePicker = lazy(() => import('./PermissionModePicker'));
 
 function PermissionModePickerLoading({ onClose }: { onClose: () => void }) {
-  useLayoutEffect(() => {
-    function dismiss(event: KeyboardEvent) {
-      if (event.key !== 'Escape' || event.defaultPrevented) return;
-      event.preventDefault();
-      onClose();
-    }
-    window.addEventListener('keydown', dismiss, true);
-    return () => window.removeEventListener('keydown', dismiss, true);
-  }, [onClose]);
+  useDismissOnEscape(onClose);
   return <LoadingState>Loading permission modes…</LoadingState>;
 }
 
+/** The picker renders inside the composer toolbar, which has no room for an error. */
+function PermissionModePickerFailed({ onClose, ...failure }: { error: Error; reset: () => void; onClose: () => void }) {
+  useDismissOnEscape(onClose);
+  return createPortal(<Modal label="Permission mode" onClose={onClose}>
+    <ModalHeader title="Permission mode" closeLabel="Close permission mode" onClose={onClose} />
+    <ErrorFallback {...failure} inline />
+  </Modal>, document.body);
+}
+
 function PermissionModePicker(props: ComponentProps<typeof LazyPermissionModePicker>) {
-  return <ErrorBoundary name="permission-mode-picker" inline>
+  return <ErrorBoundary name="permission-mode-picker"
+    fallbackRender={(failure) => <PermissionModePickerFailed {...failure} onClose={props.onClose} />}>
     <Suspense fallback={<PermissionModePickerLoading onClose={props.onClose} />}><LazyPermissionModePicker {...props} /></Suspense>
   </ErrorBoundary>;
 }
@@ -197,7 +205,8 @@ const modeEntries = (modes: PermissionMode[]): ModeEntry[] => modes.map((m) => (
 function PermissionModeButton({ modeId, label, error, disabled, onOpen }: {
   modeId: string; label: string; error?: string; disabled?: boolean; onOpen: () => void;
 }) {
-  return (
+  const phone = useContext(PhoneSettingsContext);
+  const button = (
     <button
       type="button"
       className={`oc-permission-lock oc-permission-mode-${modeId || 'default'}`}
@@ -210,6 +219,15 @@ function PermissionModeButton({ modeId, label, error, disabled, onOpen }: {
       <i className={`bi ${permissionModeIconClass(modeId)}`} aria-hidden="true" />
     </button>
   );
+  if (!phone) return button;
+  // On a phone the toolbar only flags a mode that differs from the default.
+  return <>
+    {label !== 'Default' && button}
+    {phone.permission && createPortal(
+      <PhoneSettingsRow label="Permission mode" description="What needs your approval" value={label} name={`Permission mode: ${label}`}
+        icon={<i className={`bi ${permissionModeIconClass(modeId)}`} />} disabled={disabled}
+        onClick={() => { phone.close(); onOpen(); }} />, phone.permission)}
+  </>;
 }
 
 function permissionModeIconClass(id: string) {

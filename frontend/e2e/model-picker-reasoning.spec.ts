@@ -17,7 +17,13 @@ for (const width of [1280, 390]) {
 
     await page.goto(`/session/${MOCK_SESSION.id}`);
     const composer = page.getByTestId('conversation-composer');
-    await composer.getByRole('button', { name: 'Sonnet' }).click();
+    // Phones reach the picker through the settings sheet.
+    const openFromSheet = async (model: string) => {
+      await composer.getByRole('button', { name: `Session settings: ${model}` }).click();
+      await page.getByRole('dialog', { name: 'Session settings' }).getByRole('button', { name: /^Model:/ }).click();
+    };
+    if (width === 390) await openFromSheet('Sonnet');
+    else await composer.getByRole('button', { name: 'Sonnet' }).click();
     const picker = page.getByRole('dialog', { name: /Select a model/ });
     if (width === 390) {
       const list = picker.getByRole('listbox');
@@ -40,8 +46,7 @@ for (const width of [1280, 390]) {
       await picker.screenshot({ path: testInfo.outputPath('model-picker-reasoning.png'), animations: 'disabled' });
       await picker.getByRole('button', { name: 'Use Opus' }).click();
       await expect(picker).toBeHidden();
-      await expect(composer.getByRole('button', { name: 'high', exact: true })).toBeVisible();
-      await composer.getByRole('button', { name: 'Opus' }).click();
+      await openFromSheet('Opus, high');
       await picker.getByRole('button', { name: 'Close model picker' }).click();
       await expect(picker).toBeHidden();
       return;

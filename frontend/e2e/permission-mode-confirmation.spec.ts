@@ -15,6 +15,8 @@ for (const width of [1440, 390]) {
     } }));
     await page.route(`**/api/session/${MOCK_SESSION.id}/permission-rules`, route => route.fulfill({ json: { rules: [] } }));
     await page.goto(`/session/${MOCK_SESSION.id}`);
+    // Phones reach the default mode through the settings sheet.
+    if (width <= 640) await page.getByRole('button', { name: /^Session settings/ }).click();
     await page.getByRole('button', { name: 'Permission mode: Default', exact: true }).click();
     const picker = page.getByRole('dialog', { name: 'Permission mode...' });
     await picker.getByRole('option', { name: /YOLO/ }).click();

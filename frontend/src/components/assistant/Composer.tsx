@@ -29,6 +29,7 @@ import { asideName, parseAsideDraft, useAsidesContext, type AsideDraft } from '.
 import { asideNames, asideReferences, shareProblem } from '../../lib/asideShares';
 import { SendRefusedError } from '../../lib/sendRefused';
 import { LoadingState } from '../LoadingState';
+import { useIsPhone } from '../../lib/useIsPhone';
 
 export type { AttachedImage } from './useComposerAttachments';
 export type { ComposerHandle } from './composerTypes';
@@ -67,6 +68,7 @@ export function Composer({
   worktreesSupported, worktrees, permissionControl, footerStatus, composerRef, sessionPicker, target, onTargetChange,
   remoteId, remoteName, remoteStale, onMachineChange, machineSource,
 }: ComposerProps) {
+  const isPhone = useIsPhone();
   const wrapRef = useRef<HTMLDivElement>(null);
   const asideNoticeId = useId();
   const suggestionId = useId();
@@ -419,6 +421,11 @@ export function Composer({
   const sharing = !aside && !isBashMode && !!knownAsides && references.length > 0;
   const problem = sharing ? shareProblem(references, knownAsides) : null;
   const uiDisabled = disabled || sending || switchingMachine || attachments.pending > 0;
+  const hasContent = hasText || images.length > 0 || files.length > 0 || attachments.pending > 0;
+  const machineSelector = newConversation && directory && onMachineChange ? (
+    <ComposerMachineSelector key={`${sessionId}:${directory}:${remoteId}`} directory={directory} source={machineSource} remoteId={remoteId}
+      disabled={disabled || selectorDisabled} onSelect={(machine) => whilePending(setSwitchingMachine, () => onMachineChange(machine))} />
+  ) : undefined;
   const shellQueueID = '__shell__';
   const queueItems = [...(queuedMessages || []), ...(queuedShellCommand ? [{
     id: shellQueueID, text: `!${queuedShellCommand}`, hasImages: false,
@@ -464,7 +471,7 @@ export function Composer({
             </div>)}
           </div>}
           <textarea ref={inputRef} className="oc-composer-input" aria-label="Message" rows={1} disabled={uiDisabled}
-            placeholder={disabled ? (disabledHint || 'No live connection to the agent') : suggestion}
+            placeholder={disabled ? (disabledHint || 'No live connection to the agent') : suggestion ?? (isPhone ? 'Message' : undefined)}
             autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false} {...slash.inputAria}
             aria-describedby={aside || sharing ? asideNoticeId : suggestion ? suggestionId : undefined}
             onBlur={slash.close} onKeyDown={handleInputKeyDown} onInput={handleInput} onPaste={attachments.handlePaste}
@@ -478,16 +485,9 @@ export function Composer({
               id: asideNoticeId, action: aside.number === undefined ? 'Ask' : 'Reply',
               notice: aside.number === undefined ? 'Side question. The main agent won\'t see this' : `Replying to ${asideName(aside.number)}. The main agent won't see this`,
             } : undefined} uiDisabled={uiDisabled} disabled={disabled} disabledHint={disabledHint} disabledLabel={disabledLabel}
-            machineControl={newConversation && directory && onMachineChange ? (
-              <ComposerMachineSelector
-                key={`${sessionId}:${directory}:${remoteId}`}
-                directory={directory}
-                source={machineSource}
-                remoteId={remoteId}
-                disabled={disabled || selectorDisabled}
-                onSelect={(machine) => whilePending(setSwitchingMachine, () => onMachineChange(machine))}
-              />
-            ) : <HostBadge showIcon alwaysShow={!!remoteId && remoteId !== 'local'}
+            isPhone={isPhone} machineName={!machineSelector && remoteId && remoteId !== 'local' ? `${remoteName || 'Remote'}${remoteStale ? ' (offline)' : ''}` : undefined}
+            openReasoningPicker={() => { if (!uiDisabled) pickers.reasoning.setOpen(true); }}
+            machineControl={isPhone ? undefined : machineSelector ?? <HostBadge showIcon alwaysShow={!!remoteId && remoteId !== 'local'}
               remoteId={remoteId} remoteName={remoteName} stale={remoteStale} />}
             effectiveAgent={effectiveAgent} agentsLoaded={agentsLoaded} agents={agents} agentSelection={agentSelection}
             selectorsLoading={newConversation && !agentsLoaded && !modelPicker?.tabs}
@@ -497,10 +497,10 @@ export function Composer({
             selectedReasoning={selectedReasoning} permissionControl={permissionControl} onLaunchRequest={onLaunchRequest}
             launching={launching} fileInputRef={fileInputRef} addFiles={(selectedFiles) => { void attachments.addFiles(selectedFiles); }}
             canQueue={!!onSend && !commandDraft}
-            isRunning={isRunning} hasContent={hasText || images.length > 0 || files.length > 0 || attachments.pending > 0} onAbort={onAbort} sending={sending} submit={submit} />
+            isRunning={isRunning} hasContent={hasContent} onAbort={onAbort} sending={sending} submit={submit} />
         </div>
         <ComposerFooter directory={directory} newConversation={newConversation} worktreesSupported={worktreesSupported} worktrees={worktrees}
-          status={footerStatus}
+          status={footerStatus} machineControl={isPhone ? machineSelector : undefined} hideStop={isPhone && !hasContent && !sending}
           sessionId={sessionId} disabled={disabled} targetDisabled={uiDisabled} target={target} onTargetChange={onTargetChange} isRunning={isRunning} effectiveAgent={effectiveAgent} agentsLoaded={agentsLoaded}
           agents={agents} tokensPerSecond={tokensPerSecond} onAbort={onAbort} tokenStats={tokenStats} estimatedCost={estimatedCost}
           sessionTreeStats={sessionTreeStats} contextTokens={contextTokens} contextLimit={contextLimit}

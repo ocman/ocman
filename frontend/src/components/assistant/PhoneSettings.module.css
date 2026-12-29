@@ -1,0 +1,65 @@
+/* The composer's phone toolbar: one summary button and the sheet it opens. */
+.root { display: flex; flex: 1 1 0; flex-wrap: wrap; align-items: center; gap: 0 4px; min-width: 0; }
+/* A failed permission change is a sentence, so it gets its own line. */
+.root > :global(.oc-permission-lock) { width: 44px; height: 44px; font-size: 16px; }
+.root > :global(.oc-permission-lock-error) { flex: 1 0 100%; overflow-wrap: anywhere; }
+
+/* The button.* selectors outrank the shared Button's box. */
+button.summary {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  min-width: 0;
+  height: 44px;
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: 13px var(--font-conversation-mono);
+  text-align: left;
+  cursor: pointer;
+}
+.summary > :global(.oc-model-label) { min-width: 0; }
+.summary > i { flex-shrink: 0; font-size: 10px; color: var(--overlay1); }
+.summary > .warning { font-size: 13px; color: var(--yellow); }
+.reasoning { flex-shrink: 0; color: var(--subtext0); }
+.name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.backdrop { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: flex-end; background: rgb(0 0 0 / 50%); }
+.sheet {
+  box-sizing: border-box;
+  width: 100%;
+  max-height: calc(100dvh - 48px);
+  overflow-y: auto;
+  padding-bottom: max(12px, env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+}
+.header { padding: 6px 6px 6px 16px; border-bottom: 1px solid var(--border); }
+.header h2 { font-size: 15px; }
+.header :global(.oc-icon-button) { min-width: 44px; min-height: 44px; }
+
+.row,
+button.row {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 52px;
+  padding: 6px 16px;
+  border: 0;
+  border-bottom: 1px solid var(--surface0);
+  font-size: 15px;
+  text-align: left;
+}
+button.row { justify-content: flex-start; height: auto; background: none; }
+.icon { display: inline-flex; flex-shrink: 0; justify-content: center; width: 18px; font-size: 17px; color: var(--subtext0); }
+.copy { display: grid; flex: 1 0 auto; max-width: 75%; }
+.description { font-size: 12px; line-height: 1.4; color: var(--subtext0); }
+.value { flex: 0 1 auto; min-width: 0; margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 13px var(--font-conversation-mono); color: var(--subtext0); }
+.chevron { flex-shrink: 0; font-size: 11px; color: var(--overlay0); }
+.problem { padding: 8px 16px; font-size: 13px; color: var(--yellow); }

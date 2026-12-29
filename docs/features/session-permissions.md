@@ -24,6 +24,10 @@ splits.
 
 ## Choosing a mode for a new conversation
 
+On a phone, tap the model name in the composer to open **Session settings**, which
+holds the permission mode and **Auto-approve**. The composer itself shows a
+permission icon only when the mode is not **Default**.
+
 The lock button in a new conversation's composer picks the permission mode
 before the session exists: **Default**, **Plan only**, **Auto-accept edits**
 or **YOLO**. The mode is applied when the session is created, before the first

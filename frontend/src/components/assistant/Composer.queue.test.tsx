@@ -86,7 +86,7 @@ describe('Composer input', () => {
   ])('%s device focus after switching sessions: %s', async (_device, coarse, fine, expectedFocus) => {
     if (coarse !== undefined) {
       vi.stubGlobal('matchMedia', vi.fn((query: string) => ({
-        matches: query === '(any-pointer: coarse)' ? coarse : fine,
+        matches: query === '(any-pointer: coarse)' ? coarse : fine, addEventListener: vi.fn(), removeEventListener: vi.fn(),
       })));
     }
     const { rerender } = render(<Composer key="session-a" sessionId="session-a" isRunning={false} />);

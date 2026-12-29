@@ -29,9 +29,14 @@
   .session-layout .oc-composer { border: 1px solid var(--border); border-radius: 0; }
   .session-layout .oc-composer-input { font-size: 16px; }
   .session-layout .oc-stop-hint { display: none; }
-  .session-layout .oc-composer-bar { padding: 6px 10px; gap: 8px; flex-wrap: wrap; row-gap: 12px; }
+  .session-layout .oc-composer-bar { padding: 4px 6px 6px; gap: 4px; }
   .session-layout .oc-composer-bar-left { flex: 1; }
-  .session-layout .oc-composer-bar-right { margin-left: auto; }
+  .session-layout .oc-composer-bar-right { gap: 4px; margin-left: auto; }
+  .session-layout .oc-bar-queue { min-width: 44px; min-height: 44px; }
+  .session-layout .oc-bar-queue-label,
+  .session-layout .oc-composer-duration { display: none; }
+  .session-layout .oc-stop-btn { width: 44px; height: 44px; margin-block: -8px; }
+  .session-layout .oc-composer-footer-left { flex-wrap: wrap; min-width: 0; }
   .session-layout .oc-bar-send { width: 44px; height: 44px; min-width: 44px; min-height: 44px; padding: 0; border-radius: 50%; }
   .session-layout .oc-bar-action { min-width: 44px; min-height: 44px; border-radius: 0; }
   .session-layout .oc-bar-select { min-height: 44px; }

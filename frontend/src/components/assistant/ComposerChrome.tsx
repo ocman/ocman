@@ -12,10 +12,15 @@ import { Skeleton } from '../Skeleton';
 import { Button } from '../Control';
 import { TargetSelector } from './ComposerSelectorRow';
 import type { SessionTarget, TargetWorktree } from './ComposerSelectorRow';
+import { PhoneSettings } from './PhoneSettings';
 import type { ComposerProps } from './composerTypes';
 
 interface ComposerFooterProps extends Pick<ComposerProps, 'contextTokens' | 'contextLimit' | 'reportedCost'> {
   status?: ReactNode;
+  /** Phones keep the new conversation's machine beside its checkout. */
+  machineControl?: ReactNode;
+  /** The toolbar's send button is already a stop button. */
+  hideStop?: boolean;
   directory?: string;
   newConversation?: boolean;
   worktreesSupported?: boolean;
@@ -48,7 +53,7 @@ interface ComposerFooterProps extends Pick<ComposerProps, 'contextTokens' | 'con
 }
 
 export function ComposerFooter({
-  status,
+  status, machineControl, hideStop,
   directory, newConversation, worktreesSupported, worktrees, target, onTargetChange, targetDisabled, disabled, isRunning,
   effectiveAgent, agentsLoaded, agents, tokensPerSecond, onAbort, tokenStats,
   estimatedCost, sessionTreeStats, contextTokens, contextLimit, reportedCost, effectiveModel, timeCreated,
@@ -77,6 +82,7 @@ export function ComposerFooter({
   return (
     <div className="oc-composer-footer">
       <span className="oc-composer-footer-left">
+        {machineControl}
         {directory && newConversation && (
           <TargetSelector directory={directory} worktreesSupported={!!worktreesSupported} worktrees={worktrees} target={target} onTargetChange={onTargetChange} disabled={targetDisabled} />
         )}
@@ -94,11 +100,11 @@ export function ComposerFooter({
             {tokensPerSecond != null && tokensPerSecond > 0 && (
               <span className="oc-tps-hint" title="Estimated output tokens per model-request second, excluding tool and approval waits. Based on completed messages; includes request startup latency.">{formatTokensPerSecond(tokensPerSecond)} tok/s</span>
             )}
-            <button type="button" className="oc-stop-btn" onClick={onAbort} title="Stop generation (Esc)">
+            {!hideStop && <button type="button" className="oc-stop-btn" onClick={onAbort} title="Stop generation (Esc)">
               <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
                 <rect x="1" y="1" width="8" height="8" rx="1.5" fill="currentColor" />
               </svg>
-            </button>
+            </button>}
             <span className="oc-stop-hint">Esc to interrupt</span>
           </>
         )}
@@ -173,13 +179,17 @@ export function ComposerFooter({
             )}
           </span>
         )}
-        {visibleDurationMs > 0 && <span title="Total time spent answering">{formatDuration(visibleDurationMs)}</span>}
+        {visibleDurationMs > 0 && <span className="oc-composer-duration" title="Total time spent answering">{formatDuration(visibleDurationMs)}</span>}
       </span>
     </div>
   );
 }
 
 interface ComposerToolbarProps {
+  /** Collapse the settings into one button and a sheet. */
+  isPhone?: boolean;
+  machineName?: string;
+  openReasoningPicker: () => void;
   machineControl?: ReactNode;
   platform?: string;
   agentSelection?: boolean;
@@ -220,14 +230,14 @@ export function ComposerToolbar({
   agents, openAgentPicker, hasModels, modelUnavailable, openModelPicker,
   modelButtonLabel, effectiveModel, hasReasoning,
   selectedReasoning, permissionControl, onLaunchRequest, launching, fileInputRef,
-  addFiles, machineControl,
+  addFiles, machineControl, isPhone = false, machineName, openReasoningPicker,
   isRunning, onAbort, sending, hasContent, canQueue, submit, selectorsLoading, platform, agentSelection = true,
 }: ComposerToolbarProps) {
   return (
     <div className="oc-composer-bar">
       <div className="oc-composer-bar-left">
         {!aside && machineControl}
-        {!aside && platform && <PlatformBadge platform={platform} variant="icon" alwaysShow />}
+        {!aside && platform && (!isPhone || isBashMode || selectorsLoading) && <PlatformBadge platform={platform} variant="icon" alwaysShow />}
         {aside ? (
           <span id={aside.id} role="status" className="oc-bar-aside"><i className="bi bi-eye-slash" aria-hidden="true" /> {aside.notice}</span>
         ) : isBashMode ? (
@@ -240,6 +250,12 @@ export function ComposerToolbar({
           </span>
         ) : (
           <>
+            {isPhone ? (
+              <PhoneSettings platform={platform} machineName={machineName} disabled={uiDisabled}
+                agentSelection={agentSelection} effectiveAgent={effectiveAgent} agentsLoaded={agentsLoaded} agents={agents} openAgentPicker={openAgentPicker}
+                hasModels={hasModels} modelUnavailable={modelUnavailable} modelLabel={modelButtonLabel} effectiveModel={effectiveModel} openModelPicker={openModelPicker}
+                hasReasoning={hasReasoning} selectedReasoning={selectedReasoning} openReasoningPicker={openReasoningPicker} permissionControl={permissionControl} />
+            ) : <>
             {agentSelection && <button type="button" className="oc-bar-select" disabled={uiDisabled} onClick={openAgentPicker} title="Agent (click to change)">
               {effectiveAgent && agentsLoaded && <span className="oc-agent-swatch" aria-hidden="true" style={{ background: agentColor(effectiveAgent, agents) }} />}
               {effectiveAgent || 'Agent'}
@@ -262,6 +278,7 @@ export function ComposerToolbar({
               </button>
             )}
             {permissionControl}
+            </>}
             {disabled && onLaunchRequest ? (
               <button type="button" className="oc-bar-launch" onClick={(event) => { event.stopPropagation(); onLaunchRequest(); }} disabled={launching} title={disabledHint || 'Launch the agent process'}>
                 {launching ? 'Launching…' : 'Launch session'}
@@ -274,9 +291,9 @@ export function ComposerToolbar({
       </div>
       <div className="oc-composer-bar-right">
         {isRunning && hasContent && canQueue && !isBashMode && (
-          <Button type="button" size="small" variant="ghost" title="Queue for next idle" aria-label="Queue for next idle"
+          <Button type="button" size="small" variant="ghost" className="oc-bar-queue" title="Queue for next idle" aria-label="Queue for next idle"
             disabled={uiDisabled} onClick={() => submit(true)}>
-            <i className="bi bi-hourglass-split" aria-hidden="true" /> Queue
+            <i className="bi bi-hourglass-split" aria-hidden="true" /><span className="oc-bar-queue-label"> Queue</span>
           </Button>
         )}
         {!aside && <button type="button" className="oc-bar-action" onClick={() => fileInputRef.current?.click()} disabled={uiDisabled} title="Attach file" aria-label="Attach file"><i className="bi bi-paperclip" aria-hidden="true" /></button>}

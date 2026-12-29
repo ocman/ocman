@@ -116,19 +116,24 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
       return this.props.fallback;
     }
 
-    // A lazy component can keep the rejected import even when it remounts.
-    const moduleLoadFailed = /^(?:(?:Failed to fetch|error loading) dynamically imported module\b|Importing a module script failed\b)/i.test(error.message);
-    const description = moduleLoadFailed
-      ? 'The app may have been rebuilt or updated. Save any other work, then refresh this page.'
-      : error.message || 'An unexpected error occurred while rendering this view.';
-    return (
-      <ErrorState title={moduleLoadFailed ? "Couldn't load this view" : 'Something went wrong'}
-        inline={this.props.inline} description={description}>
-        <Button type="button" size={this.props.inline ? 'small' : 'normal'}
-          onClick={moduleLoadFailed ? () => window.location.reload() : this.reset}>
-          {moduleLoadFailed ? 'Refresh page' : 'Try again'}
-        </Button>
-      </ErrorState>
-    );
+    return <ErrorFallback error={error} reset={this.reset} inline={this.props.inline} />;
   }
+}
+
+/** The default fallback, for a `fallbackRender` that only changes where it appears. */
+export function ErrorFallback({ error, reset, inline }: { error: Error; reset: () => void; inline?: boolean }) {
+  // A lazy component can keep the rejected import even when it remounts.
+  const moduleLoadFailed = /^(?:(?:Failed to fetch|error loading) dynamically imported module\b|Importing a module script failed\b)/i.test(error.message);
+  const description = moduleLoadFailed
+    ? 'The app may have been rebuilt or updated. Save any other work, then refresh this page.'
+    : error.message || 'An unexpected error occurred while rendering this view.';
+  return (
+    <ErrorState title={moduleLoadFailed ? "Couldn't load this view" : 'Something went wrong'}
+      inline={inline} description={description}>
+      <Button type="button" size={inline ? 'small' : 'normal'}
+        onClick={moduleLoadFailed ? () => window.location.reload() : reset}>
+        {moduleLoadFailed ? 'Refresh page' : 'Try again'}
+      </Button>
+    </ErrorState>
+  );
 }
