@@ -47,6 +47,11 @@
     white-space: normal;
     overflow-wrap: anywhere;
   }
+  .phone-session-table .session-search-snippet {
+    padding-left: 16px;
+    margin-top: 4px;
+    color: var(--subtext0);
+  }
   .phone-session-table .session-action-cell .session-archive-btn,
   .phone-project-table td:last-child .oc-icon-button { width: 44px; height: 44px; }
   .phone-project-table td:last-child .project-merge-btn { width: 44px; height: 44px; }

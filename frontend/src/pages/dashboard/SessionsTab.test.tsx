@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Session } from '../../lib/api';
 import { api } from '../../lib/api';
+import { postJSON } from '../../lib/api.requests';
 import { useIsPhone } from '../../lib/useIsPhone';
 import { useUiStore } from '../../lib/uiStore';
 import type { DashboardCtx } from './context';
@@ -14,10 +15,22 @@ const dashboard = vi.fn();
 vi.mock('./context', () => ({ useDashboard: () => dashboard() }));
 vi.mock('../../lib/useIsPhone', () => ({ useIsPhone: vi.fn() }));
 vi.mock('../../lib/headerContext', () => ({ usePageTitle: vi.fn() }));
+vi.mock('../../lib/api.requests', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../lib/api.requests')>()),
+  postJSON: vi.fn(() => Promise.resolve({ matches: [], indexing: false })),
+}));
 vi.mock('../../components/SessionTable', () => ({
-  SessionTable: ({ sessions, loading, includeArchived, emptyState }: { sessions: Session[]; loading: boolean; includeArchived: boolean; emptyState: React.ReactNode }) =>
+  SessionTable: ({ sessions, loading, includeArchived, snippets, summaryOnlyIds, emptyState }: {
+    sessions: Session[]; loading: boolean; includeArchived: boolean;
+    snippets?: ReadonlyMap<string, string>; summaryOnlyIds?: ReadonlySet<string>; emptyState: React.ReactNode;
+  }) =>
     <section aria-label="Results" data-loading={loading} data-archived={includeArchived}>
-      {sessions.length || loading ? sessions.map(s => <p key={s.id}>{s.title}</p>) : emptyState}
+      {sessions.length || loading ? sessions.map(s => (
+        <p key={s.id} data-summary={summaryOnlyIds?.has(s.id) ? 'true' : undefined}>
+          {s.title}
+          {snippets?.get(s.id) ? <span> — {snippets.get(s.id)}</span> : null}
+        </p>
+      )) : emptyState}
     </section>,
 }));
 vi.mock('./DashboardToolbar', () => ({
@@ -48,7 +61,12 @@ function mount(overrides: Partial<DashboardCtx> = {}) {
   return { ...view, value };
 }
 
-beforeEach(() => { localStorage.clear(); vi.mocked(useIsPhone).mockReturnValue(true); });
+beforeEach(() => {
+  localStorage.clear();
+  vi.mocked(useIsPhone).mockReturnValue(true);
+  vi.mocked(postJSON).mockReset();
+  vi.mocked(postJSON).mockImplementation(async (url) => (url === '/api/projects/resolve' ? [] : { matches: [], indexing: false }));
+});
 
 describe('session status filters', () => {
   it('lets desktop search include plugin runs and clears that preference with the search', () => {
@@ -179,5 +197,54 @@ describe('session status filters', () => {
     act(() => fireEvent.click(screen.getByRole('button', { name: 'New session' })));
     expect(open).toHaveBeenCalled();
     useUiStore.setState({ openProjectSessionPalette: previous });
+  });
+
+  it.each([true, false])('searches conversation messages and merges loaded and older matches, phone=%s', async (phone) => {
+    vi.useFakeTimers();
+    try {
+      vi.mocked(useIsPhone).mockReturnValue(phone);
+      vi.mocked(postJSON).mockImplementation(async (url) => {
+        if (url === '/api/projects/resolve') return [];
+        return {
+          matches: [
+            { id: 'busy', title: 'Running work', directory: '/repo', timeUpdated: 1_700_000_000_000, snippet: '…retry needle backoff…' },
+            { id: 'older', title: 'Older conversation', directory: '/repo', timeUpdated: 1_690_000_000_000, snippet: '…found needle in archive…' },
+            { id: 'outside', title: 'Out of scope', directory: '/other', timeUpdated: 1_690_000_000_000, snippet: '…needle in other repo…' },
+          ],
+          indexing: true,
+        };
+      });
+      mount({ dirScope: '/repo' });
+      fireEvent.change(screen.getByLabelText('Search sessions'), { target: { value: 'needle' } });
+      expect(screen.getByRole('status')).toHaveTextContent('Searching conversations…');
+      await act(async () => { await vi.advanceTimersByTimeAsync(250); });
+      expect(postJSON).toHaveBeenCalledWith('/api/sessions/search', { query: 'needle' }, { signal: expect.any(AbortSignal) });
+      expect(screen.getByRole('status')).toHaveTextContent('Still indexing older conversations…');
+      expect(screen.getByText('Running work')).toBeVisible();
+      expect(screen.getByText('— …retry needle backoff…')).toBeVisible();
+      const older = screen.getByText('Older conversation');
+      expect(older).toBeVisible();
+      expect(older).toHaveAttribute('data-summary', 'true');
+      expect(screen.getByText('— …found needle in archive…')).toBeVisible();
+      expect(screen.queryByText('Out of scope')).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('passes includePluginSessions when Show plugins is checked and reports unavailable search', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.mocked(useIsPhone).mockReturnValue(false);
+      vi.mocked(postJSON).mockRejectedValue(new Error('offline'));
+      mount();
+      fireEvent.change(screen.getByLabelText('Search sessions'), { target: { value: 'needle' } });
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Show plugins' }));
+      await act(async () => { await vi.advanceTimersByTimeAsync(250); });
+      expect(postJSON).toHaveBeenCalledWith('/api/sessions/search', { query: 'needle', includePluginSessions: true }, { signal: expect.any(AbortSignal) });
+      expect(screen.getByRole('status')).toHaveTextContent('Conversation search unavailable');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

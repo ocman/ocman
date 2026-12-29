@@ -3,8 +3,8 @@ import { postJSON } from '../lib/api.requests';
 import type { Session } from '../lib/api';
 import { fuzzyRank } from '../lib/format';
 
-type SessionSummary = Pick<Session, 'id' | 'title' | 'directory' | 'timeUpdated'>;
-type SessionMatch = SessionSummary & { snippet: string };
+export type SessionSummary = Pick<Session, 'id' | 'title' | 'directory' | 'timeUpdated'>;
+export type SessionMatch = SessionSummary & { snippet: string };
 export type PaletteSession = {
   kind: 'session';
   session: SessionSummary & Partial<Pick<Session, 'status' | 'seen' | 'pendingPermission' | 'pendingQuestion'>>;

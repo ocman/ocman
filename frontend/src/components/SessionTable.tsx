@@ -29,9 +29,13 @@ interface Props {
   prefiltered?: boolean;
   /** Owner-qualified `${platform}:${id}` keys whose accounting is not ready. */
   activityPendingKeys?: ReadonlySet<string>;
+  /** Matched conversation text excerpts keyed by session ID. */
+  snippets?: ReadonlyMap<string, string>;
+  /** Session IDs returned only from content search without full activity metadata. */
+  summaryOnlyIds?: ReadonlySet<string>;
 }
 
-export function SessionTable({ sessions, showProject, loading, includeArchived, prefiltered, activityPendingKeys, emptyState }: Props) {
+export function SessionTable({ sessions, showProject, loading, includeArchived, prefiltered, activityPendingKeys, snippets, summaryOnlyIds, emptyState }: Props) {
   const { archivingSessionIds, locallyArchivedSessionIds, archiveError, handleArchiveSession } = useSessionTableArchive();
   const sort = useUrlSort(SORT_KEYS);
 
@@ -78,6 +82,8 @@ export function SessionTable({ sessions, showProject, loading, includeArchived, 
         {nestSessions(sortBy(visibleSessions, sort, sortValue)).map(({ session, depth }) => <SessionTableRow
           key={session.id} session={session} depth={depth} showProject={showProject}
           activityPending={activityPendingKeys?.has(`${session.platform}:${session.id}`)}
+          snippet={snippets?.get(session.id)}
+          summaryOnly={summaryOnlyIds?.has(session.id)}
           archiving={archivingSessionIds.has(session.id)} onArchive={(event, row) => { void handleArchiveSession(event, row); }} />)}
       </tbody>
     </DataTable>

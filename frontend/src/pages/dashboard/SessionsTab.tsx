@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import type { Session } from '../../lib/api';
 import { cleanTitle, fuzzyMatch } from '../../lib/format';
 import { usePageTitle } from '../../lib/headerContext';
 import { SessionTable } from '../../components/SessionTable';
@@ -22,8 +23,41 @@ import { SESSION_FILTER_DEFAULTS, SESSION_FILTER_FIELDS, hasCreatorLink, hiddenS
 import { hasPendingPrompt } from '../../lib/sessionVisibility';
 import { useProjectIdentityIndex } from '../../lib/useProjectIdentityIndex';
 import { useSessionAccounting } from '../../lib/useSessionAccounting';
+import { usePaletteContentSearch, type SessionMatch } from '../../components/paletteSessionSearch';
 
 const originFields = ['showFactory', 'showRoutines', 'showPlugins'] as const;
+
+function contentMatchToSession(match: SessionMatch): Session {
+  return {
+    id: match.id,
+    platform: '',
+    projectId: '',
+    title: match.title,
+    directory: match.directory,
+    timeCreated: match.timeUpdated,
+    timeUpdated: match.timeUpdated,
+    summaryAdditions: null,
+    summaryDeletions: null,
+    summaryFiles: null,
+    shareUrl: null,
+    messageCount: 0,
+    durationMs: 0,
+    activeDurationMs: 0,
+    totalInputTokens: 0,
+    totalOutputTokens: 0,
+    totalCost: 0,
+    status: 'done',
+    liveConnection: false,
+    pendingPermission: false,
+    pendingQuestion: false,
+    archived: false,
+    seen: true,
+    pinned: false,
+    pinnedAt: 0,
+    seenTimeUpdated: match.timeUpdated,
+    unreadCount: 0,
+  };
+}
 
 export function SessionsTab() {
   usePageTitle('Sessions');
@@ -46,10 +80,17 @@ export function SessionsTab() {
   };
 
   const q = search.trim();
+  const { matches: contentMatches, status: contentSearchStatus } = usePaletteContentSearch(!!q, search, filters.showPlugins);
+  const snippets = new Map<string, string>();
+  for (const match of contentMatches) {
+    if (match.snippet) snippets.set(match.id, match.snippet);
+  }
+  const contentMatchIds = new Set(contentMatches.map((match) => match.id));
   const hidden = hiddenSessionOrigins(sessions, filters);
   const includeArchived = phone ? filters.showArchived : showArchived;
   const identity = useProjectIdentityIndex(projects, sessions, !!dirScope);
-  const filteredSessions = sessions
+  const loadedIds = new Set(sessions.map((s) => s.id));
+  const matchedLoadedSessions = sessions
     .filter((s) => matchesScope(identity(s.directory, s.remoteId).directory, dirScope) || !q && phone && alwaysShowPrompts && hasPendingPrompt(s))
     .filter((s) => {
       if (!q) return !phone || matchesSessionListFilters(s, filters, hidden);
@@ -57,8 +98,21 @@ export function SessionsTab() {
       if (hidden.has(`${s.platform}\0${s.id}`)) return false;
       if (s.snoozedUntil ? !(phone && showSnoozed) : s.archived && !includeArchived) return false;
       if (phone && !showChildren && (s.parentId || hasCreatorLink(s))) return false;
-      return fuzzyMatch(q, `${cleanTitle(s.title)} ${s.directory}`);
+      return fuzzyMatch(q, `${cleanTitle(s.title)} ${s.directory}`) || contentMatchIds.has(s.id);
     });
+  const extraContentSessions: Session[] = [];
+  const summaryOnlyIds = new Set<string>();
+  if (q) {
+    for (const match of contentMatches) {
+      if (loadedIds.has(match.id)) continue;
+      if (!matchesScope(identity(match.directory, undefined).directory, dirScope)) continue;
+      extraContentSessions.push(contentMatchToSession(match));
+      summaryOnlyIds.add(match.id);
+    }
+  }
+  const filteredSessions = extraContentSessions.length > 0
+    ? [...matchedLoadedSessions, ...extraContentSessions]
+    : matchedLoadedSessions;
 
   const clearFilters = () => {
     setSearch('');
@@ -123,6 +177,7 @@ export function SessionsTab() {
             <SessionFilterControls fields={originFields} value={filters} onChange={(key, checked) => preferenceSetters[key](checked)} />
           </div>}
         </div></>}
+      {contentSearchStatus && <p className={styles.searchStatus} role="status">{contentSearchStatus}</p>}
       {sessionsError && !sessionsRefreshError ? <PageState error title="Could not load sessions" description={sessionsError}
         onRetry={loadSessions} retrying={sessionsFetching} /> : <SessionTable
         sessions={filteredSessions}
@@ -131,6 +186,8 @@ export function SessionsTab() {
         includeArchived={includeArchived}
         prefiltered={phone}
         activityPendingKeys={activityPendingKeys}
+        snippets={snippets.size > 0 ? snippets : undefined}
+        summaryOnlyIds={summaryOnlyIds.size > 0 ? summaryOnlyIds : undefined}
         emptyState={emptyState}
       />}
     </>

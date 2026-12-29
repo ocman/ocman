@@ -76,6 +76,16 @@ tr:has(.session-row-link):hover {
   white-space: nowrap;
 }
 
+.session-search-snippet {
+  display: block;
+  margin-top: 3px;
+  font-size: 12px;
+  color: var(--text-dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .session-action-cell {
   text-align: right;
 }

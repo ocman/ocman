@@ -23,11 +23,13 @@ interface Props {
   showProject?: boolean;
   archiving: boolean;
   activityPending?: boolean;
+  snippet?: string;
+  summaryOnly?: boolean;
   onArchive: (event: MouseEvent, session: Session) => void;
 }
 
 /** Shared by flat and grouped tables; desktop keeps its existing action cell. */
-export function SessionTableRow({ session, depth, showProject, archiving, onArchive, activityPending }: Props) {
+export function SessionTableRow({ session, depth, showProject, archiving, onArchive, activityPending, snippet, summaryOnly }: Props) {
   const navigate = useNavigate();
   const phone = useIsPhone();
   const [snoozeOpen, setSnoozeOpen] = useState(false);
@@ -38,7 +40,7 @@ export function SessionTableRow({ session, depth, showProject, archiving, onArch
     preloadSessionDetail();
     prefetch.onPointerEnter();
   };
-  const swipe = useSessionSwipe({ disabled: archiving || snoozeOpen || snoozing,
+  const swipe = useSessionSwipe({ disabled: archiving || snoozeOpen || snoozing || !!summaryOnly,
     onArchive: event => onArchive(event, session), onSnooze: () => setSnoozeOpen(true) });
   return <tr {...swipe}
     aria-busy={archiving || snoozing}
@@ -56,7 +58,8 @@ export function SessionTableRow({ session, depth, showProject, archiving, onArch
             seen={isTerminalStatus(session.status) && session.seen} pending={session.pendingPermission || session.pendingQuestion} />
           <span className="session-title" title={title}>{title}</span>
         </div>
-        <PhoneSessionMeta session={session} activity={activityPending ? undefined
+        {snippet && <span className="session-search-snippet" title={snippet}>{snippet}</span>}
+        <PhoneSessionMeta session={session} activity={activityPending || summaryOnly ? undefined
           : `${formatCount(session.messageCount, 'prompt')} \u00b7 ${formatDuration(session.durationMs)} \u00b7 ${formatCost(sessionCost(session))}`} />
       </Link>
       <div className="session-row-id" onClick={event => event.stopPropagation()}>
@@ -65,16 +68,20 @@ export function SessionTableRow({ session, depth, showProject, archiving, onArch
       </div>
     </td>
     {showProject && <td className="mono"><ShortPath path={session.directory} /></td>}
-    {activityPending ? <td colSpan={3} className="list-numeric-pending">Loading activity…</td> : <>
+    {activityPending ? <td colSpan={3} className="list-numeric-pending">Loading activity…</td> : summaryOnly ? <>
+      <td className="mono list-numeric">—</td>
+      <td className="mono list-numeric">—</td>
+      <td className="mono list-numeric">—</td>
+    </> : <>
       <td className="mono list-numeric" title={formatCount(session.messageCount, 'prompt')}>{session.messageCount.toLocaleString('en-US')}</td>
       <td className="mono list-numeric" title={sessionActivityDetails(session)}>{formatDuration(session.durationMs)}</td>
       <td className="mono list-numeric">{formatCost(sessionCost(session))}</td>
     </>}
     <td><RelativeTimestamp value={session.timeCreated} /></td>
     <td className="session-action-cell session-swipe-actions">
-      {phone && <SnoozeButton session={session} disabled={archiving} open={snoozeOpen} onOpenChange={setSnoozeOpen} onBusyChange={setSnoozing} />}
-      <ArchiveButton iconSize={14} label="Archive session" title="Archive session (reappears on new activity)"
-        onClick={event => onArchive(event, session)} disabled={archiving} />
+      {!summaryOnly && phone && <SnoozeButton session={session} disabled={archiving} open={snoozeOpen} onOpenChange={setSnoozeOpen} onBusyChange={setSnoozing} />}
+      {!summaryOnly && <ArchiveButton iconSize={14} label="Archive session" title="Archive session (reappears on new activity)"
+        onClick={event => onArchive(event, session)} disabled={archiving} />}
     </td>
   </tr>;
 }

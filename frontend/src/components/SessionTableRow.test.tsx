@@ -23,14 +23,14 @@ function makeSession(id: string): Session {
   } as unknown as Session;
 }
 
-function renderRow(session: Session) {
+function renderRow(session: Session, extra?: { snippet?: string; summaryOnly?: boolean }) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
         <table>
           <tbody>
-            <SessionTableRow session={session} depth={0} archiving={false} onArchive={vi.fn()} />
+            <SessionTableRow session={session} depth={0} archiving={false} onArchive={vi.fn()} {...extra} />
           </tbody>
         </table>
       </MemoryRouter>
@@ -95,5 +95,13 @@ describe('SessionTableRow hover and focus prefetch', () => {
     fireEvent.blur(link);
     vi.advanceTimersByTime(PREFETCH_DELAY_MS * 2);
     expect(api.session).not.toHaveBeenCalled();
+  });
+
+  it('renders a search snippet and hides activity metrics and archive controls on summary-only rows', () => {
+    const session = makeSession('ses_summary');
+    renderRow(session, { snippet: '…matched message excerpt…', summaryOnly: true });
+    expect(screen.getByText('…matched message excerpt…')).toBeInTheDocument();
+    expect(screen.getAllByText('—')).toHaveLength(3);
+    expect(screen.queryByRole('button', { name: 'Archive session' })).not.toBeInTheDocument();
   });
 });
