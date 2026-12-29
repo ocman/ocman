@@ -94,6 +94,7 @@ func InfoFromStored(ctx context.Context, detail *platforms.SessionDetail) (*plat
 		return nil, platforms.ErrNotFound
 	}
 	info := &platforms.SessionInfo{SessionID: detail.Session.ID, MCPServers: []platforms.MCPServer{}, LSPServers: []platforms.LSPServer{}}
+	info.Context.EstCost = detail.Session.TotalEstCost
 	for _, m := range detail.Messages {
 		var data struct {
 			Role   string `json:"role"`

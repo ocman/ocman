@@ -146,6 +146,10 @@ func (p *Platform) Compact(ctx context.Context, req platforms.CompactRequest) er
 	return p.do(ctx, func(a *provider.Adapter) error { return a.Compact(ctx, req) })
 }
 
+func (p *Platform) StoredReadConfig(string) *platforms.ConversationHead {
+	return &platforms.ConversationHead{Pricing: p.pricing, DirectoryDefaults: true}
+}
+
 // ChangesFromStored and InfoFromStored project the session panels from
 // stored history (platforms.StoredDetailProjector).
 func (p *Platform) ChangesFromStored(ctx context.Context, detail *platforms.SessionDetail) (*platforms.SessionChanges, error) {

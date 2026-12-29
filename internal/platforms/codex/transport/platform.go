@@ -34,11 +34,16 @@ import (
 // supervisors needs a new entry here.
 const supervisorIdentity = "codex-supervisor/acp-v1-subagents/mcp-token-v1/command-catalog-v1/project-layers-v1/native-work-v1/prompt-suggestions-v1/cli-upgrade-v1"
 
+type costCalculator interface {
+	CalcCost(string, int64, int64, int64, int64) float64
+}
+
 // Config is what New needs from the application.
 type Config struct {
 	Skills  map[string][]byte
 	State   *state.DB
 	DataDir string
+	Pricing costCalculator
 	Version string // ocman's version, reported to Codex as its client
 	// Connection pins a named account. Nil preserves the legacy machine account.
 	Connection *ConnectionConfig
@@ -101,6 +106,7 @@ func newPlatform(ctx context.Context, cfg Config, l launcher) (*Platform, error)
 	ctx, stop := context.WithCancel(ctx)
 	p := &Platform{
 		ctx: ctx, stop: stop, cli: l.cli, acpCLI: l.acp, root: paths.root, home: paths.home,
+		pricing: cfg.Pricing,
 		history: newHistory(l.cli, cfg.Version, paths.home, paths.named),
 		slot:    provider.SupervisorSlot{Rules: rules, LogPrefix: "codex", ClosedErr: errors.New("codex platform closed")},
 		mcp:     new(provider.MCPGate),
@@ -163,6 +169,7 @@ type Platform struct {
 	home    string
 	mgr     *local.ProviderManager
 	history *history
+	pricing costCalculator
 	mcp     *provider.MCPGate
 	mcpMu   sync.Mutex // fences SetMCPAddr's recovery against Close
 
