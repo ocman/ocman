@@ -42,7 +42,8 @@ type PullRequestSidebarLink struct {
 	PR        forge.PR     `json:"pr"`
 	Watching  bool         `json:"watching"`
 	LastError string       `json:"lastError,omitempty"`
-	// Title is empty for merged and closed PRs and from older owners.
+	// Title is empty from older owners, and for merged and closed PRs linked
+	// to a single session.
 	Title string `json:"title,omitempty"`
 	// SessionCreatedAt is zero when unknown and from older owners.
 	SessionCreatedAt time.Time `json:"sessionCreatedAt,omitzero"`

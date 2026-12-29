@@ -311,13 +311,19 @@ func (m *Module) readLinks(ctx context.Context, id string) ([]Link, error) {
 	return m.queryLinksOn(ctx, m.d.DB.ReadOnlySQL(), "")
 }
 
-// readPlatformLinks lists the links of conversations active on platform now.
-func (m *Module) readPlatformLinks(ctx context.Context, platform string) ([]Link, error) {
+// readPlatformLinks lists the links of conversations active on platform now. It
+// also counts the links to each PR, by prStatusURL, across all platforms.
+func (m *Module) readPlatformLinks(ctx context.Context, platform string) ([]Link, map[string]int, error) {
 	links, err := m.readLinks(ctx, "")
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return m.onPlatform(ctx, links, platform)
+	sharing := make(map[string]int, len(links))
+	for _, l := range links {
+		sharing[prStatusURL(l)]++
+	}
+	links, err = m.onPlatform(ctx, links, platform)
+	return links, sharing, err
 }
 
 // onPlatform keeps the links whose conversation is active on platform, and

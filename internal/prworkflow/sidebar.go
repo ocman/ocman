@@ -142,7 +142,7 @@ func (m *Module) refreshRemoteMetadata(ctx context.Context, links []Link, freshM
 }
 
 func (m *Module) sidebarLinksOperation(w http.ResponseWriter, r *http.Request, platform string) {
-	links, err := m.readPlatformLinks(r.Context(), platform)
+	links, sharing, err := m.readPlatformLinks(r.Context(), platform)
 	if err != nil {
 		http.Error(w, "Could not read PR sidebar links", http.StatusInternalServerError)
 		return
@@ -157,7 +157,8 @@ func (m *Module) sidebarLinksOperation(w http.ResponseWriter, r *http.Request, p
 		l.PR.Body = "" // the linked card doesn't render the description
 		l.Remote.URL = ""
 		title := ""
-		if !finished(l.PR) {
+		// Finished PRs pile up, so name only the sessions the PRs pane lists.
+		if !finished(l.PR) || sharing[prStatusURL(l)] > 1 {
 			title = m.sessionTitle(r.Context(), l)
 		}
 		result = append(result, platforms.PullRequestSidebarLink{Title: title, SessionID: l.SessionID, Directory: l.Directory,

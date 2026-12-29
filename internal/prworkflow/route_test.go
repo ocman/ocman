@@ -208,7 +208,7 @@ func TestLinksAreAttributedToTheActivePlatform(t *testing.T) {
 			t.Fatalf("counts %v %v, want %s", counts, err, want)
 		}
 		for _, platform := range []string{"r-box:opencode", "r-box:claude", "r-box:codex"} {
-			links, err := x.m.readPlatformLinks(t.Context(), platform)
+			links, _, err := x.m.readPlatformLinks(t.Context(), platform)
 			sessions, err2 := x.m.localSessionLinks(t.Context(), platform, "github.com", "team/repo")
 			if n := map[bool]int{true: 1}[platform == want]; err != nil || err2 != nil || len(links) != n || len(sessions) != n {
 				t.Fatalf("on %s: links %+v sessions %+v %v %v", platform, links, sessions, err, err2)
@@ -244,7 +244,7 @@ func TestUnreadablePlatformIsNotGuessed(t *testing.T) {
 	if _, err := x.m.BackgroundCounts(t.Context()); err == nil {
 		t.Error("background counts hid the failure")
 	}
-	if _, err := x.m.readPlatformLinks(t.Context(), "opencode"); err == nil {
+	if _, _, err := x.m.readPlatformLinks(t.Context(), "opencode"); err == nil {
 		t.Error("platform links hid the failure")
 	}
 	if _, err := x.m.localSessionLinks(t.Context(), "opencode", "github.com", "team/repo"); err == nil {
@@ -400,7 +400,7 @@ func TestSwitchBackLeavesOwnerHistoryInCharge(t *testing.T) {
 	if _, _, ok := x.m.route(t.Context(), "conv"); ok {
 		t.Fatal("route kept after switching back")
 	}
-	links, err := x.m.readPlatformLinks(t.Context(), "opencode")
+	links, _, err := x.m.readPlatformLinks(t.Context(), "opencode")
 	if err != nil || len(links) != 1 {
 		t.Fatalf("links after switching back: %+v %v", links, err)
 	}

@@ -329,6 +329,33 @@ func TestSidebarSnapshotTitlesUnfinishedPRs(t *testing.T) {
 	}
 }
 
+// The PRs pane lists the sessions sharing a finished PR by name, and they can be
+// active on different platforms.
+func TestSidebarSnapshotTitlesSharedFinishedPRs(t *testing.T) {
+	x := newOverviewFixture(t)
+	x.m.d.Platform = platformOf("opencode", map[string]string{"elsewhere": "claude"})
+	for _, l := range []struct {
+		id, status string
+		number     int
+	}{{"s1", "merged", 1}, {"s2", "merged", 1}, {"s3", "closed", 2}, {"elsewhere", "closed", 2}, {"alone", "merged", 3}} {
+		x.store(t, l.id, l.number, func(link *Link) { link.PR.Status = l.status })
+	}
+	w := httptest.NewRecorder()
+	x.m.sidebarLinksOperation(w, httptest.NewRequest(http.MethodPost, "/", nil), "opencode")
+	var rows []platforms.PullRequestSidebarLink
+	if err := json.Unmarshal(w.Body.Bytes(), &rows); err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, row := range rows {
+		got[row.SessionID] = row.Title
+	}
+	want := map[string]string{"s1": "Title of s1", "s2": "Title of s2", "s3": "Title of s3", "alone": ""}
+	if !maps.Equal(got, want) {
+		t.Fatalf("titles=%v, want %v", got, want)
+	}
+}
+
 // A connected owner can be slow; its titles come from the synced snapshot.
 func TestOverviewNeverAsksAnOwnerForTitles(t *testing.T) {
 	x := newOverviewFixture(t)
