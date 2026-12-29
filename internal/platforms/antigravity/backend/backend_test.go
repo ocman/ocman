@@ -158,7 +158,7 @@ func testBackend(t *testing.T, opts Options) (*backend, func()) {
 	b.history = &testHistory{}
 	// Fake histories answer at once, so waiting longer cannot change a result.
 	b.timings = historyTimings{baseline: 500 * time.Millisecond, baselineRead: 100 * time.Millisecond, baselineRetry: 10 * time.Millisecond,
-		settle: 50 * time.Millisecond, settleRetry: 10 * time.Millisecond}
+		settle: 50 * time.Millisecond, settleRetry: 10 * time.Millisecond, confirmQuiet: 10 * time.Millisecond, confirmRetry: 10 * time.Millisecond}
 	return b, func() { cancel(); b.stop(); _ = lock.Close() }
 }
 

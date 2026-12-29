@@ -21,11 +21,14 @@ type historyTimings struct {
 	baselineRetry time.Duration
 	settle        time.Duration // wait for native history when a turn settles
 	settleRetry   time.Duration
+	confirmQuiet  time.Duration // pause in streaming before checking an earlier receipt again
+	confirmRetry  time.Duration // same, after native history was unreadable
 }
 
 var defaultHistoryTimings = historyTimings{
 	baseline: 2 * time.Second, baselineRead: 600 * time.Millisecond, baselineRetry: 100 * time.Millisecond,
 	settle: time.Second, settleRetry: 80 * time.Millisecond,
+	confirmQuiet: 250 * time.Millisecond, confirmRetry: time.Second,
 }
 
 const (

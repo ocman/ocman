@@ -153,6 +153,14 @@ func (b *backend) update(s *session, p acp.SessionNotification) error {
 }
 
 func (b *backend) chunk(s *session, t *turn, kind, text string, id *string) error {
+	err := b.appendChunk(s, t, kind, text, id)
+	if err == nil {
+		b.confirmLater(s, t, b.timings.confirmQuiet)
+	}
+	return err
+}
+
+func (b *backend) appendChunk(s *session, t *turn, kind, text string, id *string) error {
 	t.content.Lock()
 	defer t.content.Unlock()
 	b.mu.Lock()
@@ -181,7 +189,12 @@ func (b *backend) chunk(s *session, t *turn, kind, text string, id *string) erro
 		return errors.New("streaming limit exceeded in Antigravity turn")
 	}
 	newMessage := idx == len(s.view)
-	m := messageView{id: fmt.Sprintf("%s:%d", t.prefix, idx), role: "assistant", streamID: streamID, created: time.Now().UnixMilli()}
+	if newMessage && kind == "reasoning" && strings.TrimSpace(text) == "" {
+		// The rest of reasoning that native history already replaced.
+		b.mu.Unlock()
+		return nil
+	}
+	m := messageView{id: fmt.Sprintf("%s:%d", t.prefix, t.messages+1), role: "assistant", streamID: streamID, created: time.Now().UnixMilli()}
 	cost := jsonStringSize(text)
 	if newMessage {
 		cost += m.cost(s)
@@ -221,6 +234,7 @@ func (b *backend) chunk(s *session, t *turn, kind, text string, id *string) erro
 		defer b.mu.Unlock()
 		if newMessage {
 			s.view = append(s.view, m)
+			t.messages++
 		} else {
 			s.view[idx] = m
 		}

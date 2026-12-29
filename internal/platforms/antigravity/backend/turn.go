@@ -29,6 +29,9 @@ type turn struct {
 	baseline     baseline   // guarded by backend.mu once the turn is published
 	prefix       string
 	model        string
+	messages     int         // assistant messages started, guarded by backend.mu
+	reasoned     string      // last native message that replaced live reasoning, guarded by backend.mu
+	recheck      *time.Timer // pending confirmLater, guarded by backend.mu
 }
 
 // maxRetainedTurns bounds the settled turns awaiting native history.

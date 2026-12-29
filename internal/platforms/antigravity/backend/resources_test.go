@@ -263,7 +263,7 @@ func TestOpenUsesProductionHistoryTimings(t *testing.T) {
 	}
 	defer func() { b.stop(); _ = lock.Close() }()
 	want := historyTimings{baseline: 2 * time.Second, baselineRead: 600 * time.Millisecond, baselineRetry: 100 * time.Millisecond,
-		settle: time.Second, settleRetry: 80 * time.Millisecond}
+		settle: time.Second, settleRetry: 80 * time.Millisecond, confirmQuiet: 250 * time.Millisecond, confirmRetry: time.Second}
 	if b.timings != want {
 		t.Fatalf("timings = %+v, want %+v", b.timings, want)
 	}
