@@ -101,6 +101,17 @@ func TestSessionRunUsesTheModelsPlatform(t *testing.T) {
 	}
 }
 
+func TestSessionRunQueuesReasoningWithItsModel(t *testing.T) {
+	params := plugins.SessionRunParams{Prompt: "review", Model: "codex:openai/gpt-x", Reasoning: "low"}
+	run, err := runOnPlatforms(t, "opencode", []string{"opencode", "codex"}, params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if run.request.Model != params.Model || run.request.Reasoning != params.Reasoning {
+		t.Fatalf("queued model %q at effort %q", run.request.Model, run.request.Reasoning)
+	}
+}
+
 func TestSessionRunRefusesAnUnregisteredPlatform(t *testing.T) {
 	params := plugins.SessionRunParams{Prompt: "review", Model: "codex:openai/gpt-x"}
 	run, err := runOnPlatforms(t, "opencode", []string{"opencode"}, params)

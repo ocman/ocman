@@ -783,8 +783,9 @@ with `invalid_argument`, retaining the full outbox payload for normal retries
 and dead-letter handling rather than truncating it. Permission prompts stay in ocman.
 
 With session 1.12 (`ReasoningSessionCapability`), `run` accepts `reasoning` next to
-`model`: one of the effort levels the model catalog lists for that model. The
-session keeps it for later turns.
+`model`: one of the effort levels the model catalog lists for that model. It
+requires a nonempty `model`; without one the run fails with `invalid_argument`.
+The session keeps the effort for later turns.
 
 With session 1.11 (`ErrorSessionCapability`), a turn that fails is delivered too:
 `error` is one display line with the reason, up to 500 bytes, and `text` is the
