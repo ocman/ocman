@@ -2,7 +2,7 @@ import type { SubscriptionHistoryGroup, SubscriptionHistorySeries, SubscriptionQ
 
 const DAY = 86_400_000;
 // A projection from the first hours of a period swings wildly.
-const MIN_PROJECTED_SHARE = 1 / 7;
+export const MIN_PROJECTED_SHARE = 1 / 7;
 
 export interface TimePoint { x: number; y: number | null }
 

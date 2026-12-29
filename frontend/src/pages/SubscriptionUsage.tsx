@@ -1,6 +1,6 @@
 import { useSubscriptionUsage } from '../lib/queries';
 import { formatSubscriptionResetDate, timeUntilISO } from '../lib/format';
-import type { SubscriptionProviderUsage } from '../lib/api';
+import type { SubscriptionProviderUsage, SubscriptionUsageWindow } from '../lib/api';
 import { RefreshButton } from '../components/RefreshButton';
 import { InlineAlert } from '../components/InlineAlert';
 import { EmptyState } from '../components/EmptyState';
@@ -9,6 +9,7 @@ import { ProviderSpend } from './ProviderSpend';
 import { ProviderBudget } from './ProviderBudget';
 import { UsageWindowProgress } from './UsageWindowProgress';
 import { providerUsageLevel } from '../lib/providerUsageLevel';
+import { useQuotaElapsed } from '../lib/useQuotaElapsed';
 import { ProviderUsageSource } from './ProviderUsageSource';
 import './SubscriptionUsage.css';
 
@@ -19,6 +20,29 @@ const STATUS_LABELS: Record<string, string> = {
   rate_limited: 'Temporarily rate limited',
   upstream_error: 'Usage unavailable',
 };
+
+function UsageWindow({ providerName, window, compact }: { providerName: string; window: SubscriptionUsageWindow; compact: boolean }) {
+  const elapsed = useQuotaElapsed(window.name, window.resetsAt);
+  return (
+    <div className="subscription-window" data-usage-level={providerUsageLevel(window.usedPercent, elapsed)}>
+      <div className="subscription-window-label">
+        <strong>{window.name}</strong>
+        <span>{Math.round(window.usedPercent)}% used</span>
+      </div>
+      <UsageWindowProgress label={`${providerName} ${window.name} usage`} usedPercent={window.usedPercent} elapsed={elapsed} />
+      {window.resetsAt && (
+        <span className="subscription-reset">
+          {compact && timeUntilISO(window.resetsAt)
+            ? <>Resets in {timeUntilISO(window.resetsAt)}</>
+            : <>
+              Resets <time dateTime={window.resetsAt}>{formatSubscriptionResetDate(window.resetsAt)}</time>
+              {timeUntilISO(window.resetsAt) && <span className="subscription-reset-in"> (in {timeUntilISO(window.resetsAt)})</span>}
+            </>}
+        </span>
+      )}
+    </div>
+  );
+}
 
 function ProviderCard({ provider, compact = false }: { provider: SubscriptionProviderUsage; compact?: boolean }) {
   return (
@@ -36,23 +60,7 @@ function ProviderCard({ provider, compact = false }: { provider: SubscriptionPro
       <div className="subscription-windows">
         {provider.budgets?.map((budget) => <ProviderBudget key={budget.id ?? budget.name} budget={budget} />)}
         {provider.windows.map((window) => (
-          <div className="subscription-window" data-usage-level={providerUsageLevel(window.usedPercent)} key={`${window.name}-${window.resetsAt ?? ''}`}>
-            <div className="subscription-window-label">
-              <strong>{window.name}</strong>
-              <span>{Math.round(window.usedPercent)}% used</span>
-            </div>
-            <UsageWindowProgress label={`${provider.name} ${window.name} usage`} window={window} />
-            {window.resetsAt && (
-              <span className="subscription-reset">
-                {compact && timeUntilISO(window.resetsAt)
-                  ? <>Resets in {timeUntilISO(window.resetsAt)}</>
-                  : <>
-                    Resets <time dateTime={window.resetsAt}>{formatSubscriptionResetDate(window.resetsAt)}</time>
-                    {timeUntilISO(window.resetsAt) && <span className="subscription-reset-in"> (in {timeUntilISO(window.resetsAt)})</span>}
-                  </>}
-              </span>
-            )}
-          </div>
+          <UsageWindow providerName={provider.name} window={window} compact={compact} key={`${window.name}-${window.resetsAt ?? ''}`} />
         ))}
       </div>
     </section>
@@ -67,7 +75,7 @@ export function SubscriptionUsageContent({ compact = false }: { compact?: boolea
       <div className="subscription-page-heading">
         <div>
           {compact ? <h2>Provider usage</h2> : <h1>Provider usage</h1>}
-          <p>Subscription limits and budgets for each enabled connection on this machine. Connections using the same account may share limits. Local API estimates are listed separately. Dots mark elapsed time in known quota periods.</p>
+          <p>Subscription limits and budgets for each enabled connection on this machine. Connections using the same account may share limits. Local API estimates are listed separately. Dots mark elapsed time in known quota periods. Yellow means the current pace uses up the quota before its reset or, when the pace is unknown, that more than 80% is used.</p>
         </div>
         <RefreshButton size="small" variant="default" onClick={() => void usage.refetch()} loading={usage.isFetching} />
       </div>

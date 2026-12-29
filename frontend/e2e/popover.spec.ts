@@ -105,3 +105,25 @@ test('subscription burndown compares accounts per window and fits a phone', asyn
     expect(right).toBeLessThanOrEqual(390);
   }
 });
+
+test('provider usage popover colors quotas by their projected pace', async ({ mockedPage: page }) => {
+  const reset = (hours: number) => new Date(Date.now() + hours * 3_600_000).toISOString();
+  await page.route(/\/api\/provider-usage(\?.*)?$/, route => route.fulfill({ json: { providers: [{
+    id: 'claude', name: 'Work', status: 'ok', windows: [
+      { name: '5 hours', usedPercent: 88, resetsAt: reset(0.25) },
+      { name: '7 days', usedPercent: 55, resetsAt: reset(108) },
+    ],
+  }] } }));
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Provider usage' }).click();
+  const popover = page.getByRole('dialog', { name: 'Provider usage' });
+  const warning = await page.evaluate(() => {
+    const probe = document.body.appendChild(document.createElement('i'));
+    probe.style.color = 'var(--warning)';
+    const { color } = getComputedStyle(probe);
+    probe.remove();
+    return color;
+  });
+  await expect(popover.getByText('55% used')).toHaveCSS('color', warning);
+  await expect(popover.getByText('88% used')).not.toHaveCSS('color', warning);
+});

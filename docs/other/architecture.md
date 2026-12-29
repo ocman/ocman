@@ -379,7 +379,9 @@ flowchart LR
   Reported reset times jitter, so the browser only treats a changed one as a
   reset when usage or elapsed time confirms it.
   The Provider usage popover and account settings retain their live progress
-  indicators.
+  indicators. Their color uses the same projection: a warning means the average
+  pace runs out before the reset. Without a known period, or in its first
+  seventh, a warning means more than 80% used.
   History is per platform on this machine, not a cumulative token estimate.
   `/api/provider-usage` also reads
   the analytics-owned `provider_usage` ledger in state.db. The server injects

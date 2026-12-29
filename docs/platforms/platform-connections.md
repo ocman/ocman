@@ -80,6 +80,12 @@ underlying account may share a quota; the cards are not additive capacity.
 Tools that do not report usage are omitted. Local API cost estimates remain
 separate from subscription quotas.
 
+The dot on a bar marks how much of the quota period has passed. When the reset
+time and period length are known, a bar turns yellow if your average pace would
+use up the quota before the reset, so 88% used just before a reset is not a
+warning. In the first seventh of a period, or when the period is unknown, a bar
+turns yellow above 80%. Red means the quota is used up.
+
 **Analytics → Subscription** keeps history samples under stable
 connection IDs. While a connection is enabled and registered, history uses its
 current name without splitting samples. Disabled or removed connections retain

@@ -48,6 +48,18 @@ describe('SubscriptionUsage', () => {
     expect(screen.getByText(`${Math.round(usedPercent)}% used`).closest('.subscription-window')).toBe(progress.closest('.subscription-window'));
   });
 
+  it.each([
+    ['7 days', 55, 4.5, 'warning'], ['7 days', 88, 0.5, 'normal'],
+    ['Monthly', 88, 1, 'normal'], ['Rolling', 88, 0.5, 'warning'], ['7 days', 88, -1, 'warning'],
+  ])('colors %s at %s percent, %s days before its reset, as %s', (name, usedPercent, days, level) => {
+    vi.mocked(useSubscriptionUsage).mockReturnValue({
+      data: { providers: [{ id: 'codex', name: 'Codex', status: 'ok', windows: [
+        { name, usedPercent, resetsAt: new Date(Date.now() + days * 86_400_000).toISOString() },
+      ] }] },
+    } as never);
+    render(<SubscriptionUsageContent />);
+    expect(screen.getByRole('progressbar').closest('.subscription-window')).toHaveAttribute('data-usage-level', level);
+  });
 
   it('shows remaining platform-reported budgets without a token estimate', () => {
     vi.mocked(useSubscriptionUsage).mockReturnValue({
