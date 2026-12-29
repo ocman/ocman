@@ -150,6 +150,10 @@ earliest one decides. When you linked the PR does not matter. If no session's
 start date is known, for example because a connected machine runs an older ocman
 or the session was imported without one, the creation day is used.
 
+Some platforms do not report exactly when a session started. Ocman then uses the
+earliest activity time it stored for that session, so a PR can count on a later
+day than the session really began.
+
 Only PRs linked to a session count, on this machine and on connected ones, and
 each PR counts once however many sessions share it. The project filter includes
 a PR when one of its linked sessions runs in that directory or in one of the
