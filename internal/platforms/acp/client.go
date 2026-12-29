@@ -4,10 +4,11 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"log/slog"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	acp "github.com/coder/acp-go-sdk"
@@ -22,7 +23,6 @@ type Options struct {
 	Dir     string
 	Env     []string
 	Stderr  io.Writer
-	Logger  *slog.Logger
 	Version string
 }
 
@@ -81,10 +81,8 @@ func Start(ctx context.Context, opts Options, handlers Handlers) (*Client, error
 		return nil, err
 	}
 	c := &Client{proc: p, mcp: opts.MCP, sessions: map[acp.SessionId]*sessionState{}}
-	c.conn = newWire(callbacks{handlers: handlers, failed: c.failUpdate, sessionFailed: c.failSessionUpdate}, p.stdin, p.stdout)
-	if opts.Logger != nil {
-		c.conn.SetLogger(opts.Logger)
-	}
+	c.conn = newWire(callbacks{handlers: handlers, failed: c.failUpdate, sessionFailed: c.failSessionUpdate}, p.stdin, p.stdout,
+		sdkLogger(filepath.Base(opts.Command.Executable), p.closing.Load))
 	if err := c.initialize(ctx, opts.Version); err != nil {
 		p.stop(100 * time.Millisecond)
 		return nil, err
@@ -279,6 +277,8 @@ type process struct {
 	stdout *os.File
 	exited chan struct{}
 	once   sync.Once
+	// closing is set before ocman closes the pipes, which fails the SDK's read.
+	closing atomic.Bool
 }
 
 func launch(opts Options) (*process, error) {
@@ -327,6 +327,7 @@ func (p *process) stop(grace time.Duration) {
 }
 
 func (p *process) disconnect() {
+	p.closing.Store(true)
 	_ = p.stdin.Close()
 	_ = p.stdout.Close()
 }

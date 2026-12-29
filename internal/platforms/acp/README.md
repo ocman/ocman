@@ -67,6 +67,8 @@ must be supplied on the owning machine through the child environment.
 - `Close` is idempotent, closes the transport and waits up to two seconds before
   killing and reaping an uncooperative adapter process. It is not a replacement
   for platform-specific descendant cleanup and supervisor lifecycle management.
+- SDK diagnostics go to logrus. A close ocman starts is logged at debug, an
+  unexpected disconnect at info, and raw wire messages only as their size.
 
 The maintained [Go ACP SDK](https://github.com/coder/acp-go-sdk) owns the JSON-RPC
 wire types and framing. A small dispatcher retains scoped form fields alongside

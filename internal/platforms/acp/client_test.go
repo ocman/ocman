@@ -3,8 +3,6 @@ package acpexec
 import (
 	"context"
 	"errors"
-	"io"
-	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -27,7 +25,7 @@ func testOptions(t *testing.T, mode string) Options {
 	return Options{
 		Command: Command{Executable: exe, Args: []string{"-test.run=^TestACPAgentProcess$", "--", mode}},
 		Dir:     t.TempDir(), Env: testutil.IsolatedEnv("OCMAN_ACP_TEST_PROCESS=1"),
-		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Version: "test",
+		Version: "test",
 	}
 }
 

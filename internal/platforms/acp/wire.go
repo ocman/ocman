@@ -32,9 +32,10 @@ type wire struct {
 	callbacks callbacks
 }
 
-func newWire(cb callbacks, input io.Writer, output io.Reader) *wire {
+func newWire(cb callbacks, input io.Writer, output io.Reader, logger *slog.Logger) *wire {
 	w := &wire{callbacks: cb}
 	w.conn = acp.NewConnection(w.handle, input, output)
+	w.conn.SetLogger(logger)
 	return w
 }
 
@@ -123,8 +124,7 @@ func decodeACP(raw json.RawMessage, value interface{ Validate() error }) *acp.Re
 	return nil
 }
 
-func (w *wire) Done() <-chan struct{}         { return w.conn.Done() }
-func (w *wire) SetLogger(logger *slog.Logger) { w.conn.SetLogger(logger) }
+func (w *wire) Done() <-chan struct{} { return w.conn.Done() }
 
 func (w *wire) Initialize(ctx context.Context, p acp.InitializeRequest) (acp.InitializeResponse, error) {
 	if w.callbacks.handlers.Subagent != nil || w.callbacks.handlers.Notice != nil || w.callbacks.handlers.Plan != nil || w.callbacks.handlers.Compaction != nil {
