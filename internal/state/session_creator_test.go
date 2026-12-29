@@ -105,3 +105,18 @@ func TestMigrateSessionCreatorFromV130(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestSessionCreatorKeepsCreatorOrigin(t *testing.T) {
+	d, err := Open(filepath.Join(t.TempDir(), "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = d.Close() })
+	if err := d.RecordSessionCreator(t.Context(), SessionCreator{Platform: "opencode", SessionID: "child", CreatorPlatform: "opencode", CreatorSessionID: "assistant", CreatorOrigin: "plugin", CreatedAt: 1}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := d.GetSessionCreator(t.Context(), "opencode", "child")
+	if err != nil || got == nil || got.CreatorOrigin != "plugin" {
+		t.Fatalf("creator = %+v, %v; want origin plugin", got, err)
+	}
+}

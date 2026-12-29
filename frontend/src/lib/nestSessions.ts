@@ -15,7 +15,7 @@ type SessionLike = {
   id: string;
   platform?: string;
   parentId?: string;
-  creator?: { platform: string; sessionId: string };
+  creator?: { platform: string; sessionId: string; origin?: string };
 };
 
 export interface NestedRow<T> {
@@ -51,7 +51,8 @@ export function nestSessions<T extends SessionLike>(
   const childrenOf = new Map<string, T[]>();
   const roots: T[] = [];
   for (const s of sessions) {
-    const creator = s.creator && byScope.get(`${s.creator.platform}\0${s.creator.sessionId}`);
+    // A plugin's launches are provenance only, so they stay top-level rows.
+    const creator = s.creator && s.creator.origin !== 'plugin' ? byScope.get(`${s.creator.platform}\0${s.creator.sessionId}`) : undefined;
     const parentId = s.parentId || creator?.id;
     if (parentId && parentId !== s.id && byId.has(parentId)) {
       const bucket = childrenOf.get(parentId);

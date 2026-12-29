@@ -16,6 +16,7 @@ type SessionCreator struct {
 	SessionID        string `json:"sessionId"`
 	CreatorPlatform  string `json:"creatorPlatform"`
 	CreatorSessionID string `json:"creatorSessionId"`
+	CreatorOrigin    string `json:"creatorOrigin,omitempty"`
 	CreatedAt        int64  `json:"createdAt"`
 }
 
@@ -42,11 +43,11 @@ func (d *DB) RecordSessionCreator(ctx context.Context, creator SessionCreator) e
 	}
 	var id string
 	err := d.db.QueryRowContext(ctx, `INSERT INTO session_creator
-		(platform, session_id, creator_platform, creator_session_id, created_at)
-		VALUES (?, ?, ?, ?, ?)
+		(platform, session_id, creator_platform, creator_session_id, creator_origin, created_at)
+		VALUES (?, ?, ?, ?, ?, ?)
 		ON CONFLICT (platform, session_id) DO UPDATE SET session_id=excluded.session_id
 		WHERE creator_platform=excluded.creator_platform AND creator_session_id=excluded.creator_session_id
-		RETURNING session_id`, creator.Platform, creator.SessionID, creator.CreatorPlatform, creator.CreatorSessionID, creator.CreatedAt).Scan(&id)
+		RETURNING session_id`, creator.Platform, creator.SessionID, creator.CreatorPlatform, creator.CreatorSessionID, creator.CreatorOrigin, creator.CreatedAt).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return fmt.Errorf("session already has a different creator")
 	}
@@ -56,9 +57,9 @@ func (d *DB) RecordSessionCreator(ctx context.Context, creator SessionCreator) e
 // GetSessionCreator returns nil for sessions created without caller identity.
 func (d *DB) GetSessionCreator(ctx context.Context, platform, sessionID string) (*SessionCreator, error) {
 	creator := &SessionCreator{Platform: platform, SessionID: sessionID}
-	err := d.db.QueryRowContext(ctx, `SELECT creator_platform, creator_session_id, created_at
+	err := d.db.QueryRowContext(ctx, `SELECT creator_platform, creator_session_id, creator_origin, created_at
 		FROM session_creator WHERE platform=? AND session_id=?`, platform, sessionID).
-		Scan(&creator.CreatorPlatform, &creator.CreatorSessionID, &creator.CreatedAt)
+		Scan(&creator.CreatorPlatform, &creator.CreatorSessionID, &creator.CreatorOrigin, &creator.CreatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}

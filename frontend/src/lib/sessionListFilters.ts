@@ -25,6 +25,12 @@ export const SESSION_FILTER_FIELDS = [
 
 type LineageRow = Pick<Session, 'platform' | 'id' | 'parentId' | 'creator'>;
 
+/**
+ * Whether a creator link nests or hides its session. A plugin session's launches
+ * are provenance only: the plugin session stays hidden, and what it started is a top-level row.
+ */
+export const hasCreatorLink = (session: Pick<Session, 'creator'>) => !!session.creator && session.creator.origin !== 'plugin';
+
 // Remote platforms are `r-<remote>:<platform>`; local ones carry no owner.
 const owner = (platform = '') => platform.slice(0, Math.max(0, platform.indexOf(':')));
 
@@ -39,7 +45,7 @@ export function lineageParents(sessions: Iterable<Pick<Session, 'platform' | 'id
   const resolve = (id: string, platform: string) => canonical.get(`${owner(platform)}\0${id}`) ?? `${platform}\0${id}`;
   return (session: LineageRow) => {
     if (session.parentId) return resolve(session.parentId, session.platform);
-    if (session.creator) return resolve(session.creator.sessionId, session.creator.platform);
+    if (session.creator && hasCreatorLink(session)) return resolve(session.creator.sessionId, session.creator.platform);
   };
 }
 
@@ -93,6 +99,6 @@ export function matchesSessionListFilters(session: Session, filters: SessionList
   if (session.id === activeId || session.pinned || filters.alwaysShowPrompts && hasPendingPrompt(session)) return true;
   return !hidden.has(`${session.platform}\0${session.id}`)
     && (session.snoozedUntil ? filters.showSnoozed : filters.showArchived || !session.archived)
-    && (filters.showChildren || !session.parentId && !session.creator)
+    && (filters.showChildren || !session.parentId && !hasCreatorLink(session))
     && matchesSearch;
 }

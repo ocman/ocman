@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Session } from './api';
-import { SESSION_FILTER_DEFAULTS, hiddenSessionOrigins, matchesSessionListFilters, type SessionListFilters } from './sessionListFilters';
+import { SESSION_FILTER_DEFAULTS, hiddenSessionOrigins, lineageParents, matchesSessionListFilters, type SessionListFilters } from './sessionListFilters';
 
 const row = (value: Partial<Session> = {}) => ({ id: 'session', platform: 'local', ...value }) as Session;
 
@@ -37,6 +37,15 @@ describe('shared session filters', () => {
       row({ id: 'ocm_other', creator: { platform: 'remote:planner', sessionId: 'ocm_parent', createdAt: 1 } })];
     expect([...hiddenSessionOrigins(sessions, { showFactory: false, showRoutines: false, showPlugins: false })].sort())
       .toEqual(['local\0ocm_child', 'planner\0ocm_parent']);
+  });
+
+  it('renders a plugin session\'s launches as top-level rows, not children', () => {
+    const plugin = { platform: 'local', sessionId: 'assistant', origin: 'plugin', createdAt: 1 };
+    const started = row({ id: 'started', origin: 'user', creator: plugin });
+    expect(matchesSessionListFilters(started, { ...SESSION_FILTER_DEFAULTS, showChildren: false }, new Set())).toBe(true);
+    expect(matchesSessionListFilters(row({ id: 'child', origin: 'user', creator: { platform: 'local', sessionId: 'parent', origin: 'user', createdAt: 1 } }),
+      { ...SESSION_FILTER_DEFAULTS, showChildren: false }, new Set())).toBe(false);
+    expect(lineageParents([started])(started)).toBeUndefined();
   });
 
   it('keeps sessions that a plugin session or its subagent started for the user', () => {

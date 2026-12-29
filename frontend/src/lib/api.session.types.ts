@@ -7,7 +7,8 @@ export interface Session {
   projectId: string;
   /** Native parent or an ocman child link; empty for top-level sessions. */
   parentId?: string;
-  creator?: { platform: string; sessionId: string; createdAt: number };
+  /** Launch provenance. Origin plugin means a plugin session launched it: shown as a top-level row, not a child. */
+  creator?: { platform: string; sessionId: string; origin?: string; createdAt: number };
   /** True for native subagents; application-created subsessions use full cards. */
   sourceChild?: boolean;
   title: string;

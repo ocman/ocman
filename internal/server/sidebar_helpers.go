@@ -181,7 +181,7 @@ func (s *Server) enrichSidebarCreators(ctx context.Context, rows []db.Session, o
 	for i := range rows {
 		if creator, ok := creators[keys[i]]; ok {
 			rows[i].Creator = &db.SessionCreator{
-				Platform: creator.CreatorPlatform, SessionID: creator.CreatorSessionID, CreatedAt: creator.CreatedAt,
+				Platform: creator.CreatorPlatform, SessionID: creator.CreatorSessionID, Origin: creator.CreatorOrigin, CreatedAt: creator.CreatedAt,
 			}
 		}
 	}

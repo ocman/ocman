@@ -166,7 +166,7 @@ func (s *Server) enrichSessionCreator(ctx context.Context, platform, sessionID s
 	// This is provenance held by the MCP-serving hub, not native owner ancestry.
 	if creator != nil {
 		detail.Creator = &platforms.SessionCreator{
-			Platform: creator.CreatorPlatform, SessionID: creator.CreatorSessionID, CreatedAt: creator.CreatedAt,
+			Platform: creator.CreatorPlatform, SessionID: creator.CreatorSessionID, Origin: creator.CreatorOrigin, CreatedAt: creator.CreatedAt,
 		}
 		if detail.Session != nil {
 			detail.Session.Creator = detail.Creator

@@ -18,7 +18,7 @@ import { PhoneSessionsToolbar } from './PhoneSessionsToolbar';
 import { SessionFilterControls } from '../../components/SessionFilterControls';
 import { useSessionListFilters } from '../../lib/useSessionListFilters';
 import { useSessionFilterPreference } from '../../lib/useSessionFilterPreference';
-import { SESSION_FILTER_DEFAULTS, SESSION_FILTER_FIELDS, hiddenSessionOrigins, matchesSessionListFilters } from '../../lib/sessionListFilters';
+import { SESSION_FILTER_DEFAULTS, SESSION_FILTER_FIELDS, hasCreatorLink, hiddenSessionOrigins, matchesSessionListFilters } from '../../lib/sessionListFilters';
 import { hasPendingPrompt } from '../../lib/sessionVisibility';
 import { useProjectIdentityIndex } from '../../lib/useProjectIdentityIndex';
 import { useSessionAccounting } from '../../lib/useSessionAccounting';
@@ -56,7 +56,7 @@ export function SessionsTab() {
       // Pins and pending prompts can stay visible while browsing, but aren't search matches.
       if (hidden.has(`${s.platform}\0${s.id}`)) return false;
       if (s.snoozedUntil ? !(phone && showSnoozed) : s.archived && !includeArchived) return false;
-      if (phone && !showChildren && (s.parentId || s.creator)) return false;
+      if (phone && !showChildren && (s.parentId || hasCreatorLink(s))) return false;
       return fuzzyMatch(q, `${cleanTitle(s.title)} ${s.directory}`);
     });
 
