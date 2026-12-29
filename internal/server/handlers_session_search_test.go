@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/ocman/ocman/internal/sessioncatalog"
+	"github.com/ocman/ocman/internal/state"
 	"github.com/ocman/ocman/internal/statev2"
 )
 
@@ -137,40 +138,64 @@ func TestSessionContentSearchDirectoryScopeAndVisibilityFilters(t *testing.T) {
 		}
 	}
 
-	// 21 newer out-of-scope sessions must not crowd out an older in-scope session.
-	commit("ocm_target", "/repo/sub", 42, 100)
+	// 21 newer out-of-scope sessions must not crowd out an older in-scope session
+	// or a managed worktree belonging to /src/repo.
+	commit("ocm_target", "/src/repo/sub", 42, 100)
+	commit("ocm_worktree", "/src/.worktrees/repo/wt-1", 43, 105)
 	for i := range 21 {
 		commit(fmt.Sprintf("ocm_other_%02d", i), "/other", 200+int64(i), 200+int64(i))
 	}
-	commit("ocm_archived", "/repo", 50, 110)
+	commit("ocm_archived", "/src/repo", 50, 110)
 	if err := srv.stateDB.ArchiveSession(t.Context(), "test", "ocm_archived", 110); err != nil {
 		t.Fatal(err)
 	}
-	commit("ocm_snoozed", "/repo", 60, 120)
+	commit("ocm_proj_archived", "/src/archived-proj", 55, 115)
+	if err := srv.stateDB.ArchiveProject(t.Context(), "local", "/src/archived-proj"); err != nil {
+		t.Fatal(err)
+	}
+	commit("ocm_snoozed", "/src/repo", 60, 120)
 	if err := srv.stateDB.SnoozeSession(t.Context(), "test", "ocm_snoozed", time.Now().Add(time.Hour).UnixMilli()); err != nil {
 		t.Fatal(err)
 	}
 	factory, _, err := catalogue.Reserve(t.Context(), sessioncatalog.Reservation{
-		OwnerID: "fixture", Platform: "test", Directory: "/repo", RequestKey: "factory-1", Origin: sessioncatalog.Factory, OriginID: "f1", PayloadHash: strings.Repeat("b", 64),
+		OwnerID: "fixture", Platform: "test", Directory: "/src/repo", RequestKey: "factory-1", Origin: sessioncatalog.Factory, OriginID: "f1", PayloadHash: strings.Repeat("b", 64),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	commit(factory.ID, "/repo", 70, 130)
+	commit(factory.ID, "/src/repo", 70, 130)
 	routine, _, err := catalogue.Reserve(t.Context(), sessioncatalog.Reservation{
-		OwnerID: "fixture", Platform: "test", Directory: "/repo", RequestKey: "routine-1", Origin: sessioncatalog.Routine, OriginID: "r1", PayloadHash: strings.Repeat("c", 64),
+		OwnerID: "fixture", Platform: "test", Directory: "/src/repo", RequestKey: "routine-1", Origin: sessioncatalog.Routine, OriginID: "r1", PayloadHash: strings.Repeat("c", 64),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	commit(routine.ID, "/repo", 80, 140)
+	commit(routine.ID, "/src/repo", 80, 140)
 	child, _, err := catalogue.Reserve(t.Context(), sessioncatalog.Reservation{
-		OwnerID: "fixture", Platform: "test", Directory: "/repo", ParentID: factory.ID, RequestKey: "child-1", Origin: sessioncatalog.User, PayloadHash: strings.Repeat("d", 64),
+		OwnerID: "fixture", Platform: "test", Directory: "/src/repo", ParentID: factory.ID, RequestKey: "child-1", Origin: sessioncatalog.User, PayloadHash: strings.Repeat("d", 64),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	commit(child.ID, "/repo", 90, 150)
+	commit(child.ID, "/src/repo", 90, 150)
+
+	// Creator-linked descendant of a routine run must inherit routine visibility and count as a child.
+	commit("ocm_routine_child", "/src/repo", 92, 155)
+	if err := srv.stateDB.RecordSessionCreator(t.Context(), state.SessionCreator{
+		Platform: "test", SessionID: "ocm_routine_child",
+		CreatorPlatform: "test", CreatorSessionID: routine.ID, CreatedAt: 92,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// User session launched by a plugin stays visible as a top-level row.
+	commit("ocm_plugin_launched", "/src/repo", 94, 160)
+	if err := srv.stateDB.RecordSessionCreator(t.Context(), state.SessionCreator{
+		Platform: "test", SessionID: "ocm_plugin_launched",
+		CreatorPlatform: "test", CreatorSessionID: "ocm_plugin_parent", CreatorOrigin: string(sessioncatalog.Plugin), CreatedAt: 94,
+	}); err != nil {
+		t.Fatal(err)
+	}
 
 	mux := mustRoutes(t, srv)
 	search := func(body string) []statev2.SessionTextMatch {
@@ -189,15 +214,31 @@ func TestSessionContentSearchDirectoryScopeAndVisibilityFilters(t *testing.T) {
 		return result.Matches
 	}
 
-	// Scoped search with all exclusions returns only ocm_target with its real CreatedAt.
-	got := search(`{"query":"needle","directory":"/repo","excludeArchived":true,"excludeSnoozed":true,"excludeFactory":true,"excludeRoutines":true,"excludeChildren":true}`)
-	if len(got) != 1 || got[0].ID != "ocm_target" || got[0].CreatedAt != 42 || got[0].UpdatedAt != 100 {
-		t.Fatalf("expected only ocm_target (createdAt=42), got %+v", got)
+	// Scoped search includes /src/repo/sub, managed worktree /src/.worktrees/repo/wt-1,
+	// and plugin-launched top-level session, while excluding archived, snoozed, factory,
+	// routine, native child, and creator-linked routine descendant.
+	got := search(`{"query":"needle","directory":"/src/repo","excludeArchived":true,"excludeSnoozed":true,"excludeFactory":true,"excludeRoutines":true,"excludeChildren":true}`)
+	if len(got) != 3 || got[0].ID != "ocm_plugin_launched" || got[1].ID != "ocm_worktree" || got[2].ID != "ocm_target" || got[2].CreatedAt != 42 {
+		t.Fatalf("expected [ocm_plugin_launched ocm_worktree ocm_target], got %+v", got)
+	}
+
+	// Including children still hides creator-linked routine descendant when excludeRoutines is true.
+	withChildren := search(`{"query":"needle","directory":"/src/repo","excludeArchived":true,"excludeSnoozed":true,"excludeFactory":true,"excludeRoutines":true,"excludeChildren":false}`)
+	for _, m := range withChildren {
+		if m.ID == "ocm_routine_child" {
+			t.Fatalf("creator-linked routine descendant leaked when excludeRoutines=true: %+v", withChildren)
+		}
 	}
 
 	// Including snoozed while excluding archived keeps ocm_snoozed without leaking ocm_archived.
-	withSnoozed := search(`{"query":"needle","directory":"/repo","excludeArchived":true,"excludeSnoozed":false,"excludeFactory":true,"excludeRoutines":true,"excludeChildren":true}`)
-	if len(withSnoozed) != 2 || withSnoozed[0].ID != "ocm_snoozed" || withSnoozed[1].ID != "ocm_target" {
-		t.Fatalf("expected snoozed + target, got %+v", withSnoozed)
+	withSnoozed := search(`{"query":"needle","directory":"/src/repo","excludeArchived":true,"excludeSnoozed":false,"excludeFactory":true,"excludeRoutines":true,"excludeChildren":true}`)
+	if len(withSnoozed) != 4 || withSnoozed[1].ID != "ocm_snoozed" {
+		t.Fatalf("expected ocm_snoozed included without ocm_archived, got %+v", withSnoozed)
+	}
+
+	// Effective project archive state excludes sessions in an archived project.
+	projArchived := search(`{"query":"needle","directory":"/src/archived-proj","excludeArchived":true}`)
+	if len(projArchived) != 0 {
+		t.Fatalf("expected archived project session to be excluded, got %+v", projArchived)
 	}
 }

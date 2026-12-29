@@ -111,6 +111,20 @@ func (c projectCatalog) resolve(checkout projectCheckout) projectIdentity {
 	return projectIdentity{Key: key, Directory: root, RemoteID: checkout.RemoteID}
 }
 
+// DirectoryResolver returns a function mapping any local checkout directory
+// (including managed worktrees and merged project sources) to its canonical
+// project directory, using the same rules as POST /api/projects/resolve.
+func (m *Module) DirectoryResolver(ctx context.Context) (func(directory string) string, error) {
+	projects, err := m.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	catalog := finalCatalog(projects)
+	return func(directory string) string {
+		return catalog.resolve(projectCheckout{Directory: directory, RemoteID: "local"}).Directory
+	}, nil
+}
+
 func (m *Module) handleResolveIdentities(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Checkouts []projectCheckout `json:"checkouts"`

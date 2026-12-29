@@ -107,24 +107,6 @@ func (s *Store) IDsByOrigin(ctx context.Context, ownerID string, origin Origin) 
 	return ids, rows.Err()
 }
 
-// ChildIDs returns canonical session IDs that have a recorded parent for owner-scoped filtering.
-func (s *Store) ChildIDs(ctx context.Context, ownerID string) ([]string, error) {
-	rows, err := s.read.QueryContext(ctx, `SELECT id FROM session_catalog WHERE owner_id=? AND (COALESCE(parent_id,'')<>'' OR parent_native_id<>'')`, ownerID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var ids []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		ids = append(ids, id)
-	}
-	return ids, rows.Err()
-}
-
 func validParent(ctx context.Context, q queryer, owner, parent string) error {
 	if parent == "" {
 		return nil
