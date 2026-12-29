@@ -46,7 +46,7 @@ func (h *Host) inspectConnection(ctx context.Context, c platformconnections.Conn
 		if errors.Is(err, context.Canceled) || errors.Is(err, sql.ErrConnDone) || errors.Is(err, sql.ErrTxDone) {
 			return hostsvc.ConnectionCheck{}, err
 		}
-		log.WithError(err).WithFields(log.Fields{"connection": c.ID, "platform_type": c.Kind}).Warn("host: account inspection failed")
+		log.WithError(err).WithFields(log.Fields{"platform": c.ID, "platform_type": c.Kind}).Warn("host: account inspection failed")
 		check = hostsvc.ConnectionCheck{Status: "error", Instructions: "Account inspection failed on the owning machine. Review its diagnostics and check again."}
 	}
 	switch check.Status {
