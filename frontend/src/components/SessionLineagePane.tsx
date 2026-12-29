@@ -13,6 +13,7 @@ import { IconButton } from './IconButton';
 import { LoadingState } from './LoadingState';
 import { ProjectLabel } from './ProjectLabel';
 import { PRStatusBadge } from './PRStatusBadge';
+import prStatusStyles from './PRStatusBadge.module.css';
 import { StatusBadge } from './StatusBadge';
 import './SessionLineagePane.css';
 
@@ -99,7 +100,7 @@ function LineageNode({ session, family, currentKey, currentProject, depth }: {
               {otherProject && <ProjectLabel className="oc-lineage-project" path={project} />}
               {pullRequests.map(link => (
                 <a key={`${link.remote.host}/${link.remote.repo}/${link.number}`}
-                  className="oc-lineage-pr"
+                  className={`oc-lineage-pr ${prStatusStyles.tone}`} data-pr-tone={link.pr.status}
                   href={link.pr.url} target="_blank" rel="noreferrer noopener"
                   title={`${link.remote.repo}#${link.number} ${link.pr.title} (${link.pr.status})`}>
                   <PRStatusBadge status={link.pr.status} mergeable={link.pr.mergeable} />#{link.number}

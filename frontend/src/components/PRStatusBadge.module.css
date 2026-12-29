@@ -19,10 +19,11 @@
   content: "\2060";
 }
 
-:is(.badge, .inline)[data-pr-tone="open"], :is(.badge, .inline)[data-pr-tone="draft"] { color: var(--gh-green); }
-:is(.badge, .inline)[data-pr-tone="merged"] { color: var(--mauve); }
-:is(.badge, .inline)[data-pr-tone="pending"] { color: var(--yellow); }
-:is(.badge, .inline)[data-pr-tone="failure"] { color: var(--gh-red); }
+/* .tone lets text beside a badge share its status color. */
+:is(.badge, .inline, .tone)[data-pr-tone="open"], :is(.badge, .inline, .tone)[data-pr-tone="draft"] { color: var(--gh-green); }
+:is(.badge, .inline, .tone)[data-pr-tone="merged"] { color: var(--mauve); }
+:is(.badge, .inline, .tone)[data-pr-tone="pending"] { color: var(--yellow); }
+:is(.badge, .inline, .tone)[data-pr-tone="failure"] { color: var(--gh-red); }
 
 /* Labelled badges sit on the text baseline: the icon font's own
    vertical-align only works for inline boxes, not grid or flex items. */

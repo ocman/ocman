@@ -54,6 +54,7 @@ describe('SessionLineagePane', () => {
     const pr = await screen.findByRole('link', { name: /#7/ });
     expect(pr).toHaveAttribute('href', 'https://forge.example/acme/infra/pulls/7');
     expect(pr).toContainElement(screen.getByRole('img', { name: 'PR status: Merged' }));
+    expect(pr).toHaveAttribute('data-pr-tone', 'merged');
     expect(screen.getByTitle('/src/infra')).toBeVisible();
     expect(screen.queryByTitle('/src/app')).not.toBeInTheDocument();
     expect(prs).toHaveBeenCalledWith('other', 'test', expect.any(AbortSignal));
@@ -85,6 +86,7 @@ describe('SessionLineagePane', () => {
     beginLinkedPRRead(client)([{ ...saved, sessionId: 'another-session', pr: { ...saved.pr, status: 'closed' } }]);
 
     const status = await screen.findByRole('img', { name: 'PR status: Closed' });
+    expect(status.closest('a')).toHaveAttribute('data-pr-tone', 'closed');
     expect(screen.getByRole('link', { name: /#9/ })).toContainElement(status);
     expect(background).toHaveBeenCalledOnce();
   });

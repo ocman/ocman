@@ -110,7 +110,7 @@
   display: inline-flex;
   align-items: baseline;
   gap: 3px;
-  color: var(--accent2);
+  color: var(--text-dim);
   text-decoration: none;
 }
 
