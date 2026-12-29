@@ -37,6 +37,12 @@ function renderPrompt() {
 }
 
 describe('SetupPrompt', () => {
+  it('retries an initial doctor failure and opens platform setup', async () => {
+    mocks.getDoctor.mockRejectedValueOnce(new Error('Service unavailable')).mockResolvedValue(report());
+    renderPrompt();
+    expect(await screen.findByText('Could not check setup')).toBeVisible();
+    expect(await screen.findByText('Platform setup', {}, { timeout: 5000 })).toBeVisible();
+  });
 
   it('blocks with a panel when a required check fails, and re-checks', async () => {
     mocks.getDoctor.mockResolvedValueOnce(report(
@@ -47,6 +53,7 @@ describe('SetupPrompt', () => {
     const panel = await screen.findByTestId('setup-panel');
     expect(panel.textContent).toContain('Node.js');
     expect(panel.textContent).toContain('brew install tmux');
+    expect(panel.textContent).toContain('restart Ocman');
     expect(panel.textContent).toContain('/tmp/ocman.log');
     expect(screen.queryByText('Platform setup')).toBeNull();
     expect(screen.getByTestId('setup-recheck')).toHaveClass('oc-button');

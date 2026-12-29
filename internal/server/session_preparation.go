@@ -83,7 +83,7 @@ func preparationSafeRequest(r *http.Request) bool {
 		return false
 	}
 	switch path {
-	case "/api/capabilities", "/api/system/stats", "/api/projects", "/api/platform-connections/onboarding":
+	case "/api/capabilities", "/api/system/stats", "/api/projects", "/api/platform-connections/onboarding", "/api/doctor":
 		return true
 	case "/api/sessions":
 		// The sidebar view reads only the persisted projection, so the UI can

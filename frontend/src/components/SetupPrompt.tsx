@@ -2,6 +2,7 @@ import { useId, useRef, useState, type CSSProperties, type ReactNode } from 'rea
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../lib/api';
 import type { DoctorCheck } from '../lib/api.types';
+import { pollInterval } from '../lib/resilientPolling';
 import { readStorage, writeStorage } from '../lib/storage';
 import { Button, ButtonGroup } from './Control';
 import { LoadingState } from './LoadingState';
@@ -11,6 +12,7 @@ import styles from './SetupPrompt.module.css';
 
 const DISMISS_STORAGE_KEY = 'ocman.setup-banner-dismissed';
 const PATH_CHECK = 'login-shell-path';
+const retryDoctor = pollInterval(2000);
 
 // What each optional check unlocks. Keep in sync with the Requirements
 // section of docs/introduction/_index.md.
@@ -25,6 +27,7 @@ function useDoctor() {
     queryKey: ['doctor'],
     queryFn: ({ signal }) => api.getDoctor(signal),
     refetchOnWindowFocus: true,
+    refetchInterval: query => query.state.status === 'error' && !query.state.data ? retryDoctor(query) : false,
     retry: false,
   });
 }
@@ -69,6 +72,9 @@ export function SetupPrompt({ children }: { children: ReactNode }) {
     <div className={styles.panel} data-testid="setup-panel" role="alertdialog" aria-label="Setup required">
       <ErrorState title="ocman needs a few things before it can start">
         <CheckList checks={required} />
+        {required.some(check => check.id === 'tmux' || check.id === 'node') && (
+          <p>If you changed PATH or installed either tool into a new directory, restart Ocman so it can find the tools.</p>
+        )}
         {q.data?.logPath && <p className={styles.log}>Log: <code>{q.data.logPath}</code></p>}
         <Recheck q={q} />
       </ErrorState>
