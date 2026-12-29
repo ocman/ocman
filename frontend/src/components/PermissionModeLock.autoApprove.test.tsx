@@ -28,11 +28,12 @@ function Session({ id = 'ocm_test', permissionRules = true }: { id?: string; per
   return <PermissionModeLock sessionId={id} permissionRules={permissionRules} autoApprove={autoApprove} />;
 }
 
-async function autoApproveIndicator() {
-  return (await screen.findByRole('option', { name: /Auto-approve/i })).querySelector('[data-active]');
+async function autoApproveOption(state?: 'On' | 'Off' | 'Unavailable' | 'Loading') {
+  const pattern = state ? new RegExp(`Auto-approve: ${state}`, 'i') : /Auto-approve/i;
+  return screen.findByRole('option', { name: pattern });
 }
 
-it('shows the owner default without persisting an override until toggled in the menu', async () => {
+it('shows the owner default and exposes on/off state in the option name independently of highlight', async () => {
   render(<Session />);
   const lock = await screen.findByLabelText('Permission mode: Default + Auto-approve');
   expect(mocks.setAutoApprove).not.toHaveBeenCalled();
@@ -40,32 +41,42 @@ it('shows the owner default without persisting an override until toggled in the 
   await userEvent.click(lock);
   expect(await screen.findByText('Ocman modes')).toBeInTheDocument();
   expect(screen.getByText('Ocman reviewer')).toBeInTheDocument();
-  expect(await autoApproveIndicator()).toHaveAttribute('data-active', 'true');
+
+  // Default option is highlighted (aria-selected="true"), while Auto-approve is not highlighted yet still exposes "On".
+  const onOption = await autoApproveOption('On');
+  expect(onOption).toHaveAttribute('aria-selected', 'false');
+  expect(onOption.querySelector('[data-active]')).toHaveAttribute('data-active', 'true');
 
   mocks.getAutoApprove.mockResolvedValueOnce({ enabled: false, overridden: true });
-  await userEvent.click(screen.getByRole('option', { name: /Auto-approve/i }));
+  await userEvent.click(onOption);
   await waitFor(() => expect(screen.getByLabelText('Permission mode: Default')).toBeEnabled());
   expect(mocks.setAutoApprove).toHaveBeenCalledWith('ocm_test', false, { enabled: true, overridden: false });
   expect(mocks.setPermissionRules).not.toHaveBeenCalled();
 
   await userEvent.click(screen.getByLabelText('Permission mode: Default'));
-  expect(await autoApproveIndicator()).toHaveAttribute('data-active', 'false');
+  const offOption = await autoApproveOption('Off');
+  expect(offOption).toHaveAttribute('aria-selected', 'false');
+  expect(offOption.querySelector('[data-active]')).toHaveAttribute('data-active', 'false');
 });
 
-it('refetches after a successful save even if settings refreshed during it', async () => {
+it('shows a saving status and refetches after a successful save even if settings refreshed during it', async () => {
   let finish!: () => void;
   mocks.setAutoApprove.mockReturnValueOnce(new Promise<void>((resolve) => { finish = resolve; }));
   render(<Session />);
   const lock = await screen.findByLabelText('Permission mode: Default + Auto-approve');
   await userEvent.click(lock);
-  await userEvent.click(await screen.findByRole('option', { name: /Auto-approve/i }));
+  await userEvent.click(await autoApproveOption('On'));
+
+  expect(screen.getByRole('status')).toHaveTextContent('Saving…');
+  expect(screen.getByLabelText('Permission mode: Default + Auto-approve')).toBeDisabled();
+
   act(() => clearSettingsCache());
   await waitFor(() => expect(mocks.getAutoApprove).toHaveBeenCalledTimes(2));
-  expect(screen.getByLabelText('Permission mode: Default + Auto-approve')).toBeDisabled();
 
   mocks.getAutoApprove.mockResolvedValueOnce({ enabled: false, overridden: true });
   await act(async () => finish());
   expect(mocks.getAutoApprove).toHaveBeenCalledTimes(3);
+  expect(screen.queryByRole('status')).not.toBeInTheDocument();
   expect(await screen.findByLabelText('Permission mode: Default')).toBeEnabled();
 });
 
@@ -74,36 +85,45 @@ it('explains why an older owner cannot accept a checked write', async () => {
   render(<Session />);
   await userEvent.click(await screen.findByLabelText('Permission mode: Default + Auto-approve'));
   expect(await screen.findByText('Update the session owner.')).toBeVisible();
-  expect(await autoApproveIndicator()).toHaveAttribute('data-active', 'true');
-  await userEvent.click(screen.getByRole('option', { name: /Auto-approve/i }));
+  const onOption = await autoApproveOption('On');
+  expect(onOption.querySelector('[data-active]')).toHaveAttribute('data-active', 'true');
+  await userEvent.click(onOption);
   expect(mocks.setAutoApprove).not.toHaveBeenCalled();
 });
 
-it('keeps the acknowledged setting visible and retries when the confirmation read fails', async () => {
+it('keeps the acknowledged setting visible and exposes a visible retry when the confirmation read fails', async () => {
   mocks.getAutoApprove.mockResolvedValueOnce({ enabled: false, overridden: false });
   render(<Session />);
   await userEvent.click(await screen.findByLabelText('Permission mode: Default'));
   mocks.getAutoApprove.mockRejectedValueOnce(new Error('offline'));
-  await userEvent.click(await screen.findByRole('option', { name: /Auto-approve/i }));
+  await userEvent.click(await autoApproveOption('Off'));
 
-  const lock = await screen.findByLabelText('Permission mode: Default + Auto-approve');
-  await userEvent.click(lock);
-  expect(await screen.findByText('Could not refresh auto-approve. Select to retry.')).toBeVisible();
-  expect(await autoApproveIndicator()).toHaveAttribute('data-active', 'true');
+  expect(await screen.findByLabelText('Permission mode: Default + Auto-approve')).toBeInTheDocument();
+  const retryButton = await screen.findByRole('button', { name: 'Retry auto-approve' });
+  expect(retryButton).toBeVisible();
 
   mocks.getAutoApprove.mockResolvedValueOnce({ enabled: true, overridden: true });
-  await userEvent.click(screen.getByRole('option', { name: /Auto-approve/i }));
+  await userEvent.click(retryButton);
   await waitFor(() => expect(mocks.getAutoApprove).toHaveBeenCalledTimes(3));
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Retry auto-approve' })).not.toBeInTheDocument());
   expect(mocks.setAutoApprove).toHaveBeenCalledTimes(1);
 });
 
-it('retries a failed initial owner read without writing an override', async () => {
+it('shows an unavailable state and visible retry when the initial owner read fails', async () => {
   mocks.getAutoApprove.mockRejectedValueOnce(new Error('offline'));
-  render(<Session />);
-  await userEvent.click(await screen.findByLabelText('Permission mode: Default'));
-  expect(await screen.findByText('Could not refresh auto-approve. Select to retry.')).toBeVisible();
-  await userEvent.click(screen.getByRole('option', { name: /Auto-approve/i }));
-  expect(await screen.findByLabelText('Permission mode: Default + Auto-approve')).toBeEnabled();
+  render(<Session permissionRules={false} />);
+
+  // Must not falsely claim "Auto-approve: off" while the owner state is unknown.
+  expect(await screen.findByLabelText('Auto-approve: unavailable')).toBeInTheDocument();
+  const retryButton = await screen.findByRole('button', { name: 'Retry auto-approve' });
+  expect(retryButton).toBeVisible();
+
+  await userEvent.click(screen.getByLabelText('Auto-approve: unavailable'));
+  expect(await autoApproveOption('Unavailable')).toBeInTheDocument();
+  await userEvent.click(screen.getByRole('option', { name: /Auto-approve: Unavailable/i }));
+
+  expect(await screen.findByLabelText('Auto-approve: on')).toBeEnabled();
+  expect(screen.queryByRole('button', { name: 'Retry auto-approve' })).not.toBeInTheDocument();
   expect(mocks.setAutoApprove).not.toHaveBeenCalled();
 });
 
@@ -111,7 +131,7 @@ it('surfaces toggle errors in the lock alert without losing the previous mode', 
   mocks.setAutoApprove.mockRejectedValueOnce(new Error('owner offline'));
   render(<Session />);
   await userEvent.click(await screen.findByLabelText('Permission mode: Default + Auto-approve'));
-  await userEvent.click(await screen.findByRole('option', { name: /Auto-approve/i }));
+  await userEvent.click(await autoApproveOption('On'));
   expect(await screen.findByRole('alert')).toHaveTextContent('owner offline');
 });
 
@@ -120,7 +140,7 @@ it('keeps the active session ready when a previous session saves', async () => {
   mocks.setAutoApprove.mockReturnValueOnce(new Promise<void>((resolve) => { finish = resolve; }));
   const { rerender } = render(<Session id="a" />);
   await userEvent.click(await screen.findByLabelText('Permission mode: Default + Auto-approve'));
-  await userEvent.click(await screen.findByRole('option', { name: /Auto-approve/i }));
+  await userEvent.click(await autoApproveOption('On'));
   rerender(<Session id="b" />);
   await waitFor(() => expect(mocks.getAutoApprove).toHaveBeenCalledWith('b'));
   await act(async () => finish());
@@ -133,9 +153,10 @@ it('renders auto-approve in the menu even when permission rules are unavailable'
   expect(mocks.getPermissionRules).not.toHaveBeenCalled();
   await userEvent.click(await screen.findByLabelText('Auto-approve: off'));
   expect(screen.queryByText('Ocman modes')).not.toBeInTheDocument();
-  expect(await autoApproveIndicator()).toHaveAttribute('data-active', 'false');
+  const offOption = await autoApproveOption('Off');
+  expect(offOption.querySelector('[data-active]')).toHaveAttribute('data-active', 'false');
 
   mocks.getAutoApprove.mockResolvedValueOnce({ enabled: true, overridden: true });
-  await userEvent.click(screen.getByRole('option', { name: /Auto-approve/i }));
+  await userEvent.click(offOption);
   expect(await screen.findByLabelText('Auto-approve: on')).toBeInTheDocument();
 });

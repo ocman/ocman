@@ -3,12 +3,19 @@ import { createPortal } from 'react-dom';
 import { api, type PermissionRule } from '../lib/api';
 import { classifyPermissionMode, PERMISSION_MODES, type PermissionMode } from '../lib/permissionModes';
 import type { UseAutoApproveResult } from '../lib/useAutoApprove';
+<<<<<<< HEAD
 import { ErrorBoundary, ErrorFallback } from './ErrorBoundary';
 import { Modal } from './Modal';
 import { ModalHeader } from './ModalHeader';
 import { PhoneSettingsContext } from './assistant/phoneSettingsContext';
 import { PhoneSettingsRow } from './assistant/PhoneSettingsRow';
 import { useDismissOnEscape } from '../lib/useDismissOnEscape';
+||||||| parent of 419e0b002 (fix(web): expose auto-approve state, retry alert, and saving status in permission menu)
+import { ErrorBoundary } from './ErrorBoundary';
+=======
+import { ErrorBoundary } from './ErrorBoundary';
+import { Button } from './Control';
+>>>>>>> 419e0b002 (fix(web): expose auto-approve state, retry alert, and saving status in permission menu)
 import { LoadingState } from './LoadingState';
 import { onSessionChanged } from '../lib/useGlobalEvents';
 import { eventRefresh } from '../lib/eventRefresh';
@@ -165,17 +172,24 @@ export function PermissionModeLock({ sessionId, permissionRules = true, autoAppr
   return (
     <>
       <PermissionModeButton modeId={modeId} label={modeLabel(activeRules, modeId, activeNativeMode, activeNativePending)} ariaLabel={buttonLabel} error={displayError} disabled={saving} onOpen={() => setPickerOpen(true)} />
+      {saving && <span className="oc-permission-lock-status" role="status">Saving…</span>}
       {pickerOpen && <PermissionModePicker
         entries={entries}
         sectioned={sectionCount > 1}
         isCurrent={(m) =>
           (activeRules !== null && m.id === modeId)
-          || (m.id === 'auto-approve' && !!autoApprove?.enabled)
+          || (m.id === 'auto-approve' && !!autoApprove?.readable && autoApprove.enabled)
           || (m.id === 'native-default' && activeNativeMode === 'auto')
         }
         onSelect={(id) => { void apply(id); }}
         onClose={() => setPickerOpen(false)}
       />}
+      {autoApprove?.loadError && (
+        <span className="oc-permission-lock-error" role="alert">
+          Could not refresh auto-approve.{' '}
+          <Button type="button" size="small" onClick={autoApprove.retry}>Retry auto-approve</Button>
+        </span>
+      )}
       {displayError && <div className="oc-permission-lock-error" role="alert">{displayError}</div>}
     </>
   );
@@ -232,6 +246,11 @@ function modeLabel(
   return parts.join(' + ');
 }
 
+function autoApproveStateLabel(autoApprove: UseAutoApproveResult) {
+  if (autoApprove.loadError && !autoApprove.readable) return 'unavailable';
+  if (!autoApprove.readable) return 'loading';
+  return autoApprove.enabled ? 'on' : 'off';
+}
 function permissionButtonLabel(
   activeRules: PermissionRule[] | null,
   modeId: string,
@@ -239,9 +258,11 @@ function permissionButtonLabel(
   activeNativePending: boolean,
   autoApprove?: UseAutoApproveResult,
 ) {
-  if (activeRules === null) return `Auto-approve: ${autoApprove?.enabled ? 'on' : 'off'}`;
+  if (activeRules === null) {
+    return `Auto-approve: ${autoApprove ? autoApproveStateLabel(autoApprove) : 'off'}`;
+  }
   const parts = [modeLabel(activeRules, modeId, activeNativeMode, activeNativePending)];
-  if (autoApprove?.enabled) parts.push('Auto-approve');
+  if (autoApprove?.readable && autoApprove.enabled) parts.push('Auto-approve');
   return `Permission mode: ${parts.join(' + ')}`;
 }
 
@@ -256,11 +277,13 @@ function buildPermissionEntries(
     for (const m of PERMISSION_MODES) modes.push({ ...m, section: 'Ocman modes' });
   }
   if (autoApprove) {
+    const state = autoApproveStateLabel(autoApprove);
+    const stateTitle = state.charAt(0).toUpperCase() + state.slice(1);
     let description = "Use Ocman's AI reviewer for permission prompts in this session.";
     if (autoApprove.loadError) description = 'Could not refresh auto-approve. Select to retry.';
     else if (autoApprove.readOnlyReason) description = autoApprove.readOnlyReason;
     else if (!autoApprove.readable) description = 'Loading auto-approve status…';
-    modes.push({ id: 'auto-approve', label: 'Auto-approve', description, rules: [], section: 'Ocman reviewer' });
+    modes.push({ id: 'auto-approve', label: `Auto-approve: ${stateTitle}`, description, rules: [], section: 'Ocman reviewer' });
   }
   if (activeNativeMode !== null) {
     modes.push({
