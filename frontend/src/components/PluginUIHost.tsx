@@ -2,7 +2,7 @@ import { createElement, Suspense, useEffect, useMemo, useRef, useState, type Com
 import { useLocation } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { pluginUIQueryKey, type PluginUI } from '../lib/pluginUI';
-import { importPluginModule, importPluginPopover, type PluginPopoverProps } from '../lib/pluginUIModule';
+import { importPluginModule, importPluginPopover, pluginPopoverOnHover, type PluginPopoverProps, type PluginPopoverTrigger } from '../lib/pluginUIModule';
 import type { PluginActionRequest } from '../lib/plugins';
 import { PluginHostContext, type PluginHostValue } from '../plugin-ui/context';
 // Plugins load @ocman/plugin-ui by URL, which never attaches its CSS. Import
@@ -101,6 +101,10 @@ function PluginHostFrame({ ui, sink, children }: { ui: InAppUI; sink?: ActionSin
   </PluginHostContext.Provider>;
 }
 
+// Loaded lazily with this module, so hovering a pill does not pull it into the startup bundle.
+// eslint-disable-next-line react-refresh/only-export-components
+export const popoverOpensOnHover = (ui: InAppUI) => pluginPopoverOnHover(bundleURL(ui.index.url));
+
 /** Mounts one plugin's Index with a per-plugin Suspense and error boundary. */
 export function PluginUIHost({ ui }: { ui: InAppUI }) {
   const location = useLocation();
@@ -128,9 +132,10 @@ export function PluginUIHost({ ui }: { ui: InAppUI }) {
  * Renders a plugin's `HeaderPopover` export for one header notice. Renders
  * `fallback` when the bundle exports none or fails, so the notice still shows.
  */
-export function PluginPopoverHost({ ui, noticeId, onClose, sink, fallback }: {
+export function PluginPopoverHost({ ui, noticeId, trigger, onClose, sink, fallback }: {
   ui: InAppUI;
   noticeId: string;
+  trigger: PluginPopoverTrigger;
   onClose(): void;
   sink: ActionSink;
   fallback: ReactNode;
@@ -149,7 +154,7 @@ export function PluginPopoverHost({ ui, noticeId, onClose, sink, fallback }: {
   const failed: FallbackRender = () => <>{fallback}</>;
   return <PluginHostFrame ui={ui} sink={sink}>
     <ErrorBoundary name={`plugin-popover:${ui.pluginId}`} fallbackRender={failed}>
-      <Popover noticeId={noticeId} onClose={onClose} />
+      <Popover noticeId={noticeId} trigger={trigger} onClose={onClose} />
     </ErrorBoundary>
   </PluginHostFrame>;
 }

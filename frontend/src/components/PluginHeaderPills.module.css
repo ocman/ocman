@@ -1,5 +1,6 @@
 .pills { display: flex; align-items: center; gap: 6px; flex: 0 1 auto; min-width: 0; max-width: min(280px, 50vw); overflow-x: auto; scrollbar-width: none; }
 .pills::-webkit-scrollbar { display: none; }
+.hoverArea { display: contents; }
 .pill { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 1; max-width: 200px; min-width: 0; height: 26px; padding: 0 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--bg-card); color: var(--text); font-size: 12px; white-space: nowrap; cursor: pointer; }
 .pill:hover, .pill[aria-expanded='true'] { border-color: var(--accent); }
 .pill[data-tone='warning'] { border-color: var(--warning); }

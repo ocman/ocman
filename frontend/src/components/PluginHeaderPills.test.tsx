@@ -11,10 +11,11 @@ import { PluginHeaderPills } from './PluginHeaderPills';
 import { PluginNoticeToasts } from './PluginNoticeToasts';
 import { usePluginHost } from '../plugin-ui/context';
 
-const mocks = vi.hoisted(() => ({ popover: vi.fn<(url: string) => Promise<unknown>>() }));
+const mocks = vi.hoisted(() => ({ popover: vi.fn<(url: string) => Promise<unknown>>(), onHover: vi.fn<(url: string) => Promise<boolean>>() }));
 vi.mock('../lib/pluginUIModule', () => ({
   importPluginModule: vi.fn(),
   importPluginPopover: (url: string) => mocks.popover(url),
+  pluginPopoverOnHover: (url: string) => mocks.onHover(url),
 }));
 vi.mock('../lib/settingsQueries', () => ({ useHostCapabilities: () => ({ data: [{ remoteId: 'local', pluginManagement: true }] }) }));
 
@@ -30,6 +31,7 @@ beforeEach(() => {
   snapshot = { local: { [recorder]: { pluginLabel: 'Meeting recorder', notices: [recording] } } };
   invocations = [];
   uis = [];
+  mocks.onHover.mockReset().mockResolvedValue(false);
   mocks.popover.mockReset();
   mocks.popover.mockResolvedValue(null);
   vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (input, init) => {
@@ -194,4 +196,100 @@ it('leaves keys that ocman uses to ocman', async () => {
   expect(own).toHaveBeenCalledTimes(1);
   expect(pill).toHaveAttribute('aria-expanded', 'false');
   act(() => useShortcutRegistry.getState().unregister('site.own'));
+});
+
+const TriggerPopover = ({ trigger, onClose }: { trigger: string; onClose(): void }) =>
+  <div><p>Opened by {trigger}</p><button type="button" onClick={onClose}>Close popover</button></div>;
+
+const uisLoaded = async () => {
+  await waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([input]) => String(input).includes('/api/plugins/ui'))).toBe(true));
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+};
+
+it('opens a summary while the pointer rests on the pill or the popover', async () => {
+  renderWithQuery(<MemoryRouter><PluginHeaderPills /></MemoryRouter>);
+  const pill = await screen.findByRole('button', { name: /Recording meeting/ });
+  fireEvent.mouseEnter(pill);
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  const popover = await screen.findByRole('dialog');
+  expect(popover).not.toHaveFocus();
+  // Crossing to the popover keeps it open.
+  fireEvent.mouseOut(pill, { relatedTarget: document.body });
+  fireEvent.mouseOver(popover, { relatedTarget: document.body });
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 200)); });
+  expect(popover).toBeInTheDocument();
+  fireEvent.mouseOut(popover, { relatedTarget: document.body });
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+});
+
+it('does not open when the pointer only passes over the pill', async () => {
+  renderWithQuery(<MemoryRouter><PluginHeaderPills /></MemoryRouter>);
+  const pill = await screen.findByRole('button', { name: /Recording meeting/ });
+  fireEvent.mouseEnter(pill);
+  fireEvent.mouseLeave(pill);
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 400)); });
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+});
+
+it('opens a plugin popover on hover only if the plugin opted in', async () => {
+  uis = [inAppUI()];
+  mocks.popover.mockResolvedValue(TriggerPopover);
+  renderWithQuery(<MemoryRouter><PluginHeaderPills /></MemoryRouter>);
+  const pill = await screen.findByRole('button', { name: /Recording meeting/ });
+  await uisLoaded();
+  fireEvent.mouseEnter(pill);
+  await waitFor(() => expect(mocks.onHover).toHaveBeenCalledWith('/bundle'));
+  await act(async () => { await Promise.resolve(); });
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  fireEvent.mouseLeave(pill);
+
+  mocks.onHover.mockResolvedValue(true);
+  fireEvent.mouseEnter(pill);
+  expect(await screen.findByText('Opened by hover')).toBeInTheDocument();
+  // A click keeps the hovered popover open after the pointer leaves; the next click closes it.
+  fireEvent.click(pill);
+  expect(screen.getByText('Opened by click')).toBeInTheDocument();
+  fireEvent.mouseLeave(pill);
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 200)); });
+  expect(screen.getByText('Opened by click')).toBeInTheDocument();
+  fireEvent.click(pill);
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+});
+
+it('tells a plugin popover that the shortcut opened it', async () => {
+  uis = [inAppUI()];
+  mocks.popover.mockResolvedValue(TriggerPopover);
+  snapshot = { local: { [recorder]: { pluginLabel: 'Meeting recorder', notices: [{ ...recording, shortcut: 'Alt+KeyH' }] } } };
+  renderWithQuery(<MemoryRouter><Shortcuts /></MemoryRouter>);
+  await screen.findByRole('button', { name: /Recording meeting/ });
+  fireEvent.keyDown(document.body, { code: 'KeyH', altKey: true });
+  expect(await screen.findByText('Opened by shortcut')).toBeInTheDocument();
+});
+
+it('stays closed when a notice returns after it went away with its popover open', async () => {
+  const shown = snapshot;
+  const { client } = renderWithQuery(<MemoryRouter><PluginHeaderPills /></MemoryRouter>);
+  fireEvent.click(await screen.findByRole('button', { name: /Recording meeting/ }));
+  snapshot = {};
+  await act(() => client.invalidateQueries());
+  await waitFor(() => expect(screen.queryByRole('button', { name: /Recording meeting/ })).not.toBeInTheDocument());
+  snapshot = shown;
+  await act(() => client.invalidateQueries());
+  expect(await screen.findByRole('button', { name: /Recording meeting/ })).toHaveAttribute('aria-expanded', 'false');
+});
+
+it('keeps the summary when the plugin UI arrives while the pill is hovered', async () => {
+  mocks.popover.mockResolvedValue(TriggerPopover);
+  const { client } = renderWithQuery(<MemoryRouter><PluginHeaderPills /></MemoryRouter>);
+  const pill = await screen.findByRole('button', { name: /Recording meeting/ });
+  await uisLoaded();
+  fireEvent.mouseEnter(pill);
+  expect(await screen.findByText('Audio is being captured.')).toBeInTheDocument();
+  uis = [inAppUI()];
+  await act(() => client.invalidateQueries());
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 100)); });
+  expect(mocks.popover).not.toHaveBeenCalled();
+  expect(screen.getByText('Audio is being captured.')).toBeInTheDocument();
+  fireEvent.click(pill);
+  expect(await screen.findByText('Opened by click')).toBeInTheDocument();
 });

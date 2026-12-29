@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { noticeActionRequest, usePluginNotices, type ListedPluginNotice, type PluginNoticeAction } from '../lib/pluginNotices';
 import { pluginUIQueryKey, usePluginUIs, type PluginUI } from '../lib/pluginUI';
@@ -9,7 +9,9 @@ import { ErrorBoundary, type FallbackRender } from './ErrorBoundary';
 import { PluginActionDialog } from './PluginActionDialog';
 import { Elapsed } from './PluginNoticeToasts';
 import { LoadingState } from './LoadingState';
+import { TOOLTIP_DELAY_MS } from './Tooltip';
 import { Popover } from './Popover';
+import type { PluginPopoverTrigger } from '../lib/pluginUIModule';
 import type { ActionSink, InAppUI } from './PluginUIHost';
 import styles from './PluginHeaderPills.module.css';
 
@@ -22,6 +24,12 @@ const PLUGIN_SHORTCUT_PRIORITY = 0;
 /** A plugin action started from a pill. The container owns its dialog, so closing a popover never drops it. */
 type HeaderAction = { label: string; request: PluginActionRequest; done(): void; pluginId: string };
 
+/** Whether resting the pointer may open the pill. A plugin's own popover may act when it opens, so it has to opt in. */
+async function opensOnHover(ui: InAppUI | undefined) {
+  if (!ui) return true;
+  try { return await (await import('./PluginUIHost')).popoverOpensOnHover(ui); } catch { return false; }
+}
+
 function inApp(ui: PluginUI | undefined): InAppUI | undefined {
   return ui?.index ? { ...ui, index: ui.index } : undefined;
 }
@@ -31,11 +39,13 @@ function inApp(ui: PluginUI | undefined): InAppUI | undefined {
  * toasts they cannot be dismissed: the pill stays until the plugin clears the
  * notice. A click opens the plugin's `HeaderPopover` when its in-app UI is
  * available on this hub, and otherwise a summary of the notice and its actions.
+ * Resting the pointer on a pill opens it too, until the pointer leaves, unless
+ * the plugin's popover did not opt in.
  */
 export function PluginHeaderPills() {
   const { notices } = usePluginNotices();
   const { uis, error: uiError } = usePluginUIs();
-  const [openKey, setOpenKey] = useState<string | null>(null);
+  const [opened, setOpened] = useState<{ key: string; trigger: PluginPopoverTrigger } | null>(null);
   const [action, setAction] = useState<HeaderAction | null>(null);
   const actionRef = useRef<HeaderAction | null>(null);
   // Starts one action at a time; the dialog below outlives the popover and the pill.
@@ -44,7 +54,7 @@ export function PluginHeaderPills() {
     actionRef.current = next;
     setAction(next);
     // The dialog takes focus and Escape, so close the popover to let them reach it.
-    setOpenKey(null);
+    setOpened(null);
     return true;
   }, []);
   // Settle a running action if the header unmounts before its dialog closes.
@@ -56,9 +66,14 @@ export function PluginHeaderPills() {
         // In-app plugin UIs are hub-local. Never open a remote notice with a local plugin that shares its ID.
         const ui = uiError || item.ownerId !== 'local' ? undefined : uis.find((candidate) =>
           candidate.ownerId === item.ownerId && candidate.pluginId === item.pluginId && candidate.compatible && candidate.index);
-        return <HeaderPill key={item.key} item={item} ui={inApp(ui)} open={openKey === item.key}
-          onToggle={() => setOpenKey((current) => current === item.key ? null : item.key)}
-          onClose={() => setOpenKey(null)}
+        return <HeaderPill key={item.key} item={item} ui={inApp(ui)} trigger={opened?.key === item.key ? opened.trigger : null}
+          onOpen={(trigger) => setOpened((current) => {
+            // Hovering never replaces a popover the user opened on purpose.
+            if (trigger === 'hover') return current && current.trigger !== 'hover' ? current : { key: item.key, trigger };
+            // A click or shortcut keeps a hovered popover open; the next one closes it.
+            return current?.key === item.key && current.trigger !== 'hover' ? null : { key: item.key, trigger };
+          })}
+          onClose={() => setOpened((current) => current?.key === item.key ? null : current)}
           sink={sink} />;
       })}
     </div>}
@@ -80,20 +95,58 @@ function NoticeActionDialog({ action, onClose }: { action: HeaderAction; onClose
   }} />;
 }
 
-function HeaderPill({ item, ui, open, onToggle, onClose, sink }: {
+function HeaderPill({ item, ui, trigger: openedBy, onOpen, onClose, sink }: {
   item: ListedPluginNotice;
   ui: InAppUI | undefined;
-  open: boolean;
-  onToggle(): void;
+  /** What opened the popover, or null while it is closed. */
+  trigger: PluginPopoverTrigger | null;
+  onOpen(trigger: PluginPopoverTrigger): void;
   onClose(): void;
   sink: ActionSink;
 }) {
   const { notice } = item;
   const trigger = useRef<HTMLButtonElement>(null);
   const id = useId();
+  const open = openedBy !== null;
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const hovering = useRef(false);
+  // The bundle that agreed to open on hover. One that arrives while hovering has not been asked.
+  const [hoverURL, setHoverURL] = useState<string>();
   const [position, setPosition] = useState<CSSProperties>({});
   const { key, pluginLabel } = item;
   const { shortcut, title } = notice;
+  const show = (by: PluginPopoverTrigger) => {
+    clearTimeout(timer.current);
+    const rect = trigger.current?.getBoundingClientRect();
+    if (rect) setPosition({ top: rect.bottom + 6, right: Math.max(12, window.innerWidth - rect.right) });
+    onOpen(by);
+  };
+  const enter = () => {
+    hovering.current = true;
+    clearTimeout(timer.current);
+    if (open) return;
+    timer.current = setTimeout(() => {
+      void opensOnHover(ui).then((allowed) => {
+        if (!allowed || !hovering.current) return;
+        setHoverURL(ui?.index.url);
+        show('hover');
+      });
+    }, TOOLTIP_DELAY_MS);
+  };
+  const leave = () => {
+    hovering.current = false;
+    clearTimeout(timer.current);
+    // Long enough to cross the gap between the pill and its popover.
+    if (openedBy === 'hover') timer.current = setTimeout(onClose, 150);
+  };
+  const showFromShortcut = useEffectEvent(() => show('shortcut'));
+  // A pill that goes away must not open by itself when its notice returns.
+  const gone = useEffectEvent(onClose);
+  useEffect(() => () => {
+    hovering.current = false;
+    clearTimeout(timer.current);
+    gone();
+  }, []);
   useEffect(() => {
     if (!shortcut) return;
     const { register, unregister } = useShortcutRegistry.getState();
@@ -102,7 +155,7 @@ function HeaderPill({ item, ui, open, onToggle, onClose, sink }: {
       id, scope: 'site', keys: parseBinding(shortcut), description: `${pluginLabel}: ${title}`, priority: PLUGIN_SHORTCUT_PRIORITY,
       // A plugin's settings can record a new shortcut without triggering the current one.
       enabled: () => !document.activeElement?.closest('[data-shortcut-recorder]'),
-      handler: () => trigger.current?.click(),
+      handler: () => showFromShortcut(),
     });
     return () => unregister(id);
   }, [key, pluginLabel, shortcut, title]);
@@ -111,26 +164,23 @@ function HeaderPill({ item, ui, open, onToggle, onClose, sink }: {
     sink({ label, request, done: () => undefined, pluginId: item.pluginId });
   };
   const summary = <NoticeSummary item={item} onRun={onRun} />;
-  return <>
+  // Pointer events of the popover reach this wrapper too, although it renders elsewhere.
+  return <span className={styles.hoverArea} onMouseEnter={enter} onMouseLeave={leave}>
     <Button ref={trigger} type="button" variant="ghost" size="compact" className={styles.pill} data-tone={notice.tone} aria-haspopup="dialog"
       aria-expanded={open} aria-controls={open ? id : undefined} title={shortcut ? `${title} (${bindingKeys(parseBinding(shortcut)).join('+')})` : title}
-      onClick={() => {
-        const rect = trigger.current?.getBoundingClientRect();
-        if (rect) setPosition({ top: rect.bottom + 6, right: Math.max(12, window.innerWidth - rect.right) });
-        onToggle();
-      }}>
+      onClick={() => show('click')}>
       <span className={styles.dot} aria-hidden="true" />
       <span className={styles.pillTitle}>{notice.title}</span>
       {notice.startedAt ? <Elapsed since={notice.startedAt} /> : null}
     </Button>
-    <Popover open={open} onClose={onClose} triggerRef={trigger} id={id} label={`${notice.title} details`} style={position}>
-      {ui ? <HostBoundary summary={summary}>
+    <Popover open={open} onClose={onClose} triggerRef={trigger} id={id} label={`${notice.title} details`} style={position} autoFocus={openedBy !== 'hover'}>
+      {ui && (openedBy !== 'hover' || ui.index.url === hoverURL) ? <HostBoundary summary={summary}>
         <Suspense fallback={<LoadingState>Loading {notice.title}…</LoadingState>}>
-          <PluginPopoverHost ui={ui} noticeId={notice.id} onClose={onClose} sink={sink} fallback={summary} />
+          <PluginPopoverHost ui={ui} noticeId={notice.id} trigger={openedBy ?? 'click'} onClose={onClose} sink={sink} fallback={summary} />
         </Suspense>
       </HostBoundary> : summary}
     </Popover>
-  </>;
+  </span>;
 }
 
 /**

@@ -167,3 +167,26 @@ test('header pills leave Project quick settings tappable on a crowded 320px proj
   await page.locator('.header-plugin-pills button').first().click();
   await expect(page.getByRole('dialog', { name: 'Recording a very long client review meeting details' })).toBeVisible();
 });
+
+test('a header pill opens while hovered and stays open after a click', async ({ mockedPage: page }) => {
+  const owner = { remoteId: 'local', pluginManagement: true, capabilities: {} };
+  await page.route('/api/capabilities', (route) => route.fulfill({ json: { hosts: [owner], platforms: [] } }));
+  const recording = { id: 'recording-3', tone: 'warning', title: 'Recording meeting', body: 'Audio is being captured.', placement: 'header', actions: [] };
+  await page.route('/api/plugins/notices?ownerId=local', (route) => route.fulfill({ json: { 'be.nousefreak.recorder': { pluginLabel: 'Meeting recorder', notices: [recording] } } }));
+  await page.goto('/sessions');
+  const pill = page.getByRole('button', { name: 'Recording meeting' });
+  const popover = page.getByRole('dialog', { name: 'Recording meeting details' });
+  await pill.hover();
+  await expect(popover).toContainText('Audio is being captured.');
+  await popover.hover();
+  await page.mouse.move(5, 600);
+  await expect(popover).toBeHidden();
+  await pill.hover();
+  await expect(popover).toBeVisible();
+  await pill.click();
+  await expect(popover).toBeFocused();
+  await page.mouse.move(5, 600);
+  await expect(popover).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(popover).toBeHidden();
+});

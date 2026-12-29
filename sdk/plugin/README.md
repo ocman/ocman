@@ -258,6 +258,13 @@ stays until the plugin clears it. Clicking it opens the plugin's in-app
 shows the title, body, elapsed time and declared actions. Header pills use the
 same snapshot, actions and text rules as toasts.
 
+`HeaderPopover` receives `noticeId`, `onClose` and `trigger`: what opened it,
+`click`, `shortcut` or `hover`. Export `headerPopoverOnHover = true` next to it to
+also open it while the pointer rests on the pill. Then it must not act by itself
+while `trigger` is `hover`. `trigger` changes to `click` or `shortcut` when the
+user then clicks the pill or presses its shortcut, which also keeps the popover
+open. Older hosts pass no `trigger` and never open a popover on hover.
+
 Hosts released before header pills reject a snapshot that contains a `placement`
 key, even `toast`, and drop every notice in it. Omit `Placement` until the host
 version that supports it is installed; the default is a toast.

@@ -20,8 +20,22 @@ export async function importPluginPopover(url: string): Promise<ComponentType<Pl
   return typeof module.HeaderPopover === 'function' ? module.HeaderPopover as ComponentType<PluginPopoverProps> : null;
 }
 
+/**
+ * Whether a bundle's popover may open on hover. A popover can act as soon as it
+ * opens, so its bundle opts in with `export const headerPopoverOnHover = true`.
+ * Without a `HeaderPopover`, ocman's own summary shows, which is always safe.
+ */
+export async function pluginPopoverOnHover(url: string): Promise<boolean> {
+  const module = await import(/* @vite-ignore */ url) as { HeaderPopover?: unknown; headerPopoverOnHover?: unknown };
+  return typeof module.HeaderPopover !== 'function' || module.headerPopoverOnHover === true;
+}
+
+/** What opened a header popover. A hovered one becomes `click` or `shortcut` when the user then uses that. */
+export type PluginPopoverTrigger = 'hover' | 'click' | 'shortcut';
+
 /** Props a plugin's `HeaderPopover` receives. `onClose` dismisses the popover. */
 export interface PluginPopoverProps {
   noticeId: string;
+  trigger: PluginPopoverTrigger;
   onClose(): void;
 }
