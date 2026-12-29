@@ -73,6 +73,10 @@ func (d *DB) remoteCipher(ctx context.Context) (cipher.AEAD, error) {
 			}
 		}
 	}
+	return tokenCipher(keyMaterial)
+}
+
+func tokenCipher(keyMaterial []byte) (cipher.AEAD, error) {
 	sum := sha256.Sum256(keyMaterial)
 	block, err := aes.NewCipher(sum[:])
 	if err != nil {
@@ -106,10 +110,30 @@ func (d *DB) decryptToken(ctx context.Context, sealed []byte) (string, error) {
 	}
 	nonce, ct := sealed[:aead.NonceSize()], sealed[aead.NonceSize():]
 	pt, err := aead.Open(nil, nonce, ct, nil)
-	if err != nil {
-		return "", fmt.Errorf("decrypting token: %w", err)
+	if err == nil {
+		return string(pt), nil
 	}
-	return string(pt), nil
+	// Older installations may have sealed values before auth_secret was
+	// created. Later values can use auth_secret, so both keys must remain
+	// usable independently; never rewrite or discard either on a failed read.
+	stored, ok, settingErr := d.GetSetting(ctx, remoteSecretKey)
+	if settingErr != nil {
+		return "", settingErr
+	}
+	if ok && stored != "" {
+		key, decodeErr := base64.RawStdEncoding.DecodeString(stored)
+		if decodeErr != nil {
+			return "", fmt.Errorf("decoding remote secret: %w", decodeErr)
+		}
+		fallback, cipherErr := tokenCipher(key)
+		if cipherErr != nil {
+			return "", cipherErr
+		}
+		if pt, fallbackErr := fallback.Open(nil, nonce, ct, nil); fallbackErr == nil {
+			return string(pt), nil
+		}
+	}
+	return "", fmt.Errorf("decrypting token: %w", err)
 }
 
 // AddRemote persists a new remote configuration and returns its

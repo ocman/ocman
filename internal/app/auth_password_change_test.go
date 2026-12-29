@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ocman/ocman/internal/mcpauth"
 	"github.com/ocman/ocman/internal/state"
 	"github.com/ocman/ocman/internal/state/statetest"
 )
@@ -43,5 +44,27 @@ func TestPasswordChangeEndsExistingLogins(t *testing.T) {
 	// Remote tokens are encrypted with this secret, so it must not rotate.
 	if after, err := store.AuthSecret(t.Context()); err != nil || !bytes.Equal(after, secret) {
 		t.Fatalf("password change rotated the stored secret: %v", err)
+	}
+}
+
+func TestPasswordTransitionsPreserveMCPToken(t *testing.T) {
+	store, err := state.Open(statetest.Path(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	ctx := t.Context()
+	token, err := mcpauth.Ensure(ctx, store, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, password := range []string{"first", "second", "first"} {
+		if _, err := authConfig(ctx, store, password, time.Hour, false); err != nil {
+			t.Fatal(err)
+		}
+		got, err := mcpauth.Ensure(ctx, store, "")
+		if err != nil || got != token {
+			t.Fatalf("MCP token unavailable after password transition: %v", err)
+		}
 	}
 }
