@@ -58,5 +58,7 @@ test('colors PR references like their status icon', async ({ mockedPage: page })
     await expect(link).toHaveCSS('color', color);
     colors.push(color);
   }
-  expect(new Set(colors).size).toBe(3); // open and draft share green
+  const [open, draft, merged, closed] = colors;
+  expect(draft).toBe(open);
+  expect(new Set([open, merged, closed]).size).toBe(3);
 });
