@@ -1,6 +1,6 @@
 ---
 name: ocman-sessions
-description: Use when linking checkout files in ocman replies, creating a pull request in an ocman session, watching or babysitting a PR, waiting for CI, monitoring review comments or merge conflicts, handing a watched PR or review feedback back to the user, inspecting, searching, starting, messaging, waiting for, stopping, compacting, forking, or snoozing ocman sessions, or delegating work to an OpenCode subagent with an explicit model. Prefer ocman's persistent PR watch over CLI polling when available.
+description: Use when showing screenshots or other files in ocman replies, linking checkout files, creating a pull request in an ocman session, watching or babysitting a PR, waiting for CI, monitoring review comments or merge conflicts, handing a watched PR or review feedback back to the user, inspecting, searching, starting, messaging, waiting for, stopping, compacting, forking, or snoozing ocman sessions, or delegating work to an OpenCode subagent with an explicit model. Prefer ocman's persistent PR watch over CLI polling when available.
 ---
 
 # Ocman Sessions
@@ -12,13 +12,24 @@ This explains the call; it does not grant permission or change the operation.
 
 ## Link to files in replies
 
-Use Markdown links to files in the current checkout, for example
-`[Session handler](ocman://explore/file/src/session.go)`. Use a path relative
-to the repository or worktree root, not the session's current subdirectory.
-Never include a host path. Encode spaces as `%20` and literal `#` and `?` as
-`%23` and `%3F`.
-Ocman opens the file in the session's Explorer. Use `embed_file` for inline
-previews or `artifacts` for a copy that should outlive the checkout.
+The Ocman browser cannot open raw host paths such as `/tmp/screenshot.png`
+or `file://` URLs. Choose how to present the file before replying.
+
+- Use `embed_file` when the user asks to see a screenshot, image, diagram,
+  video, or other generated file, even if it lives in the checkout. Also use it
+  to share a file outside the checkout, including files in temporary directories.
+  Call it with the file's absolute path and paste the returned `markdown`
+  verbatim into your reply. Images appear inline and files such as PDFs get
+  browser-viewable links.
+- Use `ocman://explore/file/…` when pointing the user to a file to inspect in
+  the current checkout, for example
+  `[Session handler](ocman://explore/file/src/session.go)`. Use a path relative
+  to the repository or worktree root. Encode spaces as `%20` and literal
+  `#` and `?` as `%23` and `%3F`.
+- Use `artifacts` and share the returned link when the user needs a durable
+  copy or the source file will be deleted during cleanup. An embed still
+  needs its source file. If embedding fails, use an artifact for a file the
+  user needs to open, or explain the blocker if publishing also fails.
 
 ## Link created pull requests
 

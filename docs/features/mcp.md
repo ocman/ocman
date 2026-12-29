@@ -882,13 +882,17 @@ flowchart LR
 
 ## Embedding generated assets
 
-Agents routinely produce files a chat transcript cannot show: a rendered
-chart, an SVG diagram, a generated PDF. `embed_file` closes that gap.
+Use `embed_file` to show screenshots, diagrams, and other generated files
+in a reply, or to give the user access to a file outside the checkout. The
+dashboard cannot open raw host paths such as `/tmp/screenshot.png` or
+`file://` URLs. Use Explorer links for files the user should inspect in the
+checkout. Publish an artifact when the user needs a durable copy or cleanup
+will delete the source file.
 
 1. The agent writes the file to disk as usual.
 2. It calls `embed_file` with the absolute `path`.
 3. Ocman returns a domain-free URL under `/api/file/{token}` plus a `markdown`
-   snippet, which the agent includes in its reply.
+   snippet, which the agent pastes verbatim into its reply.
 4. The ocman UI renders that markdown: images and SVGs appear inline in
    the conversation, videos (MP4, M4V, WebM, MOV, OGV) play in an inline
    player, STL files offer an interactive 3D preview, and other types become
