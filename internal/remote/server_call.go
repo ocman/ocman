@@ -45,6 +45,21 @@ func handleSessionOptRead[Iface, Resp any](unimplMsg string, mapErr bool, fn fun
 	}
 }
 
+func handleSessionIdentityRead[Iface, Resp any](unimplMsg string, fn func(Iface, context.Context, string) (Resp, error)) callHandler {
+	return func(s *Server, ctx context.Context, req *pb.CallReq) (*pb.JsonResp, error) {
+		p, err := s.sessionPlatformFor(req.Platform, req.SessionId)
+		if err != nil {
+			return nil, err
+		}
+		impl, ok := p.(Iface)
+		if !ok {
+			return nil, status.Error(codes.Unimplemented, unimplMsg)
+		}
+		v, err := fn(impl, ctx, req.SessionId)
+		return jsonResp(v, identityRPCError(err))
+	}
+}
+
 func handleSessionMut[Req any](fn func(*Server, context.Context, string, Req) error) callHandler {
 	return func(s *Server, ctx context.Context, req *pb.CallReq) (*pb.JsonResp, error) {
 		var in Req
@@ -107,7 +122,7 @@ var callHandlers = map[string]callHandler{
 	"SessionLifecycle":        handleSessionOptRead("platform has no bounded lifecycle read", false, platforms.LifecycleReader.SessionLifecycle),
 	"WorktreeSessions":        (*Server).WorktreeSessions,
 	"SessionSummary":          (*Server).SessionSummary,
-	"SessionMetadata":         handleSessionOptRead("platform has no metadata read", false, platforms.SessionMetadataReader.SessionMetadata),
+	"SessionMetadata":         (*Server).SessionMetadata,
 	"RunningSessionCount":     (*Server).RunningSessionCount,
 	"SessionChanges":          handleSessionRead(platforms.Platform.SessionChanges),
 	"SessionInfo":             (*Server).SessionInfo,

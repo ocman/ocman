@@ -8,6 +8,7 @@ import (
 	"github.com/ocman/ocman/internal/hostsvc"
 	"github.com/ocman/ocman/internal/platforms"
 	pb "github.com/ocman/ocman/internal/remote/proto"
+	"github.com/ocman/ocman/internal/sessioncatalog"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -31,10 +32,22 @@ func (p *remotePlatform) SessionLifecycle(ctx context.Context, sessionID string)
 }
 
 func (p *remotePlatform) sessionSummaryCall(ctx context.Context, method, id string) (*db.Session, error) {
-	row, err := jsonCall(ctx, p, method, id, nil, &db.Session{})
-	if status.Code(err) == codes.Unimplemented {
-		return nil, errors.Join(platforms.ErrUnsupported, err)
+	payload, err := p.call(ctx, method, id, nil)
+	if err != nil {
+		switch status.Code(err) {
+		case codes.Unimplemented:
+			return nil, errors.Join(platforms.ErrUnsupported, err)
+		case codes.Aborted:
+			p.conn.noteOwnerError()
+			return nil, errors.Join(sessioncatalog.ErrCreating, err)
+		}
+		return nil, conversationReadError(p.conn, err)
 	}
+	var dst db.Session
+	if err := unmarshalJSON(payload, &dst); err != nil {
+		return nil, err
+	}
+	row, err := canonicalJSONResult(p, &dst)
 	if err != nil {
 		return nil, err
 	}
@@ -51,7 +64,11 @@ func (p *remotePlatform) SessionMetadata(ctx context.Context, id string) (*db.Se
 }
 
 func (s *Server) SessionSummary(ctx context.Context, req *pb.CallReq) (*pb.JsonResp, error) {
-	return handleSessionOptRead("platform has no summary read", false, platforms.SummaryReader.SessionSummary)(s, ctx, req)
+	return handleSessionIdentityRead("platform has no summary read", platforms.SummaryReader.SessionSummary)(s, ctx, req)
+}
+
+func (s *Server) SessionMetadata(ctx context.Context, req *pb.CallReq) (*pb.JsonResp, error) {
+	return handleSessionIdentityRead("platform has no metadata read", platforms.SessionMetadataReader.SessionMetadata)(s, ctx, req)
 }
 
 func (p *remotePlatform) SessionUsage(ctx context.Context, id string) (map[string]platforms.Usage, error) {
