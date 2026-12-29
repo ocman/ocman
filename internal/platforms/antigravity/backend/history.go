@@ -199,9 +199,13 @@ func locate(snapshot *db.HistorySnapshot, turns []settledTurn) [][]messageView {
 // complete, except the final one of an unfinished turn: interrupting or failing
 // a turn stops only its last step.
 func place(native []*messageView, turn settledTurn) ([]messageView, int) {
-	placed := make([]messageView, len(turn.view))
+	placed := make([]messageView, 0, len(turn.view))
 	j := 0
 	for k, old := range turn.view {
+		// Image-only prompts have no text in native transcript.jsonl.
+		if old.role == "user" && old.text == "" && !old.native {
+			continue
+		}
 		for j < len(native) && native[j] == nil {
 			j++
 		}
@@ -215,8 +219,12 @@ func place(native []*messageView, turn settledTurn) ([]messageView, int) {
 			(m.role == "assistant" && m.completed == 0 && !stopped) {
 			return nil, 0
 		}
-		placed[k] = *m
-		placed[k].thought = old.thought
+		v := *m
+		v.thought = old.thought
+		placed = append(placed, v)
+	}
+	if len(placed) == 0 {
+		return nil, 0
 	}
 	return placed, j
 }

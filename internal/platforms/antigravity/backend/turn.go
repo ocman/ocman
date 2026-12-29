@@ -80,11 +80,12 @@ func (b *backend) sweepRetainedEvery(ctx context.Context, period time.Duration) 
 }
 
 func (b *backend) send(ctx context.Context, s *session, req platforms.SendMessageRequest) error {
-	if req.Delivery != "" || len(req.Images) != 0 || strings.HasPrefix(strings.TrimSpace(req.Message), "!") {
+	if req.Delivery != "" || strings.HasPrefix(strings.TrimSpace(req.Message), "!") {
 		return platforms.ErrUnsupported
 	}
-	if strings.TrimSpace(req.Message) == "" {
-		return badRequest("prompt is required")
+	blocks, images, err := acpInput(req)
+	if err != nil {
+		return err
 	}
 	if len(req.Message) > maxTextBytes {
 		return badRequest("prompt exceeds Antigravity's streaming limit")
@@ -111,15 +112,23 @@ func (b *backend) send(ctx context.Context, s *session, req platforms.SendMessag
 	if model == "" {
 		model = s.defaultModel
 	}
-	model, err := b.catalog.ResolveModel(ctx, b.opts.CLI, model, req.Reasoning)
+	model, err = b.catalog.ResolveModel(ctx, b.opts.CLI, model, req.Reasoning)
 	if err != nil {
 		return err
 	}
 	t := &turn{returned: make(chan struct{}), prefix: "agy-live-" + uuid.NewString(), model: model}
-	// Refuse here a prompt publishUser would refuse after admission.
-	prompt := messageView{id: t.prefix + ":user", role: "user", text: req.Message, created: time.Now().UnixMilli()}
+	liveImages := liveImageParts(images)
+	// Refuse here a prompt publishUser would refuse after admission. If inline
+	// image previews exceed the snapshot budget, omit them from the live spool
+	// so the prompt still reaches Antigravity.
+	prompt := messageView{id: t.prefix + ":user", role: "user", text: req.Message, images: liveImages, created: time.Now().UnixMilli()}
 	b.mu.Lock()
 	fits := b.fitsLocked(s, t, prompt.cost(s))
+	if !fits && len(liveImages) != 0 {
+		liveImages = nil
+		prompt.images = nil
+		fits = b.fitsLocked(s, t, prompt.cost(s))
+	}
 	b.mu.Unlock()
 	if !fits {
 		return providersupervisor.WithStatus(http.StatusConflict, errors.New("this prompt would exceed the snapshot limit while earlier Antigravity turns await native history; retry once history catches up"))
@@ -127,6 +136,9 @@ func (b *backend) send(ctx context.Context, s *session, req platforms.SendMessag
 	c, err := b.ensureClient(ctx, s)
 	if err != nil {
 		return err
+	}
+	if len(images) != 0 && !c.Info().AgentCapabilities.PromptCapabilities.Image {
+		return platforms.ErrUnsupported
 	}
 	// An unknown baseline is not an empty history. Admit such a turn only
 	// behind a known one: a retained turn hands over its native end when
@@ -205,20 +217,52 @@ func (b *backend) send(ctx context.Context, s *session, req platforms.SendMessag
 	b.work.Add(1) // the send handler holds a worker reference until return
 	go func() {
 		defer b.work.Done()
-		b.run(c, s, t, req.Message)
+		b.run(c, s, t, req.Message, liveImages, blocks)
 	}()
 	return nil
 }
 
-func (b *backend) run(c *acpexec.Client, s *session, t *turn, text string) {
+func acpInput(req platforms.SendMessageRequest) ([]acp.ContentBlock, []platforms.ImageAttachment, error) {
+	var blocks []acp.ContentBlock
+	var images []platforms.ImageAttachment
+	for _, image := range req.Images {
+		header, data, ok := strings.Cut(image.URL, ",")
+		if !ok || data == "" || !strings.HasPrefix(header, "data:image/") || !strings.HasSuffix(header, ";base64") {
+			return nil, nil, badRequest("Antigravity images must be base64 image data URLs")
+		}
+		mime := strings.TrimSuffix(strings.TrimPrefix(header, "data:"), ";base64")
+		blocks = append(blocks, acp.ImageBlock(data, mime))
+		images = append(images, platforms.ImageAttachment{URL: image.URL, Mime: mime})
+	}
+	if strings.TrimSpace(req.Message) != "" {
+		blocks = append(blocks, acp.TextBlock(req.Message))
+	}
+	if len(blocks) == 0 {
+		return nil, nil, badRequest("prompt is required")
+	}
+	return blocks, images, nil
+}
+
+func liveImageParts(images []platforms.ImageAttachment) []platforms.ImageAttachment {
+	if len(images) == 0 {
+		return nil
+	}
+	out := make([]platforms.ImageAttachment, 0, len(images))
+	for _, img := range images {
+		if len(img.URL) <= maxLiveImageBytes {
+			out = append(out, img)
+		}
+	}
+	return out
+}
+
+func (b *backend) run(c *acpexec.Client, s *session, t *turn, text string, liveImages []platforms.ImageAttachment, prompt []acp.ContentBlock) {
 	defer t.cancel()
 	var response acp.PromptResponse
-	err := b.publishUser(s, t, text)
+	err := b.publishUser(s, t, text, liveImages...)
 	sent := err == nil && t.ctx.Err() == nil
 	if sent {
-		response, err = c.Prompt(b.ctx, acp.PromptRequest{SessionId: acp.SessionId(s.id), Prompt: []acp.ContentBlock{
-			{Text: &acp.ContentBlockText{Type: "text", Text: text}},
-		}})
+		response, err = c.Prompt(b.ctx, acp.PromptRequest{SessionId: acp.SessionId(s.id), Prompt: prompt})
 	}
 	interrupted := t.ctx.Err() != nil || response.StopReason == acp.StopReasonCancelled
 	t.content.Lock()

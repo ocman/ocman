@@ -3,6 +3,7 @@ package backend
 import (
 	"encoding/json"
 	"net/http"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -84,7 +85,7 @@ func TestStreamLimitsDoNotPublishRejectedChunks(t *testing.T) {
 			if err := b.chunk(s, s.turn, "text", tc.text, &id); err == nil || !strings.Contains(err.Error(), tc.failure) {
 				t.Fatalf("chunk error = %v, want %q", err, tc.failure)
 			}
-			if !slices.Equal(s.view, tc.view) || len(replay(t, b)) != 0 {
+			if !reflect.DeepEqual(s.view, tc.view) || len(replay(t, b)) != 0 {
 				t.Fatal("rejected chunk mutated live state or published a replay event")
 			}
 		})

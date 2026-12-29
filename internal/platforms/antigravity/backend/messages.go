@@ -19,8 +19,14 @@ import (
 const maxTextBytes = 1 << 20
 const maxMessagesPerTurn = 128
 
+// maxLiveImageBytes bounds an inline image data URL emitted into the live
+// event spool below providerprotocol.MaxEventBytes. Larger images still travel
+// in the ACP prompt without being duplicated into the spool.
+const maxLiveImageBytes = providerprotocol.MaxEventBytes / 2
+
 type messageView struct {
 	id, role, streamID, text, thought, model, finish string
+	images                                           []platforms.ImageAttachment
 	created, completed                               int64
 	native                                           bool
 	covered                                          bool // committed while ACP is still running
@@ -66,6 +72,17 @@ func (m messageView) part(s *session, kind, value string) providerprotocol.Event
 	}})
 }
 
+func (m messageView) imagePart(s *session, index int, img platforms.ImageAttachment) providerprotocol.Event {
+	return event("message.part.updated", map[string]any{"part": map[string]any{
+		"sessionID": s.id,
+		"messageID": m.id,
+		"id":        fmt.Sprintf("%s:image:%d", m.id, index),
+		"type":      "file",
+		"mime":      img.Mime,
+		"url":       img.URL,
+	}})
+}
+
 func (m messageView) upserts(s *session) []providerprotocol.Event {
 	if m.covered {
 		return nil
@@ -73,6 +90,9 @@ func (m messageView) upserts(s *session) []providerprotocol.Event {
 	out := []providerprotocol.Event{m.message(s)}
 	if m.text != "" {
 		out = append(out, m.part(s, "text", m.text))
+	}
+	for i, img := range m.images {
+		out = append(out, m.imagePart(s, i, img))
 	}
 	if m.thought != "" {
 		out = append(out, m.part(s, "reasoning", m.thought))
@@ -105,8 +125,8 @@ func (b *backend) retractedView(s *session, t *turn) []providerprotocol.Event {
 	return removals(s, view)
 }
 
-func (b *backend) publishUser(s *session, t *turn, text string) error {
-	m := messageView{id: t.prefix + ":user", role: "user", text: text, created: time.Now().UnixMilli()}
+func (b *backend) publishUser(s *session, t *turn, text string, images ...platforms.ImageAttachment) error {
+	m := messageView{id: t.prefix + ":user", role: "user", text: text, images: images, created: time.Now().UnixMilli()}
 	cost := m.cost(s)
 	b.mu.Lock()
 	fits := b.fitsLocked(s, t, cost)
@@ -115,7 +135,7 @@ func (b *backend) publishUser(s *session, t *turn, text string) error {
 		return errSnapshotBudget
 	}
 	_, err := b.sup.PublishIf(nil, func(e providerprotocol.Event) {
-		if e.Type == "message.part.updated" {
+		if e.Type == "message.updated" {
 			b.mu.Lock()
 			s.view = append(s.view, m)
 			s.cost.live += cost
@@ -334,10 +354,14 @@ const settleCost = 512
 
 // cost bounds the encoded size of m's snapshot events once settled.
 func (m messageView) cost(s *session) int {
-	text, thought := m.text, m.thought
-	m.text, m.thought = "", ""
-	return encodedSize([]providerprotocol.Event{m.message(s), m.part(s, "text", ""), m.part(s, "reasoning", "")}) +
+	text, thought, images := m.text, m.thought, m.images
+	m.text, m.thought, m.images = "", "", nil
+	size := encodedSize([]providerprotocol.Event{m.message(s), m.part(s, "text", ""), m.part(s, "reasoning", "")}) +
 		jsonStringSize(text) + jsonStringSize(thought) + settleCost
+	for i, img := range images {
+		size += encodedSize([]providerprotocol.Event{m.imagePart(s, i, img)})
+	}
+	return size
 }
 
 // jsonStringSize is an upper bound on the bytes encoding/json writes for the

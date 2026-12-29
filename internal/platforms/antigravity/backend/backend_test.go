@@ -39,7 +39,10 @@ func TestFakeAgent(t *testing.T) {
 			if os.Getenv("OCMAN_FAKE_AGY_LOAD_ONLY") == "1" {
 				return json.RawMessage(`{"protocolVersion":1,"agentCapabilities":{"loadSession":true}}`), nil
 			}
-			return json.RawMessage(`{"protocolVersion":1,"agentCapabilities":{"loadSession":true,"sessionCapabilities":{"resume":{}}}}`), nil
+			if os.Getenv("OCMAN_FAKE_AGY_NO_IMAGES") == "1" {
+				return json.RawMessage(`{"protocolVersion":1,"agentCapabilities":{"loadSession":true,"sessionCapabilities":{"resume":{}}}}`), nil
+			}
+			return json.RawMessage(`{"protocolVersion":1,"agentCapabilities":{"loadSession":true,"promptCapabilities":{"image":true},"sessionCapabilities":{"resume":{}}}}`), nil
 		case "session/new", "session/resume":
 			if os.Getenv("OCMAN_FAKE_CHECK_MCP") == "1" {
 				var req struct{ McpServers []acp.McpServer }
@@ -99,10 +102,19 @@ func TestFakeAgent(t *testing.T) {
 			return nil, nil
 		case "session/prompt":
 			var p acp.PromptRequest
-			if json.Unmarshal(raw, &p) != nil || len(p.Prompt) != 1 || p.Prompt[0].Text == nil || string(p.SessionId) != fakeID {
+			if json.Unmarshal(raw, &p) != nil || len(p.Prompt) == 0 || string(p.SessionId) != fakeID {
 				return nil, acp.NewInvalidParams(nil)
 			}
-			text := p.Prompt[0].Text.Text
+			var text string
+			for _, block := range p.Prompt {
+				switch {
+				case block.Text != nil:
+					text = block.Text.Text
+				case block.Image != nil && block.Image.Data != "" && block.Image.MimeType != "":
+				default:
+					return nil, acp.NewInvalidParams(nil)
+				}
+			}
 			if text == "rpc-error" {
 				return nil, acp.NewInternalError(map[string]string{"private": text})
 			}
@@ -173,6 +185,7 @@ func installFakeAgent(t *testing.T, opts Options) {
 	t.Helper()
 	t.Setenv("OCMAN_FAKE_AGY", "1")
 	t.Setenv("OCMAN_FAKE_AGY_LOAD_ONLY", "0")
+	t.Setenv("OCMAN_FAKE_AGY_NO_IMAGES", "0")
 	t.Setenv("OCMAN_FAKE_AGY_ALLOCATION", "")
 	t.Setenv("OCMAN_FAKE_AGY_MODELS_ERROR", "0")
 	t.Setenv("OCMAN_FAKE_EXE", os.Args[0])
