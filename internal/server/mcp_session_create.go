@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/ocman/ocman/internal/analyticsdata"
@@ -75,25 +76,22 @@ func (s sessionMCPService) CreateSession(ctx context.Context, in internalmcp.Cre
 	if !s.server.sessions.KnownPlatform(platformID) {
 		return internalmcp.CreatedSession{}, mcpSelectionError("unknown platform %q", platformID)
 	}
-	// A merged project lives on in its target. Only an explicit directory with
-	// worktree false asks for exactly that checkout.
-	if in.Directory == "" || in.Worktree == nil || *in.Worktree {
-		merges, err := s.server.stateDB.ProjectMerges(ctx)
-		if err != nil {
-			return internalmcp.CreatedSession{}, err
-		}
-		dir = merges.Directory(remoteIDForPlatform(platformID), dir)
-	}
-	if in.Model != "" {
-		if err := s.validateCreateModel(ctx, platformID, dir, in.Model); err != nil {
-			return internalmcp.CreatedSession{}, err
-		}
-	}
 	remoteID, base := platforms.SplitPlatformID(platformID)
 	owner := remoteIDForPlatform(platformID)
 	host, ok := s.server.router().LookupRemote(owner)
 	if !ok {
 		return internalmcp.CreatedSession{}, fmt.Errorf("%w: remote %s is not connected", internalmcp.ErrInvalidSessionCreate, owner)
+	}
+	// Only an explicit directory with worktree false asks for exactly that checkout.
+	if in.Directory == "" || in.Worktree == nil || *in.Worktree {
+		if dir, err = s.mergedProjectDirectory(ctx, host, owner, dir); err != nil {
+			return internalmcp.CreatedSession{}, err
+		}
+	}
+	if in.Model != "" {
+		if err := s.validateCreateModel(ctx, platformID, dir, in.Model); err != nil {
+			return internalmcp.CreatedSession{}, err
+		}
 	}
 	var callerModel string
 	if in.Model == "" && caller != nil {
@@ -208,6 +206,34 @@ func mcpCallerModel(detail *platforms.SessionDetail) string {
 	return detail.DefaultModel
 }
 
+// mergedProjectDirectory returns the project that replaced dir through a saved
+// merge. A linked worktree can be a merge source of its own, but holds a branch
+// that the target does not, so it is kept.
+func (s sessionMCPService) mergedProjectDirectory(ctx context.Context, host hostsvc.Host, owner, dir string) (string, error) {
+	merges, err := s.server.stateDB.ProjectMerges(ctx)
+	if err != nil {
+		return "", err
+	}
+	target := merges.Directory(owner, dir)
+	if target == dir {
+		return dir, nil
+	}
+	trees, err := host.ListWorktrees(ctx, dir)
+	if err != nil && !errors.Is(err, git.ErrNotARepo) {
+		return "", err
+	}
+	if inLinkedWorktree(trees, dir) {
+		return dir, nil
+	}
+	return target, nil
+}
+
+func inLinkedWorktree(trees []git.Worktree, dir string) bool {
+	return slices.ContainsFunc(trees, func(tree git.Worktree) bool {
+		return !tree.Main && (dir == tree.Path || strings.HasPrefix(dir, tree.Path+"/"))
+	})
+}
+
 // Match the composer's eligibility rules, including manually created worktrees.
 func mcpWorktreeEligible(ctx context.Context, host hostsvc.Host, dir string) (bool, error) {
 	if !host.Capabilities().SessionLaunch {
@@ -220,10 +246,8 @@ func mcpWorktreeEligible(ctx context.Context, host hostsvc.Host, dir string) (bo
 	if err != nil {
 		return false, err
 	}
-	for _, tree := range trees {
-		if !tree.Main && (dir == tree.Path || strings.HasPrefix(dir, tree.Path+"/")) {
-			return false, nil
-		}
+	if inLinkedWorktree(trees, dir) {
+		return false, nil
 	}
 	base, err := host.WorktreeDefaultBaseRef(ctx, dir)
 	return base != "", err
