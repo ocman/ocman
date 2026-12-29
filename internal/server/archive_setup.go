@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/ocman/ocman/internal/db"
+	"github.com/ocman/ocman/internal/platforms"
 )
 
 func (s *Server) setupArchiveWatermark(ctx context.Context, platform, id string) (int64, error) {
@@ -15,14 +16,14 @@ func (s *Server) setupArchiveWatermark(ctx context.Context, platform, id string)
 	if !ok {
 		return 0, fmt.Errorf("session owner unavailable")
 	}
-	detail, err := p.Session(ctx, id, 0, 0)
+	row, err := platforms.ReadSessionMetadata(ctx, p, id)
 	if err != nil {
 		return 0, err
 	}
-	if detail == nil || detail.Session == nil || detail.Session.TimeUpdated <= 0 {
+	if row == nil || row.TimeUpdated <= 0 {
 		return 0, fmt.Errorf("session update watermark unavailable")
 	}
-	return detail.Session.TimeUpdated, nil
+	return row.TimeUpdated, nil
 }
 
 func (s *Server) holdArchivedSetup(ctx context.Context, sessions []db.Session) error {

@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"github.com/ocman/ocman/internal/module/moduletest"
+	"github.com/ocman/ocman/internal/platforms"
+	"github.com/ocman/ocman/internal/sessioncatalog"
 	"github.com/ocman/ocman/internal/state/statetest"
 )
 
@@ -86,5 +88,57 @@ func TestDraftArchivePersistenceAndMissingIdentity(t *testing.T) {
 		if w.Code != want {
 			t.Fatal(w.Code, w.Body.String())
 		}
+	}
+}
+
+func TestArchiveFailedDraftWithoutStoredHistory(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		phase        string
+		watermarkErr error
+		wantCode     int
+		wantArchived bool
+		wantMark     int64
+	}{
+		{"failed history unavailable", "failed", platforms.ErrHistoryUnavailable, http.StatusNoContent, true, 1},
+		{"failed not found", "failed", platforms.ErrNotFound, http.StatusNoContent, true, 1},
+		{"failed creating", "failed", sessioncatalog.ErrCreating, http.StatusNoContent, true, 1},
+		{"interrupted history unavailable", "interrupted", platforms.ErrHistoryUnavailable, http.StatusNoContent, true, 1},
+		{"failed remote unreachable", "failed", platforms.ErrPlatformUnreachable, http.StatusInternalServerError, false, 0},
+		{"ready history unavailable", "ready", platforms.ErrHistoryUnavailable, http.StatusInternalServerError, false, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db := statetest.Open(t, Schema)
+			if _, err := db.SQL().Exec(`INSERT INTO conversation_draft(id,metadata,phase,request,result,error,error_version,created_at) VALUES(?,'{}',?,?,?,'unsupported',1,1)`,
+				draftID, tc.phase, `{"platform":"antigravity"}`, `{"sessionId":"`+draftID+`"}`); err != nil {
+				t.Fatal(err)
+			}
+			var gotMark int64
+			d := Deps{
+				DB: db.SQL(),
+				ArchiveWatermark: func(context.Context, string, string) (int64, error) {
+					return 0, tc.watermarkErr
+				},
+				Archive: func(ctx context.Context, platform, id string, updated int64, archived bool) error {
+					gotMark = updated
+					return db.ArchiveSession(ctx, platform, id, updated)
+				},
+			}
+			w := httptest.NewRecorder()
+			moduletest.Mount(NewModule(d)).ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/session-drafts/"+draftID+"/archive", nil))
+			if w.Code != tc.wantCode {
+				t.Fatalf("status = %d, want %d (%s)", w.Code, tc.wantCode, w.Body.String())
+			}
+			if gotMark != tc.wantMark {
+				t.Fatalf("watermark = %d, want %d", gotMark, tc.wantMark)
+			}
+			row, err := (draftStore{db.SQL()}).get(t.Context(), draftID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if row.Archived != tc.wantArchived || row.ErrorAcknowledged != tc.wantArchived {
+				t.Fatalf("row archived=%t acknowledged=%t, want %t", row.Archived, row.ErrorAcknowledged, tc.wantArchived)
+			}
+		})
 	}
 }
