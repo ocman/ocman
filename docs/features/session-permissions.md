@@ -68,8 +68,8 @@ them.
 
 **Settings → Auto-approve → Enable by default** turns on the Ocman AI reviewer
 for sessions across platforms on this machine and its managed remotes. The
-**Auto-approve** button in the session composer overrides that default for one
-session, even before a permission
+**Auto-approve** toggle in the session permission menu overrides that default
+for one session, even before a permission
 prompt appears. A managed remote uses the new default once it receives the
 updated settings. While disconnected it keeps its last received settings.
 If the session owner runs an older Ocman version, update it to change the

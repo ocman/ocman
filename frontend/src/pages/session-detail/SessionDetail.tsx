@@ -35,7 +35,6 @@ import { RateLimitBanner } from '../../components/RateLimitBanner';
 import './ComposerNotices.css';
 import { SessionBackgroundTasksNotice } from './SessionBackgroundTasksNotice';
 import { PermissionModeLock } from '../../components/PermissionModeLock';
-import { SessionAutoApproveToggle } from './SessionAutoApproveToggle';
 import { SessionPermissions } from '../../components/session/SessionPermissions';
 import { SessionWarningBanner } from '../../components/SessionWarningBanner';
 import { McpAuthBanner } from '../../components/McpAuthBanner';
@@ -707,10 +706,14 @@ export function SessionDetail({ id }: SessionDetailProps) {
   const hasMore = platformMessageCount(messages) < totalMessages;
   const lastMsg = messages.length > 0 ? messages[messages.length - 1] : null;
   const sessionId = session?.id;
-  const permissionControl = <>
-    {caps.permissionRules && session?.permissionRules !== false && portAvailable && sessionId && <PermissionModeLock sessionId={sessionId} />}
-    {canAutoApprove && <SessionAutoApproveToggle key={sessionId} autoApprove={autoApprove} />}
-  </>;
+  const canPermissionRules = caps.permissionRules && session?.permissionRules !== false && portAvailable;
+  const permissionControl = sessionId && (canPermissionRules || canAutoApprove)
+    ? <PermissionModeLock
+      sessionId={sessionId}
+      permissionRules={canPermissionRules}
+      autoApprove={canAutoApprove ? autoApprove : undefined}
+    />
+    : null;
   const showSseNotice = portAvailable && !sseActive;
   const showSseDebug = debugMode && sseDebugEvents.length > 0;
 

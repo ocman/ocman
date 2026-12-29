@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, us
 import { createPortal } from 'react-dom';
 import { api, type PermissionRule } from '../lib/api';
 import { classifyPermissionMode, PERMISSION_MODES, type PermissionMode } from '../lib/permissionModes';
+import type { UseAutoApproveResult } from '../lib/useAutoApprove';
 import { ErrorBoundary, ErrorFallback } from './ErrorBoundary';
 import { Modal } from './Modal';
 import { ModalHeader } from './ModalHeader';
@@ -38,10 +39,14 @@ function PermissionModePicker(props: ComponentProps<typeof LazyPermissionModePic
 
 /**
  * Session permission-mode lock: shows the current permission posture
- * and lets the user switch between presets. Renders only when the caller has already gated
- * on caps.permissionRules and a live connection.
+ * and lets the user switch between presets or toggle Ocman's AI reviewer.
+ * Renders only when the caller has gated on permissionRules or autoApprove.
  */
-export function PermissionModeLock({ sessionId }: { sessionId: string }) {
+export function PermissionModeLock({ sessionId, permissionRules = true, autoApprove }: {
+  sessionId: string;
+  permissionRules?: boolean;
+  autoApprove?: UseAutoApproveResult;
+}) {
   const [rules, setRules] = useState<PermissionRule[] | null>(null);
   const [nativeMode, setNativeMode] = useState<string | null>(null);
   const [nativePending, setNativePending] = useState(false);
@@ -57,10 +62,12 @@ export function PermissionModeLock({ sessionId }: { sessionId: string }) {
     setRules(null);
     setNativeMode(null);
     setNativePending(false);
+    setSaving(false);
     setError('');
   }
 
   useEffect(() => {
+    if (!permissionRules) return;
     let cancelled = false;
     let revision = 0;
     const load = () => {
@@ -88,7 +95,7 @@ export function PermissionModeLock({ sessionId }: { sessionId: string }) {
       unsubscribe();
       window.removeEventListener('focus', load);
     };
-  }, [sessionId]);
+  }, [sessionId, permissionRules]);
 
   useEffect(() => {
     const open = () => setPickerOpen(true);
@@ -96,70 +103,80 @@ export function PermissionModeLock({ sessionId }: { sessionId: string }) {
     return () => window.removeEventListener('oc-permission-mode-open', open);
   }, []);
 
-  const modeId = rules === null ? '' : classifyPermissionMode(rules);
-  const mode = PERMISSION_MODES.find((m) => m.id === modeId);
-  const rulesLabel = mode ? mode.label : 'Custom';
-  const label = nativeMode === 'auto' ? `${rulesLabel} + native Auto${nativePending ? ' (next turn)' : ''}` : rulesLabel;
+  const activeRules = permissionRules ? rules : null;
+  const activeNativeMode = permissionRules ? nativeMode : null;
+  const activeNativePending = permissionRules ? nativePending : false;
+
+  const modeId = activeRules === null ? '' : classifyPermissionMode(activeRules);
+  const buttonLabel = permissionButtonLabel(activeRules, modeId, activeNativeMode, activeNativePending, autoApprove);
+
+  const runSave = useCallback(async (action: () => Promise<void>, fallbackError?: string) => {
+    setSaving(true);
+    setError('');
+    try {
+      await action();
+    } catch (e) {
+      if (fallbackError && activeSession.current === sessionId) {
+        setError(e instanceof Error ? e.message : fallbackError);
+      }
+    } finally {
+      if (activeSession.current === sessionId) setSaving(false);
+    }
+  }, [sessionId]);
 
   const apply = useCallback(async (id: string) => {
+    if (saving) return;
+    if (id === 'auto-approve') {
+      if (!autoApprove) return;
+      if (autoApprove.loadError) { autoApprove.retry(); return; }
+      if (!autoApprove.ready) return;
+      await runSave(() => autoApprove.setEnabled(!autoApprove.enabled));
+      return;
+    }
     if (id === 'native-auto' || id === 'native-default') {
-      if (saving) return;
-      setSaving(true);
-      setError('');
-      try {
-        const next = id === 'native-auto' ? 'auto' : 'default';
-        await api.setNativePermissionMode(sessionId, next);
+      await runSave(async () => {
+        await api.setNativePermissionMode(sessionId, id === 'native-auto' ? 'auto' : 'default');
         const response = await api.getPermissionRules(sessionId);
         if (activeSession.current === sessionId) {
           setNativeMode(response.nativeMode?.mode ?? null);
           setNativePending(response.nativeMode?.pending ?? false);
         }
-      } catch (e) {
-        if (activeSession.current === sessionId) setError(e instanceof Error ? e.message : 'failed to set native permission mode');
-      } finally { setSaving(false); }
+      }, 'failed to set native permission mode');
       return;
     }
     const target = PERMISSION_MODES.find((m) => m.id === id);
-    if (!target || saving) return;
-    setSaving(true);
-    setError('');
-    try {
+    if (!target) return;
+    await runSave(async () => {
       await api.setPermissionRules(sessionId, target.rules);
-      setRules(target.rules);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'failed to set permission mode');
-    } finally {
-      setSaving(false);
-    }
-  }, [saving, sessionId]);
+      if (activeSession.current === sessionId) setRules(target.rules);
+    }, 'failed to set permission mode');
+  }, [autoApprove, runSave, saving, sessionId]);
 
   const entries = useMemo(
-    () => {
-      const modes = [...PERMISSION_MODES];
-      if (nativeMode !== null) modes.push({
-        id: nativeMode === 'auto' ? 'native-default' : 'native-auto',
-        label: 'Native Auto',
-        description: `${nativePending ? 'Applies on the next turn. ' : ''}Claude reviews tool calls. Ocman rules and auto-approval stay separate. Applies on next turn when idle; requires a supported model.`,
-        rules: [],
-      });
-      return modeEntries(modes);
-    },
-    [nativeMode, nativePending],
+    () => buildPermissionEntries(activeRules, activeNativeMode, activeNativePending, autoApprove),
+    [activeRules, activeNativeMode, activeNativePending, autoApprove],
   );
 
-  if (rules === null) return null;
+  const sectionCount = new Set(entries.map((entry) => entry.section).filter(Boolean)).size;
+  const displayError = error || autoApprove?.toggleError || '';
+
+  if (activeRules === null && !autoApprove) return null;
 
   return (
     <>
-      <PermissionModeButton modeId={modeId} label={label} error={error} disabled={saving} onOpen={() => setPickerOpen(true)} />
+      <PermissionModeButton modeId={modeId} label={modeLabel(activeRules, modeId, activeNativeMode, activeNativePending)} ariaLabel={buttonLabel} error={displayError} disabled={saving} onOpen={() => setPickerOpen(true)} />
       {pickerOpen && <PermissionModePicker
         entries={entries}
-        sectioned={nativeMode !== null}
-        isCurrent={(m) => m.id === modeId || (m.id === 'native-default' && nativeMode === 'auto')}
+        sectioned={sectionCount > 1}
+        isCurrent={(m) =>
+          (activeRules !== null && m.id === modeId)
+          || (m.id === 'auto-approve' && !!autoApprove?.enabled)
+          || (m.id === 'native-default' && activeNativeMode === 'auto')
+        }
         onSelect={(id) => { void apply(id); }}
         onClose={() => setPickerOpen(false)}
       />}
-      {error && <div className="oc-permission-lock-error">{error}</div>}
+      {displayError && <div className="oc-permission-lock-error" role="alert">{displayError}</div>}
     </>
   );
 }
@@ -188,7 +205,7 @@ export function DraftPermissionMode({ value, onChange, disabled }: {
   };
   return (
     <>
-      <PermissionModeButton modeId={modeId} label={label} disabled={disabled} onOpen={() => setPickerOpen(true)} />
+      <PermissionModeButton modeId={modeId} label={label} ariaLabel={`Permission mode: ${label}`} disabled={disabled} onOpen={() => setPickerOpen(true)} />
       {pickerOpen && <PermissionModePicker
         entries={entries}
         isCurrent={(m) => m.id === modeId}
@@ -199,19 +216,74 @@ export function DraftPermissionMode({ value, onChange, disabled }: {
   );
 }
 
-export type ModeEntry = PermissionMode & { value: string; iconClass: string };
-const modeEntries = (modes: PermissionMode[]): ModeEntry[] => modes.map((m) => ({ ...m, value: m.id, iconClass: permissionModeIconClass(m.id) }));
+export type ModeEntry = PermissionMode & { value: string; iconClass: string; section?: string };
+const modeEntries = (modes: (PermissionMode & { section?: string })[]): ModeEntry[] => modes.map((m) => ({ ...m, value: m.id, iconClass: permissionModeIconClass(m.id) }));
 
-function PermissionModeButton({ modeId, label, error, disabled, onOpen }: {
-  modeId: string; label: string; error?: string; disabled?: boolean; onOpen: () => void;
+function modeLabel(
+  activeRules: PermissionRule[] | null,
+  modeId: string,
+  activeNativeMode: string | null,
+  activeNativePending: boolean,
+) {
+  if (activeRules === null) return '';
+  const mode = PERMISSION_MODES.find((m) => m.id === modeId);
+  const parts = [mode ? mode.label : 'Custom'];
+  if (activeNativeMode === 'auto') parts.push(`native Auto${activeNativePending ? ' (next turn)' : ''}`);
+  return parts.join(' + ');
+}
+
+function permissionButtonLabel(
+  activeRules: PermissionRule[] | null,
+  modeId: string,
+  activeNativeMode: string | null,
+  activeNativePending: boolean,
+  autoApprove?: UseAutoApproveResult,
+) {
+  if (activeRules === null) return `Auto-approve: ${autoApprove?.enabled ? 'on' : 'off'}`;
+  const parts = [modeLabel(activeRules, modeId, activeNativeMode, activeNativePending)];
+  if (autoApprove?.enabled) parts.push('Auto-approve');
+  return `Permission mode: ${parts.join(' + ')}`;
+}
+
+function buildPermissionEntries(
+  activeRules: PermissionRule[] | null,
+  activeNativeMode: string | null,
+  activeNativePending: boolean,
+  autoApprove?: UseAutoApproveResult,
+): ModeEntry[] {
+  const modes: (PermissionMode & { section?: string })[] = [];
+  if (activeRules !== null) {
+    for (const m of PERMISSION_MODES) modes.push({ ...m, section: 'Ocman modes' });
+  }
+  if (autoApprove) {
+    let description = "Use Ocman's AI reviewer for permission prompts in this session.";
+    if (autoApprove.loadError) description = 'Could not refresh auto-approve. Select to retry.';
+    else if (autoApprove.readOnlyReason) description = autoApprove.readOnlyReason;
+    else if (!autoApprove.readable) description = 'Loading auto-approve status…';
+    modes.push({ id: 'auto-approve', label: 'Auto-approve', description, rules: [], section: 'Ocman reviewer' });
+  }
+  if (activeNativeMode !== null) {
+    modes.push({
+      id: activeNativeMode === 'auto' ? 'native-default' : 'native-auto',
+      label: 'Native Auto',
+      description: `${activeNativePending ? 'Applies on the next turn. ' : ''}Claude reviews tool calls. Ocman rules and auto-approval stay separate. Applies on next turn when idle; requires a supported model.`,
+      rules: [],
+      section: 'Platform modes',
+    });
+  }
+  return modeEntries(modes);
+}
+
+function PermissionModeButton({ modeId, label, ariaLabel, error, disabled, onOpen }: {
+  modeId: string; label: string; ariaLabel: string; error?: string; disabled?: boolean; onOpen: () => void;
 }) {
   const phone = useContext(PhoneSettingsContext);
   const button = (
     <button
       type="button"
       className={`oc-permission-lock oc-permission-mode-${modeId || 'default'}`}
-      title={error || `Permission mode: ${label}`}
-      aria-label={`Permission mode: ${label}`}
+      title={error || ariaLabel}
+      aria-label={ariaLabel}
       onClick={onOpen}
       disabled={disabled}
       data-testid="permission-mode-lock"
@@ -222,8 +294,8 @@ function PermissionModeButton({ modeId, label, error, disabled, onOpen }: {
   if (!phone) return button;
   // On a phone the toolbar only flags a mode that differs from the default.
   return <>
-    {label !== 'Default' && button}
-    {phone.permission && createPortal(
+    {label && label !== 'Default' && button}
+    {label && phone.permission && createPortal(
       <PhoneSettingsRow label="Permission mode" description="What needs your approval" value={label} name={`Permission mode: ${label}`}
         icon={<i className={`bi ${permissionModeIconClass(modeId)}`} />} disabled={disabled}
         onClick={() => { phone.close(); onOpen(); }} />, phone.permission)}
@@ -234,5 +306,6 @@ function permissionModeIconClass(id: string) {
   if (id === 'plan') return 'bi-book';
   if (id === 'auto-edit') return 'bi-pencil-square';
   if (id === 'yolo') return 'bi-exclamation-triangle';
+  if (id === 'auto-approve') return 'bi-shield-check';
   return 'bi-lock';
 }

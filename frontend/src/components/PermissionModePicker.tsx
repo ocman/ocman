@@ -9,7 +9,7 @@ export default function PermissionModePicker({ entries, sectioned, isCurrent, on
     <CommandListPicker
       open
       entries={entries}
-      sectionOf={sectioned ? (m) => m.id.startsWith('native-') ? 'Platform modes' : 'Ocman modes' : undefined}
+      sectionOf={sectioned ? (m) => m.section ?? (m.id.startsWith('native-') ? 'Platform modes' : 'Ocman modes') : undefined}
       fuseKeys={[{ name: 'label', weight: 1 }, { name: 'description', weight: 0.5 }]}
       renderRow={(m) => (
         <>
