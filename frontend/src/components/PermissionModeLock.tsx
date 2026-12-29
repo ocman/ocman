@@ -168,7 +168,7 @@ export function PermissionModeLock({ sessionId, permissionRules = true, autoAppr
 
   return (
     <>
-      <PermissionModeButton modeId={modeId} label={modeLabel(activeRules, modeId, activeNativeMode, activeNativePending)} ariaLabel={buttonLabel} error={displayError} disabled={saving} onOpen={() => setPickerOpen(true)} />
+      <PermissionModeButton modeId={modeId} label={modeLabel(activeRules, modeId, activeNativeMode, activeNativePending)} ariaLabel={buttonLabel} error={phone ? error : displayError} disabled={saving} onOpen={() => setPickerOpen(true)} />
       {!phone && saving && <span className="oc-permission-lock-status" role="status">Saving…</span>}
       {autoApprove && <PhoneAutoApproveRow autoApprove={autoApprove} saving={saving} onToggle={() => { void apply('auto-approve'); }} />}
       {pickerOpen && <PermissionModePicker
@@ -189,6 +189,12 @@ export function PermissionModeLock({ sessionId, permissionRules = true, autoAppr
         </span>
       )}
       {!phone && displayError && <div className="oc-permission-lock-error" role="alert">{displayError}</div>}
+      {phone && error && !phone.permission && (
+        <div className="oc-permission-lock-error" role="alert">
+          {error}{' '}
+          <Button type="button" size="small" onClick={() => setPickerOpen(true)}>Retry</Button>
+        </div>
+      )}
     </>
   );
 }
@@ -316,10 +322,17 @@ function PermissionModeButton({ modeId, label, ariaLabel, error, disabled, onOpe
   // On a phone the toolbar only flags a mode that differs from the default.
   return <>
     {label && label !== 'Default' && button}
-    {label && phone.permission && createPortal(
+    {label && phone.permission && createPortal(<>
       <PhoneSettingsRow label="Permission mode" description="What needs your approval" value={label} name={`Permission mode: ${label}`}
         icon={<i className={`bi ${permissionModeIconClass(modeId)}`} />} disabled={disabled}
-        onClick={() => { phone.close(); onOpen(); }} />, phone.permission)}
+        onClick={() => { phone.close(); onOpen(); }} />
+      {error && (
+        <div className={phoneStyles.problem}>
+          <span role="alert">{error}</span>{' '}
+          <Button type="button" size="small" onClick={() => { phone.close(); onOpen(); }}>Retry</Button>
+        </div>
+      )}
+    </>, phone.permission)}
   </>;
 }
 

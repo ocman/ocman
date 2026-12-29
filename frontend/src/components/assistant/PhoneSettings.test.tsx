@@ -1,8 +1,21 @@
 // @vitest-environment jsdom
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import { expect, it, vi } from 'vitest';
+import { beforeEach, expect, it, vi } from 'vitest';
 import { PhoneSettings, type PhoneSettingsProps } from './PhoneSettings';
 import { DraftPermissionMode, PermissionModeLock } from '../PermissionModeLock';
+
+const apiMocks = vi.hoisted(() => ({
+  getPermissionRules: vi.fn(),
+  setPermissionRules: vi.fn(),
+}));
+vi.mock('../../lib/api', () => ({ api: apiMocks }));
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  Element.prototype.scrollIntoView = vi.fn();
+  apiMocks.getPermissionRules.mockResolvedValue({ rules: [] });
+  apiMocks.setPermissionRules.mockResolvedValue(undefined);
+});
 
 function setup(props: Partial<PhoneSettingsProps> = {}) {
   const actions = { openAgentPicker: vi.fn(), openModelPicker: vi.fn(), openReasoningPicker: vi.fn(), launch: vi.fn() };
@@ -57,4 +70,15 @@ it('explains auto-approve and reports its problems in the sheet', () => {
   expect(within(sheet).getByRole('alert')).toHaveTextContent('Could not save');
   fireEvent.click(within(sheet).getByRole('checkbox', { name: 'Auto-approve' }));
   expect(setEnabled).toHaveBeenCalledWith(true);
+});
+
+it('surfaces permission-mode save failures on phones with a retry action', async () => {
+  apiMocks.setPermissionRules.mockRejectedValueOnce(new Error('save offline'));
+  const { sheet } = setup({ permissionControl: <PermissionModeLock sessionId="s" /> });
+  fireEvent.click(await within(sheet).findByRole('button', { name: 'Permission mode: Default' }));
+  fireEvent.click(await screen.findByText('YOLO'));
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('save offline');
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+  expect(await screen.findByRole('dialog', { name: 'Permission mode...' })).toBeVisible();
 });
