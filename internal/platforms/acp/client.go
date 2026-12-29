@@ -81,8 +81,8 @@ func Start(ctx context.Context, opts Options, handlers Handlers) (*Client, error
 		return nil, err
 	}
 	c := &Client{proc: p, mcp: opts.MCP, sessions: map[acp.SessionId]*sessionState{}}
-	c.conn = newWire(callbacks{handlers: handlers, failed: c.failUpdate, sessionFailed: c.failSessionUpdate}, p.stdin, p.stdout,
-		sdkLogger(filepath.Base(opts.Command.Executable), p.closing.Load))
+	c.conn = newWire(callbacks{handlers: handlers, failed: c.failUpdate, sessionFailed: c.failSessionUpdate}, p.stdin, p,
+		sdkLogger(filepath.Base(opts.Command.Executable), p.endedByOcman))
 	if err := c.initialize(ctx, opts.Version); err != nil {
 		p.stop(100 * time.Millisecond)
 		return nil, err
@@ -279,6 +279,7 @@ type process struct {
 	once   sync.Once
 	// closing is set before ocman closes the pipes, which fails the SDK's read.
 	closing atomic.Bool
+	ended   atomic.Bool // the stream ended after closing was set
 }
 
 func launch(opts Options) (*process, error) {
@@ -331,3 +332,16 @@ func (p *process) disconnect() {
 	_ = p.stdin.Close()
 	_ = p.stdout.Close()
 }
+
+// Read reads the agent's output for the SDK and records why the stream ended. A
+// close that only cleans up after the agent disconnected does not count as ours.
+func (p *process) Read(b []byte) (int, error) {
+	n, err := p.stdout.Read(b)
+	if err != nil && p.closing.Load() {
+		p.ended.Store(true)
+	}
+	return n, err
+}
+
+// endedByOcman reports whether the stream ended because ocman closed it.
+func (p *process) endedByOcman() bool { return p.ended.Load() }

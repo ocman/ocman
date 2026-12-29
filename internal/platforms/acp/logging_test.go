@@ -2,8 +2,10 @@ package acpexec
 
 import (
 	"bytes"
+	"errors"
 	"io"
 	"log/slog"
+	"os"
 	"testing"
 	"time"
 
@@ -99,5 +101,26 @@ func TestSDKLoggerKeepsAttributes(t *testing.T) {
 	entry := waitForLog(t, hook, "ACP: m")
 	if entry.Level != log.WarnLevel || entry.Data["a"] != int64(1) || entry.Data["b"] != int64(2) {
 		t.Errorf("level = %v, fields = %v", entry.Level, entry.Data)
+	}
+}
+
+// The SDK logs a disconnect after signaling Done, so a caller reacting to Done
+// can close the client before the log entry is written.
+func TestCleanupAfterPeerDisconnectLogsAtInfo(t *testing.T) {
+	hook := captureLogs(t)
+	stdout, peer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, stdin := io.Pipe()
+	p := &process{stdin: stdin, stdout: stdout}
+	_ = peer.Close()
+	if _, err := p.Read(make([]byte, 1)); !errors.Is(err, io.EOF) {
+		t.Fatalf("read error = %v, want EOF", err)
+	}
+	p.disconnect()
+	sdkLogger("agent", p.endedByOcman).Info("connection closed")
+	if entry := waitForLog(t, hook, "ACP: connection closed"); entry.Level != log.InfoLevel {
+		t.Errorf("level = %v, want info when the agent disconnected first", entry.Level)
 	}
 }
