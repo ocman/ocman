@@ -238,11 +238,7 @@ func place(native []*messageView, turn settledTurn) ([]messageView, int) {
 // order, with nil for messages that carry no comparable content.
 func nativeViews(snapshot *db.HistorySnapshot) []*messageView {
 	texts := map[string]string{}
-	type indexedImage struct {
-		index int
-		img   platforms.ImageAttachment
-	}
-	imagesByMsg := map[string][]indexedImage{}
+	imagesByMsg := map[string][]liveImage{}
 	for _, p := range snapshot.Parts {
 		var d struct{ Type, Text, Mime, URL string }
 		if json.Unmarshal(p.Data, &d) != nil {
@@ -253,7 +249,7 @@ func nativeViews(snapshot *db.HistorySnapshot) []*messageView {
 		} else if d.Type == "file" {
 			if suffix, ok := strings.CutPrefix(p.ID, p.MessageID+":image:"); ok {
 				if idx, err := strconv.Atoi(suffix); err == nil && idx >= 0 {
-					imagesByMsg[p.MessageID] = append(imagesByMsg[p.MessageID], indexedImage{
+					imagesByMsg[p.MessageID] = append(imagesByMsg[p.MessageID], liveImage{
 						index: idx, img: platforms.ImageAttachment{Mime: d.Mime, URL: d.URL},
 					})
 				}
@@ -266,14 +262,14 @@ func nativeViews(snapshot *db.HistorySnapshot) []*messageView {
 		text, hasText := texts[m.ID]
 		rawImages := imagesByMsg[m.ID]
 		if json.Unmarshal(m.Data, &d) == nil && (hasText || len(rawImages) != 0) && d.Time != nil {
-			var imgs []platforms.ImageAttachment
+			var imgs []liveImage
 			if len(rawImages) != 0 {
-				slices.SortFunc(rawImages, func(a, b indexedImage) int { return a.index - b.index })
-				all := make([]platforms.ImageAttachment, len(rawImages))
-				for k, entry := range rawImages {
-					all[k] = entry.img
+				slices.SortFunc(rawImages, func(a, b liveImage) int { return a.index - b.index })
+				for _, entry := range rawImages {
+					if len(entry.img.URL) <= maxLiveImageBytes {
+						imgs = append(imgs, entry)
+					}
 				}
-				imgs = liveImageParts(all)
 			}
 			native[i] = &messageView{id: m.ID, role: d.Role, text: text, images: imgs, model: d.ModelID, created: d.Time.Created,
 				completed: d.Time.Completed, finish: d.Finish, native: true}
@@ -327,8 +323,8 @@ func matchesReceipt(view []messageView, req providerprotocol.HistoryConfirmation
 		if m.text != "" && req.Entries["p:"+m.id+":text"] != textDigest(m.text) {
 			return false
 		}
-		for i, img := range m.images {
-			if req.Entries[fmt.Sprintf("p:%s:image:%d", m.id, i)] != fileDigest(img.Mime, img.URL) {
+		for _, item := range m.images {
+			if req.Entries[fmt.Sprintf("p:%s:image:%d", m.id, item.index)] != fileDigest(item.img.Mime, item.img.URL) {
 				return false
 			}
 		}

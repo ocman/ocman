@@ -190,6 +190,129 @@ func TestSendOversizedLiveImageStillDeliversAndPersistsForReload(t *testing.T) {
 	}
 }
 
+func TestMixedSizeImagesPreserveOriginalPartIndicesOnConfirmation(t *testing.T) {
+	opts := testOptions(t)
+	installFakeAgent(t, opts)
+	b, stop := testBackend(t, opts)
+	defer stop()
+
+	var created platforms.CreateSessionResponse
+	call(t, b, http.MethodPost, "/sessions", `{}`, 200, &created)
+	path := "/sessions/" + created.ID
+
+	huge := "data:image/png;base64," + strings.Repeat("A", maxLiveImageBytes+1024)
+	small := "data:image/png;base64,iVBORw0KGgo="
+	payload, err := json.Marshal(platforms.SendMessageRequest{
+		Message: "mixed",
+		Images: []platforms.ImageAttachment{
+			{URL: huge, Mime: "image/png"},
+			{URL: small, Mime: "image/png"},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	native := &db.HistorySnapshot{
+		Session: db.Session{ID: created.ID},
+		Messages: []db.Message{
+			{ID: "u1", SessionID: created.ID, TimeCreated: 1, Data: json.RawMessage(`{"role":"user","time":{"created":1}}`)},
+			{ID: "a1", SessionID: created.ID, TimeCreated: 2, Data: json.RawMessage(`{"role":"assistant","time":{"created":2,"completed":3},"finish":"stop"}`)},
+		},
+		Parts: []db.Part{
+			{ID: "u1:text", MessageID: "u1", SessionID: created.ID, Data: json.RawMessage(`{"type":"text","text":"mixed"}`)},
+			{ID: "a1:text", MessageID: "a1", SessionID: created.ID, Data: json.RawMessage(`{"type":"text","text":"first second"}`)},
+		},
+	}
+	b.history = &testHistory{snapshot: native}
+	call(t, b, http.MethodPost, path+"/send", string(payload), 204, nil)
+	waitStatus(t, b, db.StatusDone)
+
+	var snapshot providerprotocol.Snapshot
+	call(t, b, http.MethodGet, path+"/snapshot", "", 200, &snapshot)
+	raw, _ := json.Marshal(snapshot)
+	if !strings.Contains(string(raw), `"id":"u1:image:1"`) || strings.Contains(string(raw), `"id":"u1:image:0"`) {
+		t.Fatalf("expected live snapshot to keep original index 1 (not compacted 0): %s", raw)
+	}
+
+	merged, err := MergePromptImages(opts.StateDir, opts.Root, created.ID, native)
+	if err != nil {
+		t.Fatal(err)
+	}
+	confirmBody, _ := json.Marshal(HistoryConfirmation(merged))
+	call(t, b, http.MethodPost, path+"/history-confirmed", string(confirmBody), 204, nil)
+	call(t, b, http.MethodPost, path+"/ack", `{"sequence":`+itoa(snapshot.Cursor)+`}`, 204, nil)
+}
+
+func TestRejectedImagePromptDoesNotPersistSidecar(t *testing.T) {
+	opts := testOptions(t)
+	installFakeAgent(t, opts)
+	b, stop := testBackend(t, opts)
+	defer stop()
+
+	var created platforms.CreateSessionResponse
+	call(t, b, http.MethodPost, "/sessions", `{}`, 200, &created)
+	path := "/sessions/" + created.ID
+
+	call(t, b, http.MethodPost, path+"/send", `{"Message":"rpc-error","Images":[{"URL":"data:image/png;base64,iVBORw0KGgo="}]}`, 204, nil)
+	waitStatus(t, b, db.StatusError)
+
+	if got := PromptImagesVersion(opts.StateDir, opts.Root, created.ID); got != "" {
+		t.Fatalf("rejected prompt wrote sidecar image record: %q", got)
+	}
+}
+
+func TestLaggingIdenticalTextAttachesImageToSecondTurnOnly(t *testing.T) {
+	opts := testOptions(t)
+	installFakeAgent(t, opts)
+	b, stop := testBackend(t, opts)
+	defer stop()
+
+	var created platforms.CreateSessionResponse
+	call(t, b, http.MethodPost, "/sessions", `{}`, 200, &created)
+	path := "/sessions/" + created.ID
+
+	// Native history lags empty across both turns.
+	empty := &db.HistorySnapshot{Session: db.Session{ID: created.ID}}
+	b.history = &testHistory{snapshot: empty}
+
+	call(t, b, http.MethodPost, path+"/send", `{"Message":"repeat"}`, 204, nil)
+	waitStatus(t, b, db.StatusDone)
+
+	const pngURL = "data:image/png;base64,iVBORw0KGgo="
+	call(t, b, http.MethodPost, path+"/send", `{"Message":"repeat","Images":[{"URL":"`+pngURL+`"}]}`, 204, nil)
+	waitStatus(t, b, db.StatusDone)
+
+	// Once native history catches up with both turns, the image must attach to u2, not u1.
+	caughtUp := &db.HistorySnapshot{
+		Session: db.Session{ID: created.ID},
+		Messages: []db.Message{
+			{ID: "u1", SessionID: created.ID, TimeCreated: 1, Data: json.RawMessage(`{"role":"user","time":{"created":1}}`)},
+			{ID: "a1", SessionID: created.ID, TimeCreated: 2, Data: json.RawMessage(`{"role":"assistant","time":{"created":2,"completed":3},"finish":"stop"}`)},
+			{ID: "u2", SessionID: created.ID, TimeCreated: 4, Data: json.RawMessage(`{"role":"user","time":{"created":4}}`)},
+			{ID: "a2", SessionID: created.ID, TimeCreated: 5, Data: json.RawMessage(`{"role":"assistant","time":{"created":5,"completed":6},"finish":"stop"}`)},
+		},
+		Parts: []db.Part{
+			{ID: "u1:text", MessageID: "u1", SessionID: created.ID, Data: json.RawMessage(`{"type":"text","text":"repeat"}`)},
+			{ID: "a1:text", MessageID: "a1", SessionID: created.ID, Data: json.RawMessage(`{"type":"text","text":"first second"}`)},
+			{ID: "u2:text", MessageID: "u2", SessionID: created.ID, Data: json.RawMessage(`{"type":"text","text":"repeat"}`)},
+			{ID: "a2:text", MessageID: "a2", SessionID: created.ID, Data: json.RawMessage(`{"type":"text","text":"first second"}`)},
+		},
+	}
+	merged, err := MergePromptImages(opts.StateDir, opts.Root, created.ID, caughtUp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var imageParts []string
+	for _, p := range merged.Parts {
+		if strings.Contains(p.ID, ":image:") {
+			imageParts = append(imageParts, p.ID)
+		}
+	}
+	if len(imageParts) != 1 || imageParts[0] != "u2:image:0" {
+		t.Fatalf("image attached to wrong turn: %v, want [u2:image:0]", imageParts)
+	}
+}
+
 func itoa(v uint64) string {
 	b, _ := json.Marshal(v)
 	return string(b)

@@ -20,6 +20,7 @@ import (
 type promptImageRecord struct {
 	ID      string                      `json:"id"`
 	After   string                      `json:"after,omitempty"`
+	Skip    int                         `json:"skip,omitempty"`
 	Text    string                      `json:"text,omitempty"`
 	Created int64                       `json:"created"`
 	Images  []platforms.ImageAttachment `json:"images"`
@@ -188,9 +189,14 @@ func applyPromptImages(snapshot *db.HistorySnapshot, records []promptImageRecord
 		}
 		if rec.Text != "" {
 			matched := -1
+			remaining := rec.Skip
 			for i := start; i < len(snapshot.Messages); i++ {
 				m := snapshot.Messages[i]
 				if roles[m.ID] == "user" && texts[m.ID] == rec.Text {
+					if remaining > 0 {
+						remaining--
+						continue
+					}
 					matched = i
 					break
 				}
@@ -207,6 +213,20 @@ func applyPromptImages(snapshot *db.HistorySnapshot, records []promptImageRecord
 		// so insert the synthetic user message right where the turn begins.
 		if rec.ID == "" {
 			continue
+		}
+		if rec.Skip > 0 {
+			remaining := rec.Skip
+			for start < len(snapshot.Messages) && remaining > 0 {
+				if roles[snapshot.Messages[start].ID] == "user" && texts[snapshot.Messages[start].ID] != "" {
+					remaining--
+					start++
+					for start < len(snapshot.Messages) && roles[snapshot.Messages[start].ID] != "user" {
+						start++
+					}
+					continue
+				}
+				start++
+			}
 		}
 		if start > len(snapshot.Messages) {
 			start = len(snapshot.Messages)

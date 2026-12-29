@@ -27,6 +27,7 @@ type turn struct {
 	interactions sync.Mutex // fences new asks against turn settlement
 	aborting     bool       // guarded by session.op
 	baseline     baseline   // guarded by backend.mu once the turn is published
+	imageSkip    int        // un-flushed prior turns sharing baseline before this image turn
 	prefix       string
 	model        string
 	messages     int         // assistant messages started, guarded by backend.mu
@@ -166,6 +167,18 @@ func (b *backend) send(ctx context.Context, s *session, req platforms.SendMessag
 		if !t.baseline.known && len(s.retained) == 0 && s.latest.native {
 			t.baseline = baseline{after: s.latest.id, known: true}
 		}
+		if len(images) != 0 {
+			for _, prior := range s.retained {
+				for _, m := range prior.view {
+					if m.native || m.role != "user" {
+						continue
+					}
+					if (text != "" && m.text == text) || (text == "" && m.text != "") {
+						t.imageSkip++
+					}
+				}
+			}
+		}
 		b.mu.Unlock()
 	}); err != nil {
 		t.cancel()
@@ -246,33 +259,31 @@ func acpInput(req platforms.SendMessageRequest) (string, []acp.ContentBlock, []p
 	return text, blocks, images, nil
 }
 
-func liveImageParts(images []platforms.ImageAttachment) []platforms.ImageAttachment {
+func liveImageParts(images []platforms.ImageAttachment) []liveImage {
 	if len(images) == 0 {
 		return nil
 	}
-	out := make([]platforms.ImageAttachment, 0, len(images))
-	for _, img := range images {
+	out := make([]liveImage, 0, len(images))
+	for i, img := range images {
 		if len(img.URL) <= maxLiveImageBytes {
-			out = append(out, img)
+			out = append(out, liveImage{index: i, img: img})
 		}
 	}
 	return out
 }
 
-func (b *backend) run(c *acpexec.Client, s *session, t *turn, text string, allImages, liveImages []platforms.ImageAttachment, prompt []acp.ContentBlock) {
+func isRPCError(err error) bool {
+	var rpc *acp.RequestError
+	return errors.As(err, &rpc)
+}
+
+func (b *backend) run(c *acpexec.Client, s *session, t *turn, text string, allImages []platforms.ImageAttachment, liveImages []liveImage, prompt []acp.ContentBlock) {
 	defer t.cancel()
 	var response acp.PromptResponse
 	created := time.Now().UnixMilli()
 	err := b.publishUser(s, t, text, liveImages...)
 	sent := err == nil && t.ctx.Err() == nil
 	if sent {
-		if len(allImages) != 0 {
-			if recErr := b.recordPromptImages(s, promptImageRecord{
-				ID: t.prefix + ":user", After: t.baseline.after, Text: text, Created: created, Images: allImages,
-			}); recErr != nil {
-				slog.Warn("Persisting Antigravity prompt images failed", "native_session_id", s.id, "error", recErr)
-			}
-		}
 		response, err = c.Prompt(b.ctx, acp.PromptRequest{SessionId: acp.SessionId(s.id), Prompt: prompt})
 	}
 	interrupted := t.ctx.Err() != nil || response.StopReason == acp.StopReasonCancelled
@@ -295,6 +306,19 @@ func (b *backend) run(c *acpexec.Client, s *session, t *turn, text string, allIm
 		status = db.StatusError
 		// RPC errors may include prompt text in their data.
 		slog.Warn("Antigravity prompt failed", "native_session_id", s.id, "error_type", errorType(err))
+	}
+	if sent && len(allImages) != 0 {
+		b.mu.Lock()
+		accepted := err == nil || interrupted || (!isRPCError(err) && len(s.view) > 1)
+		after, skip := t.baseline.after, t.imageSkip
+		b.mu.Unlock()
+		if accepted {
+			if recErr := b.recordPromptImages(s, promptImageRecord{
+				ID: t.prefix + ":user", After: after, Skip: skip, Text: text, Created: created, Images: allImages,
+			}); recErr != nil {
+				slog.Warn("Persisting Antigravity prompt images failed", "native_session_id", s.id, "error", recErr)
+			}
+		}
 	}
 	// A prompt never sent cannot reach native history, so nothing is retained.
 	var events []providerprotocol.Event
