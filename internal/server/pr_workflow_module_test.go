@@ -253,6 +253,17 @@ func TestPRSessionsCreated(t *testing.T) {
 	if err != nil || len(got) != 1 || !got[row.ID].Equal(started) {
 		t.Fatalf("created=%v err=%v", got, err)
 	}
+	// Imported without a creation time: the catalogue only knows when it was found.
+	if _, err := catalogue.Reconcile(t.Context(), source, []sessioncatalog.NativeSession{{ID: "n2", Directory: "/repo"}}); err != nil {
+		t.Fatal(err)
+	}
+	found, err := catalogue.FindBinding(t.Context(), sessioncatalog.Binding{OwnerID: "owner", Platform: "fake", SourceKey: "source", NativeID: "n2"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.prSessionsCreated(t.Context(), []string{found.ID}); err != nil || len(got) != 0 {
+		t.Fatalf("discovery time used as a session start: %v err=%v", got, err)
+	}
 	if err := s.stateDB.Close(); err != nil {
 		t.Fatal(err)
 	}

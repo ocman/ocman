@@ -137,7 +137,7 @@ func reconcileRow(ctx context.Context, tx *sql.Tx, source Source, metadata Nativ
 		}
 		row = Session{ID: "ocm_" + uuid.NewString(), OwnerID: source.OwnerID, Platform: source.Platform,
 			SourceKey: source.SourceKey, NativeID: metadata.ID, Directory: metadata.Directory, Title: metadata.Title,
-			Origin: origin, OriginID: metadata.OriginID, CreationState: Ready, CreatedAt: createdAt, UpdatedAt: now}
+			Origin: origin, OriginID: metadata.OriginID, CreationState: Ready, CreatedAt: createdAt, UpdatedAt: now, CreatedEstimated: metadata.CreatedAt <= 0}
 		if err := insert(ctx, tx, row, "", ""); err != nil {
 			return row, false, false, err
 		}
