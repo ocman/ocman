@@ -17,6 +17,7 @@ import (
 	"github.com/ocman/ocman/internal/remote"
 	"github.com/ocman/ocman/internal/sessioncatalog"
 	"github.com/ocman/ocman/internal/state"
+	"github.com/ocman/ocman/internal/statev2"
 )
 
 type prLifecyclePlatform struct {
@@ -232,42 +233,43 @@ func TestPRSessionTitle(t *testing.T) {
 }
 
 func TestPRSessionsCreated(t *testing.T) {
-	if _, err := (&Server{}).prSessionsCreated(t.Context(), []string{"s1"}); err == nil {
-		t.Fatal("missing state must be reported")
+	if got, err := (&Server{}).prSessionsCreated(t.Context(), []string{"s1"}); err != nil || len(got) != 0 {
+		t.Fatalf("without history: %v err=%v", got, err)
 	}
-	s := testServer(t)
+	s := withReadyTestHistory(t, testServer(t))
 	catalogue, err := sessioncatalog.New(s.stateDB)
 	if err != nil {
 		t.Fatal(err)
 	}
 	started := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
-	source := sessioncatalog.Source{OwnerID: "owner", Platform: "fake", SourceKey: "source"}
-	if _, err := catalogue.Reconcile(t.Context(), source, []sessioncatalog.NativeSession{{ID: "n1", Directory: "/repo", CreatedAt: started.UnixMilli()}}); err != nil {
-		t.Fatal(err)
+	ids := map[string]string{}
+	for native, created := range map[string]int64{"dated": started.UnixMilli(), "undated": 0} {
+		// The catalogue of an older version kept the time of discovery, and
+		// later metadata changes leave nothing to recognize it by.
+		for _, title := range []string{"", "renamed"} {
+			if _, err := catalogue.Reconcile(t.Context(), sessioncatalog.Source{OwnerID: "owner", Platform: "test", SourceKey: "fixture"},
+				[]sessioncatalog.NativeSession{{ID: native, Title: title, Directory: "/repo", CreatedAt: started.AddDate(0, 0, 20).UnixMilli()}}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		row, err := catalogue.FindBinding(t.Context(), sessioncatalog.Binding{OwnerID: "owner", Platform: "test", SourceKey: "fixture", NativeID: native})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids[native] = row.ID
+		if _, err := s.historyAnalytics.Store.Commit(t.Context(), statev2.Batch{Session: statev2.Session{
+			Key: statev2.Key{InstanceID: "fixture", SessionID: row.ID}, Directory: "/repo", CreatedAt: created, UpdatedAt: started.UnixMilli()}}); err != nil {
+			t.Fatal(err)
+		}
 	}
-	row, err := catalogue.FindBinding(t.Context(), sessioncatalog.Binding{OwnerID: "owner", Platform: "fake", SourceKey: "source", NativeID: "n1"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	got, err := s.prSessionsCreated(t.Context(), []string{row.ID, "gone"})
-	if err != nil || len(got) != 1 || !got[row.ID].Equal(started) {
+	got, err := s.prSessionsCreated(t.Context(), []string{ids["dated"], ids["undated"], "gone"})
+	if err != nil || len(got) != 1 || !got[ids["dated"]].Equal(started) {
 		t.Fatalf("created=%v err=%v", got, err)
 	}
-	// Imported without a creation time: the catalogue only knows when it was found.
-	if _, err := catalogue.Reconcile(t.Context(), source, []sessioncatalog.NativeSession{{ID: "n2", Directory: "/repo"}}); err != nil {
+	if err := s.historyAnalytics.Store.Close(); err != nil {
 		t.Fatal(err)
 	}
-	found, err := catalogue.FindBinding(t.Context(), sessioncatalog.Binding{OwnerID: "owner", Platform: "fake", SourceKey: "source", NativeID: "n2"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got, err := s.prSessionsCreated(t.Context(), []string{found.ID}); err != nil || len(got) != 0 {
-		t.Fatalf("discovery time used as a session start: %v err=%v", got, err)
-	}
-	if err := s.stateDB.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.prSessionsCreated(t.Context(), []string{row.ID}); err == nil {
-		t.Fatal("unreadable catalogue must be reported")
+	if _, err := s.prSessionsCreated(t.Context(), []string{ids["dated"]}); err == nil {
+		t.Fatal("unreadable history must be reported")
 	}
 }

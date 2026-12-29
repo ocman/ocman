@@ -61,9 +61,6 @@ type Session struct {
 	// CreatedAt is the reservation time, or native creation time on first import
 	// when known. Rediscovery never changes it. All times are Unix milliseconds.
 	CreatedAt int64 `json:"createdAt"`
-	// CreatedEstimated marks a CreatedAt that is only the time of discovery,
-	// because the first import did not know the native creation time.
-	CreatedEstimated bool `json:"-"`
 	// UpdatedAt tracks catalogue writes, not native session activity.
 	UpdatedAt int64 `json:"updatedAt"`
 }

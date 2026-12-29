@@ -51,9 +51,6 @@ consumers. Legacy keys and creation receipts remain available for recovery.
 - The catalogue bootstrap inventories retained metadata during fenced startup
   preparation. It has no background runner, change cursor or retry buffer.
   Canonical ingestion adopts later metadata through the owning adapter.
-- Discovery without a native creation time stores the discovery time and sets
-  `created_estimated`. Rediscovery repairs neither. Consumers that need the real
-  start, such as PR statistics, must treat an estimated time as unknown.
 - `Resolve` requires an explicit owner and a ready binding. It never probes a
   different owner or falls back from an unknown Ocman ID to a native ID.
 

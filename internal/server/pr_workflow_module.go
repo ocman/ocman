@@ -79,23 +79,20 @@ func (s *Server) prSessionTitle(ctx context.Context, platform, id string) string
 	return ""
 }
 
-// prSessionsCreated reads the catalogue, whose creation time stays that of the
-// conversation when it switches platform. A session whose real start is unknown
-// is left out: its discovery time says nothing about when it ran.
+// prSessionsCreated reads the retained history, which keeps the platform's own
+// time. The session catalogue is no substitute: it stores the time of discovery
+// for sessions imported without one.
 func (s *Server) prSessionsCreated(ctx context.Context, ids []string) (map[string]time.Time, error) {
-	catalogue, err := sessioncatalog.New(s.stateDB)
+	if s.historyAnalytics == nil || s.historyAnalytics.Store == nil {
+		return nil, nil
+	}
+	started, err := s.historyAnalytics.Store.SessionsCreated(ctx, ids)
 	if err != nil {
 		return nil, err
 	}
-	rows, err := catalogue.GetMany(ctx, ids)
-	if err != nil {
-		return nil, err
-	}
-	created := make(map[string]time.Time, len(rows))
-	for id, row := range rows {
-		if !row.CreatedEstimated {
-			created[id] = time.UnixMilli(row.CreatedAt).UTC()
-		}
+	created := make(map[string]time.Time, len(started))
+	for id, at := range started {
+		created[id] = time.UnixMilli(at).UTC()
 	}
 	return created, nil
 }
