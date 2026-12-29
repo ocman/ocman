@@ -43,6 +43,33 @@ async function openMobileThread(page: Page) {
   return composer;
 }
 
+for (const { name, ui } of [
+  { name: 'open sidebars', ui: { sidebarWidth: 300, changesSidebarWidth: 420, changesSidebarOpenTabs: ['session'] } },
+  { name: 'a collapsed details panel', ui: { sidebarWidth: 300, changesSidebarWidth: 420, changesSidebarOpenTabs: [] } },
+]) {
+  test(`late sidebar code does not move the conversation with ${name}`, async ({ mockedPage: page }) => {
+    await page.addInitScript(state => localStorage.setItem('ocman:ui', JSON.stringify({ state, version: 9 })), ui);
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    await page.route(/\/assets\/(RightPanel|SessionSidebar)-[^/]+\.js$/, async route => {
+      await gate;
+      await route.continue();
+    });
+    try {
+      await page.goto(`/session/${MOCK_SESSION.id}`);
+      const conversation = page.getByTestId('conversation-viewport');
+      await expect(conversation).toBeVisible();
+      await expect(page.getByRole('status').filter({ hasText: 'Loading sessions…' })).toBeVisible();
+      const before = (await conversation.boundingBox())!;
+      release();
+      await expect(page.getByTestId('session-sidebar')).toBeVisible();
+      await expect(page.getByRole('tablist', { name: 'Changes views' })).toBeVisible();
+      const after = (await conversation.boundingBox())!;
+      expect({ x: after.x, width: after.width }).toEqual({ x: before.x, width: before.width });
+    } finally { release(); }
+  });
+}
+
 test('a failed details import does not take down the thread', async ({ mockedPage: page }) => {
   await page.route(/\/assets\/RightPanel-[^/]+\.js$/, route => route.abort());
   const composer = await openMobileThread(page);

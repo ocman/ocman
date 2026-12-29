@@ -94,6 +94,7 @@ import { platformMessageCount, useSession } from './useSession';
 import { useAsideSeek } from './useAsideSeek';
 import { inUnloadedHistory } from '../../lib/historyGap';
 import { usePendingSend } from './usePendingSend';
+import { RightPanelPlaceholder, SessionSidebarPlaceholder } from './SidebarPlaceholders';
 import { StartProgress } from './StartProgress';
 import { useStartHandoff } from './startHandoffs';
 import { useSessionLaunchTimeline } from './useSessionLaunchTimeline';
@@ -111,8 +112,8 @@ import { PerfProfiler } from '../../components/PerfProfiler';
 import { useMountOnFirstOpen } from '../../lib/useMountOnFirstOpen';
 import { subscribeBackendDraftSync } from '../../lib/backendConversationDrafts';
 
-const RightPanel = lazyComponent(() => import('../../components/RightPanel').then(m => m.RightPanel), 'Loading details…', 'session-details');
-const SessionSidebar = lazyComponent(() => import('./SessionSidebar').then(m => m.SessionSidebar), 'Loading sessions…', 'session-sidebar');
+const RightPanel = lazyComponent(() => import('../../components/RightPanel').then(m => m.RightPanel), <RightPanelPlaceholder />, 'session-details');
+const SessionSidebar = lazyComponent(() => import('./SessionSidebar').then(m => m.SessionSidebar), <SessionSidebarPlaceholder />, 'session-sidebar');
 const SessionModals = lazyComponent(() => import('./SessionModals').then(m => m.SessionModals), 'Loading dialog…', 'session-dialogs');
 const NewConversation = lazyComponent(() => import('./NewConversation').then(m => m.NewConversation), 'Loading draft…', 'new-conversation');
 
