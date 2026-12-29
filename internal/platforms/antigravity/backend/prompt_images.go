@@ -14,16 +14,25 @@ import (
 	"github.com/ocman/ocman/internal/platforms"
 )
 
+const (
+	promptImagePending   = "pending"
+	promptImageConfirmed = "confirmed"
+	promptImageRejected  = "rejected"
+)
+
 // promptImageRecord persists the image attachments submitted with one managed
 // Antigravity turn so history snapshots and reloads preserve them even though
-// native transcript.jsonl records only text.
+// native transcript.jsonl records only text. Records are staged as pending
+// before session/prompt and finalized with a small status entry afterward.
 type promptImageRecord struct {
-	ID      string                      `json:"id"`
-	After   string                      `json:"after,omitempty"`
-	Skip    int                         `json:"skip,omitempty"`
-	Text    string                      `json:"text,omitempty"`
-	Created int64                       `json:"created"`
-	Images  []platforms.ImageAttachment `json:"images"`
+	ID       string                      `json:"id"`
+	State    string                      `json:"state,omitempty"`
+	NativeID string                      `json:"nativeId,omitempty"`
+	After    string                      `json:"after,omitempty"`
+	Skip     int                         `json:"skip,omitempty"`
+	Text     string                      `json:"text,omitempty"`
+	Created  int64                       `json:"created,omitempty"`
+	Images   []platforms.ImageAttachment `json:"images,omitempty"`
 }
 
 const maxPromptImageLineBytes = httpx.MaxSendMessageBody + (1 << 20)
@@ -35,10 +44,7 @@ func promptImagesPath(bindingsDir, id string) (string, bool) {
 	return filepath.Join(bindingsDir, id+".images.jsonl"), true
 }
 
-func (b *backend) recordPromptImages(s *session, rec promptImageRecord) error {
-	if len(rec.Images) == 0 {
-		return nil
-	}
+func (b *backend) appendPromptImageRecord(s *session, rec promptImageRecord) error {
 	path, ok := promptImagesPath(b.bindings, s.id)
 	if !ok {
 		return nil
@@ -108,6 +114,7 @@ func readPromptImagesDir(bindingsDir, id string) ([]promptImageRecord, string, e
 	scanner := bufio.NewScanner(f)
 	scanner.Buffer(make([]byte, 64<<10), maxPromptImageLineBytes)
 	var records []promptImageRecord
+	byID := map[string]int{}
 	for scanner.Scan() {
 		line := scanner.Bytes()
 		if len(line) == 0 {
@@ -117,14 +124,37 @@ func readPromptImagesDir(bindingsDir, id string) ([]promptImageRecord, string, e
 		if err := json.Unmarshal(line, &rec); err != nil {
 			return nil, "", err
 		}
+		if rec.ID != "" {
+			if idx, ok := byID[rec.ID]; ok {
+				if rec.State != "" {
+					records[idx].State = rec.State
+				}
+				if rec.NativeID != "" {
+					records[idx].NativeID = rec.NativeID
+				}
+				continue
+			}
+		}
 		if len(rec.Images) != 0 {
+			if rec.State == "" {
+				rec.State = promptImageConfirmed
+			}
+			if rec.ID != "" {
+				byID[rec.ID] = len(records)
+			}
 			records = append(records, rec)
 		}
 	}
 	if err := scanner.Err(); err != nil {
 		return nil, "", err
 	}
-	return records, fmt.Sprintf(":img:%d:%d", info.Size(), info.ModTime().UnixNano()), nil
+	active := records[:0]
+	for _, rec := range records {
+		if rec.State != promptImageRejected {
+			active = append(active, rec)
+		}
+	}
+	return active, fmt.Sprintf(":img:%d:%d", info.Size(), info.ModTime().UnixNano()), nil
 }
 
 // MergePromptImages overlays persisted user image attachments onto a managed
@@ -181,6 +211,16 @@ func applyPromptImages(snapshot *db.HistorySnapshot, records []promptImageRecord
 	}
 	cursor := 0
 	for _, rec := range records {
+		if rec.NativeID != "" {
+			if idx := slices.IndexFunc(snapshot.Messages, func(m db.Message) bool { return m.ID == rec.NativeID }); idx >= 0 {
+				msg := snapshot.Messages[idx]
+				appendImageParts(snapshot, msg.ID, msg.TimeCreated, rec.Images)
+				if idx+1 > cursor {
+					cursor = idx + 1
+				}
+				continue
+			}
+		}
 		start := cursor
 		if rec.After != "" {
 			if idx := slices.IndexFunc(snapshot.Messages, func(m db.Message) bool { return m.ID == rec.After }); idx >= 0 && idx+1 > start {
@@ -226,6 +266,20 @@ func applyPromptImages(snapshot *db.HistorySnapshot, records []promptImageRecord
 					continue
 				}
 				start++
+			}
+		}
+		// A pending image-only record (in-flight or interrupted by shutdown) is
+		// promoted only once native history has an assistant reply at/after start.
+		if rec.State == promptImagePending {
+			hasReply := false
+			for i := start; i < len(snapshot.Messages); i++ {
+				if roles[snapshot.Messages[i].ID] == "assistant" {
+					hasReply = true
+					break
+				}
+			}
+			if !hasReply {
+				continue
 			}
 		}
 		if start > len(snapshot.Messages) {

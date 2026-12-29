@@ -77,9 +77,9 @@ func (b *backend) historySnapshot(ctx context.Context, id string) (*db.HistorySn
 
 // historyBaseline reads where the next turn starts, retrying briefly because
 // the native transcript is unreadable while the agent rewrites it.
-func (b *backend) historyBaseline(ctx context.Context, s *session) baseline {
+func (b *backend) historyBaseline(ctx context.Context, s *session) (baseline, *db.HistorySnapshot) {
 	if s.fresh {
-		return baseline{known: true}
+		return baseline{known: true}, nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, b.timings.baseline)
 	defer cancel()
@@ -89,18 +89,18 @@ func (b *backend) historyBaseline(ctx context.Context, s *session) baseline {
 		stop()
 		switch {
 		case err == nil && (snapshot == nil || len(snapshot.Messages) == 0):
-			return baseline{known: true}
+			return baseline{known: true}, snapshot
 		case err == nil:
-			return baseline{after: snapshot.Messages[len(snapshot.Messages)-1].ID, known: true}
+			return baseline{after: snapshot.Messages[len(snapshot.Messages)-1].ID, known: true}, snapshot
 		case s.fresh:
-			return baseline{known: true}
+			return baseline{known: true}, nil
 		}
 		timer := time.NewTimer(b.timings.baselineRetry)
 		select {
 		case <-timer.C:
 		case <-ctx.Done():
 			timer.Stop()
-			return baseline{}
+			return baseline{}, nil
 		}
 	}
 }

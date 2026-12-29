@@ -144,7 +144,8 @@ func (b *backend) send(ctx context.Context, s *session, req platforms.SendMessag
 	// An unknown baseline is not an empty history. Admit such a turn only
 	// behind a known one: a retained turn hands over its native end when
 	// released, and otherwise the latest native message is the anchor.
-	t.baseline = b.historyBaseline(ctx, s)
+	var baseSnap *db.HistorySnapshot
+	t.baseline, baseSnap = b.historyBaseline(ctx, s)
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -167,8 +168,12 @@ func (b *backend) send(ctx context.Context, s *session, req platforms.SendMessag
 		if !t.baseline.known && len(s.retained) == 0 && s.latest.native {
 			t.baseline = baseline{after: s.latest.id, known: true}
 		}
-		if len(images) != 0 {
-			for _, prior := range s.retained {
+		if len(images) != 0 && len(s.retained) != 0 {
+			placed := locate(baseSnap, s.retained)
+			for i, prior := range s.retained {
+				if placed[i] != nil {
+					continue
+				}
 				for _, m := range prior.view {
 					if m.native || m.role != "user" {
 						continue
@@ -283,7 +288,21 @@ func (b *backend) run(c *acpexec.Client, s *session, t *turn, text string, allIm
 	created := time.Now().UnixMilli()
 	err := b.publishUser(s, t, text, liveImages...)
 	sent := err == nil && t.ctx.Err() == nil
+	recID := t.prefix + ":user"
+	staged := false
 	if sent {
+		if len(allImages) != 0 {
+			b.mu.Lock()
+			after, skip := t.baseline.after, t.imageSkip
+			b.mu.Unlock()
+			if recErr := b.appendPromptImageRecord(s, promptImageRecord{
+				ID: recID, State: promptImagePending, After: after, Skip: skip, Text: text, Created: created, Images: allImages,
+			}); recErr != nil {
+				slog.Warn("Staging Antigravity prompt images failed", "native_session_id", s.id, "error", recErr)
+			} else {
+				staged = true
+			}
+		}
 		response, err = c.Prompt(b.ctx, acp.PromptRequest{SessionId: acp.SessionId(s.id), Prompt: prompt})
 	}
 	interrupted := t.ctx.Err() != nil || response.StopReason == acp.StopReasonCancelled
@@ -307,17 +326,16 @@ func (b *backend) run(c *acpexec.Client, s *session, t *turn, text string, allIm
 		// RPC errors may include prompt text in their data.
 		slog.Warn("Antigravity prompt failed", "native_session_id", s.id, "error_type", errorType(err))
 	}
-	if sent && len(allImages) != 0 {
+	if staged {
 		b.mu.Lock()
 		accepted := err == nil || interrupted || (!isRPCError(err) && len(s.view) > 1)
-		after, skip := t.baseline.after, t.imageSkip
 		b.mu.Unlock()
+		state := promptImageRejected
 		if accepted {
-			if recErr := b.recordPromptImages(s, promptImageRecord{
-				ID: t.prefix + ":user", After: after, Skip: skip, Text: text, Created: created, Images: allImages,
-			}); recErr != nil {
-				slog.Warn("Persisting Antigravity prompt images failed", "native_session_id", s.id, "error", recErr)
-			}
+			state = promptImageConfirmed
+		}
+		if recErr := b.appendPromptImageRecord(s, promptImageRecord{ID: recID, State: state}); recErr != nil {
+			slog.Warn("Finalizing Antigravity prompt images failed", "native_session_id", s.id, "error", recErr)
 		}
 	}
 	// A prompt never sent cannot reach native history, so nothing is retained.
@@ -325,6 +343,11 @@ func (b *backend) run(c *acpexec.Client, s *session, t *turn, text string, allIm
 	var view []messageView
 	if sent {
 		events, view = b.settledView(s, t, response.StopReason, status != db.StatusDone)
+		if staged && len(view) != 0 && view[0].native && view[0].role == "user" && view[0].id != recID {
+			if recErr := b.appendPromptImageRecord(s, promptImageRecord{ID: recID, State: promptImageConfirmed, NativeID: view[0].id}); recErr != nil {
+				slog.Warn("Binding Antigravity prompt images to native message failed", "native_session_id", s.id, "error", recErr)
+			}
+		}
 	} else {
 		events = b.retractedView(s, t)
 	}
