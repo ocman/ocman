@@ -15,7 +15,7 @@ const SessionMaxErrorBytes = 500
 
 // LatestSessionCapability is the newest session version this SDK accepts.
 // Declare the version whose behavior you handle, not this one.
-var LatestSessionCapability = ErrorSessionCapability
+var LatestSessionCapability = ReasoningSessionCapability
 
 // SessionErrorText turns a runtime's failure message into the single bounded
 // line SessionCompleted.Error accepts. It is empty when nothing readable is left.

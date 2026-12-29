@@ -300,7 +300,7 @@ func (m *Module) startSessionRun(ctx context.Context, pluginID string, config pl
 	}
 	stopPreview := m.watchSessionPreview(ctx, pluginID, platformID, createdID, nil, params.Stream)
 	if err := m.deps.Enqueue(ctx, platformID, false, platforms.SendMessageRequest{
-		SessionID: createdID, Message: params.Prompt, Agent: params.Agent, Model: params.Model,
+		SessionID: createdID, Message: params.Prompt, Agent: params.Agent, Model: params.Model, Reasoning: params.Reasoning,
 	}); err != nil {
 		stopPreview()
 		return "", err

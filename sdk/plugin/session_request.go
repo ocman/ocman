@@ -91,6 +91,9 @@ func sessionRequestVersion(call Call, stream *Stream) (Call, bool) {
 		if capability.Version.Minor < ManagedSessionCapability.Version.Minor && (params.Worktree != nil || len(params.PermissionRules) > 0) {
 			return call, true
 		}
+		if capability.Version.Minor < ReasoningSessionCapability.Version.Minor && params.Reasoning != "" {
+			return call, true
+		}
 		if params.Stream && capability.Version.Minor < StreamingSessionCapability.Version.Minor {
 			params.Stream = false
 			call.Params, _ = json.Marshal(params)

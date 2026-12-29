@@ -607,6 +607,24 @@ Permission prompts remain in ocman and are never exposed to the provider.
 
 ## session.v1
 
+### Reasoning effort, minor 12
+
+Declare `ReasoningSessionCapability` to choose the model's reasoning effort for a
+run. `reasoning` is an optional string such as `low`, `medium`, `high` or `max`,
+the same level names the model catalog lists for the model. It requires `model`
+and is applied when the session is created; follow-up turns keep the session's
+effort. Empty keeps the platform default.
+
+```json
+{"prompt":"Summarize the open reviews.","model":"anthropic/claude-sonnet-4",
+ "reasoning":"low"}
+```
+
+The host refuses `reasoning` from a call that negotiated an older minor, and the
+SDK refuses it locally, rather than running at the platform default. Ocman does not
+check that the model offers the level: what an unknown one does depends on the
+platform.
+
 ### Failed turns, minor 11
 
 Declare `ErrorSessionCapability` to learn that a turn failed, for example

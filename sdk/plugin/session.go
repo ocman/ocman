@@ -51,6 +51,9 @@ var AssociatedSessionCapability = protocol.AssociatedSessionCapability
 var ToolSessionCapability = protocol.ToolSessionCapability
 var StreamingSessionCapability = protocol.StreamingSessionCapability
 var ChildSessionCapability = protocol.ChildSessionCapability
+
+// ReasoningSessionCapability lets a run choose the model's reasoning effort.
+var ReasoningSessionCapability = protocol.ReasoningSessionCapability
 var ErrorSessionCapability = protocol.ErrorSessionCapability
 
 // NewSessionRun builds a validated plugin to host call asking the host to
@@ -88,6 +91,9 @@ func NewSessionRun(operationID string, params SessionRunParams) (Call, error) {
 	}
 	if params.ParentRun != "" {
 		call.Version = ChildSessionCapability.Version
+	}
+	if params.Reasoning != "" {
+		call.Version = ReasoningSessionCapability.Version
 	}
 	if params.Worktree != nil || len(params.PermissionRules) > 0 {
 		call.Version = ManagedSessionCapability.Version

@@ -150,6 +150,8 @@ Declare `ErrorSessionCapability` (session 1.11) to learn about failed turns:
 `SessionCompleted.Error` then holds one display line with the reason, and `Text`
 holds any partial reply or is empty. Check `Error` before using `Text`.
 With an older version a turn that fails without text is never delivered.
+Declare `ReasoningSessionCapability` (session 1.12) to choose a run's reasoning
+effort with `SessionRunParams.Reasoning`, together with `Model`.
 See
 [the Slack plugin](../../examples/ocman-plugin-slack/main.go) for both directions.
 

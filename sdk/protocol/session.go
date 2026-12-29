@@ -89,6 +89,9 @@ type SessionRunParams struct {
 	Worktree *SessionWorktree `json:"worktree,omitempty"`
 	// PermissionRules are pinned verbatim before the prompt (1.10).
 	PermissionRules []SessionPermissionRule `json:"permissionRules,omitempty"`
+	// Reasoning is the model's reasoning effort level, for example "low" or
+	// "high". Empty keeps the platform default. It requires Model (1.12).
+	Reasoning string `json:"reasoning,omitempty"`
 }
 
 // SessionRunResult is returned as soon as the session exists and the prompt is
@@ -117,6 +120,9 @@ func (p SessionRunParams) Validate() error {
 		return ErrInvalidMessage
 	}
 	if p.ParentRun != "" && (!validText(p.ParentRun) || len(p.ParentRun) > 128 || p.WorkspaceID == "") {
+		return ErrInvalidMessage
+	}
+	if p.Reasoning != "" && (!validText(p.Reasoning) || p.Model == "") {
 		return ErrInvalidMessage
 	}
 	if p.Tools != nil && (p.Tools.Validate() != nil || p.WorkspaceID == "" || p.NoTools || p.ReadOnly || p.Subpath != "" || p.Agent != "" || p.PermissionProfile != "") {

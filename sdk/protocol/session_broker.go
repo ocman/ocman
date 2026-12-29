@@ -97,6 +97,9 @@ func (b *SessionBroker) Run(ctx context.Context, pluginID string, call Call) (Se
 	if params.ParentRun != "" && call.Version.Minor < ChildSessionCapability.Version.Minor {
 		return SessionRunResult{}, &WireError{Category: ErrorInvalidArgument}
 	}
+	if params.Reasoning != "" && call.Version.Minor < ReasoningSessionCapability.Version.Minor {
+		return SessionRunResult{}, &WireError{Category: ErrorInvalidArgument}
+	}
 	if params.managed() && call.Version.Minor < ManagedSessionCapability.Version.Minor {
 		return SessionRunResult{}, &WireError{Category: ErrorInvalidArgument}
 	}
