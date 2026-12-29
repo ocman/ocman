@@ -109,32 +109,34 @@ function HeaderPill({ item, ui, trigger: openedBy, onOpen, onClose, sink }: {
   const id = useId();
   const open = openedBy !== null;
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const hovering = useRef(false);
+  // Counts hovers. Leaving, clicking or a new hover outdates a check that is still loading.
+  const hover = useRef(0);
   // The bundle that agreed to open on hover. One that arrives while hovering has not been asked.
   const [hoverURL, setHoverURL] = useState<string>();
   const [position, setPosition] = useState<CSSProperties>({});
   const { key, pluginLabel } = item;
   const { shortcut, title } = notice;
   const show = (by: PluginPopoverTrigger) => {
+    hover.current++;
     clearTimeout(timer.current);
     const rect = trigger.current?.getBoundingClientRect();
     if (rect) setPosition({ top: rect.bottom + 6, right: Math.max(12, window.innerWidth - rect.right) });
     onOpen(by);
   };
   const enter = () => {
-    hovering.current = true;
+    const mine = ++hover.current;
     clearTimeout(timer.current);
     if (open) return;
     timer.current = setTimeout(() => {
       void opensOnHover(ui).then((allowed) => {
-        if (!allowed || !hovering.current) return;
+        if (!allowed || mine !== hover.current) return;
         setHoverURL(ui?.index.url);
         show('hover');
       });
     }, TOOLTIP_DELAY_MS);
   };
   const leave = () => {
-    hovering.current = false;
+    hover.current++;
     clearTimeout(timer.current);
     // Long enough to cross the gap between the pill and its popover.
     if (openedBy === 'hover') timer.current = setTimeout(onClose, 150);
@@ -143,7 +145,7 @@ function HeaderPill({ item, ui, trigger: openedBy, onOpen, onClose, sink }: {
   // A pill that goes away must not open by itself when its notice returns.
   const gone = useEffectEvent(onClose);
   useEffect(() => () => {
-    hovering.current = false;
+    hover.current++;
     clearTimeout(timer.current);
     gone();
   }, []);
@@ -173,7 +175,7 @@ function HeaderPill({ item, ui, trigger: openedBy, onOpen, onClose, sink }: {
       <span className={styles.pillTitle}>{notice.title}</span>
       {notice.startedAt ? <Elapsed since={notice.startedAt} /> : null}
     </Button>
-    <Popover open={open} onClose={onClose} triggerRef={trigger} id={id} label={`${notice.title} details`} style={position} autoFocus={openedBy !== 'hover'}>
+    <Popover open={open} onClose={onClose} triggerRef={trigger} id={id} label={`${notice.title} details`} style={position} autoFocus={openedBy !== 'hover'} captureEscape={openedBy !== 'hover'}>
       {ui && (openedBy !== 'hover' || ui.index.url === hoverURL) ? <HostBoundary summary={summary}>
         <Suspense fallback={<LoadingState>Loading {notice.title}…</LoadingState>}>
           <PluginPopoverHost ui={ui} noticeId={notice.id} trigger={openedBy ?? 'click'} onClose={onClose} sink={sink} fallback={summary} />

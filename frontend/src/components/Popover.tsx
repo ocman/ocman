@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import './Popover.css';
 
 /** Shared non-modal popover shell. Callers position it beside their trigger. */
-export function Popover({ open, onClose, triggerRef, id, label, className = '', style, autoFocus = true, onHeightResize, children }: {
+export function Popover({ open, onClose, triggerRef, id, label, className = '', style, autoFocus = true, captureEscape = true, onHeightResize, children }: {
   open: boolean;
   onClose: () => void;
   triggerRef: RefObject<HTMLElement | null>;
@@ -12,6 +12,8 @@ export function Popover({ open, onClose, triggerRef, id, label, className = '', 
   className?: string;
   style?: CSSProperties;
   autoFocus?: boolean;
+  /** False lets Escape also reach a focused control outside, for a popover the user did not open on purpose. */
+  captureEscape?: boolean;
   /** Reposition instead of closing when only the viewport height changes. */
   onHeightResize?: () => void;
   children: ReactNode;
@@ -38,8 +40,8 @@ export function Popover({ open, onClose, triggerRef, id, label, className = '', 
     const escape = (event: KeyboardEvent) => {
       // A nested picker handles its first Escape; the next closes the popover.
       if (event.key === 'Escape' && !panel.current?.querySelector('[role="combobox"][aria-expanded="true"]')) {
-        event.stopPropagation();
         const restoreFocus = panel.current?.contains(document.activeElement);
+        if (captureEscape || restoreFocus) event.stopPropagation();
         close();
         if (restoreFocus) triggerRef.current?.focus();
       }
@@ -52,7 +54,7 @@ export function Popover({ open, onClose, triggerRef, id, label, className = '', 
       document.removeEventListener('keydown', escape, true);
       window.removeEventListener('resize', resize);
     };
-  }, [open, triggerRef, autoFocus]);
+  }, [open, triggerRef, autoFocus, captureEscape]);
   if (!open) return null;
   return createPortal(<div ref={panel} id={id} role="dialog" tabIndex={-1} aria-label={label}
     className={`oc-popover ${className}`.trim()} style={style}>{children}</div>, document.body);

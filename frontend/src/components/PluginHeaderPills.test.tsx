@@ -293,3 +293,39 @@ it('keeps the summary when the plugin UI arrives while the pill is hovered', asy
   fireEvent.click(pill);
   expect(await screen.findByText('Opened by click')).toBeInTheDocument();
 });
+
+it('leaves Escape to the focused control while a popover is only hovered', async () => {
+  const onKeyDown = vi.fn();
+  renderWithQuery(<MemoryRouter><PluginHeaderPills /><textarea aria-label="Message" onKeyDown={onKeyDown} /></MemoryRouter>);
+  const pill = await screen.findByRole('button', { name: /Recording meeting/ });
+  const composer = screen.getByRole('textbox', { name: 'Message' });
+  act(() => composer.focus());
+  fireEvent.mouseEnter(pill);
+  await screen.findByRole('dialog');
+  fireEvent.keyDown(composer, { key: 'Escape' });
+  expect(onKeyDown).toHaveBeenCalledTimes(1);
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  expect(composer).toHaveFocus();
+  // A popover opened on purpose has the focus and keeps Escape to itself.
+  fireEvent.click(pill);
+  fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  expect(onKeyDown).toHaveBeenCalledTimes(1);
+});
+
+it('stays closed when a slow hover check finishes after the user closed the popover', async () => {
+  uis = [inAppUI()];
+  mocks.popover.mockResolvedValue(TriggerPopover);
+  let allow!: (allowed: boolean) => void;
+  mocks.onHover.mockReturnValue(new Promise((resolve) => { allow = resolve; }));
+  renderWithQuery(<MemoryRouter><PluginHeaderPills /></MemoryRouter>);
+  const pill = await screen.findByRole('button', { name: /Recording meeting/ });
+  await uisLoaded();
+  fireEvent.mouseEnter(pill);
+  await waitFor(() => expect(mocks.onHover).toHaveBeenCalled());
+  fireEvent.click(pill);
+  expect(await screen.findByText('Opened by click')).toBeInTheDocument();
+  fireEvent.click(pill);
+  await act(async () => { allow(true); await Promise.resolve(); });
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+});
