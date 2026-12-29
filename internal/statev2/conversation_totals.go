@@ -6,6 +6,15 @@ import (
 	"errors"
 )
 
+// Codex reports reasoning separately in stored messages and bills it at the
+// output rate. Read the persisted count without changing visible output totals.
+const pricedOutputTokens = `sum(f.output_tokens + COALESCE(reasoning.tokens_reasoning,0))`
+
+const joinCodexReasoning = `
+	LEFT JOIN message reasoning ON reasoning.instance_id=f.instance_id
+		AND reasoning.session_id=f.session_id AND reasoning.id=f.id
+		AND (SELECT platform FROM instance WHERE id=f.instance_id)='codex'`
+
 // Read only compact accounting projections, never all message/part payloads.
 func conversationTotals(ctx context.Context, tx *sql.Tx, key Key, d *Detail) error {
 	d.ConversationTotals = map[string]ConversationTotals{}
@@ -31,9 +40,10 @@ func conversationTotals(ctx context.Context, tx *sql.Tx, key Key, d *Detail) err
 			FROM analytics_fact WHERE instance_id=? AND session_id=?`, key.InstanceID, session.SessionID).Scan(&total.CompletedAt, &total.PromptAt, &total.ActiveDuration); err != nil {
 			return err
 		}
-		rows, err := tx.QueryContext(ctx, `SELECT provider,model,sum(input_tokens),sum(output_tokens),sum(cache_read),sum(cache_write),
-			sum(CASE WHEN cost>0 THEN cost ELSE 0 END),sum(CASE WHEN cost<=0 THEN cost ELSE 0 END)
-			FROM analytics_fact WHERE instance_id=? AND session_id=? AND role='assistant' GROUP BY provider,model,cost>0`, key.InstanceID, session.SessionID)
+		rows, err := tx.QueryContext(ctx, `SELECT f.provider,f.model,sum(f.input_tokens),`+pricedOutputTokens+`,sum(f.cache_read),sum(f.cache_write),
+			sum(CASE WHEN f.cost>0 THEN f.cost ELSE 0 END),sum(CASE WHEN f.cost<=0 THEN f.cost ELSE 0 END)
+			FROM analytics_fact f`+joinCodexReasoning+`
+			WHERE f.instance_id=? AND f.session_id=? AND f.role='assistant' GROUP BY f.provider,f.model,f.cost>0`, key.InstanceID, session.SessionID)
 		if err != nil {
 			return err
 		}

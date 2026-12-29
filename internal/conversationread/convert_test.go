@@ -24,12 +24,17 @@ func readFixture(t *testing.T) (*statev2.DB, statev2.Batch) {
 
 func readFixtureWith(t *testing.T, assistant string) (*statev2.DB, statev2.Batch) {
 	t.Helper()
+	return readPlatformFixture(t, "test", assistant)
+}
+
+func readPlatformFixture(t *testing.T, platform, assistant string) (*statev2.DB, statev2.Batch) {
+	t.Helper()
 	store, err := statev2.Open(filepath.Join(t.TempDir(), "history.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { store.Close() })
-	if err := store.RegisterInstance(t.Context(), statev2.Instance{ID: "source", OwnerID: "owner", Platform: "test", SourceKey: "/source"}); err != nil {
+	if err := store.RegisterInstance(t.Context(), statev2.Instance{ID: "source", OwnerID: "owner", Platform: platform, SourceKey: "/source"}); err != nil {
 		t.Fatal(err)
 	}
 	snapshot := &db.HistorySnapshot{Session: db.Session{ID: "s", Title: "Stored", Directory: "/repo", TimeCreated: 1, TimeUpdated: 6},
@@ -173,5 +178,29 @@ func TestConvertRejectsMalformedPayloadAndPreservesNullText(t *testing.T) {
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(d.Parts[1].Data, &fields); err != nil || string(fields["text"]) != "null" {
 		t.Fatal("null text changed", fields, err)
+	}
+}
+
+func TestStoredCodexEstimateIncludesReasoningOutput(t *testing.T) {
+	store, batch := readPlatformFixture(t, "codex", `{"role":"assistant","providerID":"openai","modelID":"gpt-5.3-codex","tokens":{"input":10,"output":5,"reasoning":3}}`)
+	key := batch.Session.Key
+	head := &platforms.ConversationHead{Pricing: fixedPricing(2)}
+	detail := readStored(t, store, head, 1)
+	if detail.Session.TotalEstCost != 36 || detail.Session.TotalOutputTokens != 5 {
+		t.Errorf("detail estimate = %v, visible output = %d", detail.Session.TotalEstCost, detail.Session.TotalOutputTokens)
+	}
+	summaries, err := store.SessionSummaries(t.Context(), key.InstanceID, "", key.SessionID)
+	if err != nil || len(summaries) != 1 {
+		t.Fatalf("summaries = %v, err = %v", summaries, err)
+	}
+	if got := Summary(summaries[0], "codex", head).TotalEstCost; got != 36 {
+		t.Errorf("summary estimate = %v, want 36", got)
+	}
+	usage, err := store.DescendantUsage(t.Context(), key)
+	if err != nil || len(usage[key.SessionID]) != 1 {
+		t.Fatalf("descendant usage = %v, err = %v", usage, err)
+	}
+	if got := usage[key.SessionID][0].Output; got != 8 {
+		t.Errorf("usage output = %d, want 8", got)
 	}
 }

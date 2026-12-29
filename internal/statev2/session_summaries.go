@@ -69,9 +69,9 @@ func (d *DB) SessionSummaries(ctx context.Context, instance, directory, id strin
 	if err != nil {
 		return nil, err
 	}
-	models, err := tx.QueryContext(ctx, selected+` SELECT f.session_id,f.provider,f.model,sum(f.input_tokens),sum(f.output_tokens),sum(f.cache_read),sum(f.cache_write),
+	models, err := tx.QueryContext(ctx, selected+` SELECT f.session_id,f.provider,f.model,sum(f.input_tokens),`+pricedOutputTokens+`,sum(f.cache_read),sum(f.cache_write),
 		sum(CASE WHEN f.cost>0 THEN f.cost ELSE 0 END),sum(CASE WHEN f.cost<=0 THEN f.cost ELSE 0 END)
-		FROM selected s CROSS JOIN analytics_fact f ON f.instance_id=s.instance_id AND f.session_id=s.id
+		FROM selected s CROSS JOIN analytics_fact f ON f.instance_id=s.instance_id AND f.session_id=s.id`+joinCodexReasoning+`
 		WHERE f.role='assistant'
 		GROUP BY f.session_id,f.provider,f.model,f.cost>0 ORDER BY f.session_id,f.provider,f.model,f.cost>0`, args...)
 	if err != nil {

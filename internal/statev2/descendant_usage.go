@@ -14,9 +14,10 @@ func (d *DB) DescendantUsage(ctx context.Context, key Key) (map[string][]Convers
 	rows, err := d.reader().QueryContext(ctx, `WITH RECURSIVE children(id) AS (
 		SELECT id FROM session WHERE instance_id=? AND id=?
 		UNION SELECT s.id FROM session s JOIN children c ON s.parent_id=c.id WHERE s.instance_id=? AND s.source_deleted=0 AND COALESCE(json_extract(s.extensions,'$.SourceChild'),1)!=0)
-		SELECT f.session_id,f.provider,f.model,sum(f.input_tokens),sum(f.output_tokens),sum(f.cache_read),sum(f.cache_write),
+		SELECT f.session_id,f.provider,f.model,sum(f.input_tokens),`+pricedOutputTokens+`,sum(f.cache_read),sum(f.cache_write),
 		sum(CASE WHEN f.cost>0 THEN f.cost ELSE 0 END),sum(CASE WHEN f.cost<=0 THEN f.cost ELSE 0 END)
-		FROM analytics_fact f JOIN children c ON c.id=f.session_id WHERE f.instance_id=? AND f.role='assistant'
+		FROM analytics_fact f JOIN children c ON c.id=f.session_id`+joinCodexReasoning+`
+		WHERE f.instance_id=? AND f.role='assistant'
 		GROUP BY f.session_id,f.provider,f.model,f.cost>0 ORDER BY f.session_id,f.provider,f.model,f.cost>0`, key.InstanceID, key.SessionID, key.InstanceID, key.InstanceID)
 	if err != nil {
 		return nil, err
