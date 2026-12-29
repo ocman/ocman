@@ -5,12 +5,16 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"slices"
+	"strconv"
+	"strings"
 	"time"
 
 	acp "github.com/coder/acp-go-sdk"
 	"github.com/ocman/ocman/internal/db"
+	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/providerprotocol"
 )
 
@@ -63,6 +67,14 @@ type settledTurn struct {
 	settled    time.Time
 }
 
+func (b *backend) historySnapshot(ctx context.Context, id string) (*db.HistorySnapshot, error) {
+	snapshot, err := b.history.HistorySnapshot(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	return mergePromptImagesDir(b.bindings, id, snapshot)
+}
+
 // historyBaseline reads where the next turn starts, retrying briefly because
 // the native transcript is unreadable while the agent rewrites it.
 func (b *backend) historyBaseline(ctx context.Context, s *session) baseline {
@@ -73,7 +85,7 @@ func (b *backend) historyBaseline(ctx context.Context, s *session) baseline {
 	defer cancel()
 	for {
 		read, stop := context.WithTimeout(ctx, b.timings.baselineRead)
-		snapshot, err := b.history.HistorySnapshot(read, s.id)
+		snapshot, err := b.historySnapshot(read, s.id)
 		stop()
 		switch {
 		case err == nil && (snapshot == nil || len(snapshot.Messages) == 0):
@@ -106,7 +118,7 @@ func (b *backend) settledView(s *session, t *turn, reason acp.StopReason, unfini
 		ctx, cancel := context.WithTimeout(b.ctx, b.timings.settle)
 		defer cancel()
 		for {
-			snapshot, err := b.history.HistorySnapshot(ctx, s.id)
+			snapshot, err := b.historySnapshot(ctx, s.id)
 			if err == nil {
 				if native := locate(snapshot, pending)[len(pending)-1]; native != nil {
 					events = removals(s, view)
@@ -199,13 +211,9 @@ func locate(snapshot *db.HistorySnapshot, turns []settledTurn) [][]messageView {
 // complete, except the final one of an unfinished turn: interrupting or failing
 // a turn stops only its last step.
 func place(native []*messageView, turn settledTurn) ([]messageView, int) {
-	placed := make([]messageView, 0, len(turn.view))
+	placed := make([]messageView, len(turn.view))
 	j := 0
 	for k, old := range turn.view {
-		// Image-only prompts have no text in native transcript.jsonl.
-		if old.role == "user" && old.text == "" && !old.native {
-			continue
-		}
 		for j < len(native) && native[j] == nil {
 			j++
 		}
@@ -216,35 +224,58 @@ func place(native []*messageView, turn settledTurn) ([]messageView, int) {
 		j++
 		stopped := turn.unfinished && k == len(turn.view)-1
 		if m.role != old.role || m.text != old.text || (old.native && m.id != old.id) ||
+			(len(old.images) != 0 && !slices.Equal(m.images, old.images)) ||
 			(m.role == "assistant" && m.completed == 0 && !stopped) {
 			return nil, 0
 		}
-		v := *m
-		v.thought = old.thought
-		placed = append(placed, v)
-	}
-	if len(placed) == 0 {
-		return nil, 0
+		placed[k] = *m
+		placed[k].thought = old.thought
 	}
 	return placed, j
 }
 
-// nativeViews indexes the snapshot's text messages in transcript order, with
-// nil for messages that carry no comparable text.
+// nativeViews indexes the snapshot's text and image messages in transcript
+// order, with nil for messages that carry no comparable content.
 func nativeViews(snapshot *db.HistorySnapshot) []*messageView {
 	texts := map[string]string{}
+	type indexedImage struct {
+		index int
+		img   platforms.ImageAttachment
+	}
+	imagesByMsg := map[string][]indexedImage{}
 	for _, p := range snapshot.Parts {
-		var d struct{ Type, Text string }
-		if json.Unmarshal(p.Data, &d) == nil && d.Type == "text" && p.ID == p.MessageID+":text" {
+		var d struct{ Type, Text, Mime, URL string }
+		if json.Unmarshal(p.Data, &d) != nil {
+			continue
+		}
+		if d.Type == "text" && p.ID == p.MessageID+":text" {
 			texts[p.MessageID] = d.Text
+		} else if d.Type == "file" {
+			if suffix, ok := strings.CutPrefix(p.ID, p.MessageID+":image:"); ok {
+				if idx, err := strconv.Atoi(suffix); err == nil && idx >= 0 {
+					imagesByMsg[p.MessageID] = append(imagesByMsg[p.MessageID], indexedImage{
+						index: idx, img: platforms.ImageAttachment{Mime: d.Mime, URL: d.URL},
+					})
+				}
+			}
 		}
 	}
 	native := make([]*messageView, len(snapshot.Messages))
 	for i, m := range snapshot.Messages {
 		var d db.MessageData
-		text, ok := texts[m.ID]
-		if json.Unmarshal(m.Data, &d) == nil && ok && d.Time != nil {
-			native[i] = &messageView{id: m.ID, role: d.Role, text: text, model: d.ModelID, created: d.Time.Created,
+		text, hasText := texts[m.ID]
+		rawImages := imagesByMsg[m.ID]
+		if json.Unmarshal(m.Data, &d) == nil && (hasText || len(rawImages) != 0) && d.Time != nil {
+			var imgs []platforms.ImageAttachment
+			if len(rawImages) != 0 {
+				slices.SortFunc(rawImages, func(a, b indexedImage) int { return a.index - b.index })
+				all := make([]platforms.ImageAttachment, len(rawImages))
+				for k, entry := range rawImages {
+					all[k] = entry.img
+				}
+				imgs = liveImageParts(all)
+			}
+			native[i] = &messageView{id: m.ID, role: d.Role, text: text, images: imgs, model: d.ModelID, created: d.Time.Created,
 				completed: d.Time.Completed, finish: d.Finish, native: true}
 		}
 	}
@@ -257,8 +288,14 @@ func textDigest(text string) string {
 	return hex.EncodeToString(hash[:])
 }
 
-// HistoryConfirmation identifies the text and messages durably committed by
-// ingestion. It never substitutes a matching prompt with a different native ID.
+func fileDigest(mime, url string) string {
+	data, _ := json.Marshal(map[string]string{"type": "file", "mime": mime, "url": url})
+	hash := sha256.Sum256(data)
+	return hex.EncodeToString(hash[:])
+}
+
+// HistoryConfirmation identifies the text, images and messages durably committed
+// by ingestion. It never substitutes a matching prompt with a different native ID.
 func HistoryConfirmation(snapshot *db.HistorySnapshot) providerprotocol.HistoryConfirmation {
 	r := providerprotocol.HistoryConfirmation{Entries: map[string]string{}}
 	if snapshot == nil {
@@ -268,9 +305,15 @@ func HistoryConfirmation(snapshot *db.HistorySnapshot) providerprotocol.HistoryC
 		r.Entries["m:"+m.ID] = "present"
 	}
 	for _, p := range snapshot.Parts {
-		var value struct{ Type, Text string }
-		if json.Unmarshal(p.Data, &value) == nil && value.Type == "text" {
+		var value struct{ Type, Text, Mime, URL string }
+		if json.Unmarshal(p.Data, &value) != nil {
+			continue
+		}
+		switch value.Type {
+		case "text":
 			r.Entries["p:"+p.ID] = textDigest(value.Text)
+		case "file":
+			r.Entries["p:"+p.ID] = fileDigest(value.Mime, value.URL)
 		}
 	}
 	return r
@@ -278,8 +321,16 @@ func HistoryConfirmation(snapshot *db.HistorySnapshot) providerprotocol.HistoryC
 
 func matchesReceipt(view []messageView, req providerprotocol.HistoryConfirmation) bool {
 	for _, m := range view {
-		if !m.native || req.Entries["m:"+m.id] != "present" || req.Entries["p:"+m.id+":text"] != textDigest(m.text) {
+		if !m.native || req.Entries["m:"+m.id] != "present" {
 			return false
+		}
+		if m.text != "" && req.Entries["p:"+m.id+":text"] != textDigest(m.text) {
+			return false
+		}
+		for i, img := range m.images {
+			if req.Entries[fmt.Sprintf("p:%s:image:%d", m.id, i)] != fileDigest(img.Mime, img.URL) {
+				return false
+			}
 		}
 	}
 	return true
@@ -331,7 +382,7 @@ func (b *backend) reconcile(ctx context.Context, s *session, req providerprotoco
 			if !native[0].native {
 				if natives == nil {
 					var err error
-					if snapshot, err = b.history.HistorySnapshot(ctx, s.id); err != nil {
+					if snapshot, err = b.historySnapshot(ctx, s.id); err != nil {
 						// Ingestion may retry after the native file stops changing.
 						if ctx.Err() != nil || time.Since(turn.settled) < retainTimeout+unreadableGrace {
 							return nil

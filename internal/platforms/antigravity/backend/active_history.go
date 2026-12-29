@@ -36,7 +36,7 @@ func (b *backend) confirmActive(ctx context.Context, s *session, receipt provide
 	chain := b.pendingLocked(s, t, view[:1], false)
 	b.mu.Unlock()
 
-	snapshot, err := b.history.HistorySnapshot(ctx, s.id)
+	snapshot, err := b.historySnapshot(ctx, s.id)
 	if err != nil {
 		if ctx.Err() == nil {
 			b.confirmLater(s, t, b.timings.confirmRetry)
