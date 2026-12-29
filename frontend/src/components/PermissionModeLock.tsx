@@ -3,19 +3,15 @@ import { createPortal } from 'react-dom';
 import { api, type PermissionRule } from '../lib/api';
 import { classifyPermissionMode, PERMISSION_MODES, type PermissionMode } from '../lib/permissionModes';
 import type { UseAutoApproveResult } from '../lib/useAutoApprove';
-<<<<<<< HEAD
 import { ErrorBoundary, ErrorFallback } from './ErrorBoundary';
+import { Button } from './Control';
+import { ToggleField } from './ToggleField';
 import { Modal } from './Modal';
 import { ModalHeader } from './ModalHeader';
 import { PhoneSettingsContext } from './assistant/phoneSettingsContext';
 import { PhoneSettingsRow } from './assistant/PhoneSettingsRow';
+import phoneStyles from './assistant/PhoneSettings.module.css';
 import { useDismissOnEscape } from '../lib/useDismissOnEscape';
-||||||| parent of 419e0b002 (fix(web): expose auto-approve state, retry alert, and saving status in permission menu)
-import { ErrorBoundary } from './ErrorBoundary';
-=======
-import { ErrorBoundary } from './ErrorBoundary';
-import { Button } from './Control';
->>>>>>> 419e0b002 (fix(web): expose auto-approve state, retry alert, and saving status in permission menu)
 import { LoadingState } from './LoadingState';
 import { onSessionChanged } from '../lib/useGlobalEvents';
 import { eventRefresh } from '../lib/eventRefresh';
@@ -164,6 +160,7 @@ export function PermissionModeLock({ sessionId, permissionRules = true, autoAppr
     [activeRules, activeNativeMode, activeNativePending, autoApprove],
   );
 
+  const phone = useContext(PhoneSettingsContext);
   const sectionCount = new Set(entries.map((entry) => entry.section).filter(Boolean)).size;
   const displayError = error || autoApprove?.toggleError || '';
 
@@ -172,7 +169,8 @@ export function PermissionModeLock({ sessionId, permissionRules = true, autoAppr
   return (
     <>
       <PermissionModeButton modeId={modeId} label={modeLabel(activeRules, modeId, activeNativeMode, activeNativePending)} ariaLabel={buttonLabel} error={displayError} disabled={saving} onOpen={() => setPickerOpen(true)} />
-      {saving && <span className="oc-permission-lock-status" role="status">Saving…</span>}
+      {!phone && saving && <span className="oc-permission-lock-status" role="status">Saving…</span>}
+      {autoApprove && <PhoneAutoApproveRow autoApprove={autoApprove} saving={saving} onToggle={() => { void apply('auto-approve'); }} />}
       {pickerOpen && <PermissionModePicker
         entries={entries}
         sectioned={sectionCount > 1}
@@ -184,13 +182,13 @@ export function PermissionModeLock({ sessionId, permissionRules = true, autoAppr
         onSelect={(id) => { void apply(id); }}
         onClose={() => setPickerOpen(false)}
       />}
-      {autoApprove?.loadError && (
+      {!phone && autoApprove?.loadError && (
         <span className="oc-permission-lock-error" role="alert">
           Could not refresh auto-approve.{' '}
           <Button type="button" size="small" onClick={autoApprove.retry}>Retry auto-approve</Button>
         </span>
       )}
-      {displayError && <div className="oc-permission-lock-error" role="alert">{displayError}</div>}
+      {!phone && displayError && <div className="oc-permission-lock-error" role="alert">{displayError}</div>}
     </>
   );
 }
@@ -323,6 +321,26 @@ function PermissionModeButton({ modeId, label, ariaLabel, error, disabled, onOpe
         icon={<i className={`bi ${permissionModeIconClass(modeId)}`} />} disabled={disabled}
         onClick={() => { phone.close(); onOpen(); }} />, phone.permission)}
   </>;
+}
+
+function PhoneAutoApproveRow({ autoApprove, saving, onToggle }: {
+  autoApprove: UseAutoApproveResult; saving: boolean; onToggle: () => void;
+}) {
+  const phone = useContext(PhoneSettingsContext);
+  if (!phone?.autoApprove) return null;
+  const { enabled, ready, loadError, readOnlyReason, retry, toggleError } = autoApprove;
+  return createPortal(<>
+    <PhoneSettingsRow label="Auto-approve" description="An AI reviewer approves safe requests for you" icon={<i className="bi bi-shield-check" />}>
+      <ToggleField label="Auto-approve" checked={enabled} disabled={!ready || saving} onChange={onToggle} />
+    </PhoneSettingsRow>
+    {(toggleError || readOnlyReason || loadError) && (
+      <div className={phoneStyles.problem}>
+        {toggleError && <span role="alert">{toggleError}</span>}
+        {readOnlyReason && <span>{readOnlyReason}</span>}
+        {loadError && <span role="alert">Could not refresh auto-approve. <Button type="button" size="small" onClick={retry}>Retry auto-approve</Button></span>}
+      </div>
+    )}
+  </>, phone.autoApprove);
 }
 
 function permissionModeIconClass(id: string) {

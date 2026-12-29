@@ -2,8 +2,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { PhoneSettings, type PhoneSettingsProps } from './PhoneSettings';
-import { DraftPermissionMode } from '../PermissionModeLock';
-import { SessionAutoApproveToggle } from '../../pages/session-detail/SessionAutoApproveToggle';
+import { DraftPermissionMode, PermissionModeLock } from '../PermissionModeLock';
 
 function setup(props: Partial<PhoneSettingsProps> = {}) {
   const actions = { openAgentPicker: vi.fn(), openModelPicker: vi.fn(), openReasoningPicker: vi.fn(), launch: vi.fn() };
@@ -53,7 +52,7 @@ it('keeps the default permission mode out of the toolbar', () => {
 
 it('explains auto-approve and reports its problems in the sheet', () => {
   const setEnabled = vi.fn().mockResolvedValue(undefined);
-  const { sheet } = setup({ permissionControl: <SessionAutoApproveToggle autoApprove={{
+  const { sheet } = setup({ permissionControl: <PermissionModeLock sessionId="s" permissionRules={false} autoApprove={{
     enabled: false, readable: true, ready: true, loadError: false, retry: vi.fn(), toggleError: 'Could not save', setEnabled }} /> });
   expect(within(sheet).getByRole('alert')).toHaveTextContent('Could not save');
   fireEvent.click(within(sheet).getByRole('checkbox', { name: 'Auto-approve' }));
