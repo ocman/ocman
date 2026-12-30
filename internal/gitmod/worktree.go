@@ -159,10 +159,10 @@ func (m *Module) handleWorktreeRemove(w http.ResponseWriter, r *http.Request) {
 	}
 
 	log.WithFields(log.Fields{
-		"projectDir": req.ProjectDir,
-		"path":       req.Path,
-		"force":      req.Force,
-		"remoteId":   req.RemoteID,
+		"directory":     req.ProjectDir,
+		"worktree_path": req.Path,
+		"force":         req.Force,
+		"remote_id":     req.RemoteID,
 	}).Info("worktree: remove")
 
 	err := host.RemoveWorktree(r.Context(), hostsvc.RemoveWorktreeRequest{
@@ -178,7 +178,7 @@ func (m *Module) handleWorktreeRemove(w http.ResponseWriter, r *http.Request) {
 			errors.Is(err, git.ErrWorktreeDirty):
 			http.Error(w, err.Error(), http.StatusConflict)
 		default:
-			httpx.LogEntry(w).WithError(err).WithFields(log.Fields{"path": req.Path, "force": req.Force}).Warn("worktree: remove")
+			httpx.LogEntry(w).WithError(err).WithFields(log.Fields{"worktree_path": req.Path, "force": req.Force}).Warn("worktree: remove")
 			http.Error(w, "worktree remove failed: "+err.Error(), http.StatusBadGateway)
 		}
 		return
@@ -262,11 +262,11 @@ func (m *Module) handleWorktreeCreateAndLaunch(w http.ResponseWriter, r *http.Re
 	}
 
 	log.WithFields(log.Fields{
-		"projectDir": req.ProjectDir,
+		"directory":  req.ProjectDir,
 		"branch":     req.Branch,
-		"newBranch":  req.NewBranch,
-		"baseRef":    req.BaseRef,
-		"remoteId":   req.RemoteID,
+		"new_branch": req.NewBranch,
+		"base_ref":   req.BaseRef,
+		"remote_id":  req.RemoteID,
 	}).Info("worktree: create and launch")
 
 	// Resolve the owning host: the explicit owner when the caller named
@@ -310,7 +310,7 @@ func (m *Module) handleWorktreeCreateAndLaunch(w http.ResponseWriter, r *http.Re
 			SessionID: res.SessionID, Message: req.Send.Message, Images: images,
 			Model: req.Send.Model, Agent: req.Send.Agent, Reasoning: req.Send.Reasoning,
 		}); err != nil {
-			httpx.LogEntry(w).WithError(err).WithFields(log.Fields{"platform": platform, "session_id": res.SessionID, "path": res.WorktreePath}).Warn("worktree: sending first message")
+			httpx.LogEntry(w).WithError(err).WithFields(log.Fields{"platform": platform, "session_id": res.SessionID, "worktree_path": res.WorktreePath}).Warn("worktree: sending first message")
 			sendErr = err.Error()
 		} else {
 			sent = true

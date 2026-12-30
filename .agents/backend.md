@@ -81,8 +81,12 @@ recovery because the bus cannot recover a panic in a separate goroutine.
   `httpx.Unavailable` for expected conditions such as a disconnected machine, or
   `mcp.RequestFailed` in tools. Wrap a recorder that calls a handler directly in
   `httpx.WithRequestLog` or `mcp.WithToolLog`.
-- Use `session_id`, `native_session_id`, `platform`, `remote_id`, `directory`,
-  `permission_id`, `message_id` and `plugin_id` as field names in new logs.
+- Field names are snake_case, and one thing has one name: `session_id`,
+  `native_session_id`, `platform`, `permission_id`, `message_id`, `plugin_id`,
+  `directory` for a project or checkout, `worktree_path`, `forge_host` and `repo`.
+  `remote_id` is a machine, `remote_local_id` the hub's own number for it, and
+  `git_remote` a git remote. `TestLogFieldNamesAreConsistent` rejects other
+  spellings; add an alias there when a new one turns up.
 - Forge and git remote errors can hold credentials. Log `forgehttp.FailureFields`,
   never their text. Log a configured URL through `httpx.URLOrigin`, and a remote or
   repository a caller named only after it is resolved.

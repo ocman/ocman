@@ -161,7 +161,7 @@ func (s *Server) runSessionPreparation(ctx context.Context, p *sessionPreparatio
 			p.prepared.Store(false)
 			startup.MarkFailed(lifetime, "Session preparation failed. See background tasks.")
 		}
-		log.WithError(err).WithField("sessionsReady", p.ready.Load()).Error("session preparation task failed; see background tasks")
+		log.WithError(err).WithField("sessions_ready", p.ready.Load()).Error("session preparation task failed; see background tasks")
 	}
 }
 

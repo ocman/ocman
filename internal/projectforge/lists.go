@@ -51,7 +51,7 @@ func (m *Module) handlePRs(w http.ResponseWriter, r *http.Request) {
 	if readLinks != nil {
 		linked, err = readLinks(r.Context(), r.URL.Query().Get("remoteId"), rem.Host, rem.Repo)
 		if err != nil {
-			log.WithError(err).WithFields(log.Fields{"remoteId": r.URL.Query().Get("remoteId"), "host": rem.Host, "repo": rem.Repo}).Warn("loading PR-linked sessions")
+			log.WithError(err).WithFields(log.Fields{"remote_id": r.URL.Query().Get("remoteId"), "forge_host": rem.Host, "repo": rem.Repo}).Warn("loading PR-linked sessions")
 			http.Error(w, "Could not load linked sessions", http.StatusServiceUnavailable)
 			return
 		}

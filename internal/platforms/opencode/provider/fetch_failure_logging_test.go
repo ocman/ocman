@@ -19,10 +19,10 @@ func TestFetchFailureWarningIdentityAndExpiry(t *testing.T) {
 	t.Cleanup(func() { logger.ReplaceHooks(oldHooks) })
 	hook := logtest.NewLocal(logger)
 	err := errors.New("upstream unavailable")
-	fields := log.Fields{"port": "warning-test", "endpoint": "/agent", "sessionID": "one"}
+	fields := log.Fields{"port": "warning-test", "endpoint": "/agent", "session_id": "one"}
 	warn := func() { logFetchFailure(err, fields, "catalog failed") }
 	warn()
-	fields["sessionID"] = "two"
+	fields["session_id"] = "two"
 	warn() // Session changes on the same machine do not repeat a warning.
 	if got := len(hook.AllEntries()); got != 1 {
 		t.Fatalf("same upstream: entries = %d, want 1", got)
@@ -43,7 +43,7 @@ func TestFetchFailureWarningIdentityAndExpiry(t *testing.T) {
 	warn()
 	delete(fields, "port")
 	warn()
-	fields["sessionID"] = "three"
+	fields["session_id"] = "three"
 	warn() // Without a port, unrelated session failures stay distinct.
 	if got := len(hook.AllEntries()); got != 8 {
 		t.Fatalf("distinct or expired failures: entries = %d, want 8", got)

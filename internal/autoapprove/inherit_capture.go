@@ -216,8 +216,8 @@ func (s *Service) captureReply(ctx context.Context, sessionID, permissionID, rep
 		// No asked-side data (e.g. ocman started after the prompt, or
 		// the asked event was never observed). Nothing to persist.
 		log.WithFields(log.Fields{
-			"sessionID":    sessionID,
-			"permissionID": permissionID,
+			"session_id":    sessionID,
+			"permission_id": permissionID,
 		}).Debug("autoapprove: approval with no cached asked data; skipping capture")
 		return
 	}
@@ -250,8 +250,8 @@ func (s *Service) captureReply(ctx context.Context, sessionID, permissionID, rep
 		}
 		if persistErr != nil {
 			log.WithError(persistErr).WithFields(log.Fields{
-				"sessionID":    sessionID,
-				"permissionID": permissionID,
+				"session_id":    sessionID,
+				"permission_id": permissionID,
 			}).Warn("autoapprove: failed to persist approval")
 		}
 	}
@@ -281,7 +281,7 @@ func (s *Service) captureReply(ctx context.Context, sessionID, permissionID, rep
 		// The plugin is waiting for its call, which no viewer may hold up.
 		for _, sink := range s.lookupSinks(sessionID) {
 			if !sink.enqueue("ocman.permission.approved", payload, nil) {
-				log.WithField("sessionID", sessionID).Debug("autoapprove: viewer too far behind; it reads the approval from history")
+				log.WithField("session_id", sessionID).Debug("autoapprove: viewer too far behind; it reads the approval from history")
 			}
 		}
 		return
@@ -335,8 +335,8 @@ func (s *Service) finishAIResponse(sessionID, permissionID string, succeeded boo
 		// The reply could be from another client, or our request could have
 		// succeeded before its transport failed. Do not guess its provenance.
 		log.WithFields(log.Fields{
-			"sessionID":    sessionID,
-			"permissionID": permissionID,
+			"session_id":    sessionID,
+			"permission_id": permissionID,
 		}).Warn("autoapprove: reply source ambiguous after AI response failure; skipping approval audit")
 	}
 	return succeeded
@@ -390,7 +390,7 @@ func (s *Service) replayRecordedApproval(ctx context.Context, sessionID, permiss
 	}
 	row, found, err := reader.ApprovedPermission(ctx, asked.platformID, sessionID, permissionID)
 	if err != nil {
-		log.WithError(err).WithFields(log.Fields{"sessionID": sessionID, "permissionID": permissionID}).
+		log.WithError(err).WithFields(log.Fields{"session_id": sessionID, "permission_id": permissionID}).
 			Warn("autoapprove: reading the recorded approval; attributing the reply to the user")
 	}
 	if !found || row.UserApproved() {

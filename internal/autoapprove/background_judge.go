@@ -36,7 +36,7 @@ func (s *Service) effectiveOptIn(ctx context.Context, platformID platforms.ID, s
 		switch {
 		case err != nil:
 			// Fail closed: the session may have been explicitly disabled.
-			log.WithError(err).WithField("sessionID", sessionID).
+			log.WithError(err).WithField("session_id", sessionID).
 				Warn("auto-approve: reading session setting failed, leaving the prompt to the user")
 			return false
 		case exists:

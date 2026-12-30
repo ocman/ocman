@@ -61,7 +61,7 @@ func (s *Server) ApplyManagedSettings(ctx context.Context, req *pb.CallReq) (*pb
 	// Not enforced: several hubs work, but each overwrites the others'
 	// settings, so the last one to connect or change a setting wins.
 	if hadPrevious && previous.Hub != snapshot.Hub {
-		log.WithFields(log.Fields{"previousHub": previous.Hub, "hub": snapshot.Hub}).
+		log.WithFields(log.Fields{"previous_hub": previous.Hub, "hub": snapshot.Hub}).
 			Warn("remote: managed settings replaced by a different hub; use a single hub per managed remote")
 	}
 	return jsonResp(struct{}{}, nil)
@@ -128,7 +128,7 @@ func (m *Manager) pushManagedSettings(ctx context.Context, mr *managedRemote) {
 		result = ManagedSettingsUnsupported
 	default:
 		result = ManagedSettingsFailed
-		log.WithError(err).WithField("remote", mr.localID).Warn("remote: sending managed settings")
+		log.WithError(err).WithField("remote_local_id", mr.localID).Warn("remote: sending managed settings")
 	}
 	mr.settingsStatus.Store(result)
 	if result == ManagedSettingsApplied && m.managedSettingsApplied != nil {

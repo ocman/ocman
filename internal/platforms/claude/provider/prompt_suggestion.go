@@ -29,6 +29,6 @@ func (l *live) suggestPrompt(p *proc, raw []byte) {
 	}, func(providerprotocol.Event) {}, providerprotocol.PromptSuggestion{SessionID: p.id, Text: text}.Event())
 	if err != nil {
 		// A hint never fails the settled turn it follows.
-		log.WithError(err).WithField("sessionID", p.id).Warn("claude: publishing a suggested prompt")
+		log.WithError(err).WithField("session_id", p.id).Warn("claude: publishing a suggested prompt")
 	}
 }

@@ -3,6 +3,7 @@ package worktreecleanup
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	log "github.com/sirupsen/logrus"
@@ -64,9 +65,9 @@ func (r *sweepReport) checkout(owner, path string, removed bool, err error) {
 	if removed {
 		level = log.InfoLevel
 	}
-	r.log.WithFields(log.Fields{"owner": owner, "path": path, "outcome": outcome, "reason_code": cleanupReason(err)}).Log(level, "worktree cleanup checkout")
+	r.log.WithFields(log.Fields{"remote_id": owner, "worktree_path": path, "outcome": outcome, "reason_code": cleanupReason(err)}).Log(level, "worktree cleanup checkout")
 	if err != nil {
-		r.log.WithFields(log.Fields{"owner": owner, "path": path}).WithError(err).Debug("worktree cleanup detail")
+		r.log.WithFields(log.Fields{"remote_id": owner, "worktree_path": path}).WithError(err).Debug("worktree cleanup detail")
 	}
 }
 
@@ -78,14 +79,14 @@ func (r *sweepReport) finish(err error) {
 		status = "failed"
 	}
 	fields := log.Fields{"status": status, "targets": r.targets, "checked": r.checked, "duration_ms": time.Since(r.started).Milliseconds(), "retained_by_reason": r.reasons}
-	for key, count := range r.counts {
-		fields[key] = count
+	for outcome, count := range r.counts {
+		fields[strings.ReplaceAll(outcome, "-", "_")] = count
 	}
 	r.log.WithFields(fields).Info("worktree cleanup sweep")
 }
 
 func unavailableOwner(entry *log.Entry, owner, reason string) {
-	entry.WithFields(log.Fields{"owner": owner, "reason_code": reason}).Info("worktree cleanup owner unavailable")
+	entry.WithFields(log.Fields{"remote_id": owner, "reason_code": reason}).Info("worktree cleanup owner unavailable")
 }
 
 func inventoryReadReason(err error) string {
@@ -101,5 +102,5 @@ func inventoryReadReason(err error) string {
 
 func logInventoryBlocker(entry *log.Entry, owner string, blocker inventoryBlocker) {
 	// Adapter errors can include session IDs, filesystem paths or RPC details.
-	entry.WithFields(log.Fields{"owner": owner, "platform_id": blocker.platformID, "reason_code": blocker.reason}).Info("worktree cleanup inventory blocked")
+	entry.WithFields(log.Fields{"remote_id": owner, "platform": blocker.platformID, "reason_code": blocker.reason}).Info("worktree cleanup inventory blocked")
 }

@@ -279,7 +279,7 @@ func (s *PromptStore) record(id string, pr *Prompt) error {
 	s.mu.Unlock()
 	err := s.supervisor().Publish(event, func() { s.Delete(id, pr) })
 	if err != nil {
-		log.WithError(err).WithField("sessionID", pr.SessionID).Error(s.PlatformName + ": a prompt's resolution was refused")
+		log.WithError(err).WithField("session_id", pr.SessionID).Error(s.PlatformName + ": a prompt's resolution was refused")
 		return err
 	}
 	if s.OnRecorded != nil {

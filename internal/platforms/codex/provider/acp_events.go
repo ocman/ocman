@@ -71,7 +71,7 @@ func (a *acpExecution) update(ctx context.Context, p acp.SessionNotification) er
 			if entry == nil {
 				// The start may predate this turn's admission. Synthesize the item;
 				// native reconciliation publishes the authoritative tool at settlement.
-				log.WithFields(log.Fields{"session": id, "tool": itemID}).Warn("Codex ACP updated an unseen tool call")
+				log.WithFields(log.Fields{"session_id": id, "tool": itemID}).Warn("Codex ACP updated an unseen tool call")
 				entry = &acpItem{tool: acp.SessionUpdateToolCall{ToolCallId: u.ToolCallUpdate.ToolCallId}, startedAt: now()}
 				turn.items[itemID] = entry
 			}
@@ -226,7 +226,7 @@ func (a *acpExecution) failTurn(id string, turn *acpTurn, err error) {
 	ctx, cancel := context.WithTimeout(a.b.ctx, rpcTimeout)
 	defer cancel()
 	if err := c.Cancel(ctx, acp.SessionId(id)); err != nil {
-		log.WithError(err).WithField("session", id).Warn("cancelling failed Codex ACP turn")
+		log.WithError(err).WithField("session_id", id).Warn("cancelling failed Codex ACP turn")
 	}
 }
 

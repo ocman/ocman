@@ -107,7 +107,7 @@ func (h *Host) noteServiceAlongside(ctx context.Context, root string, inst *ocru
 	h.mu.Lock()
 	h.serviceNoticeAt = now.Add(h.serviceNoticeEvery)
 	h.mu.Unlock()
-	log.WithFields(log.Fields{"repoRoot": root, "endpoint": inst.Endpoint, "service": svc.URL}).
+	log.WithFields(log.Fields{"directory": root, "endpoint": inst.Endpoint, "service": svc.URL}).
 		Warn("host: OpenCode's background service runs next to ocman's OpenCode server on the same database, which slows both; run /restart-opencode in a session when it is idle to switch to the service")
 }
 

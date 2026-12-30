@@ -30,7 +30,7 @@ func permissionIdentityWarning(err error, operation, scope, session, permission 
 		reason = "identity_not_ready"
 	}
 	log.WithError(err).WithFields(log.Fields{
-		"operation": operation, "platform": scope, "sessionID": session,
-		"permissionID": permission, "reason": reason,
+		"operation": operation, "platform": scope, "session_id": session,
+		"permission_id": permission, "reason": reason,
 	}).Warn("resolving permission Inbox identity")
 }

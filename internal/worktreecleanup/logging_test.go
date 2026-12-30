@@ -73,13 +73,13 @@ func TestCleanupLogsUnavailableOwnersAndEmptySweeps(t *testing.T) {
 				if tc.name == "disconnected" {
 					wantOwner = "box"
 				}
-				if owner.Data["reason_code"] != tc.reason || owner.Data["owner"] != wantOwner || owner.Data["sweep_id"] != summary.Data["sweep_id"] || summary.Data["unavailable-owners"] != int64(1) {
+				if owner.Data["reason_code"] != tc.reason || owner.Data["remote_id"] != wantOwner || owner.Data["sweep_id"] != summary.Data["sweep_id"] || summary.Data["unavailable_owners"] != int64(1) {
 					t.Fatalf("owner unavailable: %+v %+v", owner.Data, summary.Data)
 				}
 			}
 			if tc.blocker != "" {
 				blocker := cleanupLogEntry(t, hook, "worktree cleanup inventory blocked")
-				if blocker.Data["platform_id"] != string(f.p.ID()) || blocker.Data["owner"] != "local" || blocker.Data["reason_code"] != tc.blocker || blocker.Data["sweep_id"] != summary.Data["sweep_id"] {
+				if blocker.Data["platform"] != string(f.p.ID()) || blocker.Data["remote_id"] != "local" || blocker.Data["reason_code"] != tc.blocker || blocker.Data["sweep_id"] != summary.Data["sweep_id"] {
 					t.Fatalf("inventory blocker: %+v", blocker.Data)
 				}
 				for _, value := range blocker.Data {

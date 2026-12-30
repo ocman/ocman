@@ -11,7 +11,6 @@ import (
 // field naming its type.
 var logTypeFields = map[string]string{
 	"platform":         "platform_type",
-	"platform_id":      "platform_type",
 	"created_platform": "created_platform_type",
 }
 

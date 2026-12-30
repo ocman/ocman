@@ -28,7 +28,7 @@ func PublishPromptSuggestion(id string, update *acp.SessionPromptSuggestionsUpda
 		}
 	}
 	if err := publish(providerprotocol.PromptSuggestion{SessionID: id, Text: text}.Event(), nil); err != nil {
-		log.WithError(err).WithField("sessionID", id).Warn("acp: publishing a suggested prompt")
+		log.WithError(err).WithField("session_id", id).Warn("acp: publishing a suggested prompt")
 	}
 }
 

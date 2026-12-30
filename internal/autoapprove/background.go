@@ -44,7 +44,7 @@ func (s *Service) Ensure(
 	// The judge's own helper session is never judged: it is created tool-less,
 	// so a prompt from it is unexpected and must not be approved by itself.
 	if s.judge.helperSession(sessionID) {
-		log.WithFields(log.Fields{"sessionID": sessionID, "permission": permission}).
+		log.WithFields(log.Fields{"session_id": sessionID, "permission": permission}).
 			Warn("auto-approve: ignoring permission prompt from judge helper session")
 		return
 	}
@@ -71,8 +71,8 @@ func (s *Service) Ensure(
 		// in this process. Replay the current state to the (possibly
 		// just-registered) sink so the frontend's UI catches up.
 		log.WithFields(log.Fields{
-			"sessionID":    sessionID,
-			"permissionID": permissionID,
+			"session_id":    sessionID,
+			"permission_id": permissionID,
 		}).Debug("auto-approve: cache hit, replaying state to sink")
 		s.replayAutoApproveState(sessionID, permissionID, permission, patterns)
 		return
@@ -135,8 +135,8 @@ func (s *Service) backgroundAutoApprove(
 		return
 	}
 	logger := log.WithFields(log.Fields{
-		"sessionID":    sessionID,
-		"permissionID": permissionID,
+		"session_id":    sessionID,
+		"permission_id": permissionID,
 	})
 	// The session's rules apply whether or not the judge is enabled: OpenCode
 	// only rereads them at the next turn, but a mode change is meant now.
@@ -146,8 +146,8 @@ func (s *Service) backgroundAutoApprove(
 	}
 	asked, enabled := s.prepareAutoApprove(ctx, platformID, sessionID, permissionID, asked)
 	logger.WithFields(log.Fields{
-		"enabled":            enabled,
-		"autoApproveDefault": s.defaultEnabled(),
+		"enabled":              enabled,
+		"auto_approve_default": s.defaultEnabled(),
 	}).Debug("background auto-approve: checking enabled state")
 	if !enabled {
 		logger.Debug("background auto-approve: disabled, skipping")
@@ -190,12 +190,12 @@ func (s *Service) backgroundAutoApprove(
 	}
 	s.completeJudgeLifecycle(asked, sessionID, permissionID, result)
 	if ctx.Err() != nil {
-		logger.WithField("ctxErr", ctx.Err()).Debug("background auto-approve: cancelled before result could be applied")
+		logger.WithField("context_error", ctx.Err()).Debug("background auto-approve: cancelled before result could be applied")
 		return
 	}
 	logger.WithFields(log.Fields{
-		"verdict":        string(result.Verdict),
-		"judgeSessionID": result.SessionID,
+		"verdict":          string(result.Verdict),
+		"judge_session_id": result.SessionID,
 	}).Debug("background auto-approve: judge returned")
 	if result.Verdict != verdictSafe {
 		s.handleUnsafeVerdict(platformID, sessionID, permissionID, result)

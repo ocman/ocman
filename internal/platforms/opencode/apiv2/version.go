@@ -54,7 +54,7 @@ func WatchInstalledVersion(ctx context.Context) {
 		module.Scheduled(ctx, "opencode-version", versionCheckInterval, func(ctx context.Context) {
 			if major, ok := InstalledMajor(); ok && major < 2 {
 				module.ReportError(ctx, errors.New("installed OpenCode version is no longer supported"))
-				log.WithField("installedMajor", major).Error("OpenCode was downgraded below v2, which ocman does not support; upgrade OpenCode and restart ocman")
+				log.WithField("installed_major", major).Error("OpenCode was downgraded below v2, which ocman does not support; upgrade OpenCode and restart ocman")
 				downgraded = true
 			}
 		})

@@ -239,7 +239,7 @@ func (m *Module) changed(ctx context.Context, l Link) {
 	platform, err := m.currentPlatform(ctx, l)
 	if err != nil {
 		// The change is saved, so announce it with what the caller knows.
-		log.WithError(err).WithField("sessionID", l.SessionID).Warn("resolving a changed PR link's platform")
+		log.WithError(err).WithField("session_id", l.SessionID).Warn("resolving a changed PR link's platform")
 		platform = l.Platform
 	}
 	m.d.Changed(platform, l.SessionID)

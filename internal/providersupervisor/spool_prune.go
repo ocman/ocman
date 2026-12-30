@@ -55,7 +55,7 @@ func (s *Supervisor) evictBehind(id string, cursor uint64) {
 			if lease.expires.IsZero() {
 				s.evicted[lid] = true
 			}
-			log.WithFields(log.Fields{"session": id, "cursor": cur}).Warn("provider supervisor: lease fell behind the retention cap; consumer must refresh its snapshot")
+			log.WithFields(log.Fields{"session_id": id, "cursor": cur}).Warn("provider supervisor: lease fell behind the retention cap; consumer must refresh its snapshot")
 		}
 	}
 }

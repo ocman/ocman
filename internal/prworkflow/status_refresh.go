@@ -153,7 +153,7 @@ func (m *Module) ownedHere(ctx context.Context, links []Link) []Link {
 	for _, l := range links {
 		platform, err := m.currentPlatform(ctx, l)
 		if err != nil {
-			log.WithError(err).WithField("sessionID", l.SessionID).Warn("resolving a linked PR's platform")
+			log.WithError(err).WithField("session_id", l.SessionID).Warn("resolving a linked PR's platform")
 			continue // The next run retries.
 		}
 		l.Platform = platform
@@ -297,6 +297,6 @@ func (m *Module) saveLinkStatus(ctx context.Context, l Link, pr forge.PR, checke
 // won: both are ordinary races.
 func logStatusSave(ctx context.Context, l Link, err error) {
 	if err != nil && ctx.Err() == nil && !errors.Is(err, errLinkGone) {
-		log.WithError(err).WithFields(log.Fields{"platform": l.Platform, "sessionID": l.SessionID, "url": prStatusURL(l)}).Warn("save refreshed PR status")
+		log.WithError(err).WithFields(log.Fields{"platform": l.Platform, "session_id": l.SessionID, "url": prStatusURL(l)}).Warn("save refreshed PR status")
 	}
 }

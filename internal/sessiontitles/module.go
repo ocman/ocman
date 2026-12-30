@@ -45,7 +45,7 @@ func (m *Module) Subscribe(bus *module.Bus) {
 		select {
 		case m.jobs <- e:
 		default:
-			log.WithField("sessionID", e.SessionID).Warn("session title queue full; keeping prompt title")
+			log.WithField("session_id", e.SessionID).Warn("session title queue full; keeping prompt title")
 		}
 	})
 }
@@ -61,7 +61,7 @@ func (m *Module) Run(ctx context.Context) {
 					return
 				case e := <-m.jobs:
 					if err := m.name(ctx, e); err != nil && ctx.Err() == nil {
-						log.WithError(err).WithField("sessionID", e.SessionID).Debug("session title generation failed; keeping prompt title")
+						log.WithError(err).WithField("session_id", e.SessionID).Debug("session title generation failed; keeping prompt title")
 					}
 				}
 			}

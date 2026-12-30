@@ -85,7 +85,7 @@ func initResolved(ctx context.Context, endpoint, version string) (ShutdownFunc, 
 			Warn("OTLP/gRPC is not supported; exporting OTLP/HTTP instead")
 	}
 	if p := os.Getenv("OTEL_EXPORTER_OTLP_PROTOCOL"); strings.HasPrefix(p, "grpc") {
-		log.WithField("OTEL_EXPORTER_OTLP_PROTOCOL", p).
+		log.WithField("protocol", p).
 			Warn("OTLP/gRPC is not supported; exporting OTLP/HTTP instead")
 	}
 

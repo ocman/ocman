@@ -133,7 +133,7 @@ func (m *Module) handleLaunchOpencode(w http.ResponseWriter, r *http.Request) {
 	log.WithFields(log.Fields{
 		"directory": req.Directory,
 		"target":    target,
-		"remoteId":  req.RemoteID,
+		"remote_id": req.RemoteID,
 	}).Info("launching opencode in tmux")
 
 	host, ok := m.deps.ResolveOwner(w, req.Directory, req.RemoteID)
@@ -235,7 +235,7 @@ func (m *Module) switchClient(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	fields := log.Fields{"client": clientTTY, "session": req.Session}
+	fields := log.Fields{"client": clientTTY, "tmux_session": req.Session}
 	log.WithFields(fields).Info("switching tmux client")
 	if err := runner.SwitchClient(r.Context(), clientTTY, req.Session); err != nil {
 		log.WithFields(fields).WithError(err).Error("failed to switch tmux client")

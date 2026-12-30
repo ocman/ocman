@@ -98,7 +98,7 @@ func (l *live) resultFor(p *proc, raw []byte, expected *uint64) {
 	l.mu.Unlock()
 	testHook("result", p.id)
 	if err := l.flushTitle(context.Background(), p.id); err != nil {
-		log.WithError(err).WithField("sessionID", p.id).Warn("writing claude session title")
+		log.WithError(err).WithField("session_id", p.id).Warn("writing claude session title")
 	}
 	if resultOnly && !shown {
 		// The turn is over: a refusal is its outcome, not that of a turn
@@ -214,7 +214,7 @@ func (l *live) settle(id string, status db.SessionStatus, gen uint64) {
 		l.apply(p.SessionID, "", e)
 	}, events...)
 	if err != nil { // these events are small and valid: only an exhausted sequence refuses them
-		log.WithError(err).WithField("sessionID", id).Error("claude: a turn's end was refused")
+		log.WithError(err).WithField("session_id", id).Error("claude: a turn's end was refused")
 		l.mu.Lock()
 		if l.accepted[id] == gen {
 			l.status[id] = db.Session{Status: db.StatusError}
@@ -253,7 +253,7 @@ func (l *live) resultMessage(id, text string) error {
 // fail ends a turn with a visible error message and the error status.
 func (l *live) fail(id string, err error, gen uint64) {
 	if err := l.errorMessage(id, err.Error()); err != nil { // the turn still ends as failed
-		log.WithError(err).WithField("sessionID", id).Error("claude: a turn's failure message was refused")
+		log.WithError(err).WithField("session_id", id).Error("claude: a turn's failure message was refused")
 	}
 	l.settle(id, db.StatusError, gen)
 }
@@ -267,7 +267,7 @@ func (l *live) failCurrent(id string, err error, gen uint64) {
 		defer l.mu.Unlock()
 		return l.accepted[id] == gen
 	}, func(e providerprotocol.Event) { l.apply(id, key, e) }, event); err != nil {
-		log.WithError(err).WithField("sessionID", id).Error("claude: a turn's failure message was refused")
+		log.WithError(err).WithField("session_id", id).Error("claude: a turn's failure message was refused")
 	}
 	l.settle(id, db.StatusError, gen)
 }

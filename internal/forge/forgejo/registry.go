@@ -35,7 +35,7 @@ func NewRegistry() *Registry {
 	}
 	for _, l := range logins {
 		if _, exists := r.clients[l.Host]; exists {
-			log.WithField("host", l.Host).
+			log.WithField("forge_host", l.Host).
 				WithField("login", l.Name).
 				Debug("forgejo: duplicate login for host, keeping first")
 			continue

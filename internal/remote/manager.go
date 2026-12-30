@@ -152,7 +152,7 @@ func (m *Manager) RunInventoryLoop(ctx context.Context, interval time.Duration) 
 func (m *Manager) dial(ctx context.Context, r state.Remote) {
 	token, err := m.store.RemoteToken(ctx, r.LocalID)
 	if err != nil {
-		log.WithError(err).WithField("remote", r.LocalID).Warn("remote: reading token")
+		log.WithError(err).WithField("remote_local_id", r.LocalID).Warn("remote: reading token")
 		return
 	}
 	conn := NewRemoteConn(r.Address, token)
@@ -216,7 +216,7 @@ func (m *Manager) connectAndRegister(ctx context.Context, mr *managedRemote, loc
 			// health reason visible.
 			health := mr.conn.Health()
 			if health == HealthAuthFailed {
-				log.WithError(err).WithField("remote", localID).Warn("remote: connect failed, not retrying")
+				log.WithError(err).WithField("remote_local_id", localID).Warn("remote: connect failed, not retrying")
 				return
 			}
 			wait := delay
@@ -225,8 +225,8 @@ func (m *Manager) connectAndRegister(ctx context.Context, mr *managedRemote, loc
 				wait, delay = reconnectMaxDelay, reconnectBaseDelay
 			}
 			entry := log.WithError(err).WithFields(log.Fields{
-				"remote": localID,
-				"retry":  wait,
+				"remote_local_id": localID,
+				"retry":           wait,
 			})
 			if loggedFailure == health {
 				entry.Debug("remote: connect failed, retrying")
@@ -276,9 +276,9 @@ func (m *Manager) connectAndRegister(ctx context.Context, mr *managedRemote, loc
 		m.pushManagedSettings(ctx, mr)
 
 		log.WithFields(log.Fields{
-			"remote":   localID,
-			"remoteId": mr.conn.RemoteID(),
-			"hostname": mr.conn.Hostname(),
+			"remote_local_id": localID,
+			"remote_id":       mr.conn.RemoteID(),
+			"hostname":        mr.conn.Hostname(),
 		}).Info("remote: connected")
 
 		// Block until the transport drops (remote restart / network
@@ -290,7 +290,7 @@ func (m *Manager) connectAndRegister(ctx context.Context, mr *managedRemote, loc
 		m.unregisterAdapters(mr)
 		mr.conn.markOffline()
 		m.persistHealth(ctx, mr)
-		log.WithField("remote", localID).Info("remote: disconnected, reconnecting")
+		log.WithField("remote_local_id", localID).Info("remote: disconnected, reconnecting")
 	}
 }
 
@@ -304,11 +304,11 @@ func prefetchCapabilities(ctx context.Context, localID int64, adapters []*remote
 	defer cancel()
 	for _, platform := range adapters {
 		if _, err := platform.loadCapabilities(ctx); err != nil {
-			log.WithError(err).WithFields(log.Fields{"remote": localID, "platform": platform.ID(), "platform_type": platform.NativeKind()}).Warn("remote: prefetch platform capabilities failed")
+			log.WithError(err).WithFields(log.Fields{"remote_local_id": localID, "platform": platform.ID(), "platform_type": platform.NativeKind()}).Warn("remote: prefetch platform capabilities failed")
 		}
 	}
 	if _, err := host.loadCapabilities(ctx); err != nil {
-		log.WithError(err).WithField("remote", localID).Warn("remote: prefetch host capabilities failed")
+		log.WithError(err).WithField("remote_local_id", localID).Warn("remote: prefetch host capabilities failed")
 	}
 }
 
@@ -361,7 +361,7 @@ func (m *Manager) publishAdapters(localID int64, mr *managedRemote, adapters []*
 	// mode.
 	rid := mr.conn.RemoteID()
 	if rid == "" {
-		log.WithField("remote", localID).Warn("remote: connected without an instance ID; not registering adapters")
+		log.WithField("remote_local_id", localID).Warn("remote: connected without an instance ID; not registering adapters")
 		return false
 	}
 	// Two remotes claiming one instance ID would share a compound platform
@@ -379,9 +379,9 @@ func (m *Manager) publishAdapters(localID int64, mr *managedRemote, adapters []*
 		if other.conn.RemoteID() == rid {
 			mr.conn.setHealth(HealthDuplicateID)
 			log.WithFields(log.Fields{
-				"remote":            localID,
-				"conflictingRemote": otherLocalID,
-				"remoteId":          rid,
+				"remote_local_id":             localID,
+				"conflicting_remote_local_id": otherLocalID,
+				"remote_id":                   rid,
 			}).Warn("remote: duplicate instance ID; not registering adapters")
 			return false
 		}
@@ -397,7 +397,7 @@ func (m *Manager) publishAdapters(localID int64, mr *managedRemote, adapters []*
 				m.registry.Unregister(registered.ID())
 			}
 			mr.platforms, mr.host = nil, nil
-			log.WithError(err).WithFields(log.Fields{"remote": mr.localID, "platform": platform.ID()}).Warn("remote: connection registration refused")
+			log.WithError(err).WithFields(log.Fields{"remote_local_id": mr.localID, "platform": platform.ID()}).Warn("remote: connection registration refused")
 			return false
 		}
 	}

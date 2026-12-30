@@ -81,7 +81,7 @@ func (f *machineFailures) record(target MachineTarget, err error) {
 		f.failing = map[string]machineFailure{}
 	}
 	f.failing[target.Key] = machineFailure{remoteID: target.RemoteID, at: now}
-	log.WithError(err).WithFields(log.Fields{"machine": target.Key, "remoteId": target.RemoteID}).
+	log.WithError(err).WithFields(log.Fields{"machine": target.Key, "remote_id": target.RemoteID}).
 		Warn("machines: read machine stats")
 }
 

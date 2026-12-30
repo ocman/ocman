@@ -178,7 +178,7 @@ func (m *Module) processLink(ctx context.Context, l *Link, refreshed bool, reads
 	// delivering anything. An unavailable owner never falls back locally.
 	platform, err := m.currentPlatform(ctx, *l)
 	if err != nil {
-		log.WithError(err).WithField("sessionID", l.SessionID).Warn("resolving a watched PR's platform")
+		log.WithError(err).WithField("session_id", l.SessionID).Warn("resolving a watched PR's platform")
 		return // The next sweep retries.
 	}
 	l.Platform = platform

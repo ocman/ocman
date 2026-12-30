@@ -77,7 +77,7 @@ func (m *Module) handleArchive(w http.ResponseWriter, r *http.Request) {
 			// or an unreachable remote must not block the bookkeeping the
 			// user actually asked for.
 			if err := target.host.StopProjectOpencode(r.Context(), hostsvc.EnsureProjectOpencodeRequest{ProjectDir: target.root}); err != nil {
-				log.WithError(err).WithField("project", target.root).Warn("archive: stopping project opencode")
+				log.WithError(err).WithField("directory", target.root).Warn("archive: stopping project opencode")
 			}
 			err = m.d.Store.ArchiveProject(r.Context(), target.host.RemoteID(), target.root)
 		} else {

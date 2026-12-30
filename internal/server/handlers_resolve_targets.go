@@ -89,7 +89,7 @@ func (s *Server) handleResolveTargets(w http.ResponseWriter, r *http.Request) {
 		candidates = s.remotes.ResolveProjectTargets(db.ProjectStats{Directory: req.Dir, RemoteID: req.RemoteID, UpstreamKeys: keys}, local)
 	}
 	log.WithFields(log.Fields{
-		"dir":        req.Dir,
+		"directory":  req.Dir,
 		"origin":     origin,
 		"candidates": len(candidates),
 	}).Info("resolve-targets")

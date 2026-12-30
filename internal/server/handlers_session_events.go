@@ -41,7 +41,7 @@ func (s *Server) proxyOwnerSessionEvents(ctx context.Context, sessionID string, 
 		}
 	}()
 	if entries, err := adapter.ListPermissions(ctx, sessionID); err != nil {
-		log.WithError(err).WithField("sessionID", sessionID).Debug("SSE proxy: listing pending permissions for replay")
+		log.WithError(err).WithField("session_id", sessionID).Debug("SSE proxy: listing pending permissions for replay")
 	} else {
 		for _, entry := range entries {
 			registerSink(autoapprove.PromptSessionID(entry, sessionID))

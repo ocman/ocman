@@ -224,7 +224,7 @@ func (m *Module) addOverviewSessions(ctx context.Context, p *overviewPR, reachab
 			platform, err := m.currentPlatform(ctx, l.Link)
 			if err != nil {
 				// List the PR anyway, with this session unreachable.
-				log.WithError(err).WithField("sessionID", l.SessionID).Warn("resolving a linked PR's platform")
+				log.WithError(err).WithField("session_id", l.SessionID).Warn("resolving a linked PR's platform")
 				platform = ""
 			}
 			l.Platform = platform

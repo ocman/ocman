@@ -364,7 +364,7 @@ func (m *Module) fetchForkHead(w http.ResponseWriter, r *http.Request, req handl
 	}
 	if err != nil {
 		// Not the error: git can echo a remote URL that holds credentials.
-		httpx.LogEntry(w).WithFields(forgehttp.FailureFields(err)).WithField("remote", req.Remote).Warn("handle worktree: fetch pr head failed")
+		httpx.LogEntry(w).WithFields(forgehttp.FailureFields(err)).WithField("git_remote", req.Remote).Warn("handle worktree: fetch pr head failed")
 		http.Error(w, "failed to fetch PR head", http.StatusBadGateway)
 		return "", false
 	}

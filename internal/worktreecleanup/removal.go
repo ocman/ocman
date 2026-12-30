@@ -46,7 +46,7 @@ func unverified(err error, owner, path, reason string) error {
 }
 
 func removalLog(owner, path string) *log.Entry {
-	return log.WithFields(log.Fields{"component": "worktreecleanup", "owner": owner, "path": path})
+	return log.WithFields(log.Fields{"component": "worktreecleanup", "remote_id": owner, "worktree_path": path})
 }
 
 func (m *Module) verifyIdle(ctx context.Context, path string) error {

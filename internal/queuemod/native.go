@@ -198,7 +198,7 @@ func readNativeQueue(ctx context.Context, adapter platforms.Platform, sessionID 
 		return nil, nil
 	}
 	if err != nil {
-		log.WithError(err).WithField("session", sessionID).Debug("listing native follow-ups")
+		log.WithError(err).WithField("session_id", sessionID).Debug("listing native follow-ups")
 		return nil, err
 	}
 	out := make([]queuedMessageView, 0, len(msgs))

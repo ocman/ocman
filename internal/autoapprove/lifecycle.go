@@ -22,7 +22,7 @@ func (s *Service) persistLifecycle(asked askedPermission, sessionID, permissionI
 		ctx, cancel := context.WithTimeout(context.Background(), approvalPersistenceTimeout)
 		defer cancel()
 		if err := s.deps.Store.UpsertPermissionLifecycle(ctx, update); err != nil {
-			log.WithError(err).WithFields(log.Fields{"sessionID": sessionID, "permissionID": permissionID}).Warn("autoapprove: failed to persist permission lifecycle")
+			log.WithError(err).WithFields(log.Fields{"session_id": sessionID, "permission_id": permissionID}).Warn("autoapprove: failed to persist permission lifecycle")
 		}
 	})
 }

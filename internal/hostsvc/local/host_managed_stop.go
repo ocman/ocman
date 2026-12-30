@@ -15,7 +15,7 @@ func (h *Host) stopForReplacement(ctx context.Context, root string, inst *ocrunt
 		}
 	}
 	if err := h.runtime.Stop(ctx, inst); err != nil {
-		log.WithError(err).WithFields(log.Fields{"repoRoot": root, "endpoint": inst.Endpoint, "instanceID": inst.ID}).Warn("host: stop failed; preserving instance and aborting replacement")
+		log.WithError(err).WithFields(log.Fields{"directory": root, "endpoint": inst.Endpoint, "instance_id": inst.ID}).Warn("host: stop failed; preserving instance and aborting replacement")
 		return fmt.Errorf("stopping managed opencode: %w", err)
 	}
 	h.markStopped(root)

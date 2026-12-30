@@ -199,7 +199,7 @@ func (m *Module) sweep(ctx context.Context, now time.Time) (bool, error) {
 			sessions, stamp, idle, err := m.eligibleInventory(ctx, target, root, false, inventory)
 			if err != nil {
 				candidates = true
-				log.WithError(err).WithField("project", root).Warn("idle projects: checking eligibility")
+				log.WithError(err).WithField("directory", root).Warn("idle projects: checking eligibility")
 				continue // An uncertain read resets the grace period.
 			}
 			if !idle {
@@ -232,10 +232,10 @@ func (m *Module) sweep(ctx context.Context, now time.Time) (bool, error) {
 			return idle && current == c.stamp, err
 		})
 		if err != nil {
-			log.WithError(err).WithField("project", root).Warn("idle projects: stopping instance")
+			log.WithError(err).WithField("directory", root).Warn("idle projects: stopping instance")
 		}
 		if stopped {
-			log.WithFields(log.Fields{"project": root, "platform": c.key.Platform}).Info("idle projects: stopped instance")
+			log.WithFields(log.Fields{"directory": root, "platform": c.key.Platform}).Info("idle projects: stopped instance")
 		}
 	}
 	return candidates, nil

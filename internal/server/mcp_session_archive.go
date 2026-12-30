@@ -109,7 +109,7 @@ func (s *Server) applyDeferredArchive(platform, sessionID string) {
 	ctx, cancel := s.lifetimeCall()
 	defer cancel()
 	if _, err := s.applyPendingArchive(ctx, platform, sessionID); err != nil {
-		log.WithError(err).WithField("session", sessionID).Warn("applying deferred session archive")
+		log.WithError(err).WithField("session_id", sessionID).Warn("applying deferred session archive")
 	}
 }
 

@@ -114,13 +114,13 @@ func (h *httpState) agentCatalogAt(ctx context.Context, port, sessionID, directo
 func (h *httpState) readAgentCatalog(ctx context.Context, port, sessionID, directory string) ([]platforms.AgentCatalogEntry, error) {
 	body, fetchErr := h.getJSONCached(ctx, port, scopedPath(ctx, port, "/agent", directory))
 	if fetchErr != nil {
-		logFetchFailure(fetchErr, log.Fields{"sessionID": sessionID, "port": port, "endpoint": "/agent", "directory": directory},
+		logFetchFailure(fetchErr, log.Fields{"session_id": sessionID, "port": port, "endpoint": "/agent", "directory": directory},
 			"opencode: agent catalog fetch failed; returning empty list")
 		return nil, catalogError(directory, "/agent", fetchErr)
 	}
 	var raw []map[string]interface{}
 	if err := json.Unmarshal(body, &raw); err != nil {
-		log.WithFields(log.Fields{"sessionID": sessionID, "port": port, "directory": directory, "error": err}).
+		log.WithFields(log.Fields{"session_id": sessionID, "port": port, "directory": directory, "error": err}).
 			Warn("opencode: agent catalog decode failed; returning empty list")
 		return nil, catalogError(directory, "/agent", err)
 	}
@@ -139,13 +139,13 @@ func (h *httpState) readAgentCatalog(ctx context.Context, port, sessionID, direc
 func (h *httpState) readSlashCommands(ctx context.Context, port, sessionID, directory string) ([]platforms.SlashCommandEntry, error) {
 	body, fetchErr := h.getJSONCached(ctx, port, scopedPath(ctx, port, "/command", directory))
 	if fetchErr != nil {
-		logFetchFailure(fetchErr, log.Fields{"sessionID": sessionID, "port": port, "endpoint": "/command", "directory": directory},
+		logFetchFailure(fetchErr, log.Fields{"session_id": sessionID, "port": port, "endpoint": "/command", "directory": directory},
 			"opencode: slash commands fetch failed; returning empty list")
 		return nil, catalogError(directory, "/command", fetchErr)
 	}
 	var raw []map[string]interface{}
 	if err := json.Unmarshal(body, &raw); err != nil {
-		log.WithFields(log.Fields{"sessionID": sessionID, "port": port, "directory": directory, "error": err}).
+		log.WithFields(log.Fields{"session_id": sessionID, "port": port, "directory": directory, "error": err}).
 			Warn("opencode: slash commands decode failed; returning empty list")
 		return nil, catalogError(directory, "/command", err)
 	}

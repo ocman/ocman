@@ -39,7 +39,7 @@ func TestLinkFailureNamesTargetWithoutForgeText(t *testing.T) {
 			if rec.Code != http.StatusBadGateway || entry == nil || entry.Message != "linking PR" {
 				t.Fatalf("response = %d, entry = %+v", rec.Code, entry)
 			}
-			tc.want["session_id"], tc.want["platform"], tc.want["number"], tc.want["remote"] = "s1", "r-box:opencode", 42, "origin"
+			tc.want["session_id"], tc.want["platform"], tc.want["number"], tc.want["git_remote"] = "s1", "r-box:opencode", 42, "origin"
 			for key, value := range tc.want {
 				if entry.Data[key] != value {
 					t.Errorf("%s = %v, want %v", key, entry.Data[key], value)

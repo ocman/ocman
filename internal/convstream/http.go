@@ -80,8 +80,8 @@ type sseOut struct {
 	binding, public []byte
 	// current is checked on keepalive; a retired execution ends the stream.
 	current func() bool
-	w               io.Writer
-	rc              *http.ResponseController
+	w       io.Writer
+	rc      *http.ResponseController
 }
 
 func (o *sseOut) write(b []byte) bool {
@@ -200,7 +200,7 @@ func (o *sseOut) finishStopped(sub *Subscription, batch *bytes.Buffer, last uint
 }
 
 func subscribeError(w http.ResponseWriter, key Key, err error) {
-	fields := log.Fields{"sessionID": key.SessionID, "platform": key.Platform}
+	fields := log.Fields{"session_id": key.SessionID, "platform": key.Platform}
 	switch {
 	case errors.Is(err, context.Canceled):
 	case errors.Is(err, platforms.ErrPlatformUnreachable):

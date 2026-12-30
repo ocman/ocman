@@ -107,7 +107,7 @@ func (m *Module) handleWS(w http.ResponseWriter, r *http.Request) {
 		Dir: dir, Window: windowName, Readonly: q.Get("readonly") == "1",
 	}, &wsConn{conn: conn})
 	if err != nil {
-		log.WithError(err).WithField("dir", dir).Debug("terminal attach ended")
+		log.WithError(err).WithField("directory", dir).Debug("terminal attach ended")
 		_ = conn.WriteMessage(websocket.CloseMessage,
 			websocket.FormatCloseMessage(websocket.CloseInternalServerErr, "terminal error"))
 	}
@@ -188,7 +188,7 @@ func (m *Module) createWindow(w http.ResponseWriter, r *http.Request) {
 		httpx.ServerError(w, "creating terminal window", err)
 		return
 	}
-	log.WithFields(log.Fields{"window": name, "dir": req.Dir}).Info("created terminal window")
+	log.WithFields(log.Fields{"window": name, "directory": req.Dir}).Info("created terminal window")
 	httpx.WriteJSON(w, map[string]any{"window": name})
 }
 
@@ -211,7 +211,7 @@ func (m *Module) killWindow(w http.ResponseWriter, r *http.Request) {
 		httpx.ServerError(w, "killing terminal window", err)
 		return
 	}
-	log.WithFields(log.Fields{"window": req.Window, "dir": req.Dir}).Info("killed terminal window")
+	log.WithFields(log.Fields{"window": req.Window, "directory": req.Dir}).Info("killed terminal window")
 	w.WriteHeader(http.StatusNoContent)
 }
 

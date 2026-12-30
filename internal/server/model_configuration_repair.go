@@ -41,7 +41,7 @@ func (s *Server) repairModelConfigurations(ctx context.Context) error {
 			return fmt.Errorf("repairing %s model configuration %s: %w", c.Kind, c.ID, err)
 		}
 		if repaired {
-			log.WithFields(log.Fields{"kind": c.Kind, "id": c.ID, "platform": selected}).Info("repaired legacy model configuration")
+			log.WithFields(log.Fields{"kind": c.Kind, "connection_id": c.ID, "platform": selected}).Info("repaired legacy model configuration")
 		}
 	}
 	return nil

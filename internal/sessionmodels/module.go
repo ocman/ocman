@@ -198,7 +198,7 @@ func (m *Module) finishRefresh(k key, e *entry, gen uint64, resp *platforms.Sess
 		delete(m.entries, k)
 		m.mu.Unlock()
 		if err != nil {
-			log.WithError(err).WithFields(log.Fields{"platform": k.platform, "session": k.sessionID}).
+			log.WithError(err).WithFields(log.Fields{"platform": k.platform, "session_id": k.sessionID}).
 				Debug("refreshing cached session models")
 		}
 		return

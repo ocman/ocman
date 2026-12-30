@@ -36,7 +36,7 @@ func (s *Service) approveBySessionRules(platformID platforms.ID, adapter platfor
 	if !s.claimRulesApproval(sessionID, permissionID) {
 		return false
 	}
-	logger := log.WithFields(log.Fields{"sessionID": sessionID, "permissionID": permissionID})
+	logger := log.WithFields(log.Fields{"session_id": sessionID, "permission_id": permissionID})
 	logger.Debug("auto-approve: session permission rules allow this prompt")
 	s.recordJudgedWithReasoning(sessionID, permissionID, verdictSafe, sessionRulesReason)
 	s.respondAndPersistSafeApproval(platformID, adapter, sessionID, permissionID, asked, sessionRulesReason, logger)

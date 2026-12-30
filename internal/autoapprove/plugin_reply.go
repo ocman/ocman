@@ -113,7 +113,7 @@ func (s *Service) finishPluginReply(ctx context.Context, sessionID, permissionID
 		s.scheduleUserReplyCapture(ctx, sessionID, permissionID, observed)
 	default:
 		// The request could have succeeded before its transport failed.
-		log.WithFields(log.Fields{"sessionID": sessionID, "permissionID": permissionID}).
+		log.WithFields(log.Fields{"session_id": sessionID, "permission_id": permissionID}).
 			Warn("autoapprove: reply source ambiguous after a failed plugin reply; skipping approval audit")
 	}
 }

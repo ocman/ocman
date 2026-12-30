@@ -200,7 +200,7 @@ func (m *Module) linkCreatedPRs(ctx context.Context, out Output) {
 		if reads == maxCreatedPRs || ctx.Err() != nil {
 			return
 		}
-		entry := entry.WithFields(log.Fields{"host": c.host, "repo": c.repo, "number": c.number})
+		entry := entry.WithFields(log.Fields{"forge_host": c.host, "repo": c.repo, "number": c.number})
 		read, err := m.linkCreatedPR(ctx, t, c)
 		if read {
 			reads++

@@ -104,7 +104,7 @@ func (a *acpExecution) runProofWorker(ctx context.Context, q *rootProofQueue, ch
 		p := q.items[0]
 		a.mu.Unlock()
 		if err := a.handleSubagent(ctx, generation, p, true); err != nil && !errors.Is(err, context.Canceled) {
-			log.WithError(err).WithField("session", p.Update.SessionID).Warn("Codex ACP async subagent update failed")
+			log.WithError(err).WithField("session_id", p.Update.SessionID).Warn("Codex ACP async subagent update failed")
 		}
 		a.mu.Lock()
 		if a.generation == generation && len(q.items) > 0 {
@@ -329,7 +329,7 @@ func (a *acpExecution) retireChildrenLocked(generation uint64) {
 		}
 		if child.running {
 			if err := a.b.publishChildStatus(child.native, db.StatusInterrupted); err != nil {
-				log.WithError(err).WithField("sessionID", child.native).Error("codex: a subagent's end was refused")
+				log.WithError(err).WithField("session_id", child.native).Error("codex: a subagent's end was refused")
 			}
 		}
 	}

@@ -50,7 +50,7 @@ func (m *Module) resumePending(ctx context.Context, adapter platforms.Platform, 
 	}
 	entries, err := adapter.ListPermissions(ctx, sessionID)
 	if err != nil {
-		log.WithError(err).WithFields(log.Fields{"sessionID": sessionID, "platform": adapter.ID()}).Warn("auto-approve toggle: failed to list pending permissions for resume")
+		log.WithError(err).WithFields(log.Fields{"session_id": sessionID, "platform": adapter.ID()}).Warn("auto-approve toggle: failed to list pending permissions for resume")
 		return
 	}
 	m.eachPermission(entries, sessionID, func(sid, id, permission string, entry platforms.LivePrompt) {
@@ -67,7 +67,7 @@ func (m *Module) ApplyRulesToPending(ctx context.Context, adapter platforms.Plat
 	}
 	entries, err := adapter.ListPermissions(ctx, sessionID)
 	if err != nil {
-		log.WithError(err).WithField("sessionID", sessionID).Warn("permission rules: failed to list pending permissions")
+		log.WithError(err).WithField("session_id", sessionID).Warn("permission rules: failed to list pending permissions")
 		return
 	}
 	m.eachPermission(entries, sessionID, func(sid, id, permission string, entry platforms.LivePrompt) {

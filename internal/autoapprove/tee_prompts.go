@@ -55,10 +55,10 @@ func (t *Tee) dispatchPermissionAsked(directory, dataJSON string) {
 		return
 	}
 	log.WithFields(log.Fields{
-		"sessionID":    props.SessionID,
-		"permissionID": props.ID,
-		"permission":   props.Permission,
-		"metadataKeys": metadataKeys(props.Metadata),
+		"session_id":    props.SessionID,
+		"permission_id": props.ID,
+		"permission":    props.Permission,
+		"metadata_keys": metadataKeys(props.Metadata),
 	}).Debug("Tee: dispatching permission.asked")
 	if t.OnPermission != nil {
 		t.OnPermission(props.SessionID, props.ID, props.Permission, props.Patterns, props.Metadata)
@@ -111,9 +111,9 @@ func (t *Tee) dispatchPermissionReplied(directory, dataJSON, fallbackReply strin
 		props.Reply = fallbackReply
 	}
 	log.WithFields(log.Fields{
-		"sessionID":    props.SessionID,
-		"permissionID": permissionID,
-		"reply":        props.Reply,
+		"session_id":    props.SessionID,
+		"permission_id": permissionID,
+		"reply":         props.Reply,
 	}).Debug("Tee: dispatching permission.replied")
 	if t.OnPermissionReplied != nil {
 		t.OnPermissionReplied(props.SessionID, permissionID, props.Reply)

@@ -44,7 +44,6 @@ func TestLogTypeHookNamesPlatformType(t *testing.T) {
 	}
 	check("connection", log.Fields{"platform": "cnx_work"}, "platform_type", "claudecode")
 	check("typed ID", log.Fields{"platform": platforms.ID("cnx_work")}, "platform_type", "claudecode")
-	check("platform_id", log.Fields{"platform_id": "cnx_work"}, "platform_type", "claudecode")
 	check("created platform", log.Fields{"created_platform": "cnx_work"}, "created_platform_type", "claudecode")
 	check("remote connection", log.Fields{"platform": remote}, "platform_type", "codex")
 	check("remote built-in", log.Fields{"platform": "r-owner:opencode"}, "platform_type", "opencode")

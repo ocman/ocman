@@ -24,7 +24,7 @@ func logFetchFailure(err error, fields log.Fields, msg string) {
 	port, _ := fields["port"].(string)
 	var session interface{}
 	if port == "" {
-		session = fields["sessionID"]
+		session = fields["session_id"]
 	}
 	key := fmt.Sprintf("%q|%v|%v|%v|%q", msg, fields["endpoint"], fields["path"], session, err.Error())
 	fetchFailureLogs.getOrFetch(port, key, func() ([]byte, bool) {

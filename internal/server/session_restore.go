@@ -28,7 +28,7 @@ func (s *Server) resurfaceAfterUserMessage(platform, sessionID string) {
 	// A switched conversation is archived under its original identity.
 	key, err := s.stateKeyFor(ctx, platform, sessionID)
 	if err != nil {
-		log.WithError(err).WithFields(log.Fields{"platform": platform, "sessionID": sessionID}).Warn("resolving archive state after user message")
+		log.WithError(err).WithFields(log.Fields{"platform": platform, "session_id": sessionID}).Warn("resolving archive state after user message")
 		return
 	}
 	platform, sessionID = key.Platform, key.SessionID
@@ -36,7 +36,7 @@ func (s *Server) resurfaceAfterUserMessage(platform, sessionID string) {
 	defer unlock()
 	changed, err := s.stateDB.UnarchiveAfterUserMessage(ctx, platform, sessionID)
 	if err != nil {
-		log.WithError(err).WithFields(log.Fields{"platform": platform, "sessionID": sessionID}).Warn("unarchiving session after user message")
+		log.WithError(err).WithFields(log.Fields{"platform": platform, "session_id": sessionID}).Warn("unarchiving session after user message")
 		return
 	}
 	if changed {

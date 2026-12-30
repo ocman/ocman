@@ -118,7 +118,7 @@ func (c *claudeProjects) recover(ctx context.Context) {
 				c.mu.Lock()
 				c.endDrainLocked(root) // sends may launch again
 				c.mu.Unlock()
-				log.WithError(err).WithField("root", root).Warn("recovering Claude project supervisor")
+				log.WithError(err).WithField("directory", root).Warn("recovering Claude project supervisor")
 			}
 		})
 	}

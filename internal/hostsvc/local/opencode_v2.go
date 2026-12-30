@@ -92,7 +92,7 @@ func forProject(ctx context.Context, projectDir string, res *hostsvc.EnsureRunti
 		if root, err := projectOpencodeRoot(ctx, projectDir); err == nil {
 			out.RepoRoot = root
 		} else if !errors.Is(err, git.ErrNotARepo) {
-			log.WithError(err).WithField("dir", projectDir).Debug("host: resolving project root for v2 session")
+			log.WithError(err).WithField("directory", projectDir).Debug("host: resolving project root for v2 session")
 		}
 	}
 	return &out
@@ -170,11 +170,11 @@ func (h *Host) reapNonMachineInstances(ctx context.Context) {
 		_, _, _ = h.sf.Do(root, func() (any, error) {
 			inst := &ocruntime.Instance{Endpoint: mi.Endpoint, Kind: mi.Kind, ID: mi.RuntimeID, PID: mi.PID, RepoRoot: root}
 			if err := h.runtime.Stop(ctx, inst); err != nil {
-				log.WithError(err).WithField("repoRoot", root).Debug("host: stopping stale managed opencode")
+				log.WithError(err).WithField("directory", root).Debug("host: stopping stale managed opencode")
 			}
 			h.clearInstance(root)
 			if err := h.store.Delete(ctx, root); err != nil {
-				log.WithError(err).WithField("repoRoot", root).Warn("host: deleting stale managed opencode row")
+				log.WithError(err).WithField("directory", root).Warn("host: deleting stale managed opencode row")
 			}
 			return nil, nil
 		})

@@ -39,5 +39,5 @@ func logTarget(w http.ResponseWriter, t Target) {
 }
 
 func logPR(w http.ResponseWriter, remote forge.Remote, number int) {
-	httpx.AddLogFields(w, log.Fields{"remote": remote.Name, "forge_host": remote.Host, "repo": remote.Repo, "number": number})
+	httpx.AddLogFields(w, log.Fields{"git_remote": remote.Name, "forge_host": remote.Host, "repo": remote.Repo, "number": number})
 }

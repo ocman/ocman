@@ -160,7 +160,7 @@ func (s *Server) buildMCPHandlerFor(sessionService sessionMCPService) http.Handl
 			row, err := s.sessions.LookupLocalCaller(ctx, kind, native)
 			if err != nil {
 				if !internalmcp.CallerPending(err) {
-					log.WithContext(ctx).WithError(err).WithFields(log.Fields{"caller_platform": kind, "caller_session": native}).Warn("MCP caller could not be resolved to an Ocman session")
+					log.WithContext(ctx).WithError(err).WithFields(log.Fields{"caller_platform": kind, "caller_session_id": native}).Warn("MCP caller could not be resolved to an Ocman session")
 				}
 				return "", err
 			}

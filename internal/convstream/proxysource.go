@@ -154,7 +154,7 @@ func (f *feeder) connectLocked(background *convevents.BackgroundChanged) {
 	}{{"permission.asked", f.p.adapter.ListPermissions}, {"question.asked", f.p.adapter.ListQuestions}} {
 		prompts, err := list.read(ctx, f.p.key.SessionID)
 		if err != nil {
-			log.WithError(err).WithField("sessionID", f.p.key.SessionID).Debug("convstream: listing pending prompts")
+			log.WithError(err).WithField("session_id", f.p.key.SessionID).Debug("convstream: listing pending prompts")
 			continue
 		}
 		for _, lp := range prompts {

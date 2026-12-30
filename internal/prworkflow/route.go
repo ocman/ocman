@@ -134,7 +134,7 @@ func (m *Module) route(ctx context.Context, conversation string) (platform, exec
 	}
 	err := m.d.DB.ReadOnlySQL().QueryRowContext(ctx, `SELECT platform, execution FROM pr_conversation_route WHERE session_id=?`, conversation).Scan(&platform, &execution)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		log.WithError(err).WithField("sessionID", conversation).Warn("reading PR delivery route")
+		log.WithError(err).WithField("session_id", conversation).Warn("reading PR delivery route")
 	}
 	return platform, execution, err == nil
 }
@@ -148,7 +148,7 @@ func (m *Module) routedConversation(ctx context.Context, t Target) (string, bool
 	var conversation string
 	err := m.d.DB.ReadOnlySQL().QueryRowContext(ctx, `SELECT session_id FROM pr_conversation_route WHERE execution=? AND platform=? AND session_id<>execution`, t.SessionID, t.Platform).Scan(&conversation)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		log.WithError(err).WithField("sessionID", t.SessionID).Warn("reading PR delivery route")
+		log.WithError(err).WithField("session_id", t.SessionID).Warn("reading PR delivery route")
 	}
 	return conversation, err == nil
 }
@@ -196,6 +196,6 @@ func (m *Module) Switched(ctx context.Context, root, platform, binding string) {
 	defer cancel()
 	response, err := owner.PullRequestOperation(ctx, platforms.PullRequestRequest{Operation: "route", SessionID: binding, Conversation: root})
 	if err = responseError(response, err); err != nil {
-		log.WithError(err).WithFields(log.Fields{"platform": platform, "sessionID": root, "execution": binding}).Warn("sending PR delivery route to session owner")
+		log.WithError(err).WithFields(log.Fields{"platform": platform, "session_id": root, "execution": binding}).Warn("sending PR delivery route to session owner")
 	}
 }

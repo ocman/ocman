@@ -51,7 +51,7 @@ func (h *remoteHost) Capabilities() hostsvc.HostCaps {
 	defer cancel()
 	caps, err := h.loadCapabilities(ctx)
 	if err != nil {
-		log.WithError(err).WithField("remoteId", h.RemoteID()).Warn("remote: fetch host capabilities failed")
+		log.WithError(err).WithField("remote_id", h.RemoteID()).Warn("remote: fetch host capabilities failed")
 	}
 	return caps
 }

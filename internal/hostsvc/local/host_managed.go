@@ -80,7 +80,7 @@ func (h *Host) beforeReplace(ctx context.Context, root, reason string, inst *ocr
 			return err
 		}
 	}
-	log.WithFields(log.Fields{"repoRoot": root, "endpoint": inst.Endpoint, "instanceID": inst.ID, "reason": reason}).Warn("host: restarting managed opencode")
+	log.WithFields(log.Fields{"directory": root, "endpoint": inst.Endpoint, "instance_id": inst.ID, "reason": reason}).Warn("host: restarting managed opencode")
 	return nil
 }
 
@@ -115,10 +115,10 @@ func (h *Host) ensureLocked(ctx context.Context, repoRoot string) (*hostsvc.Ensu
 		}
 		// A slow or overloaded API is not proof that its active turns are dead.
 		if ambiguousProbe(probeErr) {
-			log.WithError(probeErr).WithFields(log.Fields{"repoRoot": repoRoot, "endpoint": inst.Endpoint, "instanceID": inst.ID}).Warn("host: managed opencode probe inconclusive; preserving server")
+			log.WithError(probeErr).WithFields(log.Fields{"directory": repoRoot, "endpoint": inst.Endpoint, "instance_id": inst.ID}).Warn("host: managed opencode probe inconclusive; preserving server")
 			return nil, probeErr
 		}
-		log.WithError(probeErr).WithFields(log.Fields{"repoRoot": repoRoot, "endpoint": inst.Endpoint, "instanceID": inst.ID}).Warn("host: managed opencode probe failed; relaunching")
+		log.WithError(probeErr).WithFields(log.Fields{"directory": repoRoot, "endpoint": inst.Endpoint, "instance_id": inst.ID}).Warn("host: managed opencode probe failed; relaunching")
 		if err := h.beforeReplace(ctx, repoRoot, "failed health probe", inst); err != nil {
 			return nil, err
 		}
@@ -162,11 +162,11 @@ func (h *Host) restartLocked(ctx context.Context, repoRoot string) (*hostsvc.Ens
 			return nil, err
 		}
 	} else {
-		log.WithFields(log.Fields{"repoRoot": repoRoot, "reason": "requested restart", "trackedInstance": false}).Warn("host: restarting managed opencode")
+		log.WithFields(log.Fields{"directory": repoRoot, "reason": "requested restart", "tracked_instance": false}).Warn("host: restarting managed opencode")
 		h.clearInstance(repoRoot)
 		if h.store != nil {
 			if err := h.store.Delete(ctx, repoRoot); err != nil {
-				log.WithError(err).WithField("repoRoot", repoRoot).Warn("host: deleting managed opencode row for restart")
+				log.WithError(err).WithField("directory", repoRoot).Warn("host: deleting managed opencode row for restart")
 			}
 		}
 	}
@@ -183,13 +183,13 @@ func (h *Host) launchAndTrack(ctx context.Context, repoRoot string) (*hostsvc.En
 	if err != nil {
 		return nil, err
 	}
-	log.WithFields(log.Fields{"repoRoot": repoRoot, "port": port}).Info("host: launching project opencode")
+	log.WithFields(log.Fields{"directory": repoRoot, "port": port}).Info("host: launching project opencode")
 	inst, err := h.runtime.Launch(ctx, ocruntime.LaunchSpec{
 		RepoRoot: repoRoot, Host: "127.0.0.1", Port: port,
 		Starting: func() { h.publishMachineStopped(false) },
 	})
 	if err != nil {
-		log.WithError(err).WithField("repoRoot", repoRoot).Error("host: failed to launch project opencode")
+		log.WithError(err).WithField("directory", repoRoot).Error("host: failed to launch project opencode")
 		return nil, err
 	}
 	if probeErr := h.waitForProbe(ctx, inst); probeErr != nil {
@@ -198,21 +198,21 @@ func (h *Host) launchAndTrack(ctx context.Context, repoRoot string) (*hostsvc.En
 			// database first. Killing it mid-migration and launching another
 			// would leave two servers locking each other out. Keep the handle
 			// (unauthorized) so the next ensure probes it again.
-			log.WithError(probeErr).WithField("repoRoot", repoRoot).Warn("host: launched opencode is still starting; keeping it")
+			log.WithError(probeErr).WithField("directory", repoRoot).Warn("host: launched opencode is still starting; keeping it")
 			h.setInstance(repoRoot, inst)
 			h.persistInstance(ctx, repoRoot, inst)
 			return nil, probeErr
 		}
-		log.WithError(probeErr).WithField("repoRoot", repoRoot).Error("host: launched opencode never became healthy; stopping it")
+		log.WithError(probeErr).WithField("directory", repoRoot).Error("host: launched opencode never became healthy; stopping it")
 		if err := h.runtime.Stop(context.WithoutCancel(ctx), inst); err != nil {
-			log.WithError(err).WithField("repoRoot", repoRoot).Warn("host: stopping unhealthy managed opencode")
+			log.WithError(err).WithField("directory", repoRoot).Warn("host: stopping unhealthy managed opencode")
 		} else {
 			h.publishMachineStopped(true)
 		}
 		h.clearInstance(repoRoot)
 		if h.store != nil {
 			if err := h.store.Delete(context.WithoutCancel(ctx), repoRoot); err != nil {
-				log.WithError(err).WithField("repoRoot", repoRoot).Warn("host: deleting managed opencode row after failed launch")
+				log.WithError(err).WithField("directory", repoRoot).Warn("host: deleting managed opencode row after failed launch")
 			}
 		}
 		return nil, probeErr
@@ -228,7 +228,7 @@ func (h *Host) persistInstance(ctx context.Context, repoRoot string, inst *ocrun
 	}
 	mi := ManagedInstance{Endpoint: inst.Endpoint, Kind: inst.Kind, RuntimeID: inst.ID, PID: inst.PID, LaunchedAt: time.Now()}
 	if err := h.store.Upsert(ctx, repoRoot, mi); err != nil {
-		log.WithError(err).WithField("repoRoot", repoRoot).Warn("host: persisting managed opencode row")
+		log.WithError(err).WithField("directory", repoRoot).Warn("host: persisting managed opencode row")
 	}
 }
 
@@ -247,7 +247,7 @@ func (h *Host) reuseCandidate(ctx context.Context, repoRoot string) *ocruntime.I
 	}
 	mi, ok, err := h.store.Get(ctx, repoRoot)
 	if err != nil {
-		log.WithError(err).WithField("repoRoot", repoRoot).Warn("host: reading persisted managed opencode row")
+		log.WithError(err).WithField("directory", repoRoot).Warn("host: reading persisted managed opencode row")
 		return nil
 	}
 	if !ok {

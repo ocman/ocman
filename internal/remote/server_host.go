@@ -89,7 +89,7 @@ func (s *Server) EnsureProjectOpencode(ctx context.Context, req *pb.CallReq) (*p
 	if err := unmarshalJSON(req.Payload, &er); err != nil {
 		return nil, err
 	}
-	log.WithField("projectDir", er.ProjectDir).Info("remote: ensure-project-opencode request from hub")
+	log.WithField("directory", er.ProjectDir).Info("remote: ensure-project-opencode request from hub")
 	return jsonResp(s.host.EnsureRuntime(ctx, string(platforms.OpenCodeID), er.ProjectDir))
 }
 func (s *Server) StopProjectOpencode(ctx context.Context, req *pb.CallReq) (*pb.JsonResp, error) {
@@ -97,7 +97,7 @@ func (s *Server) StopProjectOpencode(ctx context.Context, req *pb.CallReq) (*pb.
 	if err := unmarshalJSON(req.Payload, &er); err != nil {
 		return nil, err
 	}
-	log.WithField("projectDir", er.ProjectDir).Info("remote: stop-project-opencode request from hub")
+	log.WithField("directory", er.ProjectDir).Info("remote: stop-project-opencode request from hub")
 	return &pb.JsonResp{}, s.host.StopProjectOpencode(ctx, er)
 }
 func (s *Server) RestartProjectOpencode(ctx context.Context, req *pb.CallReq) (*pb.JsonResp, error) {
@@ -105,7 +105,7 @@ func (s *Server) RestartProjectOpencode(ctx context.Context, req *pb.CallReq) (*
 	if err := unmarshalJSON(req.Payload, &er); err != nil {
 		return nil, err
 	}
-	log.WithField("projectDir", er.ProjectDir).Info("remote: restart-project-opencode request from hub")
+	log.WithField("directory", er.ProjectDir).Info("remote: restart-project-opencode request from hub")
 	return jsonResp(s.host.RestartProjectOpencode(ctx, er))
 }
 func (s *Server) CloneProject(ctx context.Context, req *pb.CallReq) (*pb.JsonResp, error) {

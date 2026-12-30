@@ -324,7 +324,7 @@ func (m *Module) callerDirectory(ctx context.Context, req mcplib.CallToolRequest
 		return "", internalmcp.ErrCallerPending.Error()
 	}
 	if err != nil || row == nil || row.Directory == "" {
-		log.WithContext(ctx).WithError(err).WithFields(log.Fields{"caller_platform": caller.Kind, "caller_session": caller.SessionID}).Warn("worktrees tool: caller could not be resolved")
+		log.WithContext(ctx).WithError(err).WithFields(log.Fields{"caller_platform": caller.Kind, "caller_session_id": caller.SessionID}).Warn("worktrees tool: caller could not be resolved")
 		return "", internalmcp.ErrCallerUnverified.Error()
 	}
 	return row.Directory, ""
@@ -336,7 +336,7 @@ func removalResult(ctx context.Context, owner, path string, removal *hostsvc.Wor
 		result.Removed, result.Branch, result.Head, result.Refusal = removal.Removed, removal.Branch, removal.Head, removal.Refusal
 	}
 	errors.As(err, &result.Refusal)
-	entry := log.WithContext(ctx).WithFields(log.Fields{"component": "worktreecleanup", "owner": owner, "path": path, "removed": result.Removed})
+	entry := log.WithContext(ctx).WithFields(log.Fields{"component": "worktreecleanup", "remote_id": owner, "worktree_path": path, "removed": result.Removed})
 	if result.Refusal != nil {
 		result.Removed = false
 		entry = entry.WithField("guard", result.Refusal.Guard)

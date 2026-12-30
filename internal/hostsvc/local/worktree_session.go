@@ -136,7 +136,7 @@ func (h *Host) CreateWorktreeSession(ctx context.Context, req hostsvc.WorktreeSe
 		}
 		release() // the rollback needs the exclusive side of this lease
 		if err := h.rollbackWorktree(outer, repoRoot, res, head, req.NewBranch && !res.BranchExisted); err != nil {
-			log.WithContext(ctx).WithError(err).WithField("path", res.Path).Warn("worktree: keeping the checkout of a failed launch")
+			log.WithContext(ctx).WithError(err).WithField("worktree_path", res.Path).Warn("worktree: keeping the checkout of a failed launch")
 		}
 	}
 	if ensured.err != nil {

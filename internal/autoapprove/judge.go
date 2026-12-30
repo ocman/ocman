@@ -183,7 +183,7 @@ func (j *PermissionJudge) JudgeWithCallback(ctx context.Context, directory, perm
 		delCtx, delCancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer delCancel()
 		if err := run.deleteSession(delCtx, port, sessionID); err != nil {
-			judgeLog(ctx).WithError(err).WithField("judgeSessionID", sessionID).Warn("auto-approve judge: failed to delete judge session")
+			judgeLog(ctx).WithError(err).WithField("judge_session_id", sessionID).Warn("auto-approve judge: failed to delete judge session")
 		}
 	}()
 	publicID := sessionID

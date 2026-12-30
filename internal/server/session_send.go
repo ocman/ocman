@@ -133,17 +133,17 @@ func (s *Server) relaunchOpencodeForSession(ctx context.Context, platformID, ses
 	owner, _ := platforms.SplitPlatformID(string(adapter.ID()))
 	host, ok := s.router().LookupRemote(owner)
 	if !ok {
-		log.WithFields(log.Fields{"sessionID": sessionID, "remoteId": owner}).Warn("not relaunching opencode: session owner is not connected")
+		log.WithFields(log.Fields{"session_id": sessionID, "remote_id": owner}).Warn("not relaunching opencode: session owner is not connected")
 		return false
 	}
 	_, base := platforms.SplitPlatformID(key)
 	res, err := host.EnsureRuntime(ctx, base, dir)
 	if err != nil {
-		log.WithError(err).WithFields(log.Fields{"sessionID": sessionID, "directory": dir}).Warn("relaunching opencode for unreachable session")
+		log.WithError(err).WithFields(log.Fields{"session_id": sessionID, "directory": dir}).Warn("relaunching opencode for unreachable session")
 		return false
 	}
 	if res.Launched {
-		log.WithFields(log.Fields{"sessionID": sessionID, "directory": dir, "endpoint": res.Endpoint}).Info("relaunched opencode for unreachable session")
+		log.WithFields(log.Fields{"session_id": sessionID, "directory": dir, "endpoint": res.Endpoint}).Info("relaunched opencode for unreachable session")
 	}
 	return true
 }

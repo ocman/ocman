@@ -34,7 +34,7 @@ func TestPermissionIdentityWarningIdentifiersAndReasons(t *testing.T) {
 		permissionIdentityWarning(tc.err, "resolve", "cnx_account", "canonical-session", "request")
 		entry := hook.LastEntry()
 		loggedError, _ := entry.Data[log.ErrorKey].(error)
-		if entry.Level != log.WarnLevel || entry.Data["operation"] != "resolve" || entry.Data["platform"] != "cnx_account" || entry.Data["sessionID"] != "canonical-session" || entry.Data["permissionID"] != "request" || entry.Data["reason"] != tc.reason || !errors.Is(loggedError, tc.err) {
+		if entry.Level != log.WarnLevel || entry.Data["operation"] != "resolve" || entry.Data["platform"] != "cnx_account" || entry.Data["session_id"] != "canonical-session" || entry.Data["permission_id"] != "request" || entry.Data["reason"] != tc.reason || !errors.Is(loggedError, tc.err) {
 			t.Fatalf("missing diagnostic context: %+v", entry)
 		}
 	}

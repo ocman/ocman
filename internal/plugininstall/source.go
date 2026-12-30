@@ -168,7 +168,7 @@ func (i *Installer) latestRelease(ctx context.Context, repo string) (*release, e
 		return nil, Error("GitHub is limiting requests from this machine. Try again later.")
 	}
 	if err != nil {
-		log.WithError(err).WithField("repository", repo).Warn("plugin release lookup failed")
+		log.WithError(err).WithField("repo", repo).Warn("plugin release lookup failed")
 		return nil, Error("Could not read the latest GitHub release. Try again later.")
 	}
 	defer body.Close()

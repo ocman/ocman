@@ -60,7 +60,7 @@ func (s *Module) continueSession(ctx context.Context, platformID, sessionID, pro
 		err = send(context.WithoutCancel(ctx))
 	}
 	if err != nil {
-		log.WithError(err).WithField("sessionID", sessionID).Warn("continuing session on next model")
+		log.WithError(err).WithField("session_id", sessionID).Warn("continuing session on next model")
 		return false, false
 	}
 	s.setFallNotice(platformID, sessionID, db.SessionNotice{
@@ -91,7 +91,7 @@ func (s *Module) abortParkedRetry(ctx context.Context, platformID, sessionID, pr
 	}
 	if err := s.d.Sessions().Abort(ctx, platformID, platforms.AbortRequest{SessionID: sessionID}); err != nil {
 		s.fallAborted.Delete(key)
-		log.WithError(err).WithField("sessionID", sessionID).Warn("aborting parked retry")
+		log.WithError(err).WithField("session_id", sessionID).Warn("aborting parked retry")
 	}
 }
 

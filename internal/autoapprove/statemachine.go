@@ -318,9 +318,9 @@ func (s *Service) emitPermissionPending(sessionID, permissionID string, judgeSta
 		return
 	}
 	log.WithFields(log.Fields{
-		"permissionID":  permissionID,
-		"sessionID":     sessionID,
-		"judgeStartsAt": judgeStartsAt,
+		"permission_id":   permissionID,
+		"session_id":      sessionID,
+		"judge_starts_at": judgeStartsAt,
 	}).Debug("emitting ocman.permission.pending")
 	s.emitSessionSseEvent(sessionID, "ocman.permission.pending", payload)
 }

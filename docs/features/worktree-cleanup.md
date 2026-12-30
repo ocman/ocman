@@ -30,11 +30,11 @@ At the normal INFO log level, filter on `component=worktreecleanup`. Each sweep
 has a `sweep_id` shared by its checkout outcomes and unavailable-owner records.
 
 - `worktree cleanup sweep` reports `status`, `duration_ms`, `targets`, `checked`,
-  `removed`, `retained`, `already-removed`, `unavailable-owners` and
+  `removed`, `retained`, `already_removed`, `unavailable_owners` and
   `retained_by_reason`. Empty sweeps also produce a summary. A cancelled sweep
   reports `status=cancelled` and only counts checkouts it actually checked.
-- `worktree cleanup checkout` identifies the `owner` and checkout `path`, with
-  an `outcome` and bounded `reason_code`.
+- `worktree cleanup checkout` identifies the owning machine as `remote_id` and the
+  checkout as `worktree_path`, with an `outcome` and bounded `reason_code`.
 - `worktree cleanup owner unavailable` identifies an owner skipped because its
   inventory is unavailable, it is disconnected, or it cannot perform cleanup.
 

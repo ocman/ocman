@@ -130,9 +130,9 @@ func (m *Module) ArchiveSessions(ctx context.Context) {
 				span.RecordError(err)
 				module.ReportError(ctx, err)
 				log.WithFields(log.Fields{
-					"platform":  adapter.ID(),
-					"sessionID": session.ID,
-					"error":     err,
+					"platform":   adapter.ID(),
+					"session_id": session.ID,
+					"error":      err,
 				}).Error("auto-archiving inactive session")
 				continue
 			}
@@ -243,13 +243,13 @@ func (m *Module) ArchiveProjects(ctx context.Context) {
 		// session or missing directory must not block auto-archiving.
 		if err := local.StopProjectOpencode(ctx, hostsvc.EnsureProjectOpencodeRequest{ProjectDir: root}); err != nil {
 			span.RecordError(err)
-			log.WithFields(log.Fields{"projectRoot": root, "error": err}).
+			log.WithFields(log.Fields{"directory": root, "error": err}).
 				Warn("stopping opencode for auto-archived project")
 		}
 		if err := m.d.Store.ArchiveProject(ctx, state.LocalRemoteID, root); err != nil {
 			module.ReportError(ctx, err)
 			span.RecordError(err)
-			log.WithFields(log.Fields{"projectRoot": root, "error": err}).
+			log.WithFields(log.Fields{"directory": root, "error": err}).
 				Error("auto-archiving inactive project")
 			continue
 		}

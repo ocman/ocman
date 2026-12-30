@@ -270,7 +270,7 @@ func (a *Adapter) answerByRule(prompt platforms.LivePrompt, reply string) {
 			if !pending { // the provider already reported the reply
 				return
 			}
-			log.WithError(err).WithFields(log.Fields{"platform": a.ID(), "sessionID": sessionID, "permissionID": id, "attempt": attempt}).
+			log.WithError(err).WithFields(log.Fields{"platform": a.ID(), "session_id": sessionID, "permission_id": id, "attempt": attempt}).
 				Warn("provider: delivering a rule-decided permission reply failed; retrying")
 			select {
 			case <-a.ctx.Done():
@@ -320,7 +320,7 @@ func (a *Adapter) settleAlways(pid string, always bool) error {
 		return nil
 	}
 	if err := r.settle(pid, always); err != nil {
-		log.WithError(err).WithFields(log.Fields{"platform": a.ID(), "permissionID": pid}).Warn("provider: settling an Allow-always approval")
+		log.WithError(err).WithFields(log.Fields{"platform": a.ID(), "permission_id": pid}).Warn("provider: settling an Allow-always approval")
 		return err
 	}
 	return nil

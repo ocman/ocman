@@ -67,10 +67,10 @@ func (c *claudeProjects) onDrain(root, endpoint string, compatible bool) {
 	var d *drained
 	if compatible {
 		if _, err := c.attach(c.ctx, root, endpoint); err != nil {
-			log.WithError(err).WithField("root", root).Warn("attaching a draining Claude supervisor")
+			log.WithError(err).WithField("directory", root).Warn("attaching a draining Claude supervisor")
 		}
 	} else if a, err := provider.NewDraining(c.ctx, strings.TrimPrefix(endpoint, "unix://")); err != nil {
-		log.WithError(err).WithField("root", root).Warn("connecting to a draining Claude supervisor")
+		log.WithError(err).WithField("directory", root).Warn("connecting to a draining Claude supervisor")
 	} else {
 		d = &drained{watched: watched{adapter: a}, done: make(chan struct{}), subs: map[chan providerprotocol.Event]string{}}
 		a.SetRules(c.rules) // Allow-always persists and inherits as for an attached supervisor

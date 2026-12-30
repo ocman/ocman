@@ -71,7 +71,7 @@ func (h *Host) removeGuarded(ctx context.Context, req hostsvc.WorktreeRemovalReq
 	}
 	defer release()
 	if err := h.checkWorktreeTerminals(checkCtx, req.Path); err != nil {
-		log.WithError(err).WithFields(log.Fields{"component": "worktreecleanup", "path": req.Path}).Info("worktree removal: refused by the terminal check")
+		log.WithError(err).WithFields(log.Fields{"component": "worktreecleanup", "worktree_path": req.Path}).Info("worktree removal: refused by the terminal check")
 		return git.Worktree{}, &git.WorktreeRefusal{Guard: git.GuardTerminal, Reason: err.Error()}
 	}
 	target, err := git.CheckRemovableWorktree(checkCtx, project, req.Path)
