@@ -18,11 +18,12 @@ import (
 
 func microphoneTestDescription(role string) plugins.Description {
 	return plugins.Description{ID: "org.example." + role, Name: role, Version: "1", Protocol: plugins.Version{Major: 1}, Scope: plugins.ScopeOwner, MaxConcurrency: 1,
-		Capabilities:    []plugins.Capability{plugins.MicrophoneCapability},
-		RequestedGrants: []string{plugins.MicrophoneClaimGrant, plugins.MicrophoneReadGrant}}
+		Capabilities:    []plugins.Capability{plugins.MicrophoneCapability, plugins.NoticeCapability},
+		RequestedGrants: []string{plugins.MicrophoneClaimGrant, plugins.MicrophoneReadGrant, plugins.NoticeGrant}}
 }
 
-// The talker claims a microphone until it finds a file named "release". The
+// The talker shows a header pill and a toast, and claims a microphone until it
+// finds a file named "release". The
 // listener keeps writing the latest status it receives to "status".
 func TestMicrophoneProcessHelper(t *testing.T) {
 	role := os.Getenv("MICROPHONE_PROCESS_HELPER")
@@ -33,6 +34,12 @@ func TestMicrophoneProcessHelper(t *testing.T) {
 	events, requests := make(chan plugin.Event), make(chan plugin.Request)
 	if mode == plugin.ModeServe {
 		go func() {
+			if role != "listener" {
+				event, _ := plugin.NewNotices(
+					plugin.Notice{ID: "pill", Tone: plugin.NoticeToneInfo, Title: "Assistant", Placement: plugin.NoticePlacementHeader},
+					plugin.Notice{ID: "toast", Tone: plugin.NoticeToneInfo, Title: "Hello"})
+				events <- event
+			}
 			for ; ; time.Sleep(5 * time.Millisecond) {
 				if role == "listener" {
 					replies := make(chan plugin.Result, 1)
@@ -155,4 +162,62 @@ func TestPluginReadsMicrophoneClaimOfAnotherPlugin(t *testing.T) {
 	if _, err := NewModule(Deps{}).microphoneStatus(ctx, listener, plugin.NewMicrophoneStatus("status")); !errors.Is(err, plugins.ErrUnavailable) {
 		t.Fatalf("status without a store: %v", err)
 	}
+}
+
+func TestHeaderNoticeShowsMicrophoneUse(t *testing.T) {
+	ctx, root := t.Context(), t.TempDir()
+	t.Setenv("OCMAN_PLUGIN_DIR", root)
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	testutil.WriteScript(t, filepath.Join(root, "ocman-plugin-talker"), "#!/bin/sh\nexport MICROPHONE_PROCESS_HELPER=talker\nexec '"+strings.ReplaceAll(executable, "'", "'\\''")+"' -test.run='^TestMicrophoneProcessHelper$' -- \"$@\"\n")
+	db := statetest.Open(t, Schema)
+	m := bound(NewModule(Deps{Store: db}), ctx)
+	t.Cleanup(m.Stop)
+	if _, err := m.RescanPlugins(ctx); err != nil {
+		t.Fatal(err)
+	}
+	const id = "org.example.talker"
+	if err := db.SetPluginEnabled(ctx, id, true, []string{plugins.NoticeGrant, plugins.MicrophoneClaimGrant}); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.SyncPluginProcesses(ctx); err != nil {
+		t.Fatal(err)
+	}
+	want := func(what string, inUse bool) {
+		t.Helper()
+		testutil.WaitFor(t, 10*time.Second, what, func() bool {
+			listed, err := m.localPluginNotices(ctx, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			notices := listed[id].Notices
+			if len(notices) != 2 {
+				return false
+			}
+			if notices[1].Microphone {
+				t.Fatal("a toast shows microphone use")
+			}
+			return notices[0].Microphone == inUse
+		})
+	}
+	want("the pill in use", true)
+	// Current grants apply on every read, without restarting the process.
+	if err := db.SetPluginGrants(ctx, id, []string{plugins.NoticeGrant}); err != nil {
+		t.Fatal(err)
+	}
+	want("no use after revoking the claim grant", false)
+	if err := db.SetPluginGrants(ctx, id, []string{plugins.NoticeGrant, plugins.MicrophoneClaimGrant}); err != nil {
+		t.Fatal(err)
+	}
+	want("the pill in use again", true)
+	dir, err := db.PluginDataDir(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "release"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	want("no use after release", false)
 }

@@ -28,6 +28,8 @@ type listedNotice struct {
 	Actions   []listedNoticeAction `json:"actions"`
 	Placement string               `json:"placement,omitempty"`
 	Shortcut  string               `json:"shortcut,omitempty"`
+	// Microphone is set on a header notice while its plugin claims a microphone.
+	Microphone bool `json:"microphone,omitempty"`
 }
 
 type listedPluginNotices struct {
@@ -64,13 +66,16 @@ func (m *Module) localPluginNotices(ctx context.Context, fromRemote bool) (map[s
 			if !d.NoticeAllowed(grants) || (fromRemote && d.Scope != plugins.ScopeOwner) {
 				return nil
 			}
+			_, claimed := process.MicrophoneUse(time.Now())
+			microphone := claimed && d.MicrophoneClaimAllowed(grants)
 			var notices []listedNotice
 			for _, n := range process.Notices() {
 				if fromRemote { // another machine must not claim keys in this browser
 					n.Shortcut = ""
 				}
 				notices = append(notices, listedNotice{ID: n.ID, Tone: n.Tone, Title: n.Title, Body: n.Body, StartedAt: n.StartedAt,
-					Actions: noticeActions(d, grants, n.Actions, fromRemote), Placement: n.Placement, Shortcut: n.Shortcut})
+					Actions: noticeActions(d, grants, n.Actions, fromRemote), Placement: n.Placement, Shortcut: n.Shortcut,
+					Microphone: microphone && n.Placement == plugins.NoticePlacementHeader})
 			}
 			if len(notices) > 0 {
 				listed[id] = listedPluginNotices{PluginLabel: d.Name, Notices: notices}

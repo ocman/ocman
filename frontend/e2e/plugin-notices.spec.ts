@@ -190,3 +190,30 @@ test('a header pill opens while hovered and stays open after a click', async ({ 
   await page.keyboard.press('Escape');
   await expect(popover).toBeHidden();
 });
+
+test('a header pill shows the turning logo ring only while its plugin uses the microphone', async ({ mockedPage: page }) => {
+  const owner = { remoteId: 'local', pluginManagement: true, capabilities: {} };
+  await page.route('/api/capabilities', (route) => route.fulfill({ json: { hosts: [owner], platforms: [] } }));
+  let microphone = true;
+  await page.route('/api/plugins/notices?ownerId=local', (route) => route.fulfill({ json: { 'be.nousefreak.hands-free': { pluginLabel: 'Hands-free',
+    notices: [{ id: 'voice', tone: 'info', title: 'Assistant', placement: 'header', actions: [], ...(microphone && { microphone }) }] } } }));
+  await page.goto('/sessions');
+  const pill = page.locator('.header-plugin-pills button');
+  await expect(pill).toHaveAccessibleName(/Assistant.*microphone in use/);
+  const angle = () => pill.evaluate((el) => getComputedStyle(el).getPropertyValue('--pill-ring-angle'));
+  await expect(pill).toHaveCSS('background-image', /conic-gradient/);
+  const start = await angle();
+  await expect.poll(angle).not.toBe(start);
+  await page.locator('.app-header').screenshot({ path: test.info().outputPath('listening.png') });
+  // The hover style of ghost buttons must not replace the ring.
+  await pill.hover();
+  await expect(pill).toHaveCSS('background-image', /conic-gradient/);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect(pill).toHaveCSS('animation-name', 'none');
+  await expect(pill).toHaveCSS('background-image', /conic-gradient/);
+  await page.mouse.move(5, 600);
+  microphone = false;
+  await expect(pill).toHaveCSS('background-image', 'none');
+  await expect(pill).toHaveAccessibleName('Assistant');
+  await page.locator('.app-header').screenshot({ path: test.info().outputPath('idle.png') });
+});

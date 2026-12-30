@@ -168,11 +168,12 @@ function HeaderPill({ item, ui, trigger: openedBy, onOpen, onClose, sink }: {
   const summary = <NoticeSummary item={item} onRun={onRun} />;
   // Pointer events of the popover reach this wrapper too, although it renders elsewhere.
   return <span className={styles.hoverArea} onMouseEnter={enter} onMouseLeave={leave}>
-    <Button ref={trigger} type="button" variant="ghost" size="compact" className={styles.pill} data-tone={notice.tone} aria-haspopup="dialog"
+    <Button ref={trigger} type="button" variant="ghost" size="compact" className={styles.pill} data-tone={notice.tone} data-microphone={notice.microphone || undefined} aria-haspopup="dialog"
       aria-expanded={open} aria-controls={open ? id : undefined} title={shortcut ? `${title} (${bindingKeys(parseBinding(shortcut)).join('+')})` : title}
       onClick={() => show('click')}>
       <span className={styles.dot} aria-hidden="true" />
       <span className={styles.pillTitle}>{notice.title}</span>
+      {notice.microphone && <span className={styles.srOnly}>, microphone in use</span>}
       {notice.startedAt ? <Elapsed since={notice.startedAt} /> : null}
     </Button>
     <Popover open={open} onClose={onClose} triggerRef={trigger} id={id} label={`${notice.title} details`} style={position} autoFocus={openedBy !== 'hover'} captureEscape={openedBy !== 'hover'}>

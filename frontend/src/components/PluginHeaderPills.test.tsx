@@ -60,6 +60,18 @@ it('shows a header notice as a pill that cannot be dismissed, and never as a toa
   expect(screen.queryByText('Audio is being captured.')).not.toBeInTheDocument();
 });
 
+it('marks the pill only while its plugin uses the microphone', async () => {
+  const show = (microphone?: boolean) => { snapshot = { local: { [recorder]: { pluginLabel: 'Meeting recorder', notices: [{ ...recording, microphone }] } } }; };
+  show(true);
+  const { client } = renderWithQuery(<MemoryRouter><PluginHeaderPills /></MemoryRouter>);
+  const pill = await screen.findByRole('button', { name: /Recording meeting.*microphone in use/ });
+  expect(pill).toHaveAttribute('data-microphone', 'true');
+  show();
+  await act(() => client.invalidateQueries({ queryKey: ['plugin-notices'] }));
+  await waitFor(() => expect(pill).not.toHaveAttribute('data-microphone'));
+  expect(pill).not.toHaveAccessibleName(/microphone in use/);
+});
+
 it('opens a summary with the notice body and declared actions from the pill', async () => {
   renderWithQuery(<MemoryRouter><PluginHeaderPills /></MemoryRouter>);
   const pill = await screen.findByRole('button', { name: /Recording meeting/ });

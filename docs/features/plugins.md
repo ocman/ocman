@@ -178,6 +178,10 @@ that listens in the browser.
 - `microphone.read` lets a plugin see which other plugins on the same machine
   are using one.
 
+While a plugin says it is using a microphone, its button in the header gets an
+animated border in the colors of the ocman logo. The border does not move when
+your system is set to reduce motion.
+
 Ocman only passes this on. It does not open or block a microphone, and it never
 receives audio through this capability. A claim ends when the plugin releases
 it, stops or is disabled, or after 30 seconds without renewal.

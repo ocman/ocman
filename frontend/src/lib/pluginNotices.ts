@@ -21,6 +21,8 @@ export type PluginNotice = {
   placement?: 'toast' | 'header';
   /** Opens a header pill like a click: `Alt+`, optionally `Shift+`, then a physical key code. */
   shortcut?: string;
+  /** Set on a header notice while its plugin uses a microphone. */
+  microphone?: boolean;
 };
 
 type OwnerNotices = Record<string, { pluginLabel: string; notices: PluginNotice[] }>;

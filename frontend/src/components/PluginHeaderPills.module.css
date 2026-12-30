@@ -5,6 +5,32 @@
 .pill:hover, .pill[aria-expanded='true'] { border-color: var(--accent); }
 .pill[data-tone='warning'] { border-color: var(--warning); }
 .pill[data-tone='critical'] { border-color: var(--danger); }
+
+/* The ring of ocman's logo turns around the pill while its plugin uses a microphone. */
+@property --pill-ring-angle {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
+}
+
+@keyframes pill-ring { to { --pill-ring-angle: 360deg; } }
+
+/* The second selector outranks the hover style of ghost buttons. */
+.pill[data-microphone], .pill[data-microphone]:hover:not(:disabled) {
+  position: relative;
+  padding: 0 9px;
+  border: 2px solid transparent;
+  background:
+    linear-gradient(var(--bg-card), var(--bg-card)) padding-box,
+    conic-gradient(from var(--pill-ring-angle), var(--blue), var(--mauve), var(--red), var(--peach), var(--blue)) border-box;
+  animation: pill-ring 4s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pill[data-microphone], .pill[data-microphone]:hover:not(:disabled) { animation: none; }
+}
+
+.srOnly { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); flex-shrink: 0; }
 .pill[data-tone='warning'] .dot { background: var(--warning); }
 .pill[data-tone='critical'] .dot { background: var(--danger); }
