@@ -79,6 +79,31 @@ func TestAntigravitySetupOnlyChecksExecutablePaths(t *testing.T) {
 	}
 }
 
+func TestGrokSetupChecksOnlyTheCLI(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PATH", dir)
+	h := New(Deps{PlatformEnabled: func(id string) bool { return id == "grok" }})
+	if setup, err := h.CheckPlatformSetup(t.Context(), "grok"); err != nil || setup.Ready || setup.Installable {
+		t.Fatalf("setup=%+v err=%v", setup, err)
+	}
+	writeSetupBin(t, dir, "grok", "exit 1")
+	if setup, err := h.CheckPlatformSetup(t.Context(), "grok"); err != nil || !setup.Ready || len(setup.Checks) != 1 {
+		t.Fatalf("setup=%+v err=%v", setup, err)
+	}
+	if _, err := h.InstallPlatformSetup(t.Context(), "grok"); err == nil {
+		t.Fatal("offered to install grok")
+	}
+	found := false
+	for _, check := range h.Doctor(t.Context()) {
+		if check.ID == "grok" {
+			found = !check.Required
+		}
+	}
+	if !found {
+		t.Fatal("Doctor omitted grok or made it block the dashboard")
+	}
+}
+
 func TestPlatformSetupInstall(t *testing.T) {
 	dir := setupBins(t, "v22.0.0")
 	args := filepath.Join(dir, "args")

@@ -20,6 +20,7 @@ import (
 	"github.com/ocman/ocman/internal/platforms/antigravity"
 	claudecode "github.com/ocman/ocman/internal/platforms/claude/transport"
 	codextransport "github.com/ocman/ocman/internal/platforms/codex/transport"
+	"github.com/ocman/ocman/internal/platforms/grok"
 	ocapi "github.com/ocman/ocman/internal/platforms/opencode/api"
 	ocv2 "github.com/ocman/ocman/internal/platforms/opencode/apiv2"
 	opencode "github.com/ocman/ocman/internal/platforms/opencode/provider"
@@ -76,6 +77,8 @@ func (f connectionFactory) buildNamed(ctx context.Context, c platformconnections
 		// agy cannot pin an account: the connection reuses the owner's native
 		// store and sign-in. Its private execution store stays under dataDir.
 		return managedAntigravity(ctx, f.state, c.Directory, f.dataDir)
+	case grok.ID:
+		return grok.New(c.Directory, version)
 	default:
 		return nil, platformconnections.ErrInvalid
 	}

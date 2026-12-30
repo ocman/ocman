@@ -35,6 +35,11 @@ func (h *Host) Doctor(ctx context.Context) []hostsvc.DoctorCheck {
 		agy.Required = false
 		checks = append(checks, agy)
 	}
+	if kinds["grok"] || (h.deps.PlatformEnabled != nil && h.deps.PlatformEnabled("grok")) {
+		grok := grokCLICheck()
+		grok.Required = false
+		checks = append(checks, grok)
+	}
 	if h.deps.StateDir != "" {
 		checks = append(checks, stateDirCheck(h.deps.StateDir))
 	}

@@ -32,7 +32,7 @@ flowchart LR
 ```
 
 - `cnx_<uuid>` is an immutable owner-local connection ID. Names are presentation
-  only. Native kinds remain `opencode`, `claudecode`, `codex` and `antigravity`.
+  only. Native kinds are `opencode`, `claudecode`, `codex`, `antigravity` and `grok`.
 - Registry entries retain their connection key separately from `Platform.ID()`.
   Remote routing keys are owner-qualified, such as `r-owner:cnx_<uuid>`. Saved
   model choices can use `cnx_<uuid>:provider/model` to select an account. Native
@@ -150,6 +150,7 @@ execution, helper commands and recovery use the selected account consistently.
 | Codex | Explicit canonical `CODEX_HOME`; scoped rules and supervisor state | Codex 0.164.0 or newer stable release that passes account inspection; file-stored native ChatGPT login |
 | OpenCode | Explicit database and separate config/data/state/cache/runtime paths; private native server and API authentication | OpenCode 2.x with verifiable active saved key/OAuth metadata |
 | Antigravity | None. Only the existing configuration at the native store; `agy` cannot pin an account | `agy` and tmux on PATH and the `agy` version; no account verification or isolation |
+| Grok | None. Only the user's own Grok home and settings | `grok` on PATH and its version; no account verification or isolation |
 
 Unrecognized version strings, versions outside the listed ranges, and
 unsupported authentication modes or configuration overrides fail closed. A
@@ -265,6 +266,24 @@ flowchart LR
   unmounted or the configuration switches to another alias of the emptied
   mountpoint, history updates for Antigravity fail as unavailable instead of
   marking its conversations deleted.
+
+### Grok
+
+```mermaid
+flowchart LR
+    Worker[Conversation importer] --> Reader[platforms/grok<br/>shared ACP history reader]
+    Reader -->|session/list, session/load| CLI[grok agent stdio]
+    CLI --> Home[User's Grok home]
+```
+
+- History only: nothing can start or continue a session. The connection uses
+  the CLI's own home (`GROK_HOME` or `~/.grok`) and inherits Ocman's
+  environment unchanged, so the user's settings apply as they are.
+- The reader selects the saved sign-in, or `XAI_API_KEY`, before loading.
+- Grok lets one process hold a session. A session open in another Grok is
+  deferred and read on a later pass, without affecting other sessions.
+- Loading a session makes Grok start the MCP servers the user configured. The
+  reader closes each session right after its replay and exits when idle.
 
 ## Suggested prompts
 

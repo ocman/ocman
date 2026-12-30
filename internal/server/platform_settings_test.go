@@ -96,7 +96,7 @@ func TestLegacyPlatformSaveRejectedWhileNamedConnectionsAuthoritative(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, kind := range []string{"opencode", "claudecode", "codex", "antigravity"} {
+	for _, kind := range []string{"opencode", "claudecode", "codex", "antigravity", "grok"} {
 		r := httptest.NewRequest(http.MethodPost, "/api/settings/platforms", strings.NewReader(`{"enabled":["`+kind+`"]}`))
 		r.RemoteAddr = "127.0.0.1:1234"
 		w := httptest.NewRecorder()

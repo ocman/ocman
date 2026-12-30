@@ -19,12 +19,16 @@ type ReplayConverter struct {
 	updatedAt int64
 	messages  []*replayMessage
 	tools     map[acp.ToolCallId]*replayPart
+	originID  string
+	originAt  int64
 }
 
 type replayMessage struct {
 	role     string
 	streamID string
 	parts    []*replayPart
+	created  int64 // agent-reported time of the first and last update, or 0
+	updated  int64
 }
 
 type replayPart struct {
@@ -42,6 +46,13 @@ func NewReplayConverter(sessionID string, baseTime int64) *ReplayConverter {
 		baseTime:  baseTime,
 		tools:     map[acp.ToolCallId]*replayPart{},
 	}
+}
+
+// SetOrigin supplies the message ID and time (Unix milliseconds) of the next
+// applied update, for agents that report them outside the standard fields. The
+// ID is used only when the update carries none. Zero values mean unknown.
+func (c *ReplayConverter) SetOrigin(messageID string, created int64) {
+	c.originID, c.originAt = messageID, created
 }
 
 // Apply folds one ACP SessionUpdate into the converter.
@@ -105,6 +116,20 @@ func (c *ReplayConverter) Apply(u acp.SessionUpdate) {
 }
 
 func (c *ReplayConverter) ensureMessage(role, streamID string) *replayMessage {
+	if streamID == "" {
+		streamID = c.originID
+	}
+	m := c.findMessage(role, streamID)
+	if c.originAt > 0 {
+		if m.created == 0 {
+			m.created = c.originAt
+		}
+		m.updated = max(m.updated, c.originAt)
+	}
+	return m
+}
+
+func (c *ReplayConverter) findMessage(role, streamID string) *replayMessage {
 	if n := len(c.messages); n > 0 {
 		last := c.messages[n-1]
 		if last.role == role && (streamID == "" || last.streamID == "" || last.streamID == streamID) {
@@ -147,8 +172,17 @@ func (c *ReplayConverter) Build() ([]db.Message, []db.Part, string, int64) {
 	}
 	messages := make([]db.Message, 0, len(c.messages))
 	parts := make([]db.Part, 0, len(c.messages)*2)
+	previous := int64(0)
 	for i, m := range c.messages {
 		ts := start + int64(i)
+		if m.created > 0 {
+			ts = m.created
+		} else if c.timed() {
+			ts = previous + 1
+		}
+		// Times order messages, so equal or reversed ones must still increase.
+		ts = max(ts, previous+1)
+		previous = ts
 		msgID := fmt.Sprintf("%s:acp:%d", c.sessionID, i)
 		builtParts := make([]db.Part, 0, len(m.parts))
 		textCount, reasonCount := 0, 0
@@ -205,7 +239,7 @@ func (c *ReplayConverter) Build() ([]db.Message, []db.Part, string, int64) {
 		}
 		md := db.MessageData{Role: m.role, Time: &db.TimeInfo{Created: ts}}
 		if m.role == "assistant" {
-			md.Time.Completed = ts
+			md.Time.Completed = max(ts, m.updated)
 			md.Finish = "stop"
 		}
 		msgData, err := json.Marshal(md)
@@ -216,6 +250,12 @@ func (c *ReplayConverter) Build() ([]db.Message, []db.Part, string, int64) {
 		parts = append(parts, builtParts...)
 	}
 	return messages, parts, c.title, c.updatedAt
+}
+
+// timed reports whether the agent supplied the first message's time, which
+// makes its times usable for the whole conversation.
+func (c *ReplayConverter) timed() bool {
+	return len(c.messages) > 0 && c.messages[0].created > 0
 }
 
 // MergeToolCall applies an ACP SessionToolCallUpdate to tool in place. A null

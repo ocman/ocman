@@ -180,6 +180,15 @@ root of a conversation; display metadata names only the first. An unavailable
 store or a supervisor being replaced is an error there, never an empty list.
 See `docs/platforms/antigravity.md`.
 
+## Grok
+
+`internal/platforms/grok` is history only. It reads through `grok agent stdio`
+with the shared `platforms/acp` history reader, never Grok's files, whose layout
+is undocumented and differs from its docs. It runs with the user's own home,
+settings and sign-in: never override them. Grok refuses to load a session open in
+another process (`held_by_other_process`); that session is deferred, not failed.
+Tests replay recorded shapes from a fake agent and never run `grok`.
+
 ## OpenCode v2
 
 Ocman requires OpenCode v2; there is no v1 code path. At startup

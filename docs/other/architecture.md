@@ -347,6 +347,9 @@ flowchart LR
   owner-local tmux supervisor runs `agy acp` for sessions Ocman creates in its
   private store; standalone conversations stay read-only. It uses the machine
   user's current `agy` sign-in and cannot pin or isolate an account.
+- **Grok** (one connection per machine, history only).
+  `grok agent stdio` lists and replays the user's sessions over ACP with their
+  own settings and sign-in. Ocman cannot start or continue them.
 - **Provider usage.** `/api/provider-usage` asks enabled platform adapters for their
   account and quota windows. Codex reads its installed app-server; Claude reads
   its own CLI account and observed rate-limit events. OpenCode V2 reads its own
@@ -874,6 +877,7 @@ flowchart TD
     Provider -->|Codex and Antigravity| ManagedACP[Shared ACP session setup]
     ManagedACP -->|Bearer token and caller headers| OwnerMCP[Owner-local MCP listener]
     AntigravityPlatform -->|history only| Readers[History readers without MCP credentials]
+    Registry --> GrokPlatform[platforms/grok] -->|history only| Readers
     CodexPlatform -->|history only| Readers
     Registry -->|SessionEventSink: status + idle| Server
     Modules -->|routine usage via platforms.UsageReader| OC
@@ -1835,9 +1839,9 @@ flowchart LR
 ```
 
 - Platform-specific packages live under `internal/platforms/claude`,
-  `internal/platforms/codex`, `internal/platforms/opencode` or
-  `internal/platforms/antigravity`. The platform IDs are `claudecode`, `codex`,
-  `opencode` and `antigravity`; persisted identities, commands and wire formats
+  `internal/platforms/codex`, `internal/platforms/opencode`,
+  `internal/platforms/antigravity` or `internal/platforms/grok`. The platform IDs
+  are `claudecode`, `codex`, `opencode`, `antigravity` and `grok`; persisted identities, commands and wire formats
   are unchanged.
 - Antigravity's package reads native history through `antigravity/history`
   and runs one owner-local supervisor whose `antigravity/backend` drives

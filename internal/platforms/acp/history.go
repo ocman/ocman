@@ -35,6 +35,15 @@ type HistoryConfig struct {
 	// Stamp optionally identifies a session's content when the agent's listed
 	// UpdatedAt may change without it. Without a stamp, UpdatedAt is used.
 	Stamp func(id string) (HistoryStamp, bool)
+	// Prepare optionally runs once on each new agent process before it is
+	// used, for example to select the agent's saved sign-in.
+	Prepare func(context.Context, *Client) error
+	// Busy optionally recognizes a load refused because another process has the
+	// session open. That session is deferred without restarting the agent.
+	Busy func(error) bool
+	// Origin optionally reads the message ID and time (Unix milliseconds) an
+	// agent reports outside the standard fields. Zero values mean unknown.
+	Origin func(acp.SessionNotification) (messageID string, created int64)
 }
 
 // HistoryStamp replaces a listed session's UpdatedAt. Both fields must stay the
@@ -156,6 +165,9 @@ func (r *HistoryReader) HistorySnapshot(ctx context.Context, id string) (*db.His
 	})
 	r.setLoader("", nil)
 	if err != nil {
+		if r.cfg.Busy != nil && r.cfg.Busy(err) {
+			return nil, fmt.Errorf("%w: ACP session is open in another process", db.ErrHistoryChanged)
+		}
 		r.dropClient(c)
 		return nil, unavailableError(err)
 	}
@@ -258,6 +270,9 @@ func (r *HistoryReader) handleUpdate(_ context.Context, p acp.SessionNotificatio
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.loader != nil && p.SessionId == r.loadingID {
+		if r.cfg.Origin != nil {
+			r.loader.SetOrigin(r.cfg.Origin(p))
+		}
 		r.loader.Apply(p.Update)
 	}
 	return nil
@@ -287,6 +302,12 @@ func (r *HistoryReader) ensureClient(ctx context.Context) (*Client, error) {
 	c, err := Start(ctx, r.cfg.Options, Handlers{Update: r.handleUpdate})
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrHistoryStart, err)
+	}
+	if r.cfg.Prepare != nil {
+		if err := r.cfg.Prepare(ctx, c); err != nil {
+			_ = c.Close()
+			return nil, fmt.Errorf("%w: %w", ErrHistoryStart, err)
+		}
 	}
 	r.mu.Lock()
 	if r.closed {

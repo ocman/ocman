@@ -298,7 +298,7 @@ locality must not be used to justify `-auth-trust-localhost`.
 | `-log-level` | `info` | Least severe messages to log: `error`, `warn`, `info` or `debug`. `debug` adds a line for every request. Also `OCMAN_LOG_LEVEL`. See [troubleshooting](../faq/troubleshooting.md). |
 | `-gui-boot-timeout` | `10s` | With `-gui`, how long to wait for the backend to answer before showing an error dialog instead of opening the window. In `-gui` mode every startup failure shows a native alert (macOS `osascript`, Linux `zenity` when installed) naming the log file. |
 | `-mcp-addr` | `127.0.0.1:8227` | Loopback listen address for the MCP endpoint. Clients authenticate with the bearer token in `mcp-token` beside `state.db` (see [MCP authentication](../features/mcp.md#authentication)); non-loopback addresses are refused. Empty disables it. |
-| `-platforms` | _(unset)_ | **Deprecated.** Comma-separated platforms (`opencode`, `claudecode`, `codex`, `antigravity`) to connect on the first start, skipping onboarding. It is ignored with a warning when platforms were already selected in Settings or the configuration file, and after any earlier start, even one that saved no connections. If the welcome screen is shown, choose **Set up a platform**; otherwise use **Settings → Platform connections**. Also `OCMAN_PLATFORMS` and `startup.platforms`. Use [Platform connections](../platforms/platform-connections.md) instead. |
+| `-platforms` | _(unset)_ | **Deprecated.** Comma-separated platforms (`opencode`, `claudecode`, `codex`, `antigravity`, `grok`) to connect on the first start, skipping onboarding. It is ignored with a warning when platforms were already selected in Settings or the configuration file, and after any earlier start, even one that saved no connections. If the welcome screen is shown, choose **Set up a platform**; otherwise use **Settings → Platform connections**. Also `OCMAN_PLATFORMS` and `startup.platforms`. Use [Platform connections](../platforms/platform-connections.md) instead. |
 | `-pprof-addr` | _(unset, off)_ | Loopback listen address for Go CPU, heap, allocs and goroutine profiles, e.g. `127.0.0.1:6060`. Ocman refuses to start with a non-loopback address. The listener has no authentication, so any user on the machine can read profiles while it is on. Also `OCMAN_PPROF_ADDR`. See [profiling](../other/profiling.md#capture-go-profiles-from-a-running-backend). |
 | `-public-base-url` | _(unset)_ | Externally reachable base URL, e.g. `https://ocman.example.ts.net`. Used for the links ocman hands to readers elsewhere (share links, plugin attention notices) and for cookie/origin decisions. Falls back to the listen address, which only works locally. Also `OCMAN_PUBLIC_BASE_URL`. |
 | `-relay-url` | `https://relay-ocman.stenic.io` | Relay base URL for sharing, webhook enrollment and usage reports; overrides `OCMAN_RELAY_URL`. |
@@ -523,6 +523,14 @@ sessions in its own store so it can resume them safely. Conversations from
 your standalone Antigravity CLI appear in history but are read-only in Ocman:
 their composer is disabled and marked **Read-only**. An open conversation still
 refreshes as the CLI adds turns. Start a new conversation in Ocman to continue.
+
+## Grok (optional)
+
+Install the [Grok CLI](https://docs.grok.com/build/overview), run `grok login`,
+and add a Grok connection in **Settings → Platform connections**. Ocman uses the
+Grok home the CLI uses, `GROK_HOME` or `~/.grok`, with your own settings. Set
+`GROK_HOME` in Ocman's environment too if you changed it. Sessions are read-only.
+See [Grok](../platforms/grok.md).
 
 ## Remote machines (optional) {#multi-remote-support-optional}
 

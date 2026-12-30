@@ -21,6 +21,12 @@ func antigravityCLICheck() hostsvc.DoctorCheck {
 	return binCheck("agy", "Antigravity CLI", true, antigravityInstallHint)
 }
 
+const grokInstallHint = "Install the Grok CLI from https://docs.grok.com/build/overview and ensure grok is on Ocman's PATH. On the owning machine, run grok login."
+
+func grokCLICheck() hostsvc.DoctorCheck {
+	return binCheck("grok", "Grok CLI", true, grokInstallHint)
+}
+
 var setupInstallMu sync.Mutex
 
 func (h *Host) CheckPlatformSetup(ctx context.Context, id string) (hostsvc.PlatformSetup, error) {
@@ -29,6 +35,13 @@ func (h *Host) CheckPlatformSetup(ctx context.Context, id string) (hostsvc.Platf
 		tmux := binCheck("tmux", "tmux", true, "Install tmux on the machine running Ocman.")
 		return hostsvc.PlatformSetup{Ready: agy.OK && tmux.OK, Checks: []hostsvc.DoctorCheck{agy, tmux}, Notes: []string{
 			"Antigravity uses the existing sign-in on the machine running Ocman. Run agy and sign in first. This check only verifies that agy and tmux are on PATH.",
+		}}, nil
+	}
+	if id == "grok" {
+		grok := grokCLICheck()
+		return hostsvc.PlatformSetup{Ready: grok.OK, Checks: []hostsvc.DoctorCheck{grok}, Notes: []string{
+			"Grok uses the existing configuration and sign-in on the machine running Ocman. Run grok login first. This check only verifies that grok is on PATH.",
+			"Ocman imports Grok sessions as read-only history. Continue them in the Grok CLI.",
 		}}, nil
 	}
 	if id != "codex" {
@@ -70,6 +83,9 @@ var codexSetupNotes = []string{
 func (h *Host) InstallPlatformSetup(ctx context.Context, id string) (hostsvc.PlatformSetup, error) {
 	if id == "antigravity" {
 		return hostsvc.PlatformSetup{}, fmt.Errorf("%s", antigravityInstallHint)
+	}
+	if id == "grok" {
+		return hostsvc.PlatformSetup{}, fmt.Errorf("%s", grokInstallHint)
 	}
 	if !setupInstallMu.TryLock() {
 		return hostsvc.PlatformSetup{}, fmt.Errorf("an adapter installation is already running")

@@ -110,7 +110,7 @@ func (s *Store) SaveReservation(ctx context.Context, id, name string, enabled bo
 	if err != nil {
 		return Connection{}, err
 	}
-	if restored, ok, err := restoreAntigravity(ctx, tx, r, nativeDirectory, name, enabled); err != nil || ok {
+	if restored, ok, err := restoreMachineSignIn(ctx, tx, r, nativeDirectory, name, enabled); err != nil || ok {
 		if err != nil {
 			return Connection{}, err
 		}
@@ -137,15 +137,15 @@ func (s *Store) SaveReservation(ctx context.Context, id, name string, enabled bo
 	return c, nil
 }
 
-// restoreAntigravity re-adds a removed Antigravity connection under its
-// retained identity. agy cannot pin an account, so the owner's native store is
-// always the same sign-in and history source; a new identity could never bind
+// restoreMachineSignIn re-adds a removed Antigravity or Grok connection under
+// its retained identity. Both always use the machine's own sign-in, so the
+// owner's native store is always the same history source; a new identity could never bind
 // that source. Ocman's private execution runtime is owner-wide too, so the
 // identity survives a moved native store and adopts the current path. The
 // receipt adopts the retained ID so retries return it, and a superseded
 // receipt takes the unused one.
-func restoreAntigravity(ctx context.Context, tx *sql.Tx, r Reservation, nativeDirectory, name string, enabled bool) (Connection, bool, error) {
-	if r.Kind != "antigravity" {
+func restoreMachineSignIn(ctx context.Context, tx *sql.Tx, r Reservation, nativeDirectory, name string, enabled bool) (Connection, bool, error) {
+	if r.Kind != "antigravity" && r.Kind != "grok" {
 		return Connection{}, false, nil
 	}
 	c, err := scan(tx.QueryRowContext(ctx, `SELECT `+columns+` FROM platform_connection WHERE kind=? AND removed=1`, r.Kind))

@@ -52,6 +52,9 @@ type Store struct {
 	// antigravityDirectory is the owner's native Antigravity store. agy cannot
 	// pin an account, so a connection may only reuse that existing sign-in.
 	antigravityDirectory string
+	// grokDirectory is the owner's native Grok home. Its connection uses the
+	// user's own configuration and sign-in, whatever they are.
+	grokDirectory string
 }
 
 func New(db *state.DB) *Store { return &Store{db: db.SQL(), read: db.ReadOnlySQL()} }
@@ -60,6 +63,13 @@ func New(db *state.DB) *Store { return &Store{db: db.SQL(), read: db.ReadOnlySQL
 // native data directory. Without it, every Antigravity configuration fails closed.
 func (s *Store) WithAntigravityDirectory(directory string) *Store {
 	s.antigravityDirectory = directory
+	return s
+}
+
+// WithGrokDirectory accepts Grok connections for the owner's native Grok home.
+// Without it, every Grok configuration fails closed.
+func (s *Store) WithGrokDirectory(directory string) *Store {
+	s.grokDirectory = directory
 	return s
 }
 
@@ -138,7 +148,7 @@ func (s *Store) Legacy(ctx context.Context, kind string) (Connection, error) {
 
 func (s *Store) validate(input Input, allowUnbound bool) (Input, error) {
 	switch input.Kind {
-	case identity.OpenCode, "claudecode", "codex", "antigravity":
+	case identity.OpenCode, "claudecode", "codex", "antigravity", "grok":
 	default:
 		return input, fmt.Errorf("%w: unknown kind", ErrInvalid)
 	}
@@ -156,6 +166,14 @@ func (s *Store) validate(input Input, allowUnbound bool) (Input, error) {
 		}
 		if !filepath.IsAbs(s.antigravityDirectory) || filepath.Clean(input.Directory) != filepath.Clean(s.antigravityDirectory) {
 			return input, fmt.Errorf("%w: Antigravity must use the owner's native data directory", ErrInvalid)
+		}
+	}
+	if input.Kind == "grok" {
+		if input.Configuration != "existing" {
+			return input, fmt.Errorf("%w: Grok uses the machine's own configuration and sign-in and cannot use a separate account", ErrInvalid)
+		}
+		if !filepath.IsAbs(s.grokDirectory) || filepath.Clean(input.Directory) != filepath.Clean(s.grokDirectory) {
+			return input, fmt.Errorf("%w: Grok must use the owner's native Grok home", ErrInvalid)
 		}
 	}
 	if allowUnbound && input.Directory == "" {

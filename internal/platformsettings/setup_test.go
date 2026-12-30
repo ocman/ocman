@@ -44,6 +44,8 @@ func TestSetupRoutes(t *testing.T) {
 		{"POST", "/api/settings/platforms/codex/install", 200},
 		{"GET", "/api/settings/platforms/antigravity/setup", 200},
 		{"POST", "/api/settings/platforms/antigravity/install", 400},
+		{"GET", "/api/settings/platforms/grok/setup", 200},
+		{"POST", "/api/settings/platforms/grok/install", 400},
 		{"GET", "/api/settings/platforms/other/setup", 400},
 		{"GET", "/api/settings/platforms/claudecode/setup", 400},
 		{"GET", "/api/settings/platforms/codex/install", 405},
