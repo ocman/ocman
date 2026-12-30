@@ -44,7 +44,7 @@ while the record is not implemented. User instructions belong in
 CI runs `scripts/check-adr.sh` on every PR, and so does the pre-push hook from
 `make install-hooks`. Without the hook, run `make adr-check` after committing
 and before pushing. It fails when a commit or the PR title is a `feat` or a
-breaking change (`!`) and the branch adds or edits no record. If an existing
+breaking change (`!` or a `BREAKING CHANGE:` footer) and the branch adds or edits no record. If an existing
 record already describes the feature exactly as changed, name it in a commit
 trailer:
 

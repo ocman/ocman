@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Require a design record for every feature: when a branch has a `feat` or
-# breaking commit (or PR title), it must add or edit a docs/adr/NNNN-*.md
-# file, or name an existing one in an `ADR-Unchanged: NNNN reason` trailer.
+# breaking commit (`!` or a BREAKING CHANGE footer) or PR title, it must add
+# or edit a docs/adr/NNNN-*.md file, or name an existing one in an `ADR-Unchanged: NNNN reason` trailer.
 # See .agents/design-records.md.
 #
 # Usage: check-adr.sh [base-ref]   (default origin/main)
@@ -14,11 +14,16 @@ cd "$(git rev-parse --show-toplevel)"
 
 # Assign first: a bad base ref must fail here, not look like an empty branch.
 subjects="$(git log --format=%s "$base..HEAD")"
+bodies="$(git log --format=%b "$base..HEAD")"
 records="$(git diff --name-only --diff-filter=AMR "$base...HEAD" -- docs/adr)"
 trailers="$(git log --format='%(trailers:key=ADR-Unchanged,valueonly)' "$base..HEAD")"
 
-features="$(printf '%s\n' "${PR_TITLE:-}" "$subjects" |
-	grep -E '^(feat(\([^)]*\))?!?|[a-z]+(\([^)]*\))?!):' || true)"
+# The footers are the ones scripts/release-tag.sh counts as breaking.
+features="$({
+	printf '%s\n' "${PR_TITLE:-}" "$subjects" |
+		grep -E '^(feat(\([^)]*\))?!?|[a-z]+(\([^)]*\))?!):' || true
+	printf '%s\n' "$bodies" | grep -E '^BREAKING[ -]CHANGE:' || true
+})"
 if [ -z "$features" ]; then
 	echo "check-adr: no feature commits"
 	exit 0
