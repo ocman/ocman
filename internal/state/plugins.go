@@ -218,6 +218,9 @@ func (d *DB) WithPluginConversation(ctx context.Context, id string, use func(plu
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && (!enabled || removed)) {
 		return plugins.ErrUnavailable
 	}
+	if errors.Is(err, context.Canceled) {
+		return err
+	}
 	if err != nil {
 		log.WithField("plugin_id", id).WithError(err).Warn("reading plugin authorization state")
 		return ErrPluginState

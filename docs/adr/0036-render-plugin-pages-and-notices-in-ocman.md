@@ -13,7 +13,7 @@ Plugins send typed data, and ocman renders it.
 - **Notices are plain text.** Their buttons can only run actions the plugin already declared, with the usual confirmation. They cannot contain links.
 - **Badges and notices describe the running process.** They are kept in memory and disappear when the plugin stops or loses the grant.
 
-When a notice poll cannot read or decode stored plugin authorization, the machine serving the notices logs the cause and plugin ID. The browser receives a generic server error.
+When a notice poll cannot read or decode stored plugin authorization, the machine serving the notices logs the cause and plugin ID. The browser receives a generic server error. A canceled poll uses the cancellation response and produces no authorization warning.
 
 Plugins that need their own workflow can ship a React interface instead, as described in [ADR 0009](0009-let-plugins-ship-in-app-react-ui.md).
 
