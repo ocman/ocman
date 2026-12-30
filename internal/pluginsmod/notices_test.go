@@ -18,6 +18,8 @@ import (
 	"github.com/ocman/ocman/internal/testutil"
 	"github.com/ocman/ocman/sdk/plugin"
 	plugins "github.com/ocman/ocman/sdk/protocol"
+	log "github.com/sirupsen/logrus"
+	logtest "github.com/sirupsen/logrus/hooks/test"
 )
 
 func noticeTestDescription() plugins.Description {
@@ -174,6 +176,34 @@ func TestPluginNoticesFromBackendLifecycle(t *testing.T) {
 	want()
 	send(recordingEvent)
 	want(recording)
+
+	t.Run("authorization failure logs cause", func(t *testing.T) {
+		var config string
+		if err := db.SQL().QueryRowContext(ctx, "SELECT config_json FROM plugin_registration WHERE id=?", id).Scan(&config); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if _, err := db.SQL().ExecContext(ctx, "UPDATE plugin_registration SET config_json=? WHERE id=?", config, id); err != nil {
+				t.Error(err)
+			}
+		})
+		if _, err := db.SQL().ExecContext(ctx, "UPDATE plugin_registration SET config_json=? WHERE id=?", "private invalid config", id); err != nil {
+			t.Fatal(err)
+		}
+		oldHooks := log.StandardLogger().ReplaceHooks(make(log.LevelHooks))
+		t.Cleanup(func() { log.StandardLogger().ReplaceHooks(oldHooks) })
+		hook := logtest.NewGlobal()
+		w := serve(m.handlePluginNotices, "GET", "/api/plugins/notices?ownerId=local", "", nil)
+		if w.Code != http.StatusInternalServerError || strings.Contains(w.Body.String(), "private invalid config") {
+			t.Fatalf("notice response: %d %s", w.Code, w.Body)
+		}
+		for _, entry := range hook.AllEntries() {
+			if entry.Data["plugin_id"] == id && entry.Data[log.ErrorKey] == "invalid config_json" {
+				return
+			}
+		}
+		t.Fatal("missing plugin authorization failure reason")
+	})
 
 	// Revoking the action's grant keeps the notice but removes its button.
 	if err := db.SetPluginGrants(ctx, id, []string{plugins.PageProjectGrant, plugins.NoticeGrant}); err != nil {

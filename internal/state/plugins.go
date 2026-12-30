@@ -219,12 +219,23 @@ func (d *DB) WithPluginConversation(ctx context.Context, id string, use func(plu
 		return plugins.ErrUnavailable
 	}
 	if err != nil {
+		log.WithField("plugin_id", id).WithError(err).Warn("reading plugin authorization state")
 		return ErrPluginState
 	}
 	var desc plugins.Description
 	var approved []string
 	var values map[string]json.RawMessage
-	if json.Unmarshal([]byte(description), &desc) != nil || json.Unmarshal([]byte(grants), &approved) != nil || json.Unmarshal([]byte(config), &values) != nil {
+	var invalidField string
+	switch {
+	case json.Unmarshal([]byte(description), &desc) != nil:
+		invalidField = "description_json"
+	case json.Unmarshal([]byte(grants), &approved) != nil:
+		invalidField = "grants_json"
+	case json.Unmarshal([]byte(config), &values) != nil:
+		invalidField = "config_json"
+	}
+	if invalidField != "" {
+		log.WithFields(log.Fields{"plugin_id": id, log.ErrorKey: "invalid " + invalidField}).Warn("decoding plugin authorization state")
 		return ErrPluginState
 	}
 	var project string
