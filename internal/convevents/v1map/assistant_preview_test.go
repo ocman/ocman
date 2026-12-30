@@ -2,6 +2,7 @@ package v1map
 
 import (
 	"encoding/json"
+	"strconv"
 	"testing"
 )
 
@@ -49,5 +50,53 @@ func TestAssistantPreviewRequiresLiveVisibleAnchors(t *testing.T) {
 		if text != tc.text || done != tc.done || (tc.text != "" && id != "a") || (tc.text == "" && id != "") {
 			t.Fatalf("%s: got %q %q done=%v", tc.name, id, text, done)
 		}
+	}
+}
+
+func TestAssistantPreviewReportsToolCallsWithoutArguments(t *testing.T) {
+	var calls []ToolCall
+	p := AssistantPreview{SessionID: "s", PreviousMessages: map[string]struct{}{"old": {}}, MaxBytes: 5, Tool: func(c ToolCall) { calls = append(calls, c) }}
+	message := func(id, role string) string {
+		return `{"type":"message.updated","properties":{"info":{"id":"` + id + `","role":"` + role + `","sessionID":"s"}}}`
+	}
+	tool := func(message, session, id, state string) string {
+		return `{"type":"message.part.updated","properties":{"part":{"id":"` + id + `","messageID":"` + message + `","sessionID":"` + session + `","type":"tool","tool":"bash","state":` + state + `}}}`
+	}
+	running := `{"status":"running","title":"cat secret","input":{"command":"cat secret","description":"Look around"},"time":{"start":10}}`
+	completed := `{"status":"completed","input":{"intent":"Look around"},"output":"secret","time":{"start":10,"end":20}}`
+	want := ToolCall{MessageID: "a", PartID: "t1", Tool: "bash", Description: "Look around", Status: "running", StartedAt: 10}
+	done := want
+	done.Status, done.EndedAt = "completed", 20
+	for _, tc := range []struct {
+		name, frame string
+		want        *ToolCall
+	}{
+		{"before any message", tool("a", "s", "t1", running), nil},
+		{"message", message("a", "assistant"), nil},
+		{"earlier turn", tool("old", "s", "t0", running), nil},
+		{"subagent", tool("a", "child", "t2", running), nil},
+		{"started", tool("a", "s", "t1", running), &want},
+		{"unchanged", tool("a", "s", "t1", running), nil},
+		{"next message", message("b", "assistant"), nil},
+		{"late result", tool("a", "s", "t1", completed), &done},
+		{"stale update", tool("a", "s", "t1", running), nil},
+		{"new call of an earlier message", tool("a", "s", "t3", running), nil},
+		{"undescribed failure", tool("b", "s", "t4", `{"status":"error","title":"rm x","input":{"command":"rm x"},"error":"secret"}`),
+			&ToolCall{MessageID: "b", PartID: "t4", Tool: "bash", Status: "error"}},
+	} {
+		calls = nil
+		if id, text, end := p.Apply(Frame{Data: json.RawMessage(tc.frame)}); id != "" || text != "" || end {
+			t.Fatalf("%s: became text %q %q %v", tc.name, id, text, end)
+		}
+		if tc.want == nil && len(calls) != 0 || tc.want != nil && (len(calls) != 1 || calls[0] != *tc.want) {
+			t.Fatalf("%s: got %+v", tc.name, calls)
+		}
+	}
+	calls = nil
+	for i := range maxPreviewTools + 10 {
+		p.Apply(Frame{Data: json.RawMessage(tool("b", "s", "many"+strconv.Itoa(i), running))})
+	}
+	if len(p.tools) != maxPreviewTools {
+		t.Fatalf("remembers %d calls", len(p.tools))
 	}
 }

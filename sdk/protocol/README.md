@@ -607,6 +607,33 @@ Permission prompts remain in ocman and are never exposed to the provider.
 
 ## session.v1
 
+### Tool activity, minor 13
+
+Declare `ActivitySessionCapability` to learn which tools a turn uses while it runs.
+Requests with `"stream": true` then also receive best-effort `activity` callbacks,
+under the same grants and ownership checks as [previews](#assistant-previews-minor-8).
+
+```json
+{"sessionId":"ses_01","turnId":"turn:…","activityId":"tool:…","tool":"ocman_sessions",
+ "title":"Find the login session","state":"done",
+ "startedAtUnixMs":1791500000000,"endedAtUnixMs":1791500000400}
+```
+
+Each callback replaces the report with the same `(sessionId, activityId)`. `state`
+is `running`, `done` or `failed`. `tool` is the platform's name for the tool, which
+differs between platforms. `title` is what the agent wrote in the call's `intent` or
+`description` argument: one line of at most 200 bytes, or absent. No other
+arguments, output, error or permission text is sent. The times are absent when the
+platform does not report them.
+
+`turnId` is the assistant message that made the call, so it matches the preview of
+any text before the call. Callbacks arrive in order but can be coalesced or
+omitted: a short call may only be reported as `done`, and one still `running` when
+its turn completes may never get another report. Calls made by subagents are not
+reported. Acknowledge with `{}` promptly.
+
+This minor includes 11, so check `error` on completions.
+
 ### Reasoning effort, minor 12
 
 Declare `ReasoningSessionCapability` to choose the model's reasoning effort for a

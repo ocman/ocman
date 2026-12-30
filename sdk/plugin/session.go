@@ -16,6 +16,7 @@ type (
 	SessionRunResult  = protocol.SessionRunResult
 	SessionCompleted  = protocol.SessionCompleted
 	SessionPartial    = protocol.SessionPartial
+	SessionActivity   = protocol.SessionActivity
 	SessionUsage      = protocol.SessionUsage
 	SessionTools      = protocol.SessionTools
 	SessionTool       = protocol.SessionTool
@@ -36,6 +37,11 @@ const (
 	SessionRunMethod       = protocol.SessionRunMethod
 	SessionCompletedMethod = protocol.SessionCompletedMethod
 	SessionPartialMethod   = protocol.SessionPartialMethod
+	SessionActivityMethod  = protocol.SessionActivityMethod
+
+	SessionActivityRunning = protocol.SessionActivityRunning
+	SessionActivityDone    = protocol.SessionActivityDone
+	SessionActivityFailed  = protocol.SessionActivityFailed
 )
 
 // SessionCapability is session.v1.
@@ -55,6 +61,9 @@ var ChildSessionCapability = protocol.ChildSessionCapability
 // ReasoningSessionCapability lets a run choose the model's reasoning effort.
 var ReasoningSessionCapability = protocol.ReasoningSessionCapability
 var ErrorSessionCapability = protocol.ErrorSessionCapability
+
+// ActivitySessionCapability adds reports of the tools a streamed turn uses.
+var ActivitySessionCapability = protocol.ActivitySessionCapability
 
 // NewSessionRun builds a validated plugin to host call asking the host to
 // start a session in the plugin's one approved project. Validating here keeps

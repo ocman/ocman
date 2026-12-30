@@ -9,14 +9,29 @@ type AssistantPreview struct {
 	SessionID        string
 	PreviousMessages map[string]struct{} // transcript IDs known before this turn
 	MaxBytes         int
-	message          string
-	user             string
-	parts            []previewPart
-	bytes            int
-	blocked          bool
+	// Tool, when set, is called for each changed tool call of the turn.
+	Tool    func(ToolCall)
+	tools   map[string]ToolCall
+	message string
+	user    string
+	parts   []previewPart
+	bytes   int
+	blocked bool
 }
 
 type previewPart struct{ id, text string }
+
+// maxPreviewTools bounds the tool calls remembered for one turn. Later ones
+// are not reported.
+const maxPreviewTools = 1000
+
+// ToolCall describes a tool call without its arguments or output.
+type ToolCall struct {
+	MessageID, PartID, Tool string
+	Description             string // what the agent wrote about the call, if anything
+	Status                  string // "running", "completed" or "error"
+	StartedAt, EndedAt      int64  // Unix milliseconds, or zero
+}
 
 // Apply reports a changed snapshot, or the end of the observed turn. It never
 // uses initial snapshots or acknowledged history to seed a new preview.
@@ -104,6 +119,9 @@ func (p *AssistantPreview) part(part obj, parent string) bool {
 		sid = p.SessionID // embedded parts inherit the verified message session
 	}
 	id, text := part.str("id"), part.str("text")
+	if part.str("type") == "tool" && sid == p.SessionID {
+		p.tool(part, mid, id)
+	}
 	if p.blocked || mid == "" || mid != p.message || id == "" || sid != p.SessionID {
 		return false
 	}
@@ -131,6 +149,36 @@ func (p *AssistantPreview) part(part obj, parent string) bool {
 	p.parts = append(p.parts, previewPart{id: id, text: text})
 	p.bytes += len(text)
 	return text != ""
+}
+
+// tool reports a call of the current message, or a later change to a call that
+// was reported before: a result can arrive after the next message has started.
+func (p *AssistantPreview) tool(part obj, message, id string) {
+	prior, known := p.tools[id]
+	if p.Tool == nil || message == "" || id == "" || part.str("tool") == "" ||
+		!known && (message != p.message || len(p.tools) >= maxPreviewTools) ||
+		known && message != prior.MessageID {
+		return
+	}
+	state := part.obj("state")
+	call := ToolCall{MessageID: message, PartID: id, Tool: part.str("tool"), Status: "running",
+		// Only fields the agent fills in to explain itself. Other arguments, and
+		// the title derived from them, can hold commands, paths and secrets.
+		Description: state.obj("input").first("intent", "description"),
+		StartedAt:   max(0, state.obj("time").int("start")), EndedAt: max(0, state.obj("time").int("end"))}
+	if status := state.str("status"); status == "completed" || status == "error" {
+		call.Status = status
+	} else if known && prior.Status != "running" {
+		return // a stale update
+	}
+	if call == prior {
+		return
+	}
+	if p.tools == nil {
+		p.tools = map[string]ToolCall{}
+	}
+	p.tools[id] = call
+	p.Tool(call)
 }
 
 func (p *AssistantPreview) replace(i int, text string) bool {

@@ -152,6 +152,8 @@ holds any partial reply or is empty. Check `Error` before using `Text`.
 With an older version a turn that fails without text is never delivered.
 Declare `ReasoningSessionCapability` (session 1.12) to choose a run's reasoning
 effort with `SessionRunParams.Reasoning`, together with `Model`.
+Declare `ActivitySessionCapability` (session 1.13) and use `ActivitySessionHandler`
+to also learn which tools a turn uses, for requests with `Stream` set.
 See
 [the Slack plugin](../../examples/ocman-plugin-slack/main.go) for both directions.
 

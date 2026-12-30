@@ -2,8 +2,10 @@ package pluginsmod
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"time"
 
@@ -114,14 +116,18 @@ func (m *Module) streamSessionPreview(ctx context.Context, adapter platforms.Pla
 			return
 		}
 	}
-	// One latest snapshot, regardless of provider speed or callback latency.
-	updates := make(chan previewUpdate, 1)
+	// Bounded, regardless of provider speed or callback latency.
+	updates := &previewQueue{}
+	var tool func(v1map.ToolCall)
+	if m.sessionCallbackAllowed(ctx, pluginID, plugins.SessionActivityAllowed) {
+		tool = updates.addTool
+	}
 	closed := make(chan struct{})
 	go func() {
 		defer close(closed)
 		module.RunWithRecover("plugin-session-preview-source", func() {
 			writer := &sessionPreviewWriter{projection: v1map.AssistantPreview{
-				SessionID: active, PreviousMessages: previous, MaxBytes: plugins.SessionMaxPartialBytes,
+				SessionID: active, PreviousMessages: previous, MaxBytes: plugins.SessionMaxPartialBytes, Tool: tool,
 			}, updates: updates}
 			opened := false
 			err := adapter.ProxyEvents(ctx, active, &httpx.SSEFrameWriter{Dst: writer}, func() {
@@ -144,24 +150,38 @@ func (m *Module) streamSessionPreview(ctx context.Context, adapter platforms.Pla
 	tick := time.NewTicker(250 * time.Millisecond)
 	defer tick.Stop()
 	var sequence uint64
-	flush := func() {
-		if ctx.Err() != nil {
+	sendText := func(update previewUpdate) {
+		turnKey := turnPrefix + ":" + update.message
+		if recorded, err := m.plugins.HasPluginSessionCompletion(ctx, pluginID, turnKey); err != nil || recorded {
 			return
 		}
-		select {
-		case update := <-updates:
-			turnKey := turnPrefix + ":" + update.message
-			if recorded, err := m.plugins.HasPluginSessionCompletion(ctx, pluginID, turnKey); err != nil || recorded {
+		sequence++
+		turnID := sessionTurnID(turnKey)
+		if err := m.SessionBroker().Partial(ctx, pluginID, fmt.Sprintf("preview:%s:%d", turnID, sequence), plugins.SessionPartial{
+			SessionID: wireID, TurnID: turnID, Text: update.text,
+		}); err != nil && ctx.Err() == nil && sequence == 1 {
+			log.Debug("plugin session preview callback failed")
+		}
+	}
+	activityFailed := false
+	sendTool := func(call v1map.ToolCall) {
+		sequence++
+		activity := sessionActivity(wireID, turnPrefix, call)
+		if err := m.SessionBroker().Activity(ctx, pluginID, fmt.Sprintf("%s:%d", activity.ActivityID, sequence), activity); err != nil && ctx.Err() == nil && !activityFailed {
+			activityFailed = true
+			log.Debug("plugin session activity callback failed")
+		}
+	}
+	flush := func() {
+		for _, update := range updates.take() {
+			switch {
+			case ctx.Err() != nil:
 				return
+			case update.tool != nil:
+				sendTool(*update.tool)
+			default:
+				sendText(update)
 			}
-			sequence++
-			turnID := sessionTurnID(turnKey)
-			if err := m.SessionBroker().Partial(ctx, pluginID, fmt.Sprintf("preview:%s:%d", turnID, sequence), plugins.SessionPartial{
-				SessionID: wireID, TurnID: turnID, Text: update.text,
-			}); err != nil && ctx.Err() == nil && sequence == 1 {
-				log.Debug("plugin session preview callback failed")
-			}
-		default:
 		}
 	}
 	for ctx.Err() == nil {
@@ -179,11 +199,66 @@ func (m *Module) streamSessionPreview(ctx context.Context, adapter platforms.Pla
 	}
 }
 
-type previewUpdate struct{ message, text string }
+// sessionActivity projects a tool call onto the wire. The IDs are hashed like
+// turn IDs, which bounds them.
+func sessionActivity(sessionID, turnPrefix string, call v1map.ToolCall) plugins.SessionActivity {
+	state := plugins.SessionActivityRunning
+	switch call.Status {
+	case "completed":
+		state = plugins.SessionActivityDone
+	case "error":
+		state = plugins.SessionActivityFailed
+	}
+	turnKey := turnPrefix + ":" + call.MessageID
+	return plugins.SessionActivity{SessionID: sessionID, TurnID: sessionTurnID(turnKey),
+		ActivityID: fmt.Sprintf("tool:%x", sha256.Sum256([]byte(turnKey+":"+call.PartID))),
+		Tool:       call.Tool, Title: plugins.SessionActivityTitle(call.Description), State: state,
+		StartedAt: call.StartedAt, EndedAt: call.EndedAt}
+}
+
+// previewUpdate is new text of a message, or a changed tool call.
+type previewUpdate struct {
+	message, text string
+	tool          *v1map.ToolCall
+}
+
+// maxPreviewQueue bounds the tool calls waiting for one flush.
+const maxPreviewQueue = 100
+
+// previewQueue holds what changed since the last flush: the latest text, and the
+// latest state of each tool call, in the order those arrived.
+type previewQueue struct {
+	mu      sync.Mutex
+	updates []previewUpdate
+}
+
+func (q *previewQueue) addText(message, text string) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.updates = slices.DeleteFunc(q.updates, func(u previewUpdate) bool { return u.tool == nil })
+	q.updates = append(q.updates, previewUpdate{message: message, text: text})
+}
+
+func (q *previewQueue) addTool(call v1map.ToolCall) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.updates = slices.DeleteFunc(q.updates, func(u previewUpdate) bool { return u.tool != nil && u.tool.PartID == call.PartID })
+	if len(q.updates) < maxPreviewQueue {
+		q.updates = append(q.updates, previewUpdate{tool: &call})
+	}
+}
+
+func (q *previewQueue) take() []previewUpdate {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	updates := q.updates
+	q.updates = nil
+	return updates
+}
 
 type sessionPreviewWriter struct {
 	projection v1map.AssistantPreview
-	updates    chan previewUpdate
+	updates    *previewQueue
 	frames     int
 	previews   int
 }
@@ -196,11 +271,7 @@ func (w *sessionPreviewWriter) Write(frame []byte) (int, error) {
 	}
 	if id != "" {
 		w.previews++
-		select {
-		case <-w.updates:
-		default:
-		}
-		w.updates <- previewUpdate{id, text}
+		w.updates.addText(id, text)
 	}
 	return len(frame), nil
 }

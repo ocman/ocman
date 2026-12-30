@@ -706,6 +706,12 @@ may be the first event after a reconnect. The
 [wire contract](https://github.com/ocman/ocman/blob/main/sdk/protocol/README.md#assistant-previews-minor-8)
 defines preview limits and identity.
 
+With `ActivitySessionCapability` (session 1.13) and `ActivitySessionHandler`, those
+requests also report each tool call: the tool's name, whether it is running, done or
+failed, and the line the agent wrote about it. Commands, file paths and other
+arguments are left out, unless the agent mentions them in that line. Tool output
+is never sent.
+
 Keep the session-to-thread mapping in the connector. Route previews by
 `sessionId`, replace rather than append text, and keep the displayed reply
 provisional until a completion arrives. A callback can race the `run` result,
