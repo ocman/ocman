@@ -1,0 +1,24 @@
+# Give each platform account a named connection
+
+A user can have two accounts for the same platform, such as a personal and a work Claude subscription, and wants both in one project. When a platform's kind doubles as its identity, the two share execution state and credentials.
+
+## Decision
+
+A named connection is a saved configuration for one platform kind. Its ID, `cnx_<uuid>`, never changes, and its name is only a label.
+
+- **Three identities stay separate:** the platform kind, the connection that routes work, and the physical source of the history. Existing session IDs and source keys are never rewritten, so adding connections does not import history again.
+- **A session keeps its connection.** It is recorded before any native work starts. Changing a default affects neither existing sessions nor retries, and a fork uses its parent's account.
+- **Selection fails closed.** A disabled, removed, missing or disconnected connection is an error. Ocman never borrows another account or machine.
+- **Accounts are isolated by configuration.** Claude connections pin their own configuration directory and drop inherited Anthropic variables. OpenCode connections have their own database and directories.
+- **Connections hold no credentials.** The platform's own tool keeps them.
+- **Saved connections decide what runs.** The older `-platforms` flag only seeds the first collection and is ignored afterwards.
+
+## Considered and left out
+
+- **Using the first account of the right kind.** Work could run on, and be billed to, an account the user did not choose.
+- **Storing readiness as permission to run.** Readiness is checked when work starts.
+- **A startup path selected by `-platforms`.** Two sources deciding what runs could disagree.
+
+## Consequences
+
+Removing a connection keeps its history readable, but that history can no longer start work. Changing the collection reloads the affected services after active turns finish. Details are in [Named platform connections](../other/architecture-platform-connections.md) and [the spec](../../spec/named-platform-connections/README.md).

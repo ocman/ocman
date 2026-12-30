@@ -1,0 +1,19 @@
+# Link and watch pull requests from the owning machine
+
+After an agent opens a pull request, its checks fail or reviewers comment while nobody is looking at the session. Ocman can only bring that back to the right session if it knows which pull request belongs to which session.
+
+## Decision
+
+Ocman saves links between sessions and pull requests, and the machine that owns the session looks after them.
+
+- **Links are made automatically.** When a turn ends, ocman looks for pull requests that the agent or its subagents created and links them. It does not depend on the agent doing so. The forge's creation time decides, so a pull request that was only mentioned is not linked.
+- **Unlinking is final.** The automatic link does not come back.
+- **A link belongs to the ocman session,** not to a platform, because a conversation can move to another platform.
+- **Watching is a separate choice.** It needs a confirmation, because follow-ups can use model credits. A link alone never starts an agent.
+- **A watch reports changes through the message queue** ([ADR 0041](0041-queue-follow-up-messages-on-the-server.md)): newly failing checks, all checks passed, new feedback and new merge conflicts. It does not interrupt a running turn.
+- **The owner polls,** with its own credentials, and continues while the hub is away. A disconnected owner is skipped; the hub does not take over.
+- **A watch ends by itself** when the pull request is merged or closed, after eight failed reads in a row, or after ten updates in a row with only comments. The last limit prevents two automated parties from answering each other forever.
+
+## Consequences
+
+Each machine that owns sessions needs its own forge credentials. Polling means that a change arrives after a few minutes, and quiet pull requests are checked less often. After a crash, a notice can arrive twice. Usage is described in [Pull requests](../features/pull-requests.md#watch-checks-and-feedback).

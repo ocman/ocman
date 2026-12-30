@@ -32,7 +32,8 @@ The lock button in a new conversation's composer picks the permission mode
 before the session exists: **Default**, **Plan only**, **Auto-accept edits**
 or **YOLO**. The mode is applied when the session is created, before the first
 prompt runs. **Default** keeps the machine and project permission defaults;
-any other mode replaces them for that session. YOLO asks for confirmation.
+any other mode replaces them for that session. YOLO applies
+without an extra confirmation.
 The pick is saved with the draft. Change it later from the same button in the
 session, when it supports permission rules. A platform can support the lock for
 some sessions but not others: for example, Antigravity supports it for sessions

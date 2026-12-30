@@ -441,22 +441,23 @@ Inspect the response headers in the browser's Network panel:
 
 - `X-Ocman-Analytics-Checked-At` gives the oldest successful local source scan.
   Recent/live figures can lag ingestion; the default poll interval is 30 seconds.
+- `X-Ocman-Analytics-Partial` is `true` while a local source is still importing,
+  has failed a read or has no recent scan. The totals then cover only the
+  history committed so far.
 - `X-Ocman-Analytics-Error` explains a statev2 availability failure:
   `history-unavailable`, `import-incomplete`, `history-error` or
   `history-scope-error`. These responses are HTTP 503, not legacy results.
 
-The cutover waits for a clean scan of every enabled local history source after
-each startup. Remote adapters are excluded from both local ingestion and its
-readiness checks; connecting a remote does not block completed local imports.
-Unsupported local adapters, failed or deferred reads, accounting
-mismatches and scans older than two poll intervals make statev2 analytics
-unavailable. Because existing response types and links use native IDs, overlapping
-session or message IDs across selected instances fail closed rather
-than merging unrelated records. The retained schema remains instance-scoped.
-Query errors are returned without retrying against legacy. An empty or partially
-hydrated store never produces incomplete totals. Startup requires the history
-store to open successfully. While initial imports or repairs are pending,
-unavailable readers return HTTP 503 rather than selecting platform history.
+Analytics reads every local source that has been initialized, also while its
+scan is unfinished. It returns HTTP 503 with `import-incomplete` only when no
+source is initialized yet. Unsupported local adapters, failed or deferred reads
+and scans older than two poll intervals mark the response as partial. Remote
+adapters are excluded from both local ingestion and this check; connecting a
+remote does not affect local results. Because existing response types and links
+use native IDs, overlapping session or message IDs across selected instances
+fail closed rather than merging unrelated records. The retained schema remains
+instance-scoped. Query errors are returned without retrying against platform
+history. Startup requires the history store to open successfully.
 
 Route tests cover conversation analytics filters, pagination and source headers.
 They close the native handle to verify that statev2 routes do not query it.

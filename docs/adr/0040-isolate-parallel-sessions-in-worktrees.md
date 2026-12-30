@@ -1,0 +1,22 @@
+# Isolate parallel sessions in worktrees
+
+Two sessions in one checkout overwrite each other's edits, trigger each other's rebuilds and stage each other's files. A session can therefore run in its own Git worktree.
+
+## Decision
+
+- **The user or caller chooses a worktree; it is one target among others.** Linked worktrees, directories without Git and repositories without a usable commit use the current checkout.
+- **Paths are predictable.** A worktree lives in `<repo-parent>/.worktrees/<repo>/<slug>/`, outside the main checkout. The slug only names the directory. Git always receives the branch name unchanged.
+- **Git is the source of truth for which worktrees exist.** Ocman lists them on demand. A table of its own would drift as soon as someone removed a worktree by hand.
+- **New branches start from the origin's default branch,** fetched at creation within a short time budget. Existing branches and explicit local refs are never updated automatically.
+- **Worktree sessions share the project's runtime.** Each session has its own working directory, not its own agent server or tmux session.
+- **Approvals do not travel.** A worktree or child session never copies another session's approvals, rules or permission mode.
+
+## Considered and left out
+
+- **One agent process in tmux per worktree.** This was the first design. It was removed when all sessions of a project moved to one shared instance.
+- **Assuming `main` as the base.** The origin knows its default branch, and not every repository uses that name.
+- **Joining worktrees and sessions in the Git code.** Listing worktrees stays independent of platforms.
+
+## Consequences
+
+Worktrees isolate files, not ports, databases or other machine-wide state. Checkouts accumulate, so archived sessions' worktrees are [cleaned up separately](0017-clean-up-worktrees-from-stored-sessions.md). The original design is in [spec/worktree-sessions](../../spec/worktree-sessions/architecture.md); its launch model is superseded.
