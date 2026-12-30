@@ -7,6 +7,7 @@ import (
 
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/platforms"
+	"github.com/ocman/ocman/internal/platforms/claude/provider"
 	"github.com/ocman/ocman/internal/platforms/provider"
 )
 
@@ -28,28 +29,36 @@ func (c *claudeProjects) runtimeSession(ctx context.Context, id string) (*db.Ses
 			results <- result{a, rows, err}
 		}()
 	}
-	var session *db.Session
-	var owner *provider.Adapter
+	claims := map[*provider.Adapter]*db.Session{}
 	var failures error
-	ambiguous := false
 	for range adapters {
 		r := <-results
 		failures = errors.Join(failures, r.err)
 		for _, row := range r.rows {
-			if row.ID != id {
-				continue
+			if row.ID == id {
+				claims[r.adapter] = &row
 			}
-			if owner != nil && owner != r.adapter {
-				ambiguous = true
-			}
-			owner, session = r.adapter, &row
 		}
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if ambiguous {
-		return nil, platforms.ErrBusy
+	var session *db.Session
+	var owner *provider.Adapter
+	if len(claims) > 1 {
+		// Supervisors share the ownership file, so all of them list a session
+		// that has not started yet. Only its recorded owner settles that.
+		if _, owned := claudeprovider.OwnedProjectRoot(c.statePath, id); owned {
+			owner = c.owner(id)
+		}
+		if session = claims[owner]; session == nil {
+			return nil, platforms.ErrBusy
+		}
+	}
+	for a, row := range claims {
+		if owner == nil {
+			owner, session = a, row
+		}
 	}
 	if failures != nil {
 		return nil, errors.Join(platforms.ErrPlatformUnreachable, failures)
