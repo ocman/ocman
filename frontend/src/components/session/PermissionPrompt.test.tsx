@@ -102,6 +102,21 @@ describe('PermissionPrompt', () => {
     beforeEach(() => { vi.useFakeTimers(); });
     afterEach(() => { vi.useRealTimers(); });
 
+    it('explains the ACP request identifier in the always-allow confirmation', () => {
+      render(<PermissionPrompt permission={{
+        ...permission,
+        permission: 'acp_tool',
+        patterns: ['opaque-call-id'],
+        metadata: { acpToolCall: { toolCallId: 'opaque-call-id' } },
+      }} onReply={vi.fn()} />);
+
+      act(() => { vi.advanceTimersByTime(SETTLE_MS + 1); });
+      act(() => { screen.getByRole('button', { name: 'Allow always' }).click(); });
+
+      expect(screen.getByText('For the remainder of this session, this approval matches the request identifier below.')).toBeVisible();
+      expect(screen.getByText('- opaque-call-id')).toBeVisible();
+    });
+
     function pressEnter() {
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
     }

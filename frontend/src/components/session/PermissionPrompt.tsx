@@ -382,7 +382,9 @@ export function PermissionPrompt({
           </div>
           <div className="oc-permission-content">
             <div className="oc-permission-desc">
-              This will allow the following patterns for the remainder of this session.
+              {genericAcpTool
+                ? 'For the remainder of this session, this approval matches the request identifier below.'
+                : 'This will allow the following patterns for the remainder of this session.'}
             </div>
             {alwaysPatterns.length > 0 ? (
               <div className="oc-permission-patterns">
