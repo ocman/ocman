@@ -1,4 +1,4 @@
-import { test, expect, MOCK_SESSION } from './fixtures';
+import { test, expect, MOCK_SESSION, MOCK_SESSION_2 } from './fixtures';
 
 test('composer keeps its usual background while typing and darkens on blur', async ({ mockedPage: page }) => {
   await page.goto(`/session/new?dir=${encodeURIComponent(MOCK_SESSION.directory)}&platform=opencode`);
@@ -28,8 +28,14 @@ test.describe('narrow-screen mouse controls', () => {
     test(`${view} keeps archive and snooze clickable without touch gestures`, async ({ mockedPage: page }) => {
       const archives: unknown[] = [];
       const snoozes: unknown[] = [];
+      const archivedIds = new Set<string>();
+      await page.route(url => url.pathname === '/api/sessions', route =>
+        route.fulfill({ json: [MOCK_SESSION, MOCK_SESSION_2].filter(session => !archivedIds.has(session.id)) }),
+      );
       await page.route('/api/session/archive', route => {
-        archives.push(route.request().postDataJSON());
+        const archive = route.request().postDataJSON();
+        archives.push(archive);
+        if (archive.archived) archivedIds.add(archive.sessionId);
         return route.fulfill({ json: { ok: true } });
       });
       await page.route('/api/session/snooze', route => {

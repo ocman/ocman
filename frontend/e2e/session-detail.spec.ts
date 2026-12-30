@@ -1369,8 +1369,8 @@ test.describe('phone viewport', () => {
 
     const panel = page.getByRole('complementary', { name: 'Changes' });
     await expect(panel).toBeVisible();
-    const box = await panel.boundingBox();
-    expect(box!.width).toBeGreaterThanOrEqual(page.viewportSize()!.width);
+    await expect.poll(async () => (await panel.boundingBox())?.width ?? 0)
+      .toBeGreaterThanOrEqual(page.viewportSize()!.width);
 
     await page.keyboard.press('Escape');
     await expect(page.getByRole('complementary', { name: /Changes/ })).toBeHidden();
