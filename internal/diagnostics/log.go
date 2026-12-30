@@ -73,6 +73,26 @@ var redactions = []struct {
 	{regexp.MustCompile(`(?i)((?:api[_-]?key|token|secret|password|passwd|authorization|cookie)\\*["']?\s*[:=]\s*)(?:\\*"[^"\\]*\\*"|'[^']*'|[^\s"'\\,;&}]+)`), "$1[redacted]"},
 }
 
+// connectionID matches a connection's ID, also inside a path or an error, and
+// the type that the log line may already give after it.
+var connectionID = regexp.MustCompile(`\bcnx_[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b("? \w*platform_type=)?`)
+
+// nameConnections adds the kind after each known connection ID in the log.
+func nameConnections(text string, known []Platform) string {
+	kinds := map[string]string{}
+	for _, p := range known {
+		// The platforms of a remote have the remote's ID in front.
+		kinds[p.ID[strings.LastIndex(p.ID, ":")+1:]] = p.Kind
+	}
+	return connectionID.ReplaceAllStringFunc(text, func(match string) string {
+		kind, ok := kinds[match]
+		if !ok { // unknown, or the line names the type itself
+			return match
+		}
+		return match + "(" + kind + ")"
+	})
+}
+
 // ipPort matches the network addresses in connection errors.
 var ipPort = regexp.MustCompile(`\b\d{1,3}(?:\.\d{1,3}){3}:\d{1,5}\b|\[[0-9A-Fa-f:.]*:[0-9A-Fa-f:.]*(?:%[\w.-]+)?\]:\d{1,5}\b`)
 

@@ -29,13 +29,17 @@ type Remote struct {
 	Names           []string
 }
 
+// Platform is one platform ID with its kind. The ID of a connection is opaque to
+// anyone without the user's database.
+type Platform struct{ ID, Kind, State string }
+
 // Deps are read when a report is made, because most are set after startup.
 type Deps struct {
 	Version   func() string
 	LogPath   func() string // "" when ocman logs to stderr only
 	Started   time.Time
 	Checks    func(context.Context) []hostsvc.DoctorCheck
-	Platforms func() []string
+	Platforms func(context.Context) ([]Platform, error)
 	Remotes   func(context.Context) ([]Remote, error)
 }
 
@@ -90,8 +94,12 @@ func (m *Module) report(ctx context.Context, now time.Time, browser string) stri
 	}
 
 	line("\n== Platforms ==")
-	for _, p := range m.deps.Platforms() {
-		line("%s", p)
+	known, err := m.deps.Platforms(ctx)
+	if err != nil {
+		line("connections could not be read, so some can be missing: %v", err)
+	}
+	for _, p := range known {
+		line("%s (%s): %s", p.ID, p.Kind, p.State)
 	}
 
 	line("\n== Remote machines ==")
@@ -114,6 +122,6 @@ func (m *Module) report(ctx context.Context, now time.Time, browser string) stri
 	if err != nil {
 		line("could not be read: %v", err)
 	}
-	b.WriteString(text)
+	b.WriteString(nameConnections(text, known))
 	return mask(redact(b.String()))
 }

@@ -111,6 +111,25 @@ func (s *Store) Read(ctx context.Context) (Collection, error) {
 	return result, rows.Err()
 }
 
+// All returns every connection, also disabled and removed ones. A removed row is
+// kept, so an ID found in an old log line still has a kind.
+func (s *Store) All(ctx context.Context) ([]Connection, error) {
+	rows, err := s.read.QueryContext(ctx, `SELECT `+columns+` FROM platform_connection ORDER BY rowid`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Connection
+	for rows.Next() {
+		c, err := scan(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
 // Legacy returns the original mapping even after removal. New connections can
 // never acquire that mapping, including when they share its kind or name.
 func (s *Store) Legacy(ctx context.Context, kind string) (Connection, error) {

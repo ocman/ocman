@@ -10,12 +10,13 @@ weight: 1
 3. Attach it to an [issue](https://github.com/ocman/ocman/issues/new/choose), with
    the steps that caused the problem and the time it happened.
 
-The report contains the ocman version, setup checks, platforms, the state of
-remote machines and the newest 1 MiB of the log. Ocman makes it when you download
-it and does not send it anywhere. It removes known credential formats and hides
-the names and addresses of your configured remotes, but the file can still name
-projects, sessions, other machines and paths. If the report says that the list of
-remotes could not be read, it can name those too.
+The report contains the ocman version, setup checks, the type and state of each
+platform connection, the state of remote machines and the newest 1 MiB of the
+log. Ocman makes it when you download it and does not send it anywhere. It
+removes known credential formats and hides the names and addresses of your
+configured remotes, but the file can still name projects, sessions, other
+machines and paths. If the report says that the list of remotes could not be
+read, it can name those too.
 
 For a problem with a session on a remote machine, also download the report from
 the dashboard of that machine, or copy its log file.

@@ -54,6 +54,17 @@ func (h *LogTypeHook) kind(id ID) ID {
 	return ""
 }
 
+// Kinds returns the type of every ID registered since startup, also of those
+// that are gone, such as the platforms of a disconnected remote.
+func (r *Registry) Kinds() map[ID]ID {
+	out := map[ID]ID{}
+	r.kinds.Range(func(id, kind any) bool {
+		out[id.(ID)] = kind.(ID)
+		return true
+	})
+	return out
+}
+
 // NativeKind is an adapter's platform type, never its routing key.
 func NativeKind(p Platform) ID {
 	if native, ok := p.(interface{ NativeKind() ID }); ok {

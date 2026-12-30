@@ -22,7 +22,9 @@ func testDeps(path string) Deps {
 		Checks: func(context.Context) []hostsvc.DoctorCheck {
 			return []hostsvc.DoctorCheck{{Label: "tmux", OK: true, Detail: "/usr/bin/tmux"}, {Label: "Node.js", Detail: "not found"}}
 		},
-		Platforms: func() []string { return []string{"claudecode"} },
+		Platforms: func(context.Context) ([]Platform, error) {
+			return []Platform{{ID: "claudecode", Kind: "claudecode", State: "available"}}, nil
+		},
 		Remotes: func(context.Context) ([]Remote, error) {
 			return []Remote{{Enabled: true, Health: "offline", ProtocolVersion: 4}}, nil
 		},
@@ -44,7 +46,7 @@ func TestReportDownload(t *testing.T) {
 		t.Fatalf("response = %d %v", rr.Code, rr.Header())
 	}
 	for _, want := range []string{
-		"version: v9.8.7", "uptime: 1h0m0s", "tmux: ok /usr/bin/tmux", "Node.js: FAILED not found", "claudecode",
+		"version: v9.8.7", "uptime: 1h0m0s", "tmux: ok /usr/bin/tmux", "Node.js: FAILED not found", "claudecode (claudecode): available",
 		"remote 1: enabled=true health=offline protocol=4", "request_id=abc123def456",
 	} {
 		if !strings.Contains(rr.Body.String(), want) {
@@ -109,6 +111,23 @@ func TestRedact(t *testing.T) {
 	} {
 		if got := redact(tc.in); got != tc.want {
 			t.Errorf("redact(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}
+
+func TestNameConnections(t *testing.T) {
+	const local, remote, unknown = "cnx_11111111-2222-3333-4444-555555555555", "cnx_66666666-7777-8888-9999-aaaaaaaaaaaa", "cnx_bbbbbbbb-cccc-dddd-eeee-ffffffffffff"
+	known := []Platform{{ID: local, Kind: "codex"}, {ID: "r-owner:" + remote, Kind: "opencode"}, {ID: "opencode", Kind: "opencode"}}
+	for _, tc := range []struct{ in, want string }{
+		{"directory=/x/" + local + "/runtime", "directory=/x/" + local + "(codex)/runtime"},
+		{`data="{\"id\":\"` + local + `\"}"`, `data="{\"id\":\"` + local + `(codex)\"}"`},
+		{`error="r-owner:` + remote + ` is gone"`, `error="r-owner:` + remote + `(opencode) is gone"`},
+		{"platform=" + local + " platform_type=codex", "platform=" + local + " platform_type=codex"},
+		{`platform="r-owner:` + remote + `" platform_type=opencode`, `platform="r-owner:` + remote + `" platform_type=opencode`},
+		{"platform=" + unknown + " platform=opencode", "platform=" + unknown + " platform=opencode"},
+	} {
+		if got := nameConnections(tc.in, known); got != tc.want {
+			t.Errorf("nameConnections(%q) = %q, want %q", tc.in, got, tc.want)
 		}
 	}
 }

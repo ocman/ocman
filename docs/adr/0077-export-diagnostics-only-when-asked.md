@@ -18,6 +18,7 @@ Ocman exports diagnostics only to a collector that the user configures. Without 
 
 - **It is one text file,** made when the user downloads it from Application health. It has the version, setup checks, platforms, the state of remote machines and the newest log lines. Ocman does not send it.
 - **It hides remote machines and credentials.** The names and addresses of the configured remotes are replaced by a number, also inside error messages in the log. If the list of remotes cannot be read, they are not replaced, and the report says so. Network addresses in other connection errors and known credential formats are removed too. Log lines can still name projects, sessions and machines that are no longer configured, so the file and the page ask the user to read it first.
+- **It gives the type of every platform ID.** A connection has an ID that only the user's database explains. The report lists each one with its type and state, also when it is disabled, removed or disconnected, and adds the type to IDs in the log lines. It leaves out the name, because the user chose it.
 - **It covers one machine.** Each remote has its own log and its own report.
 
 ### Log

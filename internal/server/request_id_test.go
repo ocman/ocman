@@ -16,6 +16,8 @@ import (
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	"github.com/ocman/ocman/internal/httpx"
+	"github.com/ocman/ocman/internal/platformconnections"
+	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/remote"
 )
 
@@ -108,6 +110,69 @@ func TestDiagnosticsReportHidesRemoteMachines(t *testing.T) {
 	}
 }
 
+// A reader of the report has no database to look up a connection ID in.
+func TestDiagnosticsReportNamesEachConnectionType(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "ocman.log")
+	srv := testServer(t).WithLogPath(path)
+	srv.connectionStore = platformconnections.New(srv.stateDB)
+	if _, err := srv.connectionStore.Initialize(t.Context(), platformconnections.Seed{}); err != nil {
+		t.Fatal(err)
+	}
+	create := func(kind string, enabled bool) string {
+		t.Helper()
+		c, err := srv.connectionStore.Create(t.Context(), platformconnections.Input{
+			Kind: kind, Name: "Secret " + kind, Configuration: "isolated", Directory: t.TempDir(), Enabled: enabled,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c.ID
+	}
+	running, failed, disabled, removed := create("claudecode", true), create("codex", true), create("claudecode", false), create("codex", true)
+	if err := srv.connectionStore.Remove(t.Context(), removed); err != nil {
+		t.Fatal(err)
+	}
+	register := func(id string, p platforms.Platform) {
+		t.Helper()
+		if err := srv.registry.RegisterConnection(platforms.ID(id), p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	register(running, &fakePlatform{PlatformID: "claudecode"})
+	register("r-owner:cnx_gone", &fakePlatform{PlatformID: "r-owner:opencode"})
+	srv.registry.Unregister("r-owner:cnx_gone")
+	if err := os.WriteFile(path, []byte("msg=lost directory=/data/"+removed+"/runtime\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	read := func() string {
+		rr := httptest.NewRecorder()
+		serveRoutes(t, srv, rr, httptest.NewRequest(http.MethodGet, "/api/diagnostics", nil))
+		return rr.Body.String()
+	}
+	body := read()
+	for _, want := range []string{
+		running + " (claudecode): available", failed + " (codex): unavailable",
+		disabled + " (claudecode): disabled", removed + " (codex): removed",
+		"r-owner:cnx_gone (opencode): disconnected", "directory=/data/" + removed + "(codex)/runtime",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("report lacks %q:\n%s", want, body)
+		}
+	}
+	if strings.Contains(body, "Secret") {
+		t.Errorf("report shows a connection's name:\n%s", body)
+	}
+
+	// The registry still knows what is running when the database does not answer.
+	if err := srv.stateDB.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if body := read(); !strings.Contains(body, "connections could not be read") || !strings.Contains(body, running+" (claudecode): available") {
+		t.Errorf("report without a database = %s", body)
+	}
+}
+
 func TestDiagnosticsRouteReportsThisServer(t *testing.T) {
 	srv := testServer(t).WithVersion("v1.2.3-test").WithLogPath(filepath.Join(t.TempDir(), "none.log"))
 	srv.auth = newTestAuth(t, "hunter2")
@@ -120,7 +185,7 @@ func TestDiagnosticsRouteReportsThisServer(t *testing.T) {
 	srv.auth = nil
 	rr = httptest.NewRecorder()
 	serveRoutes(t, srv, rr, req)
-	for _, want := range []string{"version: v1.2.3-test", "MCP listener", "opencode (opencode)"} {
+	for _, want := range []string{"version: v1.2.3-test", "MCP listener", "opencode (opencode): "} {
 		if !strings.Contains(rr.Body.String(), want) {
 			t.Errorf("report lacks %q:\n%s", want, rr.Body.String())
 		}

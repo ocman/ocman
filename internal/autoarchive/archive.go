@@ -143,6 +143,7 @@ func (m *Module) ArchiveSessions(ctx context.Context) {
 			if archivedSessions != nil {
 				archivedSessions.Add(ctx, 1, metric.WithAttributes(
 					attribute.String("platform", string(adapter.ID())),
+					attribute.String("platform_type", string(platforms.NativeKind(adapter))),
 				))
 			}
 		}
