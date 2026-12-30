@@ -143,20 +143,10 @@ func (m *Module) syncPluginProcessesLocked(ctx context.Context) error {
 		}); err != nil {
 			return err
 		}
-		supported := []plugins.Capability{plugins.ActionCapability, plugins.ConversationCapability, plugins.ErrorSessionCapability, plugins.PaneCapability, plugins.PageTableCapability, plugins.UICapability, plugins.ToolCapability, plugins.AssetCapability}
-		if registration.Description.NavBadgeAllowed(registration.Grants) {
-			supported = append(supported, plugins.NavBadgeCapability)
-		}
-		if registration.Description.NoticeAllowed(registration.Grants) {
-			supported = append(supported, plugins.NoticeCapability)
-		}
-		if d := registration.Description; d.MicrophoneClaimAllowed(registration.Grants) || d.MicrophoneReadAllowed(registration.Grants) {
-			supported = append(supported, plugins.MicrophoneCapability)
-		}
 		process, err := plugins.StartProcess(m.ctx, plugins.LaunchConfig{
 			ReadyTimeout:     m.deps.ReadyTimeout,
 			Candidate:        plugins.Discovery{Path: registration.ExecutablePath, Checksum: registration.Checksum, Description: registration.Description},
-			Supported:        supported,
+			Supported:        supportedCapabilities(registration.Description, registration.Grants),
 			DataDir:          dir,
 			Configuration:    configuration,
 			OnNavBadgeChange: func() { m.navBadgeRevision.Add(1) },
@@ -176,6 +166,22 @@ func (m *Module) syncPluginProcessesLocked(ctx context.Context) error {
 		})
 	}
 	return nil
+}
+
+// supportedCapabilities is what this host offers a plugin at launch. A plugin
+// cannot be sent anything from a newer version than the one offered here.
+func supportedCapabilities(d plugins.Description, grants []string) []plugins.Capability {
+	supported := []plugins.Capability{plugins.ActionCapability, plugins.ConversationCapability, plugins.LatestSessionCapability, plugins.PaneCapability, plugins.PageTableCapability, plugins.UICapability, plugins.ToolCapability, plugins.AssetCapability}
+	if d.NavBadgeAllowed(grants) {
+		supported = append(supported, plugins.NavBadgeCapability)
+	}
+	if d.NoticeAllowed(grants) {
+		supported = append(supported, plugins.NoticeCapability)
+	}
+	if d.MicrophoneClaimAllowed(grants) || d.MicrophoneReadAllowed(grants) {
+		supported = append(supported, plugins.MicrophoneCapability)
+	}
+	return supported
 }
 
 func (m *Module) recordPluginProcessHealth(id string, h plugins.Health) {

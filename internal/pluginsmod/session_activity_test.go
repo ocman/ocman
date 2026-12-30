@@ -122,3 +122,15 @@ func TestSessionActivityIsAlwaysValid(t *testing.T) {
 		}
 	}
 }
+
+// A plugin only gets calls of the version agreed at launch, so an offer that
+// lags behind the protocol silently disables everything newer.
+func TestLaunchOffersTheLatestSessionVersion(t *testing.T) {
+	d := plugins.Description{ID: "org.example.test", Name: "Test", Version: "1", Protocol: plugins.Version{Major: 1}, Scope: plugins.ScopeOwner, MaxConcurrency: 1,
+		Capabilities: []plugins.Capability{plugins.LatestSessionCapability}, RequestedGrants: []string{plugins.SessionRunGrant},
+		Settings: []plugins.Setting{{Key: plugins.SessionProjectSetting, Type: "string", Required: true, Label: "Project"}}}
+	got, err := plugins.Negotiate(plugins.Version{Major: plugins.ProtocolMajor, Minor: plugins.ProtocolMinor}, supportedCapabilities(d, d.RequestedGrants), d)
+	if err != nil || !slices.Equal(got.Capabilities, d.Capabilities) {
+		t.Fatalf("agreed on %+v, %v", got, err)
+	}
+}
