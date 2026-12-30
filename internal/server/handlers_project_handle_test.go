@@ -8,10 +8,12 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os/exec"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/forge"
 	"github.com/ocman/ocman/internal/forge/github"
 	"github.com/ocman/ocman/internal/git"
@@ -514,4 +516,33 @@ func TestHandleProjectHandle_CrossForkRequiresConfirmation(t *testing.T) {
 // httptest.Server in hand.
 func newGitHubTestClient(srv *httptest.Server) *github.Client {
 	return github.NewWithCredentials(srv.URL, "test-token", srv.Client())
+}
+
+func TestProjectHandleUsesProjectOfLinkedRepository(t *testing.T) {
+	srv := testServer(t)
+	other, dir := initGitHubRepo(t), initGitHubRepo(t)
+	if out, err := exec.Command("git", "-C", other, "remote", "set-url", "origin", "https://github.com/alice/other.git").CombinedOutput(); err != nil {
+		t.Fatalf("set-url: %v\n%s", err, out)
+	}
+	gh, ghc := fakeGitHubServer(t)
+	defer gh.Close()
+	srv.integrations.GitHub = ghc
+	srv.remoteProjectsFn = func() []db.ProjectStats {
+		return []db.ProjectStats{{Directory: dir, RemoteID: "local", UpstreamKeys: []string{"github.com/alice/myproj"}}}
+	}
+	var created platforms.CreateSessionRequest
+	srv.registry.Register(&fakePlatform{
+		PlatformID: "opencode",
+		CreateSessionFn: func(req platforms.CreateSessionRequest) (*platforms.CreateSessionResponse, error) {
+			created = req
+			return &platforms.CreateSessionResponse{ID: "child"}, nil
+		},
+		SendMessageFn: func(platforms.SendMessageRequest) error { return nil },
+	})
+	body := `{"dir":"` + other + `","remoteId":"local","repository":{"host":"github.com","repo":"alice/myproj"},"type":"issue","number":7,"mode":"session"}`
+	rr := httptest.NewRecorder()
+	serveProjectForge(srv, rr, httptest.NewRequest(http.MethodPost, "/api/project/handle", bytes.NewBufferString(body)))
+	if rr.Code != http.StatusOK || created.Directory != dir {
+		t.Fatalf("launch = %d in %q, want %q: %s", rr.Code, created.Directory, dir, rr.Body)
+	}
 }

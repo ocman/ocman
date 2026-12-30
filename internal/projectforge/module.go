@@ -45,6 +45,9 @@ type Deps struct {
 	Owner func(w http.ResponseWriter, dir, remoteID string) (hostsvc.Host, bool)
 	// SidebarUpstreams reads a remote checkout from the hub's project inventory.
 	SidebarUpstreams func(remoteID, dir string) ([]forge.Remote, bool)
+	// RepositoryProjects lists the owner's project directories with a remote
+	// for host/repo, best match first.
+	RepositoryProjects func(ctx context.Context, remoteID, host, repo string) ([]string, error)
 	// ResolveForge returns the hub's client for a classified remote.
 	ResolveForge func(forge.Remote) (forge.Forge, bool)
 	// KnowsForgejo reports whether the hub has a Forgejo client for host.

@@ -150,6 +150,12 @@ func (s *Server) projectForgeModule() *projectforge.Module {
 			SidebarPRSessions: s.sidebarPRLinkedSessions,
 			SessionTitle:      s.prSessionTitle,
 			SidebarUpstreams:  s.sidebarUpstreams,
+			RepositoryProjects: func(ctx context.Context, remoteID, host, repo string) ([]string, error) {
+				if s.stateDB == nil {
+					return nil, nil
+				}
+				return s.projectsModule().RepositoryDirectories(ctx, remoteID, host, repo)
+			},
 		}
 		if s.stateDB != nil {
 			d.Store = s.stateDB // untyped nil otherwise

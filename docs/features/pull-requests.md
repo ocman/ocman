@@ -133,6 +133,8 @@ not read review comments.
 Each action opens a dialog before anything starts:
 
 - **Project**: which linked project and machine to use, when there are several.
+  If that project is not a checkout of the PR's repository, because its session
+  opened the PR in another one, ocman uses the project on the same machine that is.
 - **Model**: a model and, where it has them, a reasoning level. The default uses
   the platform of the linked session.
 - **Additional instructions**: added below the action's prompt template, which
@@ -409,7 +411,9 @@ flowchart LR
 - A fix started from the Pull requests page goes to `projectforge` with the linked
   session's machine and project directory, and the PR's repository. The owning
   machine finds the git remote for that repository, then reuses or creates the
-  checkout. The launch is refused when the project has no such remote.
+  checkout. When the project has no such remote, `projectforge` asks `projectsmod`
+  for that machine's projects of the repository and uses the first one the
+  owning machine confirms. Without one, the launch is refused.
 - The session popover reads saved links from the local database or the hub's
   synced remote snapshot. If there are links, it follows with a cached forge
   metadata read that does not take the watch lock or trigger watch processing.

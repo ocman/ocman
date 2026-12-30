@@ -3,6 +3,7 @@ package projectsmod
 import (
 	"context"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 
@@ -123,6 +124,34 @@ func (m *Module) DirectoryResolver(ctx context.Context) (func(directory string) 
 	return func(directory string) string {
 		return catalog.resolve(projectCheckout{Directory: directory, RemoteID: "local"}).Directory
 	}, nil
+}
+
+// RepositoryDirectories returns one machine's project directories that have a
+// git remote for host/repo: active projects first, then the most recently used.
+func (m *Module) RepositoryDirectories(ctx context.Context, remoteID, host, repo string) ([]string, error) {
+	projects, err := m.list(ctx, false)
+	if err != nil {
+		return nil, err
+	}
+	// Project keys drop default ports and forge remotes keep them, so ports are
+	// ignored here. Callers confirm a directory's remotes before using it.
+	host, _, _ = strings.Cut(host, ":")
+	var active, archived []string
+	for _, p := range projects {
+		if state.NormalizeRemoteID(p.RemoteID) != state.NormalizeRemoteID(remoteID) || !slices.ContainsFunc(p.UpstreamKeys, func(key string) bool {
+			keyHost, keyRepo, _ := strings.Cut(key, "/")
+			keyHost, _, _ = strings.Cut(keyHost, ":")
+			return strings.EqualFold(keyHost, host) && strings.EqualFold(keyRepo, repo)
+		}) {
+			continue
+		}
+		if p.Archived {
+			archived = append(archived, p.Directory)
+		} else {
+			active = append(active, p.Directory)
+		}
+	}
+	return append(active, archived...), nil
 }
 
 func (m *Module) handleResolveIdentities(w http.ResponseWriter, r *http.Request) {

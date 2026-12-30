@@ -84,23 +84,8 @@ func (m *Module) launch(w http.ResponseWriter, r *http.Request, req handleReques
 	if !ok {
 		return
 	}
-	repoRoot, remotes, err := m.detectUpstreams(r.Context(), host, req.Dir)
-	if err != nil {
-		if errors.Is(err, git.ErrNotARepo) {
-			http.Error(w, "dir is not a git repository", http.StatusNotFound)
-			return
-		}
-		httpx.LogEntry(w).WithFields(forgehttp.FailureFields(err)).Warn("handle: detect upstreams")
-		http.Error(w, "failed to detect upstreams", http.StatusBadGateway)
-		return
-	}
-	rem, ok := req.findRemote(remotes)
-	if !ok && req.Remote == "" {
-		writeListError(w, http.StatusConflict, "repository_not_found", "The project at "+req.Dir+" has no remote for "+req.Repository.Host+"/"+req.Repository.Repo+".")
-		return
-	}
+	repoRoot, rem, ok := m.launchCheckout(w, r, host, &req)
 	if !ok {
-		http.Error(w, "remote not found among project upstreams", http.StatusNotFound)
 		return
 	}
 	req.Remote = rem.Name
@@ -144,6 +129,69 @@ func (m *Module) launch(w http.ResponseWriter, r *http.Request, req handleReques
 		return
 	}
 	m.launchWorktree(w, r, req, host, platform, rem, f, repoRoot, prompt, vars, pr)
+}
+
+// launchCheckout finds the repository root and git remote to launch from. A
+// session can link a PR of another repository, so a launch by Repository moves
+// req.Dir to the owner's project for it when the given one has no such remote.
+// It writes the error response itself.
+func (m *Module) launchCheckout(w http.ResponseWriter, r *http.Request, host hostsvc.Host, req *handleRequest) (string, forge.Remote, bool) {
+	byRepository := req.Remote == ""
+	repoRoot, remotes, err := m.detectUpstreams(r.Context(), host, req.Dir)
+	notARepo := errors.Is(err, git.ErrNotARepo)
+	if err == nil || (notARepo && byRepository) {
+		if rem, ok := req.findRemote(remotes); ok {
+			return repoRoot, rem, true
+		}
+		if !byRepository {
+			http.Error(w, "remote not found among project upstreams", http.StatusNotFound)
+			return "", forge.Remote{}, false
+		}
+		var rem forge.Remote
+		var dir string
+		dir, repoRoot, rem, err = m.repositoryCheckout(r.Context(), host, *req)
+		if err == nil && dir != "" {
+			req.Dir = dir
+			return repoRoot, rem, true
+		}
+		if err == nil {
+			writeListError(w, http.StatusConflict, "repository_not_found", "The project at "+req.Dir+" has no remote for "+req.Repository.Host+"/"+req.Repository.Repo+", and no other project on its machine has one. Start a session in a checkout of that repository, then try again.")
+			return "", forge.Remote{}, false
+		}
+	} else if notARepo {
+		http.Error(w, "dir is not a git repository", http.StatusNotFound)
+		return "", forge.Remote{}, false
+	}
+	httpx.LogEntry(w).WithFields(forgehttp.FailureFields(err)).Warn("handle: detect upstreams")
+	http.Error(w, "failed to detect upstreams", http.StatusBadGateway)
+	return "", forge.Remote{}, false
+}
+
+// repositoryCheckout returns the owner's first known project that still has a
+// remote for req.Repository, or an empty dir. The project list can be outdated,
+// so each candidate is checked on the owner.
+func (m *Module) repositoryCheckout(ctx context.Context, host hostsvc.Host, req handleRequest) (dir, repoRoot string, rem forge.Remote, err error) {
+	if m.RepositoryProjects == nil {
+		return "", "", forge.Remote{}, nil
+	}
+	dirs, err := m.RepositoryProjects(ctx, host.RemoteID(), req.Repository.Host, req.Repository.Repo)
+	if err != nil {
+		return "", "", forge.Remote{}, err
+	}
+	var failed error
+	for _, candidate := range dirs {
+		root, remotes, err := m.detectUpstreams(ctx, host, candidate)
+		if err != nil {
+			if !errors.Is(err, git.ErrNotARepo) {
+				failed = err
+			}
+			continue
+		}
+		if rem, ok := req.findRemote(remotes); ok {
+			return candidate, root, rem, nil
+		}
+	}
+	return "", "", forge.Remote{}, failed
 }
 
 // launchSession creates a session in the project directory, no checkout.
