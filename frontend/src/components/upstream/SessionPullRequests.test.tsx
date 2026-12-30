@@ -167,6 +167,81 @@ describe('SessionPullRequests', () => {
     expect(screen.queryByRole('link', { name: '#42 Improve authentication' })).not.toBeInTheDocument();
   });
 
+  describe('independent PR actions', () => {
+    const second: PRLink = { ...link, number: 43, pr: { ...link.pr, number: 43, title: 'Second' } };
+    const row = (name: RegExp) => within(screen.getByRole('link', { name }).closest('article')!);
+    const unlinkButton = (name: RegExp) => row(name).getByRole('button', { name: 'Unlink' });
+    function deferredChanges() {
+      const pending = new Map<number, { resolve: () => void; reject: (err: Error) => void }>();
+      vi.mocked(prWorkflowApi.change).mockImplementation((_id, _platform, { number }) => new Promise((resolve, reject) => {
+        pending.set(number, { resolve: () => resolve(undefined), reject });
+      }));
+      return pending;
+    }
+    beforeEach(() => {
+      vi.mocked(prWorkflowApi.links).mockResolvedValue({ pullRequests: [link, second] });
+      vi.mocked(prWorkflowApi.metadata).mockResolvedValue({ pullRequests: [link, second] });
+    });
+    it('unlinks two PRs back to back without waiting for a reload', async () => {
+      const changed = vi.fn();
+      render(refreshView(0, changed));
+      await screen.findByRole('link', { name: /#43/ });
+      const pending = deferredChanges();
+      vi.mocked(prWorkflowApi.links).mockReturnValue(new Promise(() => {}));
+      fireEvent.click(unlinkButton(/#42/));
+      expect(unlinkButton(/#42/)).toBeDisabled();
+      expect(unlinkButton(/#43/)).toBeEnabled();
+      fireEvent.click(unlinkButton(/#43/));
+      expect([...pending.keys()]).toEqual([42, 43]);
+      await act(async () => pending.get(42)!.resolve());
+      expect(screen.queryByRole('link', { name: /#42/ })).not.toBeInTheDocument();
+      expect(changed).toHaveBeenLastCalledWith([second]);
+      await act(async () => pending.get(43)!.resolve());
+      expect(screen.queryByRole('link', { name: /#43/ })).not.toBeInTheDocument();
+      expect(changed).toHaveBeenLastCalledWith([]);
+    });
+    it('ignores a reload that started before the unlink finished', async () => {
+      mount();
+      await screen.findByRole('link', { name: /#43/ });
+      const pending = deferredChanges();
+      let finishStale!: (result: { pullRequests: PRLink[] }) => void;
+      vi.mocked(prWorkflowApi.links)
+        .mockImplementationOnce(() => new Promise((resolve) => { finishStale = resolve; }))
+        .mockReturnValue(new Promise(() => {}));
+      fireEvent.click(unlinkButton(/#42/));
+      act(() => __handleSessionChangedForTests(JSON.stringify({ sessionID: 's1', platform: link.platform })));
+      await act(async () => pending.get(42)!.resolve());
+      await act(async () => finishStale({ pullRequests: [{ ...link, watching: true }, second] }));
+      expect(screen.queryByRole('link', { name: /#42/ })).not.toBeInTheDocument();
+      expect(unlinkButton(/#43/)).toBeEnabled();
+    });
+    it('keeps a failed unlink and its error while another PR is unlinked', async () => {
+      mount();
+      await screen.findByRole('link', { name: /#43/ });
+      const pending = deferredChanges();
+      fireEvent.click(unlinkButton(/#42/));
+      fireEvent.click(unlinkButton(/#43/));
+      await act(async () => pending.get(42)!.reject(new Error('owner disconnected')));
+      vi.mocked(prWorkflowApi.links).mockResolvedValue({ pullRequests: [link] });
+      await act(async () => pending.get(43)!.resolve());
+      expect(screen.queryByRole('link', { name: /#43/ })).not.toBeInTheDocument();
+      expect(unlinkButton(/#42/)).toBeEnabled();
+      expect(screen.getByRole('alert')).toHaveTextContent('PR #42: owner disconnected');
+      fireEvent.click(screen.getByRole('button', { name: 'Retry links' }));
+      await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+    });
+    it('prepares one feedback task at a time', async () => {
+      const user = userEvent.setup();
+      vi.mocked(prWorkflowApi.feedback).mockReturnValue(new Promise(() => {}));
+      mount();
+      await waitFor(() => expect(screen.getAllByRole('button', { name: 'Fix' })).toHaveLength(2));
+      await user.click(row(/#42/).getByRole('button', { name: 'Fix' }));
+      await user.click(screen.getByRole('menuitem', { name: 'Address feedback' }));
+      expect(row(/#43/).getByRole('button', { name: 'Fix' })).toBeDisabled();
+      expect(unlinkButton(/#43/)).toBeEnabled();
+    });
+  });
+
   it('keeps a live merged PR merged when another saved link changes', async () => {
     const second = { ...link, number: 43, pr: { ...link.pr, number: 43 } };
     const merged = { ...link, pr: { ...link.pr, status: 'merged' as const } };

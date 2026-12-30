@@ -41,8 +41,12 @@ function SessionLinks({ sessionId, platform, linksVersion, refreshVersion = 0, o
     lastError: link.lastError, metadataUnavailable: failed || link.metadataUnavailable || link.stale,
   }])));
   const [snapshotStatus, setSnapshotStatus] = useState<PRSidebarResponse['snapshotStatus']>();
-  const [busy, setBusy] = useState(false);
+  const [busyLinks, setBusyLinks] = useState<ReadonlySet<string>>(new Set());
+  const [preparing, setPreparing] = useState(false);
   const [error, setError] = useState('');
+  // Kept apart from load errors: a reload after one PR's action must not hide
+  // another PR's failure.
+  const [actionErrors, setActionErrors] = useState<ReadonlyMap<string, string>>(new Map());
   const [prompt, setPrompt] = useState<string | null>(null);
   const mounted = useRef(true);
   const loadVersion = useRef(0);
@@ -147,15 +151,45 @@ function SessionLinks({ sessionId, platform, linksVersion, refreshVersion = 0, o
     lastRefresh.current = refreshVersion;
     void refresh();
   }, [refresh, refreshVersion]);
-  const run = async (action: () => Promise<unknown>, reload = true) => {
-    setBusy(true); setError('');
+  const setActionError = (key: string, message?: string) => setActionErrors((current) => {
+    const next = new Map(current);
+    if (message) next.set(key, message); else next.delete(key);
+    return next;
+  });
+  const setLinkBusy = (key: string, busy: boolean) => setBusyLinks((current) => {
+    const next = new Set(current);
+    if (busy) next.add(key); else next.delete(key);
+    return next;
+  });
+  // Only the PR being changed is busy, so other PRs stay usable meanwhile.
+  const run = async (link: PRLink, action: () => Promise<unknown>, reload = true) => {
+    const key = linkKey(link);
+    setLinkBusy(key, true); setActionError(key);
     try { await action(); if (mounted.current && reload) await load(); }
-    catch (err) { if (mounted.current) setError(err instanceof Error ? err.message : 'PR action failed.'); }
-    finally { if (mounted.current) setBusy(false); }
+    catch (err) { if (mounted.current) setActionError(key, `PR #${link.number}: ${err instanceof Error ? err.message : 'PR action failed.'}`); }
+    finally { if (mounted.current) setLinkBusy(key, false); }
   };
   const change = (link: PRLink, action: string) => prWorkflowApi.change(sessionId, platform, { action, number: link.number, host: link.remote.host, repo: link.remote.repo });
-  const feedback = (link: PRLink, action: string) => run(async () => { const result = await prWorkflowApi.feedback(sessionId, platform, link, action); if (mounted.current) setPrompt(result.prompt); });
-  const warning = error && <p role="alert">{error} <Button variant="ghost" onClick={() => void run(load, false)}>Retry links</Button></p>;
+  const unlink = (link: PRLink) => run(link, async () => {
+    await change(link, 'unlink');
+    if (!mounted.current) return;
+    // Drop reads that started before the unlink; they can still contain it.
+    ++loadVersion.current;
+    const remaining = (lastSaved.current ?? []).filter((saved) => linkKey(saved) !== linkKey(link));
+    lastSaved.current = remaining;
+    setLinks(remaining);
+    onLinksLoaded?.(remaining);
+  });
+  // One at a time: a second task would replace the one being edited.
+  const feedback = async (link: PRLink, action: string) => {
+    setPreparing(true);
+    await run(link, async () => { const result = await prWorkflowApi.feedback(sessionId, platform, link, action); if (mounted.current) setPrompt(result.prompt); });
+    if (mounted.current) setPreparing(false);
+  };
+  const retry = () => { setError(''); setActionErrors(new Map()); void load(); };
+  const linkErrors = savedLinks?.flatMap((link) => actionErrors.get(linkKey(link)) ?? []) ?? [];
+  const warningText = [error, ...linkErrors].filter(Boolean).join(' ');
+  const warning = warningText && <p role="alert">{warningText} <Button variant="ghost" onClick={retry}>Retry links</Button></p>;
   if (!visible) return <>{warning && <div className="oc-session-pr-warning">{warning}</div>}{renderPanel(null)}</>;
   if (savedLinks?.length === 0 && !error && !snapshotStatus) return renderPanel(null);
   const links = savedLinks?.map((link, index) => {
@@ -172,6 +206,7 @@ function SessionLinks({ sessionId, platform, linksVersion, refreshVersion = 0, o
   const renderLink = (entry: NonNullable<typeof links>[number]) => {
     const { link, pending, lastKnown } = entry;
     const merged = isMerged(entry);
+    const busy = busyLinks.has(linkKey(link));
     const { host, repo, type } = link.remote;
     const remoteLabel = `${host}/${repo}`;
     return <article className={`oc-session-pr${merged ? ' oc-session-pr-compact' : ''}`} key={linkKey(link)}>
@@ -181,27 +216,27 @@ function SessionLinks({ sessionId, platform, linksVersion, refreshVersion = 0, o
         <p className="oc-session-pr-meta" tabIndex={0}><i className="bi bi-github" role="img" aria-label={host} /> {repo}</p>
       </Tooltip> : <p className="oc-session-pr-meta" title={remoteLabel}>{remoteLabel}</p>}
       {!snapshotStatus && <ButtonGroup label={`PR #${link.number} actions`}>
-        {(!merged || link.watching) && <IconButton variant="ghost" icon={link.watching ? 'bi-sign-stop' : 'bi-eye'} label={link.watching ? 'Stop watching' : 'Watch PR'} disabled={busy || (!link.watching && link.pr.status !== 'open' && link.pr.status !== 'draft')} onClick={() => void run(async () => {
+        {(!merged || link.watching) && <IconButton variant="ghost" icon={link.watching ? 'bi-sign-stop' : 'bi-eye'} label={link.watching ? 'Stop watching' : 'Watch PR'} disabled={busy || (!link.watching && link.pr.status !== 'open' && link.pr.status !== 'draft')} onClick={() => void run(link, async () => {
           if (!link.watching && !await confirm({ title: 'Watch this PR?', description: 'Ocman will queue agent follow-ups when checks, review comments or conflicts change, even with the browser closed. This can use model credits. Existing comments are not replayed. Merging stays manual.', confirmLabel: 'Start watching' })) return;
           await change(link, link.watching ? 'unwatch' : 'watch');
         })} />}
-        <IconButton variant="ghost" icon="bi-x-lg" label="Unlink" disabled={busy} onClick={() => void run(() => change(link, 'unlink'))} />
+        <IconButton variant="ghost" icon="bi-x-lg" label="Unlink" disabled={busy} onClick={() => void unlink(link)} />
       </ButtonGroup>}
       </div>
-      {pending ? null : merged || lastKnown ? <PRStatusBadge status={link.pr.status} verification={lastKnown ? 'status-unverified' : 'verified'} showLabel /> : <LinkedPRStatus link={link} busy={busy} onMerge={() => void run(async () => {
+      {pending ? null : merged || lastKnown ? <PRStatusBadge status={link.pr.status} verification={lastKnown ? 'status-unverified' : 'verified'} showLabel /> : <LinkedPRStatus link={link} busy={busy} onMerge={() => void run(link, async () => {
         if (!await confirm({ title: `Merge PR #${link.number}?`, description: `Merge "${link.pr.title}" using the forge's default merge method. Current checks will be verified again before merging.`, confirmLabel: 'Merge PR' })) return;
         const merged = await prWorkflowApi.change(sessionId, platform, { action: 'merge', number: link.number, host: link.remote.host, repo: link.remote.repo, headSha: link.pr.headSha });
         if (merged) beginLinkedPRRead(client)([merged]);
         await refresh();
       }, false)}>
         <DropdownMenu>
-          <DropdownMenuTrigger asChild disabled={busy}>
-            <Button size="small" disabled={busy}>Fix <i className="bi bi-chevron-down" aria-hidden="true" /></Button>
+          <DropdownMenuTrigger asChild disabled={busy || preparing}>
+            <Button size="small" disabled={busy || preparing}>Fix <i className="bi bi-chevron-down" aria-hidden="true" /></Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent>
-            <DropdownMenuItem disabled={busy} onSelect={() => void feedback(link, 'feedback')}>Address feedback</DropdownMenuItem>
-            <DropdownMenuItem disabled={busy} onSelect={() => void feedback(link, 'checks')}>Fix failing checks</DropdownMenuItem>
-            <DropdownMenuItem disabled={busy} onSelect={() => void feedback(link, 'conflicts')}>Resolve conflicts</DropdownMenuItem>
+            <DropdownMenuItem disabled={busy || preparing} onSelect={() => void feedback(link, 'feedback')}>Address feedback</DropdownMenuItem>
+            <DropdownMenuItem disabled={busy || preparing} onSelect={() => void feedback(link, 'checks')}>Fix failing checks</DropdownMenuItem>
+            <DropdownMenuItem disabled={busy || preparing} onSelect={() => void feedback(link, 'conflicts')}>Resolve conflicts</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
       </LinkedPRStatus>}
@@ -210,7 +245,7 @@ function SessionLinks({ sessionId, platform, linksVersion, refreshVersion = 0, o
   };
   return renderPanel(<section className="oc-session-prs" aria-label="Linked pull requests">
     {warning}
-    {!error && (snapshotStatus || links === null) && <p role="status">{snapshotStatus ? prSnapshotMessage[snapshotStatus] : 'Loading linked PRs…'}</p>}
+    {!warning && (snapshotStatus || links === null) && <p role="status">{snapshotStatus ? prSnapshotMessage[snapshotStatus] : 'Loading linked PRs…'}</p>}
     {snapshotStatus && !!links?.length && <p role="status">Showing last known linked pull requests.</p>}
     {links?.filter((entry) => !isMerged(entry)).map(renderLink)}
     {mergedLinks.length > 0 && <div className="oc-session-pr-merged" role="region" aria-label="Merged PRs">{mergedLinks.map(renderLink)}</div>}
