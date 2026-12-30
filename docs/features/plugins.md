@@ -289,6 +289,24 @@ flowchart TD
 The selected host does the download or build itself, so a remote gets an
 executable for its own platform.
 
+### Build from a local checkout
+
+To rebuild a plugin you are developing, enter the path of its checkout instead of
+a repository, such as `~/src/ocman-plugin-notes`. The path is on the selected
+host, must be inside a Git checkout, and must contain an `ocman-plugin.yaml` with
+a `build` command.
+
+- Ocman runs the build command in that directory, so uncommitted changes are
+  included and shown as `-modified` in the version. It never fetches, pulls or
+  cleans the checkout.
+- The plugin's details then always offer **Rebuild**, which reviews and builds the
+  checkout as it is now. **Update available** appears when its commit changes, not
+  for uncommitted edits.
+- The review covers the commit, the manifest and whether there are uncommitted
+  changes. Edits made between the review and the build are built too.
+- This also links a plugin you installed by hand: the build replaces its
+  executable and keeps its settings.
+
 ### Update and uninstall
 
 Settings shows **Update available** when a plugin's repository has a newer
@@ -307,7 +325,7 @@ that was disabled stays disabled, and you review the new version when you enable
 it.
 
 To get updates for a plugin you installed by hand, install it once from its
-repository. This replaces the executable and keeps its settings.
+repository or a local checkout. This replaces the executable and keeps its settings.
 
 **Uninstall**, under **Permissions**, deletes a disabled plugin's executable and
 keeps its settings and data. If the executable was replaced since the last scan,

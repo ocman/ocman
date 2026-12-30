@@ -41,7 +41,7 @@ function PlanReview({ plan, ownerName, updating }: { plan: PluginInstallPlan; ow
   return <>
     <p><strong>{manifest.name}</strong>: {manifest.description}</p>
     <dl className={styles.facts}>
-      <dt>Repository</dt><dd>{plan.source}</dd>
+      <dt>{plan.method === 'checkout' ? 'Checkout' : 'Repository'}</dt><dd>{plan.source}</dd>
       <dt>Version</dt><dd>{!plan.commit.startsWith(plan.version) && `${plan.version}, `}commit <code>{plan.commit.slice(0, 12)}</code></dd>
       <dt>Plugin ID</dt><dd><code>{manifest.id}</code></dd>
       <dt>Grants it may request</dt><dd>{manifest.grants?.length ? manifest.grants.join(', ') : 'None'}</dd>
@@ -49,8 +49,10 @@ function PlanReview({ plan, ownerName, updating }: { plan: PluginInstallPlan; ow
     </dl>
     {plan.method === 'release' ? <p>Ocman downloads the executable from this GitHub release and verifies its checksum.</p>
       : <div role="note" className={styles.notice}>
-        <p><strong>This plugin will be built from source.</strong> {plan.fallback}</p>
-        <p>Building runs <code>{command}</code> from the repository on {ownerName}.</p>
+        {plan.method === 'checkout'
+          ? <p><strong>This plugin will be built in your checkout,</strong> including uncommitted changes.</p>
+          : <p><strong>This plugin will be built from source.</strong> {plan.fallback}</p>}
+        <p>Building runs <code>{command}</code> {plan.method === 'checkout' ? 'in that directory' : 'from the repository'} on {ownerName}.</p>
       </div>}
     {!!plan.missingTools?.length && <p role="alert" className={styles.error}>Install these tools on {ownerName} first, then check again: {plan.missingTools.join(', ')}.</p>}
     <p>Plugins are not sandboxed. {updating ? 'Updating' : 'Installing'} runs this publisher&apos;s code on {ownerName} with your user account, so only continue if you trust it.</p>
@@ -141,9 +143,9 @@ export function PluginInstallDialog({ owner, ownerName, initialSource = '', inst
         : plan ? <PlanReview plan={plan} ownerName={ownerName} updating={updating} />
           : <form id="plugin-install-source" className={styles.source} onSubmit={(event) => void check(event)}>
             <label htmlFor="plugin-source">Plugin repository</label>
-            <TextField id="plugin-source" data-autofocus="" value={source} disabled={checking} placeholder="owner/name or https://…"
+            <TextField id="plugin-source" data-autofocus="" value={source} disabled={checking} placeholder="owner/name, https://… or ~/path/to/checkout"
               autoComplete="off" spellCheck={false} onChange={(event) => setSource(event.target.value)} />
-            <p>Uses the latest GitHub release, or builds the plugin from source when there is no usable release.</p>
+            <p>Uses the latest GitHub release, or builds the plugin from source when there is no usable release. A path on {ownerName} is built in place and can be rebuilt later.</p>
           </form>}
       {checking && <p role="status">Checking the repository…</p>}
       {error && <p role="alert" className={styles.error}>{error}</p>}
@@ -157,7 +159,7 @@ export function PluginInstallDialog({ owner, ownerName, initialSource = '', inst
       </> : <>
         {plan ? <Button type="button" disabled={starting} onClick={restart}>Back</Button> : <Button type="button" onClick={onClose}>Cancel</Button>}
         {plan ? <Button type="button" variant="accent" disabled={starting || !!plan.missingTools?.length} onClick={() => void install()}>
-          {plan.method === 'source' ? `Build and ${action.toLowerCase()}` : action}</Button>
+          {plan.method !== 'release' ? `Build and ${action.toLowerCase()}` : action}</Button>
           : <Button type="submit" form="plugin-install-source" variant="accent" disabled={checking || !source.trim()}>Check repository</Button>}
       </>}
     </ModalFooter>

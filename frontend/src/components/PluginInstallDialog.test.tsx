@@ -285,3 +285,18 @@ it('offers a retry when a running installation cannot be looked up', async () =>
   fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
   expect(await screen.findByText(/Building…/)).toBeVisible();
 });
+
+it('rebuilds a plugin from its linked checkout without an update', async () => {
+  const checkout = '/src/notes';
+  vi.mocked(plugins.list).mockResolvedValue([registration(true)]);
+  vi.mocked(pluginInstall.updates).mockResolvedValue([{ ...update, source: checkout, method: 'checkout', available: false }]);
+  vi.mocked(pluginInstall.preview).mockResolvedValue({ plan: { ...plan, source: checkout, method: 'checkout', checksum: undefined } });
+  vi.mocked(pluginInstall.start).mockResolvedValue({ id: 'one', status: 'done', pluginId: id });
+  renderSettings(`&plugin=${id}`);
+  fireEvent.click(await screen.findByRole('button', { name: 'Rebuild' }));
+  expect(await screen.findByLabelText('Plugin repository')).toHaveValue(checkout);
+  fireEvent.click(screen.getByRole('button', { name: 'Check repository' }));
+  expect(await screen.findByRole('note')).toHaveTextContent(/uncommitted changes.*Building runs make build in that directory/);
+  fireEvent.click(screen.getByRole('button', { name: 'Build and update' }));
+  await waitFor(() => expect(pluginInstall.start).toHaveBeenCalledWith('local', checkout, 'reviewed'));
+});

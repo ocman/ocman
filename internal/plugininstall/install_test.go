@@ -281,3 +281,94 @@ func TestBuildStopsWithItsChildren(t *testing.T) {
 type writer func([]byte)
 
 func (w writer) Write(p []byte) (int, error) { w(p); return len(p), nil }
+
+func TestParseSourceAcceptsLocalCheckout(t *testing.T) {
+	t.Setenv("HOME", "/home/me")
+	for raw, want := range map[string]string{"~/src/plugin/": "/home/me/src/plugin", " /src/a/../plugin ": "/src/plugin"} {
+		got, err := plugininstall.ParseSource(raw)
+		if err != nil || got.URL != want || !got.Local() {
+			t.Errorf("ParseSource(%q) = %+v, %v", raw, got, err)
+		}
+	}
+	for _, raw := range []string{"./plugin", "~other/plugin", "/src/a\nb", "/" + strings.Repeat("x", 500)} {
+		if got, err := plugininstall.ParseSource(raw); err == nil {
+			t.Errorf("ParseSource(%q) accepted %q", raw, got.URL)
+		}
+	}
+	if source(t).Local() {
+		t.Error("a repository is not local")
+	}
+}
+
+func TestLocalCheckoutIsBuiltInPlace(t *testing.T) {
+	r := installtest.New(t)
+	commit := r.Commit(map[string]string{"ocman-plugin.yaml": manifest(""), "build.sh": "cp input ocman-plugin-example\n", "input": "one"})
+	local, err := plugininstall.ParseSource(r.Dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	build := func(wantVersion, wantContent string) string {
+		t.Helper()
+		p, err := r.Installer.Prepare(t.Context(), local)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer p.Close()
+		if p.Method != plugininstall.MethodCheckout || p.Commit != commit || p.Version != wantVersion {
+			t.Fatalf("plan = %+v, want version %s", p.Plan, wantVersion)
+		}
+		path, err := p.Stage(t.Context(), t.TempDir(), os.Stderr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if data, _ := os.ReadFile(path); string(data) != wantContent {
+			t.Fatalf("built %q, want %q", data, wantContent)
+		}
+		return p.Review
+	}
+	first := build(commit[:12], "one")
+	// The first build's untracked output is not a change.
+	if again := build(commit[:12], "one"); again != first {
+		t.Fatal("an unchanged checkout needs a new review")
+	}
+	if err := os.WriteFile(filepath.Join(r.Dir, "input"), []byte("two"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if edited := build(commit[:12]+"-modified", "two"); edited == first {
+		t.Fatal("an edited checkout kept its review")
+	}
+	if _, err := os.Stat(filepath.Join(r.Dir, "input")); err != nil {
+		t.Fatalf("the checkout was removed: %v", err)
+	}
+	if r.Requests() != 0 {
+		t.Fatal("a local build asked GitHub")
+	}
+}
+
+func TestUnusableLocalCheckout(t *testing.T) {
+	for name, tt := range map[string]struct {
+		files map[string]string
+		want  string
+	}{
+		"not git":     {nil, "not a Git checkout"},
+		"no manifest": {map[string]string{"x": ""}, "no ocman-plugin.yaml"},
+		"no build":    {map[string]string{"ocman-plugin.yaml": base}, "no build command"},
+		"platform":    {map[string]string{"ocman-plugin.yaml": manifest("") + "platforms: [other/arch]\n"}, "does not support"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := installtest.New(t)
+			dir := t.TempDir()
+			if tt.files != nil {
+				r.Commit(tt.files)
+				dir = r.Dir
+			}
+			local, err := plugininstall.ParseSource(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := r.Installer.Prepare(t.Context(), local); err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Fatalf("error = %v, want %q", err, tt.want)
+			}
+		})
+	}
+}

@@ -601,3 +601,52 @@ func TestSimultaneousReadsShareAnUpdateCheck(t *testing.T) {
 		t.Fatalf("%d release lookups, want 1", got)
 	}
 }
+
+// A plugin copied into the directory by hand can be linked to its checkout and
+// rebuilt from it, keeping its approval.
+func TestRebuildFromLocalCheckout(t *testing.T) {
+	f := newInstallFixture(t)
+	executable := filepath.Join(f.dir, "ocman-plugin-example")
+	if err := os.WriteFile(executable, []byte(pluginVersion{version: "hand"}.script(t)), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.operate("rescan", false, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	f.enable()
+	f.repo.Commit(map[string]string{
+		"ocman-plugin.yaml": "schema: 1\nid: " + installID + "\nname: Example\ndescription: An example.\nexecutable: ocman-plugin-example\nbuild:\n  command: [cp, plugin.sh, ocman-plugin-example]\n",
+		"plugin.sh":         pluginVersion{version: "1"}.script(t),
+	})
+	rebuild := func(want string) {
+		t.Helper()
+		var preview struct{ Plan *plugininstall.Plan }
+		if err := f.operate("install/preview", false, map[string]string{"source": f.repo.Dir, "review": ""}, &preview); err != nil || preview.Plan == nil {
+			t.Fatalf("preview: %v", err)
+		}
+		if err := f.operate("install", false, map[string]string{"source": f.repo.Dir, "review": preview.Plan.Review}, nil); err != nil {
+			t.Fatal(err)
+		}
+		if status := f.wait(); status.Status != "done" || status.NeedsReview {
+			t.Fatalf("rebuild = %+v", status)
+		}
+		if p := f.plugin(); !p.Enabled || p.Description.Version != want {
+			t.Fatalf("rebuilt plugin = %+v, want version %s", p, want)
+		}
+	}
+	rebuild("1")
+	if u := f.updates(); u.Available || u.Method != plugininstall.MethodCheckout || u.URL != f.repo.Dir {
+		t.Fatalf("after linking = %+v", u)
+	}
+	// Uncommitted work is built.
+	if err := os.WriteFile(filepath.Join(f.repo.Dir, "plugin.sh"), []byte(pluginVersion{version: "2"}.script(t)), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	rebuild("2")
+	// A new commit shows without waiting for the hourly check.
+	commit := f.repo.Commit(nil)
+	var cached []pluginUpdate
+	if err := f.operate("updates", true, nil, &cached); err != nil || len(cached) != 1 || !cached[0].Available || cached[0].Latest != commit[:12] {
+		t.Fatalf("after a commit = %+v %v", cached, err)
+	}
+}

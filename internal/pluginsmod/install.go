@@ -236,7 +236,7 @@ func (m *Module) install(ctx context.Context, source plugininstall.Source, revie
 	defer prepared.Close()
 	id = prepared.Manifest.ID
 	if prepared.Review != review {
-		return id, false, plugininstall.Error("The repository changed after you reviewed it. Check it again.")
+		return id, false, plugininstall.Error("The source changed after you reviewed it. Check it again.")
 	}
 	dir, err := plugins.DiscoveryDirectory()
 	if err != nil {
@@ -253,7 +253,7 @@ func (m *Module) install(ctx context.Context, source plugininstall.Source, revie
 	}
 	defer os.RemoveAll(stage)
 	phase := "Downloading"
-	if prepared.Method == plugininstall.MethodSource {
+	if prepared.Method != plugininstall.MethodRelease {
 		phase = "Building"
 	}
 	m.installs.update(func(s *installStatus) { s.Phase = phase })
@@ -579,7 +579,8 @@ func (u *updateChecks) set(id string, check updateCheck) {
 }
 
 // pluginUpdates asks each source for its latest revision. Answers are reused
-// for an hour unless force is set, so opening Settings stays cheap.
+// for an hour unless force is set, so opening Settings stays cheap. A local
+// checkout is cheap to ask and changes often, so its answer is never reused.
 func (m *Module) pluginUpdates(ctx context.Context, force bool) ([]pluginUpdate, error) {
 	sources, err := m.plugins.pluginSources(ctx)
 	if err != nil {
@@ -612,7 +613,7 @@ func (m *Module) pluginUpdates(ctx context.Context, force bool) ([]pluginUpdate,
 			slots <- struct{}{}
 			defer func() { <-slots }()
 			check, fresh := m.updates.get(source.PluginID)
-			if force || !fresh {
+			if force || !fresh || source.Method == plugininstall.MethodCheckout {
 				check = m.checkPluginUpdate(ctx, source)
 				// A closed tab says nothing about the source.
 				if ctx.Err() == nil {

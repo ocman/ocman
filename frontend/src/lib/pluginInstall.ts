@@ -12,12 +12,15 @@ export interface PluginManifest {
   build?: { command: string[]; output: string; requires?: string[] };
 }
 
+/** A checkout is built in place in a directory on the host. */
+export type PluginInstallMethod = 'release' | 'source' | 'checkout';
+
 export interface PluginInstallPlan {
   source: string;
   manifest: PluginManifest;
   version: string;
   commit: string;
-  method: 'release' | 'source';
+  method: PluginInstallMethod;
   checksum?: string;
   /** Why the plugin is built from source instead of downloaded. */
   fallback?: string;
@@ -41,7 +44,7 @@ export interface PluginInstallStatus {
 export interface PluginUpdate {
   pluginId: string;
   source: string;
-  method: 'release' | 'source';
+  method: PluginInstallMethod;
   version: string;
   commit: string;
   installedAt: number;

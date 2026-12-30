@@ -57,8 +57,8 @@ export function PluginSettingsDrawer({ plugin, owner, ownerName, update, onUpdat
     {update && <div className={styles.detailSummary}>
       <span className={styles.muted}>{update.modified ? 'Executable replaced by hand. Originally installed' : 'Installed'} from {update.source} ({update.version})
         {update.available && ` · ${update.latest} is available`}</span>
-      {(update.available || update.modified) && <Button size="small" variant={update.available ? 'accent' : undefined} disabled={busy || dirty}
-        onClick={() => onUpdate(update.source)}>{update.available ? 'Update' : 'Reinstall'}</Button>}
+      {(update.available || update.modified || update.method === 'checkout') && <Button size="small" variant={update.available ? 'accent' : undefined} disabled={busy || dirty}
+        onClick={() => onUpdate(update.source)}>{update.method === 'checkout' ? 'Rebuild' : update.available ? 'Update' : 'Reinstall'}</Button>}
     </div>}
     <Tabs value={view} onValueChange={(tab) => void navigate(tab)}>
       <TabsList aria-label="Plugin details">

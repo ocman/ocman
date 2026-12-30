@@ -440,7 +440,8 @@ flowchart LR
   The owner installs plugins from their git repositories: it reads
   `ocman-plugin.yaml`, asks the GitHub API for the latest release, and downloads
   its checksummed executable or runs the manifest's build in a temporary clone.
-  Nothing from the repository runs before the user confirms.
+  A local checkout is built in place instead.
+  Nothing from the source runs before the user confirms.
   See [Plugins](../features/plugins.md) for installation and operations.
 - **Remote ocman instances.** The hub dials remotes over gRPC and re-exposes
   their sessions and hosts transparently. `Hello` is always sent uncompressed

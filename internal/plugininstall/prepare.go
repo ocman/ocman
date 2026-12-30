@@ -24,9 +24,11 @@ import (
 
 const (
 	// MethodRelease downloads a GitHub release asset; MethodSource builds a
-	// checkout with the manifest's build command.
-	MethodRelease = "release"
-	MethodSource  = "source"
+	// temporary clone with the manifest's build command; MethodCheckout runs
+	// that command in the user's own checkout.
+	MethodRelease  = "release"
+	MethodSource   = "source"
+	MethodCheckout = "checkout"
 
 	checksumsAsset  = "checksums.txt"
 	maxExecutable   = 512 << 20
@@ -55,30 +57,41 @@ type Plan struct {
 	MissingTools []string `json:"missingTools,omitempty"`
 }
 
-// Prepared is a plan with its checkout. Close removes the checkout.
+// Prepared is a plan with its checkout. Close removes a temporary clone, never
+// the user's own checkout.
 type Prepared struct {
 	Plan
 	installer *Installer
-	dir       string
+	checkout  string
+	temporary string // empty for a local checkout
 	assetURL  string
 }
 
-func (p *Prepared) Close() { _ = os.RemoveAll(p.dir) }
+func (p *Prepared) Close() {
+	if p.temporary != "" {
+		_ = os.RemoveAll(p.temporary)
+	}
+}
 
-func (p *Prepared) checkout() string { return filepath.Join(p.dir, "source") }
-
-// Prepare clones the latest revision and plans its installation. It reads the
-// manifest but executes nothing from the repository.
+// Prepare clones the latest revision, or reads a local checkout, and plans its
+// installation. It reads the manifest but executes nothing from the source.
 func (i *Installer) Prepare(ctx context.Context, source Source) (*Prepared, error) {
 	latest, err := i.Latest(ctx, source)
 	if err != nil {
 		return nil, err
 	}
+	if source.Local() {
+		p := &Prepared{installer: i, checkout: source.URL, Plan: Plan{Source: source.URL, Version: latest.Version, Commit: latest.Commit}}
+		if err := p.planCheckout(ctx); err != nil {
+			return nil, err
+		}
+		return p, nil
+	}
 	dir, err := os.MkdirTemp("", "ocman-plugin-source-")
 	if err != nil {
 		return nil, err
 	}
-	p := &Prepared{installer: i, dir: dir, Plan: Plan{Source: source.URL, Version: latest.Version}}
+	p := &Prepared{installer: i, temporary: dir, checkout: filepath.Join(dir, "source"), Plan: Plan{Source: source.URL, Version: latest.Version}}
 	if err := p.plan(ctx, latest); err != nil {
 		p.Close()
 		return nil, err
@@ -93,11 +106,11 @@ func (p *Prepared) plan(ctx context.Context, latest Latest) error {
 	if latest.release != nil {
 		args = append(args, "--branch="+latest.Version)
 	}
-	if err := gitexec.Command(cloneCtx, append(args, "--", p.Source, p.checkout())...).Run(); err != nil {
+	if err := gitexec.Command(cloneCtx, append(args, "--", p.Source, p.checkout)...).Run(); err != nil {
 		log.WithError(err).WithField("source", p.Source).Warn("plugin source clone failed")
 		return Error("Could not clone the repository. Check this machine's git access to it.")
 	}
-	head, err := gitexec.Command(ctx, "-C", p.checkout(), "rev-parse", "HEAD").Output()
+	head, err := gitexec.Command(ctx, "-C", p.checkout, "rev-parse", "HEAD").Output()
 	if err != nil {
 		return err
 	}
@@ -105,22 +118,56 @@ func (p *Prepared) plan(ctx context.Context, latest Latest) error {
 	if latest.release == nil {
 		p.Version = p.Commit[:min(12, len(p.Commit))]
 	}
-	if p.Manifest, err = readManifest(p.checkout()); err != nil {
+	if err := p.loadManifest(); err != nil {
+		return err
+	}
+	if err := p.chooseMethod(ctx, latest.release); err != nil {
+		return err
+	}
+	return p.finish()
+}
+
+// planCheckout plans a build in the user's own checkout, uncommitted changes
+// included.
+func (p *Prepared) planCheckout(ctx context.Context) error {
+	if err := p.loadManifest(); err != nil {
+		return err
+	}
+	if p.Manifest.Build == nil {
+		return Error(pluginmanifest.Filename + " has no build command.")
+	}
+	p.Method = MethodCheckout
+	// An earlier build's output is not a change to the source.
+	out, err := gitexec.Command(ctx, "-C", p.checkout, "status", "--porcelain", "--", ".", ":(exclude,literal)"+p.Manifest.Build.Output).Output()
+	if err != nil {
+		log.WithError(err).WithField("source", p.Source).Warn("plugin checkout status failed")
+		return Error("Could not read the state of the checkout.")
+	}
+	if len(out) > 0 {
+		p.Version += "-modified"
+	}
+	return p.finish()
+}
+
+func (p *Prepared) loadManifest() (err error) {
+	if p.Manifest, err = readManifest(p.checkout); err != nil {
 		return err
 	}
 	if !p.Manifest.Supports(p.installer.Platform) {
 		return Error(fmt.Sprintf("%s does not support this machine (%s).", p.Manifest.Name, p.installer.Platform))
 	}
-	if err := p.chooseMethod(ctx, latest.release); err != nil {
-		return err
-	}
+	return nil
+}
+
+// finish fingerprints the plan and looks for the build's tools.
+func (p *Prepared) finish() error {
 	reviewed, err := json.Marshal(p.Plan)
 	if err != nil {
 		return err
 	}
 	sum := sha256.Sum256(reviewed)
 	p.Review = hex.EncodeToString(sum[:])
-	if p.Method == MethodSource {
+	if p.Method != MethodRelease {
 		for _, tool := range p.Manifest.Build.Requires {
 			if _, err := exec.LookPath(tool); err != nil {
 				p.MissingTools = append(p.MissingTools, tool)
@@ -134,7 +181,7 @@ func readManifest(checkout string) (pluginmanifest.Manifest, error) {
 	path := filepath.Join(checkout, pluginmanifest.Filename)
 	info, err := os.Lstat(path)
 	if err != nil || !info.Mode().IsRegular() {
-		return pluginmanifest.Manifest{}, Error("The repository has no " + pluginmanifest.Filename + " in its root.")
+		return pluginmanifest.Manifest{}, Error("There is no " + pluginmanifest.Filename + " in the root of this source.")
 	}
 	f, err := os.Open(path)
 	if err != nil {
@@ -273,7 +320,7 @@ func (p *Prepared) build(ctx context.Context, output io.Writer) (string, error) 
 	defer cancel()
 	b := p.Manifest.Build
 	cmd := exec.CommandContext(ctx, b.Command[0], b.Command[1:]...)
-	cmd.Dir = p.checkout()
+	cmd.Dir = p.checkout
 	cmd.Env = buildEnv(os.Environ())
 	cmd.Stdout, cmd.Stderr = output, output
 	// Stop the compilers a build tool started along with it.
@@ -287,7 +334,7 @@ func (p *Prepared) build(ctx context.Context, output io.Writer) (string, error) 
 		return "", Error("The build failed. See the build output.")
 	}
 	missing := Error("The build did not produce " + b.Output + ".")
-	root, err := filepath.EvalSymlinks(p.checkout())
+	root, err := filepath.EvalSymlinks(p.checkout)
 	if err != nil {
 		return "", err
 	}

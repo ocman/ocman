@@ -1,6 +1,6 @@
 // Package plugininstall obtains a plugin executable from its repository. It
 // prefers the repository's latest GitHub release and otherwise builds a
-// checkout. It never runs, places or enables a plugin; pluginsmod does that.
+// temporary clone, or builds a local checkout in place. It never runs, places or enables a plugin; pluginsmod does that.
 package plugininstall
 
 import (
@@ -11,10 +11,13 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	log "github.com/sirupsen/logrus"
 
@@ -38,22 +41,39 @@ const (
 	maxResponse    = 4 << 20
 )
 
-// Source is a normalized plugin repository.
+// Source is a normalized plugin repository or local checkout.
 type Source struct {
-	URL    string // https clone URL
+	URL    string // https clone URL, or the checkout's absolute path
 	github string // owner/name when hosted on github.com
 }
 
-// ParseSource accepts owner/name for GitHub, or any https repository URL.
+// Local reports whether the source is a checkout on this machine.
+func (s Source) Local() bool { return filepath.IsAbs(s.URL) }
+
+// ParseSource accepts owner/name for GitHub, any https repository URL, or the
+// absolute or ~/ path of a checkout on this machine.
 // Credentials belong in the machine's git credential helper, never in the URL.
 func ParseSource(raw string) (Source, error) {
 	raw = strings.TrimSpace(raw)
+	if rest, ok := strings.CutPrefix(raw, "~/"); ok {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return Source{}, err
+		}
+		raw = filepath.Join(home, rest)
+	}
+	if filepath.IsAbs(raw) {
+		if len(raw) > maxURL || strings.ContainsFunc(raw, unicode.IsControl) {
+			return Source{}, Error("The checkout path is too long or invalid.")
+		}
+		return Source{URL: filepath.Clean(raw)}, nil
+	}
 	if githubRepo.MatchString(raw) {
 		raw = "https://github.com/" + raw
 	}
 	u, err := url.Parse(raw)
 	if err != nil || len(raw) > maxURL || u.Scheme != "https" || u.Host == "" || strings.Trim(u.Path, "/") == "" {
-		return Source{}, Error("Enter an https repository URL, or owner/name for GitHub.")
+		return Source{}, Error("Enter an https repository URL, owner/name for GitHub, or the full path of a checkout on this machine.")
 	}
 	if u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
 		return Source{}, Error("The repository URL must not contain credentials, a query or a fragment.")
@@ -119,11 +139,14 @@ func (l Latest) Newer(version, commit string) bool {
 }
 
 // Latest finds the latest GitHub release, or the default branch when there is
-// none. Only a definite "no release" selects the branch: an outage or a rate
+// none. A local checkout offers its current commit. Only a definite "no release" selects the branch: an outage or a rate
 // limit must not turn a release install into a source build.
 func (i *Installer) Latest(ctx context.Context, source Source) (Latest, error) {
 	ctx, cancel := context.WithTimeout(ctx, resolveTimeout)
 	defer cancel()
+	if source.Local() {
+		return checkoutHead(ctx, source.URL)
+	}
 	var latest Latest
 	if source.github != "" {
 		var err error
@@ -156,6 +179,16 @@ func (i *Installer) Latest(ctx context.Context, source Source) (Latest, error) {
 		latest.Version = latest.Commit[:12]
 	}
 	return latest, nil
+}
+
+func checkoutHead(ctx context.Context, dir string) (Latest, error) {
+	out, err := gitexec.Command(ctx, "-C", dir, "rev-parse", "--verify", "HEAD").Output()
+	commit := strings.TrimSpace(string(out))
+	if err != nil || !commitID.MatchString(commit) {
+		log.WithError(err).WithField("source", dir).Warn("plugin checkout lookup failed")
+		return Latest{}, Error("That directory is not a Git checkout with a commit on this machine.")
+	}
+	return Latest{Version: commit[:12], Commit: commit}, nil
 }
 
 func (i *Installer) latestRelease(ctx context.Context, repo string) (*release, error) {

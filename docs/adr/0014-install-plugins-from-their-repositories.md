@@ -12,6 +12,7 @@ A plugin is identified by its repository. `ocman-plugin.yaml` in the root descri
 - **A confirmed update carries approval.** The user has just reviewed that revision, so existing grants stay. New grants, a changed scope or missing settings disable the plugin for review. A disabled plugin runs nothing, so its update keeps no approval and enabling it asks for a review of the new version. A file replaced by hand still loses approval at the next scan.
 - **Only what the user confirmed is replaced.** If the plugin is uninstalled or replaced while the new version is prepared, nothing is installed. A file that no longer matches its registration is neither replaced nor deleted before a rescan.
 - **A version that does not start is rolled back** to the previous executable, settings and approval.
+- **A local checkout is built in place.** Plugin developers rebuild uncommitted work, so an absolute path is also a source. It goes through the same review, placement and rollback, but ocman never changes or removes the checkout beyond running its build. The fingerprint covers the commit, manifest and whether files are modified, not their contents: the user owns that directory.
 
 ## Considered and left out
 
