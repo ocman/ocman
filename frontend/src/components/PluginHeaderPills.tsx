@@ -169,12 +169,14 @@ function HeaderPill({ item, ui, trigger: openedBy, onOpen, onClose, sink }: {
   // Pointer events of the popover reach this wrapper too, although it renders elsewhere.
   return <span className={styles.hoverArea} onMouseEnter={enter} onMouseLeave={leave}>
     <Button ref={trigger} type="button" variant="ghost" size="compact" className={styles.pill} data-tone={notice.tone} data-microphone={notice.microphone || undefined} aria-haspopup="dialog"
-      aria-expanded={open} aria-controls={open ? id : undefined} title={shortcut ? `${title} (${bindingKeys(parseBinding(shortcut)).join('+')})` : title}
+      aria-expanded={open} aria-controls={open ? id : undefined} title={`${title}${shortcut ? ` (${bindingKeys(parseBinding(shortcut)).join('+')})` : ''}${notice.microphone ? ', microphone in use' : ''}`}
       onClick={() => show('click')}>
-      <span className={styles.dot} aria-hidden="true" />
       <span className={styles.pillTitle}>{notice.title}</span>
-      {notice.microphone && <>{' '}<span className={styles.microphone}>Mic on</span></>}
       {notice.startedAt ? <Elapsed since={notice.startedAt} /> : null}
+      {notice.microphone && <>
+        <span className={styles.srOnly}>, microphone in use</span>
+        <span className={styles.dot} data-testid="microphone-dot" aria-hidden="true" />
+      </>}
     </Button>
     <Popover open={open} onClose={onClose} triggerRef={trigger} id={id} label={`${notice.title} details`} style={position} autoFocus={openedBy !== 'hover'} captureEscape={openedBy !== 'hover'}>
       {ui && (openedBy !== 'hover' || ui.index.url === hoverURL) ? <HostBoundary summary={summary}>
