@@ -93,7 +93,7 @@ export function burndownState(series: SubscriptionHistorySeries, now: number, sa
     : { kind: 'lasts', ...base, resetsAt, end: { x: resetsAt, y: 100 - used * (resetsAt - start) / elapsed } };
 }
 
-/** Estimate the pace from recorded changes in the current quota period. */
+/** Estimate the pace from the latest connected readings in the current quota period. */
 export function recentPaceLine(series: SubscriptionHistorySeries, state: BurndownState): TimePoint[] {
   if (!('end' in state)) return [];
   const start = quotaPeriodStart(series.label, state.resetsAt);
@@ -108,8 +108,8 @@ export function recentPaceLine(series: SubscriptionHistorySeries, state: Burndow
   for (let i = series.data.length - 1; i > 0; i--) {
     const reading = series.data[i];
     const previous = series.data[i - 1];
-    if (previous.x < from) break;
-    if (reading.y === null || previous.y === null || reading.x <= previous.x) continue;
+    if (previous.x < from || reading.y === null || previous.y === null) break;
+    if (reading.x <= previous.x) continue;
     const duration = reading.x - previous.x;
     const age = state.at - reading.x + duration / 2;
     const weight = 2 ** (-age / halfLife);

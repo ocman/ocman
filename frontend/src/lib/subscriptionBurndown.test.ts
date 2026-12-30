@@ -66,20 +66,23 @@ describe('recentPaceLine', () => {
     expect(end.y).toBeCloseTo(0);
   });
 
-  it('ignores changes across gaps and resets and projects a flat pace to reset', () => {
+  it('requires two connected intervals after a collection gap even within the same quota period', () => {
     const resetsAt = now + DAY;
     const series = quota('7 days', 70, { resetsAt });
+    series.periods[0].from = now - 2 * DAY;
     series.data.unshift(
-      { x: now - 2 * DAY, y: 99 },
-      { x: now - DAY, y: 10 },
-      { x: now - 4 * interval, y: null },
-      { x: now - 3 * interval, y: 70 },
-      { x: now - interval, y: 70 },
+      { x: now - 2 * DAY - interval, y: 99 },
+      { x: now - 2 * DAY, y: 10 },
+      { x: now - 2 * DAY + interval, y: 20 },
+      { x: now - 2 * DAY + 2 * interval, y: 30 },
+      { x: now - 3 * interval - 1, y: null, lineBreak: true },
     );
     const state = burndownState(series, now, interval);
-    expect(recentPaceLine(series, state)).toEqual([{ x: now, y: 30 }, { x: resetsAt, y: 30 }]);
-    series.data.splice(-2, 1);
     expect(recentPaceLine(series, state)).toEqual([]);
+    series.data.splice(-1, 0, { x: now - 3 * interval, y: 70 });
+    expect(recentPaceLine(series, state)).toEqual([]);
+    series.data.splice(-1, 0, { x: now - interval, y: 70 });
+    expect(recentPaceLine(series, state)).toEqual([{ x: now, y: 30 }, { x: resetsAt, y: 30 }]);
     expect(recentPaceLine(series, burndownState(series, now + HOUR, interval))).toEqual([]);
   });
 });

@@ -610,8 +610,9 @@ from account-reported allowances and budgets.
 
 The Subscription burndown shows one forecast at a time. **Average pace**
 uses the consumption rate since the quota period began. **Recent pace**
-estimates the rate from recorded changes in the current period and gives
-newer readings more weight. The selected pace also drives the quota summary.
+estimates the rate from the latest uninterrupted set of readings in the
+current period and gives newer readings more weight. The selected pace also
+drives the quota summary.
 
 ### Feature architecture
 
