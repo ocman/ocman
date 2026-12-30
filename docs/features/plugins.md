@@ -379,7 +379,10 @@ grants, including an explicit empty set when none are requested.
 Approval is bound to the reviewed executable and declaration. If another rescan
 changes them before approval, refresh the catalog and review the new registration.
 
-Changed code or declarations need your approval before they run: confirm the new version of a running plugin, or enable a stopped one again. Duplicate plugin IDs conflict and
+Changed code or declarations need your approval before the plugin starts with
+them: confirm the new version of a running plugin, or enable a stopped one again.
+The rescan itself already runs the new file's `describe` command, so only put
+files you trust in the plugin directory. Duplicate plugin IDs conflict and
 disable all matching candidates. An executable path cannot change its registered
 plugin ID. Fix the installation and rescan before approving it again.
 

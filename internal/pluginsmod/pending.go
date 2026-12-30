@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"slices"
 
 	"github.com/ocman/ocman/internal/state"
 	plugins "github.com/ocman/ocman/sdk/protocol"
@@ -43,6 +44,17 @@ func (m *Module) supervisedLocked(p state.PluginRegistration) bool {
 	return p.Enabled && !p.Removed && m.processes[p.Description.ID] != nil
 }
 
+// executableReplacedLocked reports whether p runs an executable that is no
+// longer on disk, so that restarting it could only stop it. It asks the file,
+// because a scan may not have seen or understood the replacement.
+func (m *Module) executableReplacedLocked(p state.PluginRegistration) bool {
+	if !m.supervisedLocked(p) {
+		return false
+	}
+	_, waiting := m.pending[p.Description.ID]
+	return waiting || verifyInstalled(p) != nil
+}
+
 func sameExecutable(p state.PluginRegistration, candidate plugins.Discovery) bool {
 	if p.ExecutablePath != candidate.Path || p.Checksum != candidate.Checksum {
 		return false
@@ -67,6 +79,14 @@ func (m *Module) keepUndescribedLocked(p state.PluginRegistration, catalog []plu
 		return candidate.Checksum == p.Checksum || m.supervisedLocked(p)
 	}
 	return false
+}
+
+// keepPending keeps a version an earlier scan found when this one could
+// not describe the same file again.
+func keepPending(found pendingPlugin, catalog []plugins.Discovery) bool {
+	return slices.ContainsFunc(catalog, func(candidate plugins.Discovery) bool {
+		return candidate.Err != nil && candidate.Path == found.path && candidate.Checksum == found.Checksum
+	})
 }
 
 func (m *Module) listPluginsLocked(ctx context.Context) ([]listedPlugin, error) {

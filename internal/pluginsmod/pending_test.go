@@ -222,3 +222,43 @@ func TestDeleteRemovesFoundVersion(t *testing.T) {
 		t.Fatalf("left behind: %v, running %d", err, f.m.Running())
 	}
 }
+
+// The approved file is gone, whatever the latest scan could tell about the new
+// one, so nothing may trade the running process for a launch that must fail.
+func TestReplacedExecutableNeverRestartsOldVersion(t *testing.T) {
+	grants := []string{"context.owner"}
+	flag := filepath.Join(t.TempDir(), "fail")
+	next := strings.Replace(pluginVersion{version: "v2", grants: grants}.script(t), "#!/bin/sh\n", "#!/bin/sh\n[ -e "+flag+" ] && exit 1\n", 1)
+	f, process := newRunningPlugin(t, pluginVersion{version: "v1", grants: grants})
+	f.replace(next)
+	refuse := func(when string) {
+		t.Helper()
+		for action, input := range map[string]remote.PluginInput{
+			"restart": {}, "retry": {}, "configuration": {}, "enable": {Approval: f.plugin().Approval, Grants: &grants},
+		} {
+			if err := f.manage(action, input); !errors.Is(err, errPluginConflict) {
+				t.Fatalf("%s: %s = %v", when, action, err)
+			}
+		}
+		if err := f.manage("grants", remote.PluginInput{Grants: &grants}); err != nil {
+			t.Fatalf("%s: unchanged grants = %v", when, err)
+		}
+		f.requireRunning(process)
+	}
+	refuse("before a scan")
+	found := f.rescan()
+	refuse("found")
+	if err := os.WriteFile(flag, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	again := f.rescan()
+	refuse("after a failed scan")
+	if again.Pending == nil || again.Pending.Approval != found.Pending.Approval {
+		t.Fatalf("a failed scan forgot the reviewed version: %+v", again.Pending)
+	}
+	f.replace("#!/bin/sh\nexit 1\n")
+	if broken := f.rescan(); broken.Pending != nil {
+		t.Fatalf("offered another file: %+v", broken.Pending)
+	}
+	refuse("broken replacement")
+}

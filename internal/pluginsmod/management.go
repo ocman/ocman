@@ -285,7 +285,7 @@ func approvedPluginGrants(p state.PluginRegistration, grants *[]string, all bool
 // Revoking a grant still goes ahead, because it must always take effect.
 func needsCurrentExecutable(p state.PluginRegistration, action string, input pluginManagementInput) bool {
 	switch action {
-	case "restart", "retry", "configuration":
+	case "enable", "restart", "retry", "configuration":
 		return true
 	case "grants":
 		return input.Grants != nil && slices.ContainsFunc(*input.Grants, func(grant string) bool { return !slices.Contains(p.Grants, grant) })
@@ -301,7 +301,7 @@ func (m *Module) mutatePluginLocked(ctx context.Context, p state.PluginRegistrat
 	if action == "disable" || action == "grants" || action == "remove-data" || action == "uninstall" {
 		m.toolConfirmations.revoke(id)
 	}
-	if _, waiting := m.pending[id]; waiting && needsCurrentExecutable(p, action, input) {
+	if needsCurrentExecutable(p, action, input) && m.executableReplacedLocked(p) {
 		return errPluginConflict
 	}
 	switch action {
@@ -358,6 +358,9 @@ func (m *Module) mutatePluginLocked(ctx context.Context, p state.PluginRegistrat
 	case "grants":
 		if !approvedPluginGrants(p, input.Grants, false) {
 			return state.ErrPluginInvalid
+		}
+		if len(*input.Grants) == len(p.Grants) && !slices.ContainsFunc(*input.Grants, func(grant string) bool { return !slices.Contains(p.Grants, grant) }) {
+			return nil
 		}
 		if err := m.store.SetPluginGrants(ctx, id, *input.Grants); err != nil {
 			return err

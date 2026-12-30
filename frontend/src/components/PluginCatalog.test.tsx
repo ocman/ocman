@@ -238,7 +238,7 @@ it('offers a version found by a rescan as an install action', async () => {
   expect(review).toHaveTextContent('Version 1.0 → 2.0');
   expect(review).toHaveTextContent('new-checksum');
   expect(review).toHaveTextContent('New grants requested: context.owner');
-  expect(review).toHaveTextContent('disabled until you review');
+  expect(review).toHaveTextContent('stay disabled until you review and enable it');
   fireEvent.click(within(review).getByRole('button', { name: 'Install new version' }));
   await waitFor(() => expect(plugins.mutate).toHaveBeenCalledWith('local', 'org.example.forgejo', 'install-new', { approval: 'reviewed-new' }));
   await waitFor(() => expect(screen.queryByRole('button', { name: 'Install new version' })).not.toBeInTheDocument());
@@ -257,4 +257,26 @@ it('installs nothing when cancelled and explains a file that changed after the s
   fireEvent.click(screen.getByRole('button', { name: 'Install new version' }));
   fireEvent.click(within(await screen.findByRole('dialog', { name: /Install the new version/ })).getByRole('button', { name: 'Install new version' }));
   expect(await screen.findByText(/changed since the last scan/)).toBeVisible();
+});
+
+it('says before installing when the new version needs settings', async () => {
+  const plugin = withPending();
+  plugin.pending!.description = { ...plugin.description, version: '2.0', scope: 'hub',
+    settings: [{ key: 'token', label: 'API token', type: 'string', secret: true, required: true }] };
+  vi.mocked(plugins.list).mockResolvedValue([plugin]);
+  renderCatalog('&plugin=org.example.forgejo');
+  fireEvent.click(await screen.findByRole('button', { name: 'Install new version' }));
+  const review = await screen.findByRole('dialog', { name: /Install the new version/ });
+  expect(review).toHaveTextContent('Execution scope changes from owner to hub.');
+  expect(review).toHaveTextContent('API token is required and is not configured.');
+  expect(review).toHaveTextContent('stay disabled until you complete its settings and enable it');
+});
+
+it('does not warn about an interruption when the new version is compatible', async () => {
+  const plugin = withPending();
+  plugin.pending!.description = { ...plugin.description, version: '2.0' };
+  vi.mocked(plugins.list).mockResolvedValue([plugin]);
+  renderCatalog('&plugin=org.example.forgejo');
+  fireEvent.click(await screen.findByRole('button', { name: 'Install new version' }));
+  expect(await screen.findByRole('dialog', { name: /Install the new version/ })).not.toHaveTextContent('stay disabled');
 });

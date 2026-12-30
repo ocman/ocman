@@ -331,7 +331,7 @@ reads return only presence flags. The server exposes these endpoints:
 | --- | --- | --- |
 | GET | `/api/plugins` | Catalog, including disabled, conflicted and removed registrations |
 | GET | `/api/plugins/discovery` | Up to 128 rejected filenames and safe host errors from the latest scan, owner-local |
-| POST | `/api/plugins/rescan` | Rescan executables and return the catalog. A changed executable of a running plugin is listed as `pending` and does not run |
+| POST | `/api/plugins/rescan` | Rescan executables and return the catalog. A changed executable of a running plugin is listed as `pending` and is not served until installed; the scan itself runs its `describe` |
 | GET | `/api/plugins/{id}/health` | Status, restart count and safe last error |
 | GET | `/api/plugins/{id}/grants` | Requested and approved grants |
 | POST | `/api/plugins/{id}/enable` | `{"approval":"<catalog fingerprint>","grants":["context.owner"]}`; approve the reviewed registration and exactly all requested grants. Omit `grants` to reuse existing approval when the catalog reports `canReenable`. |

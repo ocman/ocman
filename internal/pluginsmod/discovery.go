@@ -241,6 +241,7 @@ func (m *Module) recordPluginDiscovery(ctx context.Context, catalog []plugins.Di
 			}
 		}
 	}
+	found := m.pending
 	m.pending = make(map[string]pendingPlugin)
 	for _, old := range previous {
 		id := old.Description.ID
@@ -252,6 +253,9 @@ func (m *Module) recordPluginDiscovery(ctx context.Context, catalog []plugins.Di
 			continue
 		}
 		if m.keepUndescribedLocked(old, catalog) {
+			if pending, ok := found[id]; ok && m.supervisedLocked(old) && keepPending(pending, catalog) {
+				m.pending[id] = pending
+			}
 			continue
 		}
 		if err := m.store.RemovePlugin(ctx, id); err != nil {

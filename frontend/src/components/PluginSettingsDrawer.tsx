@@ -1,6 +1,7 @@
 import { useSearchParams } from 'react-router-dom';
 import type { PluginRegistration } from '../lib/plugins';
 import type { PluginUpdate } from '../lib/pluginInstall';
+import { pluginConfigurationErrors } from '../lib/pluginConfigurationValidation';
 import { useUnsavedChangesGuard } from '../lib/useUnsavedChangesGuard';
 import { usePluginManagement } from '../lib/usePluginManagement';
 import { useConfirm } from '../lib/useConfirm';
@@ -17,12 +18,15 @@ type PendingPlugin = NonNullable<PluginRegistration['pending']>;
 
 function PendingReview({ plugin, pending }: { plugin: PluginRegistration; pending: PendingPlugin }) {
   const added = pending.description.requestedGrants?.filter((grant) => !plugin.description.requestedGrants?.includes(grant)) ?? [];
-  const needsReview = added.length > 0 || pending.description.scope !== plugin.description.scope;
+  const scopeChanged = pending.description.scope !== plugin.description.scope;
+  const settings = Object.values(pluginConfigurationErrors({ ...plugin, description: pending.description }));
   return <>
     <p>Version {plugin.description.version} → {pending.description.version}</p>
     <p>Checksum <code className={styles.checksum}>{pending.checksum}</code></p>
     {added.length > 0 && <p>New grants requested: {added.join(', ')}</p>}
-    {needsReview && <p>The plugin will be disabled until you review its permissions.</p>}
+    {scopeChanged && <p>Execution scope changes from {plugin.description.scope} to {pending.description.scope}.</p>}
+    {settings.length > 0 && <p>Settings to complete: {settings.join(' ')}</p>}
+    {(added.length > 0 || scopeChanged || settings.length > 0) && <p><strong>The plugin will stop and stay disabled until you {settings.length > 0 ? 'complete its settings and enable it' : 'review and enable it'}.</strong></p>}
   </>;
 }
 
@@ -44,7 +48,7 @@ export function PluginSettingsDrawer({ plugin, owner, ownerName, update, onUpdat
   async function installNew(pending: PendingPlugin) {
     if (await confirm({
       title: `Install the new version of ${plugin.description.name}?`,
-      description: 'This approves the executable found in the plugin directory and restarts the plugin. The previous version cannot be restored.',
+      description: 'This approves the executable found in the plugin directory and replaces the running version. The previous version cannot be restored.',
       details: <PendingReview plugin={plugin} pending={pending} />,
       confirmLabel: 'Install new version',
     })) await management.mutate('install-new', { approval: pending.approval });
