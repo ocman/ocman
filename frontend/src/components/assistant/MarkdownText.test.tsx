@@ -115,8 +115,8 @@ describe('MarkdownText', () => {
     }
   });
 
-  it('rewrites only checkout-relative Ocman file links into session Explorer links', () => {
-    const text = '[Notes](ocman://explore/file/docs/My%20notes%23.md) [Host](ocman://host/file/path) [Absolute](ocman://explore/file//work/README.md) [Traversal](ocman://explore/file/docs/%2e%2e/README.md) [Separator](ocman://explore/file/docs%2FREADME.md) [Malformed](ocman://explore/file/docs/%FF.md) [Control](ocman://explore/file/docs/%00.md) [Local](file:///work/notes.md) ![Image](ocman://explore/file/image.png) [Web](https://example.com/)';
+  it('rewrites supported file links and leaves outside paths and unsafe URLs inactive', () => {
+    const text = '[Notes](ocman://explore/file/docs/My%20notes%23.md) [Host](ocman://host/file/path) [Absolute](ocman://explore/file//work/README.md) [Traversal](ocman://explore/file/docs/%2e%2e/README.md) [Separator](ocman://explore/file/docs%2FREADME.md) [Malformed](ocman://explore/file/docs/%FF.md) [Control](ocman://explore/file/docs/%00.md) [Temp](/tmp/notes.md) [Local](file:///tmp/notes.md) [Network](file://host/work/notes.md) [Traversal file URL](file:///work/%2e%2e/notes.md) ![Local image](file:///work/image.png) ![Image](ocman://explore/file/image.png) [Web](https://example.com/)';
     const { container } = render(
       <MemoryRouter initialEntries={['/session/abc?platform=example#turn']}>
         <ExploreLinksContext.Provider value="/work">
@@ -132,7 +132,7 @@ describe('MarkdownText', () => {
     expect(url.hash).toBe('#turn');
     expect(screen.getByRole('link', { name: 'Web' })).toHaveAttribute('href', 'https://example.com/');
     expect(screen.getAllByRole('link')).toHaveLength(2);
-    expect(container.querySelector('[href^="file:"], [href^="ocman:"], [src^="ocman:"]')).toBeNull();
+    expect(container.querySelector('[href^="file:"], [href^="ocman:"], [src^="ocman:"], [src^="file:"]')).toBeNull();
   });
 
   it('opens absolute links inside the session checkout in Explorer', () => {
@@ -140,6 +140,7 @@ describe('MarkdownText', () => {
       '[watchlist](/Users/agent/my%20checkout/media/README.md)',
       '[Escaped name](/Users/agent/my%20checkout/media/What%3F%23.md)',
       '[Relative](media/README.md)',
+      '[File URL](file:///Users/agent/my%20checkout/media/README.md)',
       '[Sibling](/Users/agent/my%20checkout-other/README.md)',
       '[Traversal](/Users/agent/my%20checkout/%2e%2e/README.md)',
       '[Encoded separator](/Users/agent/my%20checkout/media%2fREADME.md)',
@@ -153,7 +154,7 @@ describe('MarkdownText', () => {
       </MemoryRouter>,
     );
 
-    for (const [label, file] of [['watchlist', './media/README.md'], ['Escaped name', './media/What?#.md'], ['Relative', 'media/README.md']]) {
+    for (const [label, file] of [['watchlist', './media/README.md'], ['Escaped name', './media/What?#.md'], ['Relative', 'media/README.md'], ['File URL', './media/README.md']]) {
       const url = new URL((screen.getByRole('link', { name: label }) as HTMLAnchorElement).href);
       expect(url.pathname).toBe('/session/abc');
       expect(url.searchParams.get('ownerPlatform')).toBe('example');

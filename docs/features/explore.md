@@ -16,8 +16,12 @@ In a session conversation, `[README](docs/README.md)` opens that file in Explore
 The path starts at the repository or worktree root, not the session's working
 directory. If a filename could be mistaken for a session link, use the explicit
 form, for example `[README](ocman://explore/file/docs/README.md)`. The file must
-be listed in the checkout. Absolute paths, parent-directory segments, and
-`file://` links are not supported.
+be listed in the checkout. Absolute paths and local `file:///` links work when
+they point inside the session's working directory. Links to files outside the
+checkout, such as `/tmp/report.pdf`, cannot open in Explore.
+
+Choose **Download** above the preview to save the complete file, including
+binary files and files that exceed the preview limits.
 
 ## What is shown
 
@@ -55,6 +59,7 @@ Working tree shows the text diff when one is available.
 ```mermaid
 flowchart LR
     Explore -->|Selected repository-relative path| File[Repository file API on session owner]
+    Explore -->|Download selected file| Download[Attachment stream from session owner]
     WorkingTree[Working tree] -->|Selected possible image| File
     File -->|Image bytes| Preview[Shared image preview]
     File -->|Explorer text| Text[Explorer text preview]
@@ -64,9 +69,10 @@ flowchart LR
 ## API
 
 - `GET /api/git/files?dir=<abs>&remoteId=<id>` lists the files.
-- `GET /api/git/file?dir=<abs>&path=<rel>&remoteId=<id>` reads one.
+- `GET /api/git/file?dir=<abs>&path=<rel>&remoteId=<id>` reads one preview.
+- `GET /api/git/file/download?dir=<abs>&path=<rel>&remoteId=<id>` streams the complete file as an attachment.
 
-Add `&ignored=1` to either to include ignored files. These routes are dashboard-auth
+Add `&ignored=1` to any of these routes to include ignored files. These routes are dashboard-auth
 guarded, not localhost-only: on an instance bound to a non-loopback address without a
 password configured, anyone who can reach it can read listed files, `.env` included with
 `&ignored=1`. Configure a password when exposing ocman beyond localhost.
@@ -74,6 +80,6 @@ password configured, anyone who can reach it can read listed files, `.env` inclu
 Image responses set `mimeType` and return base64 bytes in `content`.
 Oversized images set `truncated` and leave `content` empty.
 
-Both need an explicit `remoteId` (`local` for the hub) and return 503 when that
+All three need an explicit `remoteId` (`local` for the hub) and return 503 when that
 remote is disconnected, and 404 for a directory outside a repository or a
 refused path. A git failure is a 502.

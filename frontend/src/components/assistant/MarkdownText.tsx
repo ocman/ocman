@@ -165,7 +165,7 @@ function CodeBlockPre(props: any) {
 }
 
 const exploreUrlTransform: UrlTransform = (url, key, node) =>
-  key === 'href' && node.tagName === 'a' && /^ocman:/i.test(url) ? url : defaultUrlTransform(url);
+  key === 'href' && node.tagName === 'a' && /^(ocman|file):/i.test(url) ? url : defaultUrlTransform(url);
 
 function ExploreFileLink({ path, children, ...props }: ComponentProps<'a'> & { path: string }) {
   const { pathname, search, hash } = useLocation();
@@ -180,13 +180,15 @@ function MarkdownLink(props: any) {
   const directory = useContext(ExploreLinksContext);
   const sessionLinks = useContext(PreviewSessionContext);
   const owner = useContext(PreviewOwnerContext);
-  const href = useFreshFileURL(relativeFileURL(originalHref, owner));
+  const fileURL = /^file:/i.test(originalHref ?? '');
+  const href = useFreshFileURL(relativeFileURL(fileURL ? undefined : originalHref, owner));
   const routed = useInRouterContext();
   const path = fileLinkPath(originalHref ?? '', directory);
   const id = href?.startsWith('/session/') ? href.slice('/session/'.length) : '';
   const canonicalSession = isOcmanSessionId(id);
   if (canonicalSession && sessionLinks && routed && referenceId === id) return <SessionReference id={id}>{children}</SessionReference>;
   if (path && routed && !canonicalSession) return <ExploreFileLink {...rest} path={path}>{children}</ExploreFileLink>;
+  if (fileURL || (directory && /^\/(?:private\/|var\/)?tmp(?:[/?#]|$)/.test(originalHref ?? ''))) return <>{children}</>;
   if (/^ocman:/i.test(originalHref ?? '') || /^\/factory(?:[/?#]|$)/.test(href ?? '')) return <>{children}</>;
   const internal = href?.startsWith('/') && !href.startsWith('//') && !/^\/api(?:\/|$)/.test(href);
   // In-app paths must not reload the page; anchors and externals stay plain.

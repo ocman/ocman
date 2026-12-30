@@ -1008,7 +1008,7 @@ flowchart TD
   resolution stay core), routines, webhooks,
   artifacts, the Inbox, conversation sharing and read-only file browsing
   (`internal/filesystem`: directory picker, signed `/api/file/` embeds,
-  owner-routed repository file reads), link previews (`internal/previews`:
+  owner-routed repository previews and download streams), link previews (`internal/previews`:
   `/api/previews/*`, link rules and sign-in apps; it
   sees the hub forge clients only as credentials through `Deps.Forges`, and
   app access through `Deps.Access`), git and worktrees

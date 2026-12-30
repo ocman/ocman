@@ -150,17 +150,13 @@ func openNoFollow(root, rel string) (*os.File, error) {
 	return os.NewFile(uintptr(fd), rel), nil
 }
 
-// ReadFile reads path (relative to the root of the repository containing
-// dir). Only regular files ListFiles would return are readable, reached
-// without following symlinks, so git metadata, anything outside the root
-// and (unless ignored is set) ignored files such as .env are refused.
-func ReadFile(ctx context.Context, dir, path string, ignored bool) (*FileContent, error) {
+// OpenFile opens one listed repository file without following symlinks.
+func OpenFile(ctx context.Context, dir, path string, ignored bool) (*os.File, error) {
 	root, err := ResolveRepoRoot(ctx, dir)
 	if err != nil {
 		return nil, err
 	}
-	// Literal pathspec: no globbing. git rejects paths outside the root
-	// with an error, which is a refusal, not an operational failure.
+	// Keep literal pathspecs confined to the repository.
 	if strings.HasPrefix(path, "/") || strings.Contains("/"+path+"/", "/../") {
 		return nil, ErrFileNotFound
 	}
@@ -171,7 +167,12 @@ func ReadFile(ctx context.Context, dir, path string, ignored bool) (*FileContent
 	if len(listed) != 1 || listed[0] != path {
 		return nil, ErrFileNotFound
 	}
-	f, err := openNoFollow(root, path)
+	return openNoFollow(root, path)
+}
+
+// ReadFile returns the bounded preview of a listed regular file.
+func ReadFile(ctx context.Context, dir, path string, ignored bool) (*FileContent, error) {
+	f, err := OpenFile(ctx, dir, path, ignored)
 	if err != nil {
 		return nil, err
 	}

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -33,7 +34,9 @@ func TestPublishedResourcesRemoteRoundTrip(t *testing.T) {
 		"files": []any{map[string]any{"name": "report.html", "content": "<h1>remote</h1>"}},
 	})
 	id := created["id"].(string)
-	file := filepath.Join(t.TempDir(), "large.txt")
+	dir := t.TempDir()
+	gitInitForServerTest(t, dir)
+	file := filepath.Join(dir, "large.txt")
 	content := strings.Repeat("remote", 800_000)
 	if err := os.WriteFile(file, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
@@ -42,6 +45,7 @@ func TestPublishedResourcesRemoteRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	owner.hostRouter = hostsvc.NewRouter(owner.newLocalHost())
 	hub := testServer(t)
 	hub.hostRouter = hostsvc.NewRouter(identityRPCHost{})
 	enableRemoteOwner(t, owner.registry)
@@ -68,6 +72,17 @@ func TestPublishedResourcesRemoteRoundTrip(t *testing.T) {
 		time.Sleep(time.Millisecond)
 	}
 	serve := filesystemMux(t, hub)
+	downloadURL := "/api/git/file/download?" + url.Values{"remoteId": {"owner"}, "dir": {dir}, "path": {"large.txt"}}.Encode()
+	if rr := serve(httptest.NewRequest(http.MethodGet, downloadURL, nil)); rr.Code != 200 || rr.Body.String() != content ||
+		rr.Header().Get("Content-Disposition") != "attachment; filename=large.txt" {
+		t.Fatalf("remote download = %d, bytes = %d, headers = %v", rr.Code, rr.Body.Len(), rr.Header())
+	}
+	req := httptest.NewRequest(http.MethodGet, downloadURL, nil)
+	req.Header.Set("Range", "bytes=6-9")
+	if rr := serve(req); rr.Code != 206 || rr.Body.String() != content[6:10] {
+		t.Fatalf("remote download range = %d %q", rr.Code, rr.Body.String())
+	}
+
 	get := func(path string) *httptest.ResponseRecorder {
 		return serve(httptest.NewRequest(http.MethodGet, "/api/remote-resources/owner"+path, nil))
 	}

@@ -1,10 +1,15 @@
 package filesystem
 
 import (
+	"context"
 	"errors"
+	"mime"
 	"net/http"
+	"os"
+	"path"
 
 	"github.com/ocman/ocman/internal/git"
+	"github.com/ocman/ocman/internal/hostsvc"
 	"github.com/ocman/ocman/internal/httpx"
 )
 
@@ -59,4 +64,52 @@ func (m *Module) handleRepoFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.WriteJSON(w, file)
+}
+
+// handleRepoDownload uses the same repository allowlist as the preview, but
+// streams the complete original file from the owner.
+func (m *Module) handleRepoDownload(w http.ResponseWriter, r *http.Request) {
+	dir, files, ok := m.Owner(w, r)
+	if !ok {
+		return
+	}
+	q := r.URL.Query()
+	name := q.Get("path")
+	if name == "" {
+		http.Error(w, "path query parameter is required", http.StatusBadRequest)
+		return
+	}
+	if remote, ok := files.(hostsvc.PublishedResources); ok {
+		if err := remote.ServePublishedResource(w, r); err != nil {
+			panic(http.ErrAbortHandler)
+		}
+		return
+	}
+	local, ok := files.(interface {
+		OpenRepoFile(context.Context, string, string, bool) (*os.File, error)
+	})
+	if !ok {
+		httpx.Unavailable(w, errors.New("owner cannot open repository files"), "repository downloads unavailable")
+		return
+	}
+	f, err := local.OpenRepoFile(r.Context(), dir, name, q.Get("ignored") == "1")
+	if err != nil {
+		writeRepoFilesError(w, err, "open repository file")
+		return
+	}
+	defer func() { _ = f.Close() }()
+	info, err := f.Stat()
+	if err != nil {
+		writeRepoFilesError(w, err, "stat repository file")
+		return
+	}
+	if !info.Mode().IsRegular() {
+		writeRepoFilesError(w, git.ErrFileNotFound, "open repository file")
+		return
+	}
+	httpx.SetInertFileHeaders(w)
+	w.Header().Set("Cache-Control", "private, no-store")
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": path.Base(name)}))
+	http.ServeContent(w, r, info.Name(), info.ModTime(), f)
 }

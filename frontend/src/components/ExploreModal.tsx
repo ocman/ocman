@@ -11,7 +11,7 @@ import { FilePreview } from './FilePreview';
 import { CheckboxField } from './CheckboxField';
 import { EmptyState } from './EmptyState';
 import { LoadingState } from './LoadingState';
-import { Button } from './Control';
+import { AnchorButton, Button } from './Control';
 import { MarkdownContent } from './assistant/MarkdownText';
 import { FILE_OPTIONS } from './diffOptions';
 import styles from './ExploreModal.module.css';
@@ -61,13 +61,19 @@ function NoFileSelected({ findingLinkedFile, list }: { findingLinkedFile: boolea
 // gitignored files.
 export function ExploreModal({ dir, remoteId, initialFile, onClose }: { dir: string; remoteId: string; initialFile?: string; onClose: () => void }) {
   return <FileExplorerModal title="Explore" scope={JSON.stringify([dir, remoteId])} initialFile={initialFile} onClose={onClose} showIgnored
+    downloadURL={(path, ignored) => {
+      const query = new URLSearchParams({ dir, path, remoteId });
+      if (ignored) query.set('ignored', '1');
+      return `/api/git/file/download?${query}`;
+    }}
     loadList={(signal, ignored) => api.repoFiles(dir, remoteId, signal, ignored)}
     loadFile={(path, signal, ignored) => api.repoFile(dir, path, remoteId, signal, ignored)} />;
 }
 
-export function FileExplorerModal({ title, scope, initialFile, onClose, showIgnored = false, loadInitialWithoutList = false, loadList, loadFile }: {
+export function FileExplorerModal({ title, scope, initialFile, onClose, showIgnored = false, loadInitialWithoutList = false, downloadURL, loadList, loadFile }: {
   title: string; scope: string; initialFile?: string; onClose: () => void; showIgnored?: boolean;
   loadInitialWithoutList?: boolean;
+  downloadURL?: (path: string, ignored: boolean) => string;
   loadList: (signal: AbortSignal, ignored: boolean) => Promise<RepoFileList>;
   loadFile: (path: string, signal: AbortSignal, ignored: boolean) => Promise<RepoFileContent>;
 }) {
@@ -79,7 +85,7 @@ export function FileExplorerModal({ title, scope, initialFile, onClose, showIgno
   const linkedFile = initialFile?.startsWith('/') ? relativeExploreFile(initialFile, list.data?.root ?? '') : initialFile;
   const defaultFile = linkedFile && (loadInitialWithoutList || list.data?.files.includes(linkedFile)) ? linkedFile : null;
   const selected = selection === undefined ? defaultFile : selection;
-  const toggleIgnored = () => { setIgnored((v) => !v); setSelected(null); };
+  const toggleIgnored = () => { setIgnored((v) => !v); setSelected(undefined); };
 
   return (
     <FileBrowserModal title={title} onClose={onClose} dialogTestId="explore-modal"
@@ -94,9 +100,13 @@ export function FileExplorerModal({ title, scope, initialFile, onClose, showIgno
             : <LoadingState className={styles.tree}>Loading files…</LoadingState>}
         </div>
       }>
-      {selected ? <FilePreview sourceKey={JSON.stringify([scope, ignored, selected])}
-        load={(signal) => loadFile(selected, signal, ignored)} renderNonImage={renderFileBody} />
-        : <NoFileSelected findingLinkedFile={!!initialFile && selection === undefined} list={list} />}
+      {selected ? <>
+        {downloadURL && <div className={styles.download}>
+          <AnchorButton size="compact" href={downloadURL(selected, ignored)}>Download</AnchorButton>
+        </div>}
+        <FilePreview sourceKey={JSON.stringify([scope, ignored, selected])}
+          load={(signal) => loadFile(selected, signal, ignored)} renderNonImage={renderFileBody} />
+      </> : <NoFileSelected findingLinkedFile={!!initialFile && selection === undefined} list={list} />}
     </FileBrowserModal>
   );
 }

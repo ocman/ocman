@@ -17,6 +17,7 @@ export function relativeExploreFile(path: string, directory: string): string | u
 }
 
 export function fileLinkPath(href: string, directory: string): string | undefined {
+  href = href.replace(/^file:\/\/(?=\/(?!\/))/i, '');
   let raw: string;
   const absolute = href.startsWith('/');
   if (href.startsWith(EXPLORE_FILE_PREFIX)) {

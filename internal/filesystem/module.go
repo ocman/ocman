@@ -34,6 +34,8 @@ type Deps struct {
 	PublishedResource http.HandlerFunc
 }
 
+const repoDownloadPath = "/api/git/file/download"
+
 type Module struct {
 	Deps
 	keyMu sync.Mutex
@@ -61,14 +63,22 @@ func (m *Module) Routes(r module.Router) {
 	r.Handle("POST "+fileRefreshPath, m.handleFileURLRefresh)
 	r.Handle("GET /api/git/files", m.handleRepoFiles)
 	r.Handle("GET /api/git/file", m.handleRepoFile)
+	r.Handle("GET "+repoDownloadPath, m.handleRepoDownload)
 }
 
 // ServePublishedResource is called only after the authenticated remote transport
 // has checked its closed route allowlist.
 func (m *Module) ServePublishedResource(w http.ResponseWriter, r *http.Request) {
-	if r.URL.Path == fileRefreshPath {
+	switch r.URL.Path {
+	case repoDownloadPath:
+		r = r.Clone(r.Context())
+		q := r.URL.Query()
+		q.Set("remoteId", "local")
+		r.URL.RawQuery = q.Encode()
+		m.handleRepoDownload(w, r)
+	case fileRefreshPath:
 		m.handleFileURLRefresh(w, r)
-	} else {
+	default:
 		m.handleFileProxy(w, r)
 	}
 }

@@ -6,12 +6,12 @@ import (
 )
 
 // PublishedResources is an optional Host seam for owner-local artifact reads
-// and signed embeds. It does not expose arbitrary HTTP routes or filesystem paths.
+// signed embeds, and confined repository downloads. It does not expose arbitrary HTTP routes or filesystem paths.
 type PublishedResources interface {
 	ServePublishedResource(http.ResponseWriter, *http.Request) error
 }
 
-var publishedReadPath = regexp.MustCompile(`^/api/(file/[^/]+|artifacts/?|artifacts/[^/]+|artifacts/[^/]+/files/[0-9]+(/interactive)?)$`)
+var publishedReadPath = regexp.MustCompile(`^/api/(file/[^/]+|git/file/download|artifacts/?|artifacts/[^/]+|artifacts/[^/]+/files/[0-9]+(/interactive)?)$`)
 
 func IsPublishedResource(method, path string) bool {
 	return ((method == http.MethodGet || method == http.MethodHead) && publishedReadPath.MatchString(path)) ||

@@ -8,7 +8,7 @@ test('session file links open Explore on the session host', async ({ mockedPage:
     session,
     messages: [{ id: 'a1', sessionId: session.id, timeCreated: 2000, data: { role: 'assistant', finish: 'stop' } }],
     parts: [{ id: 'p1', sessionId: session.id, messageId: 'a1', data: { type: 'text', text:
-      `[Review notes](./docs/Review%20notes.md) [Other file](ocman://explore/file/docs/not-listed.md) [Absolute notes](${root}/docs/Review%20notes.md)`,
+      `[Review notes](./docs/Review%20notes.md) [Other file](ocman://explore/file/docs/not-listed.md) [Absolute notes](file://${root}/docs/Review%20notes.md)`,
     } }],
     totalMessages: 1,
   } }));
@@ -21,6 +21,17 @@ test('session file links open Explore on the session host', async ({ mockedPage:
     expect(params.has('ignored')).toBe(false);
     opened.push(params.get('path') ?? '');
     return route.fulfill({ json: { path, content: '# Review results', size: 16, binary: false } });
+  });
+
+  await page.route('/api/git/file/download?*', route => {
+    const params = new URL(route.request().url()).searchParams;
+    expect(params.get('remoteId')).toBe(session.remoteId);
+    expect(params.get('dir')).toBe(session.directory);
+    expect(params.get('path')).toBe(path);
+    return route.fulfill({
+      headers: { 'Content-Disposition': 'attachment; filename="Review notes.md"' },
+      body: '# Review results',
+    });
   });
 
   await page.goto(`/session/${session.id}`);
@@ -42,5 +53,9 @@ test('session file links open Explore on the session host', async ({ mockedPage:
   await page.getByRole('link', { name: 'Absolute notes' }).click();
   expect(new URL(page.url()).searchParams.get('exploreFile')).toBe('./Review notes.md');
   await expect(dialog.getByRole('heading', { name: 'Review results' })).toBeVisible();
+  const downloadEvent = page.waitForEvent('download');
+  await dialog.getByRole('link', { name: 'Download', exact: true }).click();
+  const download = await downloadEvent;
+  expect(download.suggestedFilename()).toBe('Review notes.md');
   expect(opened).toEqual([path, path]);
 });

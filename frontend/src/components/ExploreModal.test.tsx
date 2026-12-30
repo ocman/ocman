@@ -55,6 +55,9 @@ it('opens from the conversation action bar and shows the selected file', async (
   await user.click(tree().getByRole('treeitem', { name: 'big.txt' }));
   expect(await screen.findByText('Showing the first 1 MiB of this file.')).toBeInTheDocument();
   expect(api.repoFile).toHaveBeenLastCalledWith('/repo/wt', 'big.txt', 'rem1', expect.anything(), false);
+  const download = screen.getByRole('link', { name: 'Download' });
+  expect(download).toHaveAttribute('href', '/api/git/file/download?dir=%2Frepo%2Fwt&path=big.txt&remoteId=rem1');
+
 
   await user.click(screen.getByRole('button', { name: 'Close' }));
   expect(screen.queryByTestId('explore-modal')).not.toBeInTheDocument();
@@ -84,6 +87,20 @@ it.each(['src/missing.ts', './missing.ts', '.env'])('does not read an unlisted l
   renderLinkedFile(path);
   expect(await screen.findByText('The linked file is not listed in this checkout.')).toBeInTheDocument();
   expect(api.repoFile).not.toHaveBeenCalled();
+});
+
+it('opens an ignored linked file after the user enables ignored files', async () => {
+  renderLinkedFile('./report.txt');
+  expect(await screen.findByText('The linked file is not listed in this checkout.')).toBeInTheDocument();
+
+  vi.mocked(api.repoFiles).mockResolvedValue({ root: '/repo/wt', files: ['src/report.txt'] });
+  vi.mocked(api.repoFile).mockResolvedValue({ path: 'src/report.txt', content: 'Generated report', size: 16 });
+  await userEvent.setup().click(screen.getByRole('checkbox', { name: 'Show ignored files' }));
+
+  expect(await screen.findByText('Generated report')).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Download' })).toHaveAttribute(
+    'href', '/api/git/file/download?dir=%2Frepo%2Fwt%2Fsrc&path=src%2Freport.txt&remoteId=rem1&ignored=1',
+  );
 });
 
 it('does not open Explorer for an absolute path in the query', () => {

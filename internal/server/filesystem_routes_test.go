@@ -61,6 +61,14 @@ func TestRepoFilesRoutes(t *testing.T) {
 		t.Fatalf("file status = %d, body = %s", rr.Code, rr.Body.String())
 	}
 
+	rr = get("/api/git/file/download", "dir", dir, "remoteId", "local", "path", "foo.txt")
+	if rr.Code != http.StatusOK || rr.Body.String() != "hello\n" || rr.Header().Get("Content-Disposition") != "attachment; filename=foo.txt" {
+		t.Fatalf("download status = %d, headers = %v, body = %q", rr.Code, rr.Header(), rr.Body.String())
+	}
+	if rr = get("/api/git/file/download", "dir", dir, "remoteId", "local", "path", "/tmp/file"); rr.Code != http.StatusNotFound {
+		t.Fatalf("absolute download status = %d", rr.Code)
+	}
+
 	// ignored=1 lists and reads gitignored files; without it they are 404.
 	if err := os.WriteFile(filepath.Join(dir, ".gitignore"), []byte("*.log\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -77,6 +85,22 @@ func TestRepoFilesRoutes(t *testing.T) {
 	}
 	if rr = get("/api/git/file", "dir", dir, "remoteId", "local", "path", "x.log"); rr.Code != http.StatusNotFound {
 		t.Fatalf("hidden read status = %d", rr.Code)
+	}
+
+	outside := filepath.Join(t.TempDir(), "outside.txt")
+	if err := os.WriteFile(outside, []byte("outside"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(dir, "escape.txt")); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"escape.txt", "../outside.txt", ".git/config", "x.log"} {
+		if rr := get("/api/git/file/download", "dir", dir, "remoteId", "local", "path", name); rr.Code != http.StatusNotFound {
+			t.Errorf("download %q: status = %d, want 404", name, rr.Code)
+		}
+	}
+	if rr := get("/api/git/file/download", "dir", dir, "remoteId", "local", "path", "x.log", "ignored", "1"); rr.Code != http.StatusOK || rr.Body.String() != "log" {
+		t.Fatalf("ignored download status = %d, body = %q", rr.Code, rr.Body.String())
 	}
 
 	cases := []struct {
@@ -98,7 +122,7 @@ func TestRepoFilesRoutes(t *testing.T) {
 		}
 	}
 
-	for _, path := range []string{"/api/git/files", "/api/git/file"} {
+	for _, path := range []string{"/api/git/files", "/api/git/file", "/api/git/file/download"} {
 		rr := serve(httptest.NewRequest(http.MethodPost, path+"?dir="+url.QueryEscape(dir)+"&remoteId=local&path=foo.txt", nil))
 		if rr.Code != http.StatusMethodNotAllowed {
 			t.Errorf("POST %s: status = %d, want 405", path, rr.Code)
@@ -112,7 +136,7 @@ func TestRepoFilesRoutes_DisconnectedOwnerFailsClosed(t *testing.T) {
 	serve := filesystemMux(t, testServer(t))
 	dir := t.TempDir()
 	gitInitForServerTest(t, dir)
-	for _, path := range []string{"/api/git/files", "/api/git/file"} {
+	for _, path := range []string{"/api/git/files", "/api/git/file", "/api/git/file/download"} {
 		rr := serve(httptest.NewRequest(http.MethodGet, path+"?remoteId=gone&path=foo.txt&dir="+url.QueryEscape(dir), nil))
 		if rr.Code != http.StatusServiceUnavailable || !strings.Contains(rr.Body.String(), "remote_not_connected") {
 			t.Errorf("%s: status = %d, body = %s; want 503 remote_not_connected", path, rr.Code, rr.Body.String())
@@ -189,7 +213,12 @@ func TestFileRoute_ServesSignedURLInertBehindAuth(t *testing.T) {
 	if rr := serve(httptest.NewRequest(http.MethodPost, link, nil)); rr.Code != http.StatusMethodNotAllowed {
 		t.Errorf("POST status = %d, want 405", rr.Code)
 	}
-	tampered := link[:len(link)-2] + "AA"
+	signatureStart := strings.LastIndexByte(link, '.') + 1
+	changed := byte('A')
+	if link[signatureStart] == changed {
+		changed = 'B'
+	}
+	tampered := link[:signatureStart] + string(changed) + link[signatureStart+1:]
 	if rr := serve(httptest.NewRequest(http.MethodGet, tampered, nil)); rr.Code != http.StatusForbidden {
 		t.Errorf("tampered token status = %d, want 403", rr.Code)
 	}
@@ -204,7 +233,9 @@ func TestFileRoute_ServesSignedURLInertBehindAuth(t *testing.T) {
 	if rr := serve(httptest.NewRequest(http.MethodPost, "/api/files/refresh", strings.NewReader(`{"url":"`+link+`"}`))); rr.Code != http.StatusUnauthorized {
 		t.Errorf("unauthenticated refresh status = %d, want 401", rr.Code)
 	}
-	for _, path := range []string{link, "/api/git/files?remoteId=local&dir=/tmp", "/api/git/file?remoteId=local&dir=/tmp&path=a"} {
+	for _, path := range []string{link, "/api/git/files?remoteId=local&dir=/tmp", "/api/git/file?remoteId=local&dir=/tmp&path=a",
+		"/api/git/file/download?remoteId=local&dir=/tmp&path=a",
+		"/api/remote-resources/missing/api/git/file/download?dir=/tmp&path=a"} {
 		if rr := serve(httptest.NewRequest(http.MethodGet, path, nil)); rr.Code != http.StatusUnauthorized {
 			t.Errorf("unauthenticated %s status = %d, want 401", path, rr.Code)
 		}
