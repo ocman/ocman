@@ -417,7 +417,9 @@ func (m *Module) startOverviewRefresh(rows []*overviewPR, force bool) bool {
 func (m *Module) refreshOverviewHost(ctx context.Context, rows []*overviewPR, force bool) {
 	f := m.statusForge(ctx, Link{Remote: rows[0].Remote, Number: rows[0].Number})
 	stopped := func() bool { return ctx.Err() != nil || m.hostPaused(Link{Remote: rows[0].Remote}) }
+	checksForge := f
 	var due []*overviewPR
+	usable := -1 // rows of due queued before the host failed; -1 while it works
 	for _, p := range rows {
 		if stopped() {
 			return
@@ -434,7 +436,7 @@ func (m *Module) refreshOverviewHost(ctx context.Context, rows []*overviewPR, fo
 					pr = read
 					m.saveStatus(ctx, m.ownedHere(ctx, p.local), pr, checked)
 				} else if m.overviewHostFailed(p, err) {
-					f = nil
+					f, usable = nil, len(due)
 				}
 			}
 			m.overviewState.mu.Lock()
@@ -446,8 +448,17 @@ func (m *Module) refreshOverviewHost(ctx context.Context, rows []*overviewPR, fo
 			due = append(due, current)
 		}
 	}
-	if len(due) > 0 && !stopped() {
-		m.refreshOverviewChecks(ctx, f, due, stopped)
+	if usable < 0 {
+		usable = len(due)
+	}
+	// Heads read before the host failed still get their checks.
+	for _, part := range []struct {
+		f    forge.Forge
+		rows []*overviewPR
+	}{{checksForge, due[:usable]}, {nil, due[usable:]}} {
+		if len(part.rows) > 0 && !stopped() {
+			m.refreshOverviewChecks(ctx, part.f, part.rows, stopped)
+		}
 	}
 }
 

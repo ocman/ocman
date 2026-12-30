@@ -10,6 +10,8 @@ export interface ChecksState {
   loaded: boolean;
   error: boolean;
   rateLimited?: boolean;
+  /** Reads again now instead of at the next poll. */
+  retry?: () => void;
 }
 
 const queryKey = (cacheKey: string, requestKey: string) => ['pr-checks', cacheKey.split('@')[0], cacheKey, requestKey];
@@ -53,6 +55,7 @@ export function usePRChecks(cacheKey: string, requestKey: string, visible: boole
     loading: query.isFetching,
     loaded: !!query.data?.value,
     error: !!query.data?.error,
+    retry: () => void query.refetch(),
     rateLimited: !!(query.data?.value?.rateLimit?.limited || query.data?.value?.rateLimit?.stale),
   };
 }

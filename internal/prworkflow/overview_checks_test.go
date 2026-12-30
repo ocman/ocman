@@ -77,3 +77,22 @@ func TestOverviewBatchFailures(t *testing.T) {
 		})
 	}
 }
+
+// A status error on one PR says nothing about the heads read before it.
+func TestOverviewReadsQueuedChecksAfterAStatusError(t *testing.T) {
+	x, f := newBatchFixture(t)
+	x.of.onLookup = func() {
+		if len(x.of.looked) == 2 {
+			x.of.err = errors.New("timeout")
+		}
+	}
+	f.summaries = map[forge.Commit]forge.CheckSummary{{Repo: "team/repo", SHA: "one"}: {State: forge.CIStateSuccess, Total: 1, Done: 1}}
+	x.settle(t, "")
+	if len(x.of.looked) != 2 || len(f.batches) != 1 || len(f.batches[0]) != 1 || f.batches[0][0].SHA != "one" {
+		t.Fatalf("lookups=%v batches=%v", x.of.looked, f.batches)
+	}
+	got := x.read(t, "")
+	if got.Refreshing || got.PullRequests[0].Checks == nil || got.PullRequests[1].Checks != nil {
+		t.Fatalf("%+v", got)
+	}
+}

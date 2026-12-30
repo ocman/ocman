@@ -279,7 +279,7 @@ describe('checks', () => {
     expect(checks.mock.calls[0][0]).toMatchObject({ sessionId: 'on' });
   });
 
-  it.each([['agrees with', passed, 0], ['contradicts', failing, 1]])('a saved list that %s the row', async (_, summary, reads) => {
+  it.each([['agrees with', { ...passed, total: 1, done: 1 }, 0], ['contradicts', failing, 1], ['misses a new check of', { ...passed, total: 2, done: 2 }, 1]])('a saved list that %s the row', async (_, summary, reads) => {
     cachePRChecks(prChecksCacheKey('github.com', 'acme/viewer', 'abc'), { state: 'success', checks: [build] });
     list.mockResolvedValue(reply([pr(1, { checks: summary })]));
     checks.mockResolvedValue({ state: 'failure', checks: [lint] });
@@ -288,6 +288,18 @@ describe('checks', () => {
     expect(await within(await dialog()).findByText(reads ? 'lint' : 'build')).toBeInTheDocument();
     expect(checks).toHaveBeenCalledTimes(reads);
     if (reads) expect(checks.mock.calls[0][2]).toBe(true);
+  });
+
+  it('rereads an open list when the row changes', async () => {
+    list.mockResolvedValue(reply([pr(1, { checks: { ...failing, total: 1, done: 1 } })]));
+    checks.mockResolvedValueOnce({ state: 'failure', checks: [lint] }).mockResolvedValue({ state: 'failure', checks: [lint, { name: 'e2e', state: 'failure' }] });
+    show();
+    await userEvent.click(await screen.findByRole('button', { name: /Show checks for/ }));
+    expect(await within(await dialog()).findByText('lint')).toBeInTheDocument();
+    list.mockResolvedValue(reply([pr(1, { checks: { state: 'failure', failing: 2, total: 2, done: 2 } })]));
+    act(() => mocks.updated.forEach((cb) => cb()));
+    expect(await within(await dialog()).findByText('e2e')).toBeInTheDocument();
+    expect(checks).toHaveBeenCalledTimes(2);
   });
 
   it('offers nothing to open without checks or a head commit', async () => {

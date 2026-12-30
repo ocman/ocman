@@ -1,17 +1,19 @@
 import type { ChecksState } from '../../lib/usePRChecks';
+import { InlineAlert } from '../InlineAlert';
 import './CIChecks.css';
 
 export function CIChecks({ checks, prNumber }: { checks: ChecksState; prNumber: number }) {
   if (checks.loading && !checks.loaded) {
     return <div className="oc-upstream-ci-checks oc-upstream-ci-loading">Loading checks…</div>;
   }
-  if (checks.error) {
+  if (checks.error && !checks.loaded) {
     return <div className="oc-upstream-ci-checks oc-upstream-ci-error">Failed to load checks.</div>;
   }
-  if (!checks.loaded || checks.checks.length === 0) {
+  if (!checks.loaded || (checks.checks.length === 0 && !checks.error)) {
     return <div className="oc-upstream-ci-checks oc-upstream-ci-empty">No CI checks.</div>;
   }
-  return (
+  return <>
+    {checks.error && <InlineAlert compact tone="warning" onRetry={checks.retry} retrying={checks.loading}>Could not refresh checks.</InlineAlert>}
     <ul className="oc-upstream-ci-checks" data-testid={`pr-detail-${prNumber}-checks`}>
       {checks.checks.map((c, i) => (
         <li key={`${c.name}-${i}`} className="oc-upstream-ci-check">
@@ -27,5 +29,5 @@ export function CIChecks({ checks, prNumber }: { checks: ChecksState; prNumber: 
         </li>
       ))}
     </ul>
-  );
+  </>;
 }
