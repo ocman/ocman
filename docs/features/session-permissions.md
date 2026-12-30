@@ -60,7 +60,9 @@ approval. A subagent's own rules take priority over its ancestor's rules.
 
 These rules affect **Ocman's approval logic only**. They do not change the
 agent's native configuration, grant access the agent has already refused, or
-intercept actions that do not ask Ocman for permission. Remote sessions keep
+intercept actions that do not ask Ocman for permission. The exception is
+Ocman's own MCP tools, which Ocman
+[withholds itself](../mcp/#tools-a-session-may-not-use). Remote sessions keep
 their rules on their owning machine, which must be connected to view or edit
 them.
 

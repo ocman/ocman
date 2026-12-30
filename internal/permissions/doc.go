@@ -21,6 +21,9 @@
 // pattern "*") any deny denies, all-allow allows, no match at all leaves the
 // decision to the judge or the user (""), and anything else asks.
 //
+// DeniesTool applies the configured tier to a tool with several names, for
+// ocman's MCP server, which withholds denied tools from a session.
+//
 // The Matcher follows platforms.Capabilities.ExactPatterns. ExactMatch uses
 // providerprotocol's escapes: a prompt pattern stands for its literal value
 // (providerprotocol.PatternValue) and an escaped grant such as `cat \*`

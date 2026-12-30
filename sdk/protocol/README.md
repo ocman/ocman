@@ -705,6 +705,10 @@ overrides an earlier one, so put exceptions last. Rules cannot be combined with
 `permissionProfile` or `noTools`. They are tool policy, not a sandbox. Neither
 option is available to private workspace runs.
 
+To withhold one of ocman's own or a plugin's MCP tools, deny both
+`mcp__ocman__<tool>` and `ocman_<tool>`. The host refuses such calls on every
+platform, and hides the tool where the session names itself when listing tools.
+
 `status`, `abort` and `respond` name a run by the operation ID of its `run` call,
 never by session ID. Another plugin's run, an unknown run and a failed run all
 return `not_found`; a run still being created returns `unavailable`. These calls

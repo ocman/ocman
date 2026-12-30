@@ -168,6 +168,7 @@ func (s *Server) buildMCPHandlerFor(sessionService sessionMCPService) http.Handl
 		}),
 	}
 	if s.sessions != nil {
+		deps.DeniedTools = s.mcpDeniedTools
 		deps.ModelCatalog = s.sessions.DirectoryCatalog
 	}
 	var dynamic []module.DynamicToolProvider

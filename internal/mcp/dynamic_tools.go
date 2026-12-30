@@ -31,8 +31,7 @@ func newDynamicTools(server *mcpserver.MCPServer, builtin []mcpserver.ServerTool
 	return d
 }
 
-func (d *dynamicTools) hooks() *mcpserver.Hooks {
-	hooks := &mcpserver.Hooks{}
+func (d *dynamicTools) addHooks(hooks *mcpserver.Hooks) {
 	hooks.AddBeforeListTools(func(ctx context.Context, _ any, _ *mcplib.ListToolsRequest) { d.sync(ctx) })
 	hooks.AddBeforeCallTool(func(ctx context.Context, _ any, req *mcplib.CallToolRequest) {
 		// Built-ins never depend on the dynamic set.
@@ -40,7 +39,6 @@ func (d *dynamicTools) hooks() *mcpserver.Hooks {
 			d.sync(ctx)
 		}
 	})
-	return hooks
 }
 
 func (d *dynamicTools) sync(ctx context.Context) {

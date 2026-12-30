@@ -46,3 +46,26 @@ func TestRuleSetAllowsGlob(t *testing.T) {
 		})
 	}
 }
+
+func TestDeniesTool(t *testing.T) {
+	rule := func(permission, pattern, action string) platforms.PermissionRule {
+		return platforms.PermissionRule{Permission: permission, Pattern: pattern, Action: action}
+	}
+	for name, tc := range map[string]struct {
+		rules []platforms.PermissionRule
+		want  bool
+	}{
+		"no rules":            {nil, false},
+		"other tool":          {[]platforms.PermissionRule{rule("mcp__ocman__inbox", "*", "deny")}, false},
+		"first name":          {[]platforms.PermissionRule{rule("mcp__ocman__notes", "*", "deny")}, true},
+		"second name":         {[]platforms.PermissionRule{rule("ocman_notes", "*", "deny")}, true},
+		"everything but this": {[]platforms.PermissionRule{rule("*", "*", "deny"), rule("ocman_*", "*", "allow")}, false},
+		"later deny":          {[]platforms.PermissionRule{rule("ocman_notes", "*", "allow"), rule("mcp__ocman__*", "*", "deny")}, true},
+		"ask is no denial":    {[]platforms.PermissionRule{rule("*", "*", "deny"), rule("ocman_notes", "*", "ask")}, false},
+		"some arguments only": {[]platforms.PermissionRule{rule("ocman_notes", "delete", "deny")}, false},
+	} {
+		if got := (RuleSet{Matcher: ExactMatch, Configured: tc.rules}).DeniesTool("mcp__ocman__notes", "ocman_notes"); got != tc.want {
+			t.Errorf("%s: %v", name, got)
+		}
+	}
+}

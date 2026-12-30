@@ -162,6 +162,21 @@ in `tools.ocman` calls; variables and computed values are not evaluated for disp
 | `plugin_session_tool` | Dispatcher for tools a plugin grants to a private session it started. Only usable with that session's binding. See [Plugin session tools](../session-tools/). |
 | Plugin agent tools | Tools declared by enabled plugins on this machine and approved with `tool.agent`, listed under their declared names. Arguments are validated against each tool's schema. Requests needing consent return `confirmation_required` until the user approves them in ocman; repeat the call with `confirmation_id`. See [Plugin agent tools](../plugin-agent-tools/). |
 
+### Tools a session may not use
+
+A session's [permission rules](../session-permissions/#rule-behavior) also apply
+to ocman's own tools and plugin agent tools. A rule that denies
+`mcp__ocman__<tool>` or `ocman_<tool>` works for Claude Code, Codex and
+Antigravity sessions alike, even when the platform never asks ocman before the
+call. Such a tool is refused when called, and left out when the session lists its
+tools. A client that listed them before the rules changed still sees it, but
+cannot use it. If the rules cannot be read, calls are refused. OpenCode enforces
+the same rules itself.
+
+This relies on the caller context described below, so it limits a cooperating
+agent and is not a security boundary. Clients that do not name a session, or name
+one ocman does not know, are not limited.
+
 Session search matches the full available catalogue, including older and archived
 sessions, before applying `limit` (default 100, maximum 500 results). It does not
 restrict matching to the newest 500 sessions. `since_days` only controls the

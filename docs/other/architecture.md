@@ -75,6 +75,8 @@ flowchart LR
   Every MCP tool call passes one middleware that accepts only Ocman session IDs
   in `session_id` and `parent_session_id`, except the caller's own native ID,
   which it replaces with the caller's Ocman ID.
+  A second middleware applies the calling session's permission rules to ocman's
+  own tools. See [withheld tools](../features/mcp.md#tools-a-session-may-not-use).
 - **Plugin-owned session tools.** The session broker pins deny-all permissions
   with one MCP dispatcher exception. Short-lived bindings route bounded tool
   calls back to the owning plugin, rechecking grants before dispatch. Plugin

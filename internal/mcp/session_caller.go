@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"fmt"
+	"net/http"
 	"strings"
 
 	mcplib "github.com/mark3labs/mcp-go/mcp"
@@ -17,13 +18,9 @@ type SessionCaller struct {
 
 // SessionCallerFromRequest extracts correlation for catalogue validation by the caller.
 func SessionCallerFromRequest(req mcplib.CallToolRequest) (*SessionCaller, error) {
-	kind, id := req.Header.Get(mcpauth.CallerPlatformHeader), req.Header.Get(mcpauth.CallerSessionHeader)
-	var caller *SessionCaller
-	if kind != "" || id != "" {
-		if strings.TrimSpace(kind) != kind || strings.TrimSpace(id) != id || kind == "" || id == "" {
-			return nil, fmt.Errorf("invalid MCP caller headers")
-		}
-		caller = &SessionCaller{Kind: kind, SessionID: id}
+	caller, err := sessionCallerFromHeader(req.Header)
+	if err != nil {
+		return nil, err
 	}
 	if req.Params.Meta != nil {
 		if value, present := req.Params.Meta.AdditionalFields["ai.opencode/sessionID"]; present {
@@ -39,4 +36,16 @@ func SessionCallerFromRequest(req mcplib.CallToolRequest) (*SessionCaller, error
 		}
 	}
 	return caller, nil
+}
+
+// sessionCallerFromHeader returns nil when the client does not name a session.
+func sessionCallerFromHeader(header http.Header) (*SessionCaller, error) {
+	kind, id := header.Get(mcpauth.CallerPlatformHeader), header.Get(mcpauth.CallerSessionHeader)
+	if kind == "" && id == "" {
+		return nil, nil
+	}
+	if strings.TrimSpace(kind) != kind || strings.TrimSpace(id) != id || kind == "" || id == "" {
+		return nil, fmt.Errorf("invalid MCP caller headers")
+	}
+	return &SessionCaller{Kind: kind, SessionID: id}, nil
 }

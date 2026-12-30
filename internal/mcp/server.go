@@ -17,6 +17,8 @@ import (
 type Deps struct {
 	// ToolMiddleware applies public transport identity/security boundaries.
 	ToolMiddleware mcpserver.ToolHandlerMiddleware
+	// DeniedTools withholds tools from a session by its permission rules. Optional.
+	DeniedTools ToolDenier
 	// Tools are contributed by feature modules (module.ToolProvider).
 	Tools []mcpserver.ServerTool
 	// DynamicTools is the runtime tool set (module.DynamicToolProvider),
@@ -54,9 +56,15 @@ func New(deps Deps) *Server {
 
 	builtin := ServerTools(deps)
 	s.AddTools(builtin...)
+	hooks := &mcpserver.Hooks{}
 	if deps.DynamicTools != nil {
-		mcpserver.WithHooks(newDynamicTools(s, builtin, deps.DynamicTools).hooks())(s)
+		newDynamicTools(s, builtin, deps.DynamicTools).addHooks(hooks)
 	}
+	if deps.DeniedTools != nil {
+		s.Use(deps.DeniedTools.middleware)
+		hooks.AddAfterListTools(deps.DeniedTools.hideDenied)
+	}
+	mcpserver.WithHooks(hooks)(s)
 
 	httpHandler := mcpserver.NewStreamableHTTPServer(s,
 		mcpserver.WithStateLess(true),

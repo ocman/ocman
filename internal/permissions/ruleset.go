@@ -2,6 +2,7 @@ package permissions
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/ocman/ocman/internal/platforms"
@@ -73,6 +74,20 @@ func (s RuleSet) Decide(permission string, patterns []string) string {
 // Allows reports whether Decide allows the prompt.
 func (s RuleSet) Allows(permission string, patterns []string) bool {
 	return s.Decide(permission, patterns) == ActionAllow
+}
+
+// DeniesTool reports whether the configured rules deny a whole tool that
+// platforms know by different names. The last rule matching any name wins.
+func (s RuleSet) DeniesTool(names ...string) bool {
+	for _, rule := range slices.Backward(s.Configured) {
+		one := RuleSet{Matcher: s.Matcher, Configured: []platforms.PermissionRule{rule}}
+		for _, name := range names {
+			if action := one.Decide(name, nil); action != ActionNone {
+				return action == ActionDeny
+			}
+		}
+	}
+	return false
 }
 
 func (s RuleSet) decidePattern(permission, pattern string) string {
