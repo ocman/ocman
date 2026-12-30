@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	log "github.com/sirupsen/logrus"
@@ -54,6 +55,38 @@ func TestLogFileThatIsAlsoStderrGetsEachLineOnce(t *testing.T) {
 	b, _ := os.ReadFile(path)
 	if n := bytes.Count(b, []byte("only once")); n != 1 {
 		t.Fatalf("line written %d times: %q", n, b)
+	}
+}
+
+// Two processes that share the path each have their own mutex. The second one
+// must not move the new file over the log that the first just set aside.
+func TestConcurrentRotationKeepsTheOldLog(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "ocman.log")
+	for round := range 200 {
+		if err := os.WriteFile(path, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Truncate(path, logFileMaxBytes+1); err != nil {
+			t.Fatal(err)
+		}
+		start := make(chan struct{})
+		var writers sync.WaitGroup
+		for range 8 {
+			writers.Go(func() {
+				<-start
+				f, err := openLogFile(path)
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				_ = f.Close()
+			})
+		}
+		close(start)
+		writers.Wait()
+		if fi, err := os.Stat(path + ".1"); err != nil || fi.Size() != logFileMaxBytes+1 {
+			t.Fatalf("round %d: the old log was lost: %v %v", round, fi, err)
+		}
 	}
 }
 

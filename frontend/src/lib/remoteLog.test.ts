@@ -33,4 +33,14 @@ describe('remoteLog.error', () => {
     remoteLog.error('boom');
     expect(debugLog.mock.calls[0][3]).toEqual({ build: expect.any(String), page: '/session/:id' });
   });
+
+  it.each([
+    ['/plugins/org.example.catalog/items/router', '/plugins/org.example.catalog/*'],
+    ['/plugins/org.example.catalog', '/plugins/org.example.catalog'],
+    ['/plugins/org.example.catalog/', '/plugins/org.example.catalog/'],
+  ])('leaves out the part of %s that the plugin chose', (path, page) => {
+    window.history.replaceState(null, '', path);
+    remoteLog.error('boom');
+    expect(debugLog.mock.calls[0][3]).toMatchObject({ page });
+  });
 });

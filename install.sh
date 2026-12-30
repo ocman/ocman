@@ -302,7 +302,7 @@ ocman-ctl <command>
   --no-start           install/update without starting or stopping ocman
   --source             skip binary download and build the selected tag
   start | stop | restart | status
-  logs                 tail -f the service log
+  logs                 follow the service log
   uninstall [--purge]  stop and remove (--purge also deletes state.db)
   doctor               dependency check only
 
@@ -336,7 +336,7 @@ status) status ;;
 logs)
 	mkdir -p "$RUN"
 	touch "$LOG"
-	tail -f "$LOG"
+	tail -F "$LOG" # by name: ocman moves a large log aside
 	;;
 uninstall) cmd_uninstall "${1:-}" ;;
 doctor) doctor ;;

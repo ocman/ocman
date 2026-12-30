@@ -2,12 +2,15 @@ package app
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime/debug"
 	"sync"
+	"syscall"
 
 	log "github.com/sirupsen/logrus"
 )
@@ -47,11 +50,40 @@ func openLogFile(path string) (*os.File, error) {
 		return nil, err
 	}
 	if fi, err := os.Stat(path); err == nil && fi.Size() > logFileMaxBytes {
-		if err := os.Rename(path, path+".1"); err != nil {
+		if err := rotateLogFile(path); err != nil {
 			return nil, err
 		}
 	}
 	return os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+}
+
+// rotateLogFile moves path aside, unless another ocman process sharing it did so
+// first. Moving the new file as well would replace the log just set aside. Only
+// the process that has the file at path locked may move it.
+func rotateLogFile(path string) error {
+	f, err := os.Open(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil // moved, and the new file is not there yet
+	}
+	if err != nil {
+		return err
+	}
+	defer f.Close() // also releases the lock
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
+		return err
+	}
+	locked, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	current, err := os.Stat(path)
+	if errors.Is(err, fs.ErrNotExist) || err == nil && !os.SameFile(locked, current) {
+		return nil // moved while waiting for the lock
+	}
+	if err != nil {
+		return err
+	}
+	return os.Rename(path, path+".1")
 }
 
 // parseLogLevel accepts the levels ocman uses. "panic" and "fatal" would hide

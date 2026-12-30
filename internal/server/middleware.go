@@ -293,13 +293,31 @@ func (s *Server) allowedHost(host string) bool {
 	return strings.EqualFold(configured.Host, host) || strings.EqualFold(configured.Hostname(), hostname)
 }
 
+// webHandler wraps the mux with the request-timing middleware so every API
+// request emits a "METHOD path -> status (Nms)" debug log line. SSE
+// and the debug-log sink are skipped inside the middleware (see
+// noiseSkip) to keep the log readable.
+//
+// Layering (outer -> inner): request ID -> shutdown fence -> host allowlist ->
+// security headers -> request timing -> panic log -> OTel -> mux. The ID is
+// outermost so that rejections have one too. The allowlist comes before all routes so a DNS-rebound Host never reaches one,
+// authenticated or not.
+// otelhttp sits closest to the mux so its server span wraps just
+// the route handlers; withRequestTiming wraps the whole thing so
+// Server-Timing captures otelhttp's overhead too. otelhttp is a
+// no-op when telemetry is disabled (its global TracerProvider is
+// the SDK noop in that case).
+func (s *Server) webHandler(mux http.Handler) http.Handler {
+	return withRequestID(s.requests.track(s.withHostAllowlist(withSecurityHeaders(withRequestTiming(withPanicLog(withOTel(withGzip(mux))))))))
+}
+
 // withHostAllowlist rejects requests whose Host header is not on the
 // allowlist with 421 Misdirected Request. Wraps the entire mux so no
 // route — authenticated or not — can be reached via DNS rebinding.
 func (s *Server) withHostAllowlist(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !s.allowedHost(r.Host) {
-			log.WithField("host", r.Host).Warn("rejecting request with unrecognized Host header")
+			log.WithContext(r.Context()).WithField("host", r.Host).Warn("rejecting request with unrecognized Host header")
 			http.Error(w, "misdirected request", http.StatusMisdirectedRequest)
 			return
 		}

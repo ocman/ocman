@@ -62,6 +62,22 @@ func TestRequestIDTiesResponseLogsAndTraceTogether(t *testing.T) {
 	}
 }
 
+func TestRejectedHostGetsARequestID(t *testing.T) {
+	previous := log.StandardLogger().ReplaceHooks(make(log.LevelHooks))
+	t.Cleanup(func() { log.StandardLogger().ReplaceHooks(previous) })
+	log.AddHook(httpx.LogContextHook{})
+	hook := logtest.NewGlobal()
+	req := httptest.NewRequest(http.MethodGet, "/api/sessions", nil)
+	req.Host = "evil.example"
+	rr := httptest.NewRecorder()
+	testServer(t).webHandler(http.NotFoundHandler()).ServeHTTP(rr, req)
+	id := rr.Header().Get(httpx.RequestIDHeader)
+	if rr.Code != http.StatusMisdirectedRequest || id == "" {
+		t.Fatalf("response = %d, request ID = %q", rr.Code, id)
+	}
+	assertLogged(t, hook, "rejecting request with unrecognized Host header", log.Fields{"request_id": id})
+}
+
 // The log can name a machine in the text of a connection error, not only in a field.
 func TestDiagnosticsReportHidesRemoteMachines(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "ocman.log")

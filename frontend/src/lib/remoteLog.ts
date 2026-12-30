@@ -36,10 +36,15 @@ function toSerializable(value: unknown): unknown {
   return value;
 }
 
+// A plugin chooses the rest of its path, which can hold a name of any length.
+function pageTemplate(path: string): string {
+  return templatePath(path.replace(/^(\/plugins\/[^/]+\/).+$/, '$1*'));
+}
+
 function send(level: Level, message: string, data?: unknown) {
   const serialisable = data === undefined ? undefined : toSerializable(data);
   // Fire-and-forget; api.debugLog already swallows fetch errors.
-  void api.debugLog(level, message, serialisable, { build, page: templatePath(window.location.pathname) });
+  void api.debugLog(level, message, serialisable, { build, page: pageTemplate(window.location.pathname) });
 }
 
 // Cancellation (an aborted fetch, Safari dropping requests when the tab is

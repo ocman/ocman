@@ -17,13 +17,13 @@ Ocman exports diagnostics only to a collector that the user configures. Without 
 ### Report
 
 - **It is one text file,** made when the user downloads it from Application health. It has the version, setup checks, platforms, the state of remote machines and the newest log lines. Ocman does not send it.
-- **It hides remote machines and credentials.** The names and addresses of the configured remotes are replaced by a number, also inside error messages in the log. Network addresses in other connection errors and known credential formats are removed too. Log lines can still name projects, sessions and machines that are no longer configured, so the file and the page ask the user to read it first.
+- **It hides remote machines and credentials.** The names and addresses of the configured remotes are replaced by a number, also inside error messages in the log. If the list of remotes cannot be read, they are not replaced, and the report says so. Network addresses in other connection errors and known credential formats are removed too. Log lines can still name projects, sessions and machines that are no longer configured, so the file and the page ask the user to read it first.
 - **It covers one machine.** Each remote has its own log and its own report.
 
 ### Log
 
 - **Everything that fails reaches one file:** server errors, handler panics, messages from libraries, errors in the browser and the report of a crash. A desktop app has no terminal in which to see them.
-- **Its size is limited while ocman runs.** At 10 MB the file is moved aside, and one older file is kept.
+- **Its size is limited while ocman runs.** At 10 MB the file is moved aside, and one older file is kept. Ocman processes that share the file coordinate this, so that they do not lose the older one.
 - **The level can be changed** at startup, to get more detail when a problem can be repeated.
 - **Every request has an ID.** A response that hides its cause shows the ID, the log lines about the request name it, and it goes along to agent tools and remote machines. Plugin pages receive it with a failed call. The server makes the ID, because one from a client could be forged.
 - **Browsers on other machines can report errors only after a login.** Without a password only local browsers can, so that an anonymous client cannot fill the log.
