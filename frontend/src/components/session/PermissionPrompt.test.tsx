@@ -18,6 +18,38 @@ const SETTLE_MS = 350;
 const sleepPastSettle = () => new Promise((r) => setTimeout(r, SETTLE_MS + 20));
 
 describe('PermissionPrompt', () => {
+  it('shows the ACP tool title, target, and inputs in the permission prompt', () => {
+    render(<PermissionPrompt permission={{
+      ...permission,
+      permission: 'acp_tool',
+      patterns: ['opaque-call-id'],
+      metadata: {
+        acpOptions: [{ kind: 'allow_once', optionId: 'allow_once' }],
+        acpToolCall: {
+          title: 'Search project files',
+          kind: 'search',
+          locations: [{ path: '/repo/src', line: 12 }],
+          rawInput: { query: 'sessionID' },
+        },
+      },
+    }} onReply={vi.fn()} />);
+
+    expect(screen.getByText('Search project files')).toBeVisible();
+    expect(screen.getByTestId('permission-action')).toHaveTextContent('/repo/src:12');
+    expect(screen.getByTestId('permission-action')).toHaveTextContent('sessionID');
+    expect(screen.queryByText(/acpOptions|opaque-call-id/)).not.toBeInTheDocument();
+  });
+
+  it('explains when an ACP request contains no action details', () => {
+    render(<PermissionPrompt permission={{
+      ...permission,
+      permission: 'acp_tool',
+      metadata: { acpToolCall: { toolCallId: 'call-1' }, acpOptions: [] },
+    }} onReply={vi.fn()} />);
+
+    expect(screen.getByText('The agent did not provide action details.')).toBeVisible();
+  });
+
   it('handles allow-once hotkey even when the dialog is not focused', async () => {
     const onReply = vi.fn();
     render(<PermissionPrompt permission={permission} onReply={onReply} />);

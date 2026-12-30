@@ -44,6 +44,27 @@ const CONFIRM_DEFAULT_IDX = 0; // Confirm
 // is never harmful.
 const SETTLE_MS = 350;
 
+function asRecord(value: unknown): Record<string, unknown> | undefined {
+  if (value && typeof value === 'object' && !Array.isArray(value)) {
+    return value as Record<string, unknown>;
+  }
+}
+
+function acpAction(toolCall: Record<string, unknown>, command: unknown): string {
+  const locations = Array.isArray(toolCall.locations) ? toolCall.locations : [];
+  const targets = locations.flatMap((location: unknown) => {
+    const target = asRecord(location);
+    if (typeof target?.path !== 'string' || !target.path.trim()) return [];
+    return [typeof target.line === 'number' ? `${target.path}:${target.line}` : target.path];
+  });
+  const input = toolCall.rawInput ?? command;
+  const inputRecord = asRecord(input);
+  const inputs = typeof input === 'string'
+    ? input.trim()
+    : JSON.stringify(inputRecord && Object.keys(inputRecord).length === 0 ? undefined : input, null, 2);
+  return [...targets, inputs].filter(Boolean).join('\n');
+}
+
 function permissionAction(metadata: Record<string, unknown> | undefined): string {
   if (!metadata) return '';
   for (const key of ['command', 'filePath', 'path', 'pattern', 'url', 'description']) {
@@ -174,8 +195,14 @@ export function PermissionPrompt({
 
   // Effective "checking" state: backend confirmed via SSE.
   const effectiveChecking = autoApproveChecking ?? false;
-  const action = permissionAction(permission.metadata);
-  const rawDescription = permission.metadata?.description;
+  const metadata = permission.metadata;
+  const acpToolCall = asRecord(metadata?.acpToolCall);
+  const genericAcpTool = acpToolCall && permission.permission === 'acp_tool';
+  const permissionLabel = genericAcpTool
+    ? (typeof acpToolCall.kind === 'string' ? acpToolCall.kind : 'ACP tool')
+    : permission.permission;
+  const action = acpToolCall ? acpAction(acpToolCall, metadata?.command) : permissionAction(metadata);
+  const rawDescription = acpToolCall?.title ?? metadata?.description;
   const description = typeof rawDescription === 'string' && rawDescription.trim() !== action ? rawDescription.trim() : '';
   const alwaysPatterns = permission.always ?? permission.patterns;
 
@@ -420,7 +447,7 @@ export function PermissionPrompt({
 
         <div className="oc-permission-content">
           <div className="oc-permission-desc">
-            &larr; {permission.permission}
+            &larr; {permissionLabel}
           </div>
           {description && (
             <div className="oc-permission-description" data-testid="permission-description">{description}</div>
@@ -431,7 +458,10 @@ export function PermissionPrompt({
               <span className="oc-permission-action-value">{action}</span>
             </div>
           )}
-          {permission.patterns.length > 0 && (
+          {acpToolCall && !action && !description && (
+            <div className="oc-permission-description">The agent did not provide action details.</div>
+          )}
+          {!genericAcpTool && permission.patterns.length > 0 && (
             <div className="oc-permission-patterns">
               <div className="oc-permission-patterns-label">Patterns</div>
               {permission.patterns.map((p) => (
