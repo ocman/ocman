@@ -361,6 +361,28 @@ describe('SessionPullRequests', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Merge' })).toBeEnabled());
     expect(prWorkflowApi.change).not.toHaveBeenCalled();
   });
+  it('aligns linked PR statuses below the repository and moves closed PRs to the bottom', async () => {
+    const links = (['merged', 'closed', 'open', 'draft'] as const).map((status, index) => {
+      const number = 42 + index;
+      return { ...link, number, pr: { ...link.pr, number, status, url: `https://github.com/team/repo/pull/${number}` } };
+    });
+    vi.mocked(prWorkflowApi.links).mockResolvedValue({ pullRequests: links });
+    vi.mocked(prWorkflowApi.metadata).mockResolvedValue({ pullRequests: links });
+    mount();
+    await screen.findByRole('img', { name: /^PR status: Closed/ });
+    const cards = screen.getAllByRole('article');
+    expect(cards.map((card) => within(card).getByRole('link').textContent?.split(' ')[0])).toEqual(['#44', '#45', '#42', '#43']);
+    for (const [index, status] of ['Open', 'Draft', 'Merged', 'Closed'].entries()) {
+      const card = within(cards[index]);
+      const badge = card.getByRole('img', { name: new RegExp(`^PR status: ${status}(,|$)`) });
+      const repoRow = card.getByText('team/repo').closest('.oc-session-pr-repo');
+      expect(repoRow?.nextElementSibling).toBe(badge.closest('.oc-session-pr-statuses'));
+    }
+    const closedCard = within(cards[3]);
+    expect(closedCard.getByRole('button', { name: 'Unlink' })).toBeVisible();
+    expect(closedCard.queryByRole('button', { name: 'Watch PR' })).not.toBeInTheDocument();
+    expect(closedCard.queryByRole('button', { name: 'Fix' })).not.toBeInTheDocument();
+  });
   it('shows compact merged cards below open PRs and allows unlinking them', async () => {
     const merged = { ...link, pr: { ...link.pr, status: 'merged' as const } };
     const links = [merged, { ...link, number: 43, pr: { ...link.pr, number: 43 } }, { ...merged, number: 44, pr: { ...merged.pr, number: 44 } }];

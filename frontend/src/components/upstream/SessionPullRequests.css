@@ -16,7 +16,5 @@
 .oc-session-pr-link-field { display: grid; gap: 6px; font-size: 13px; }
 .oc-session-prs .oc-button-group { flex-wrap: wrap; }
 .oc-session-prs .oc-session-pr-feedback { flex-wrap: nowrap; }
-.oc-session-pr-merged { display: grid; gap: 4px; min-width: 0; }
-.oc-session-pr-compact { grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 2px 8px; padding: 4px 8px; font-size: 12px; }
-.oc-session-pr-compact > [role="img"] { grid-area: 1 / 2; }
-.oc-session-pr-compact > .oc-session-pr-repo, .oc-session-pr-compact > p { grid-column: 1 / -1; }
+.oc-session-pr-group { display: grid; gap: 4px; min-width: 0; }
+.oc-session-pr-compact { gap: 2px; padding: 4px 8px; font-size: 12px; }

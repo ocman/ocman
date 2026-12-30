@@ -201,29 +201,29 @@ function SessionLinks({ sessionId, platform, linksVersion, refreshVersion = 0, o
       lastKnown,
     };
   }) ?? null;
-  const isMerged = ({ link, pending }: NonNullable<typeof links>[number]) => !pending && link.pr.status === 'merged';
-  const mergedLinks = links?.filter(isMerged) ?? [];
+  const finishedStatus = ({ link, pending }: NonNullable<typeof links>[number]) =>
+    !pending && (link.pr.status === 'merged' || link.pr.status === 'closed') ? link.pr.status : null;
   const renderLink = (entry: NonNullable<typeof links>[number]) => {
     const { link, pending, lastKnown } = entry;
-    const merged = isMerged(entry);
+    const finished = finishedStatus(entry);
     const busy = busyLinks.has(linkKey(link));
     const { host, repo, type } = link.remote;
     const remoteLabel = `${host}/${repo}`;
-    return <article className={`oc-session-pr${merged ? ' oc-session-pr-compact' : ''}`} key={linkKey(link)}>
+    return <article className={`oc-session-pr${finished ? ' oc-session-pr-compact' : ''}`} key={linkKey(link)}>
       <a title={`#${link.number} ${link.pr.title}`} href={link.pr.url} target="_blank" rel="noreferrer noopener">#{link.number} {link.pr.title}</a>
       <div className="oc-session-pr-repo">
       {type === 'github' ? <Tooltip content={remoteLabel} contentClassName="oc-session-pr-remote-tooltip" contentTestId="linked-pr-remote-tooltip">
         <p className="oc-session-pr-meta" tabIndex={0}><i className="bi bi-github" role="img" aria-label={host} /> {repo}</p>
       </Tooltip> : <p className="oc-session-pr-meta" title={remoteLabel}>{remoteLabel}</p>}
       {!snapshotStatus && <ButtonGroup label={`PR #${link.number} actions`}>
-        {(!merged || link.watching) && <IconButton variant="ghost" icon={link.watching ? 'bi-sign-stop' : 'bi-eye'} label={link.watching ? 'Stop watching' : 'Watch PR'} disabled={busy || (!link.watching && link.pr.status !== 'open' && link.pr.status !== 'draft')} onClick={() => void run(link, async () => {
+        {(!finished || link.watching) && <IconButton variant="ghost" icon={link.watching ? 'bi-sign-stop' : 'bi-eye'} label={link.watching ? 'Stop watching' : 'Watch PR'} disabled={busy || (!link.watching && link.pr.status !== 'open' && link.pr.status !== 'draft')} onClick={() => void run(link, async () => {
           if (!link.watching && !await confirm({ title: 'Watch this PR?', description: 'Ocman will queue agent follow-ups when checks, review comments or conflicts change, even with the browser closed. This can use model credits. Existing comments are not replayed. Merging stays manual.', confirmLabel: 'Start watching' })) return;
           await change(link, link.watching ? 'unwatch' : 'watch');
         })} />}
         <IconButton variant="ghost" icon="bi-x-lg" label="Unlink" disabled={busy} onClick={() => void unlink(link)} />
       </ButtonGroup>}
       </div>
-      {pending ? null : merged || lastKnown ? <PRStatusBadge status={link.pr.status} verification={lastKnown ? 'status-unverified' : 'verified'} showLabel /> : <LinkedPRStatus link={link} busy={busy} onMerge={() => void run(link, async () => {
+      {pending ? null : finished || lastKnown ? <div className="oc-session-pr-statuses"><PRStatusBadge status={link.pr.status} verification={lastKnown ? 'status-unverified' : 'verified'} showLabel /></div> : <LinkedPRStatus link={link} busy={busy} onMerge={() => void run(link, async () => {
         if (!await confirm({ title: `Merge PR #${link.number}?`, description: `Merge "${link.pr.title}" using the forge's default merge method. Current checks will be verified again before merging.`, confirmLabel: 'Merge PR' })) return;
         const merged = await prWorkflowApi.change(sessionId, platform, { action: 'merge', number: link.number, host: link.remote.host, repo: link.remote.repo, headSha: link.pr.headSha });
         if (merged) beginLinkedPRRead(client)([merged]);
@@ -247,8 +247,13 @@ function SessionLinks({ sessionId, platform, linksVersion, refreshVersion = 0, o
     {warning}
     {!warning && (snapshotStatus || links === null) && <p role="status">{snapshotStatus ? prSnapshotMessage[snapshotStatus] : 'Loading linked PRs…'}</p>}
     {snapshotStatus && !!links?.length && <p role="status">Showing last known linked pull requests.</p>}
-    {links?.filter((entry) => !isMerged(entry)).map(renderLink)}
-    {mergedLinks.length > 0 && <div className="oc-session-pr-merged" role="region" aria-label="Merged PRs">{mergedLinks.map(renderLink)}</div>}
+    {links?.filter((entry) => !finishedStatus(entry)).map(renderLink)}
+    {(['merged', 'closed'] as const).map((status) => {
+      const group = links?.filter((entry) => finishedStatus(entry) === status);
+      return group?.length ? <div key={status} className="oc-session-pr-group" role="region" aria-label={status === 'merged' ? 'Merged PRs' : 'Closed PRs'}>
+        {group.map(renderLink)}
+      </div> : null;
+    })}
     {prompt !== null && <Modal label="Review feedback task" onClose={() => setPrompt(null)}><ModalHeader title="Review feedback task" closeLabel="Close feedback task" onClose={() => setPrompt(null)} /><p>Review this task before copying it into your session. Nothing has been sent.</p><TextareaField aria-label="PR feedback task" value={prompt} onChange={(event) => setPrompt(event.target.value)} rows={14} /><ModalFooter label="Feedback task actions"><CopyButton text={prompt} label="Copy task" /><Button onClick={() => setPrompt(null)}>Close</Button></ModalFooter></Modal>}
   </section>);
 }
