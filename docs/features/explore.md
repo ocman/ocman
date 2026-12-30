@@ -16,12 +16,14 @@ In a session conversation, `[README](docs/README.md)` opens that file in Explore
 The path starts at the repository or worktree root, not the session's working
 directory. If a filename could be mistaken for a session link, use the explicit
 form, for example `[README](ocman://explore/file/docs/README.md)`. The file must
-be listed in the checkout. Absolute paths and local `file:///` links work when
-they point inside the session's working directory. Links to files outside the
+be listed in the checkout. Local `file:///` links work anywhere in the session's checkout,
+including when the session starts in a subdirectory. Absolute path links
+without a scheme work inside the session's working directory. Links to files outside the
 checkout, such as `/tmp/report.pdf`, cannot open in Explore.
 
 Choose **Download** above the preview to save the complete file, including
-binary files and files that exceed the preview limits.
+binary files and files that exceed the preview limits. If the file or its
+owner is unavailable, Explorer shows the error and lets you retry.
 
 ## What is shown
 
@@ -59,7 +61,7 @@ Working tree shows the text diff when one is available.
 ```mermaid
 flowchart LR
     Explore -->|Selected repository-relative path| File[Repository file API on session owner]
-    Explore -->|Download selected file| Download[Attachment stream from session owner]
+    Explore -->|Check availability and download| Download[Attachment stream from session owner]
     WorkingTree[Working tree] -->|Selected possible image| File
     File -->|Image bytes| Preview[Shared image preview]
     File -->|Explorer text| Text[Explorer text preview]

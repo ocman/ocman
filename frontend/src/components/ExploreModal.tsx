@@ -1,7 +1,8 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { File } from '@pierre/diffs/react';
 import { FileTree, useFileTree } from '@pierre/trees/react';
 import { api } from '../lib/api';
+import { apiFetch, raiseForUnauthorized } from '../lib/api.requests';
 import type { RepoFileContent, RepoFileList } from '../lib/api.types';
 import { relativeExploreFile } from '../lib/exploreLinks';
 import { shortPath } from '../lib/format';
@@ -56,6 +57,48 @@ function NoFileSelected({ findingLinkedFile, list }: { findingLinkedFile: boolea
   return <EmptyState>The linked file is not listed in this checkout.</EmptyState>;
 }
 
+function RepoDownload({ url }: { url: string }) {
+  const frame = useRef<HTMLIFrameElement>(null);
+  const request = useRef<AbortController | null>(null);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState('');
+  useEffect(() => () => request.current?.abort(), []);
+
+  async function download() {
+    if (request.current) return;
+    const controller = new AbortController();
+    request.current = controller;
+    setPending(true);
+    setError('');
+    // Check availability in the dialog, then hand the attachment stream to
+    // the browser in a separate frame so a late failure cannot replace the
+    // active session.
+    await apiFetch(url, { method: 'HEAD', signal: controller.signal, cache: 'no-store' })
+      .then(async response => {
+        await raiseForUnauthorized(response);
+        if (controller.signal.aborted) return;
+        if (response.ok) frame.current?.setAttribute('src', url);
+        else setError(response.status === 404 ? 'The file is no longer available in this checkout.' :
+          response.status === 503 ? 'The session owner is unavailable.' : `The server returned HTTP ${response.status}.`);
+      })
+      .catch((err: unknown) => {
+        if (!controller.signal.aborted) setError(err instanceof Error ? err.message : 'Try again.');
+      });
+    request.current = null;
+    if (!controller.signal.aborted) setPending(false);
+  }
+
+  return <div className={styles.download}>
+    <iframe ref={frame} hidden title="File download" />
+    {error && <span role="alert">Download unavailable. {error}</span>}
+    {error ? <Button size="compact" onClick={() => void download()}>Retry download</Button> :
+      <AnchorButton size="compact" href={url} download aria-disabled={pending}
+        onClick={event => { event.preventDefault(); void download(); }}>
+        {pending ? 'Checking file…' : 'Download'}
+      </AnchorButton>}
+  </div>;
+}
+
 // ExploreModal browses every non-ignored file of the repository that
 // contains `dir`, rooted at the repo (or worktree) root. A toggle adds
 // gitignored files.
@@ -101,9 +144,7 @@ export function FileExplorerModal({ title, scope, initialFile, onClose, showIgno
         </div>
       }>
       {selected ? <>
-        {downloadURL && <div className={styles.download}>
-          <AnchorButton size="compact" href={downloadURL(selected, ignored)}>Download</AnchorButton>
-        </div>}
+        {downloadURL && <RepoDownload key={JSON.stringify([scope, selected, ignored])} url={downloadURL(selected, ignored)} />}
         <FilePreview sourceKey={JSON.stringify([scope, ignored, selected])}
           load={(signal) => loadFile(selected, signal, ignored)} renderNonImage={renderFileBody} />
       </> : <NoFileSelected findingLinkedFile={!!initialFile && selection === undefined} list={list} />}

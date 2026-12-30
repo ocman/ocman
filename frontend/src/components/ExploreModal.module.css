@@ -2,4 +2,4 @@
 .options { padding: 6px 10px; border-bottom: 1px solid var(--border); flex-shrink: 0; }
 .tree { flex: 1; min-height: 0; }
 .markdown { padding: 8px 16px; overflow-wrap: anywhere; }
-.download { display: flex; justify-content: flex-end; padding: 4px 10px 8px; }
+.download { display: flex; justify-content: flex-end; align-items: center; gap: 8px; padding: 4px 10px 8px; }

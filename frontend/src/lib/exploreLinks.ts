@@ -17,7 +17,8 @@ export function relativeExploreFile(path: string, directory: string): string | u
 }
 
 export function fileLinkPath(href: string, directory: string): string | undefined {
-  href = href.replace(/^file:\/\/(?=\/(?!\/))/i, '');
+  const localFile = /^file:\/\/(?=\/(?!\/))/i.test(href);
+  if (localFile) href = href.slice('file://'.length);
   let raw: string;
   const absolute = href.startsWith('/');
   if (href.startsWith(EXPLORE_FILE_PREFIX)) {
@@ -38,6 +39,10 @@ export function fileLinkPath(href: string, directory: string): string | undefine
       // resolve it against the Git root, which may be an ancestor.
       const relative = relativeExploreFile(decoded, directory);
       if (relative) return './' + relative;
+      // Explorer checks paths outside the working subdirectory against the
+      // owner-reported checkout root and file list before reading them.
+      const tempRoot = decoded.match(/^\/(?:private\/|var\/)?tmp\//)?.[0];
+      if (localFile && isExploreFilePath(decoded.slice(1)) && (!tempRoot || directory.startsWith(tempRoot))) return decoded;
     } else if (isExploreFilePath(decoded)) return decoded;
   } catch {
     // Malformed percent escapes are not file links.

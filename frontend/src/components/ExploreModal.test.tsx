@@ -89,6 +89,34 @@ it.each(['src/missing.ts', './missing.ts', '.env'])('does not read an unlisted l
   expect(api.repoFile).not.toHaveBeenCalled();
 });
 
+it.each([
+  [404, 'The file is no longer available'],
+  [503, 'The session owner is unavailable'],
+  [502, 'The server returned HTTP 502'],
+])('keeps a failed download in Explorer with a retry for HTTP %s', async (status, message) => {
+  const request = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status }));
+  renderLinkedFile('src/a.ts');
+  expect(await screen.findByText('const a = 1;')).toBeInTheDocument();
+  await userEvent.setup().click(screen.getByText('Download', { exact: true }));
+  expect(await screen.findByRole('alert')).toHaveTextContent(`Download unavailable. ${message}`);
+  expect(screen.getByRole('button', { name: 'Retry download' })).toBeVisible();
+  expect(screen.getByText('const a = 1;')).toBeInTheDocument();
+  expect(request).toHaveBeenCalledWith(
+    '/api/git/file/download?dir=%2Frepo%2Fwt%2Fsrc&path=src%2Fa.ts&remoteId=rem1',
+    expect.objectContaining({ method: 'HEAD' }),
+  );
+});
+
+it('hands a successful download to the browser as an attachment', async () => {
+  vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 200 }));
+  renderLinkedFile('src/a.ts');
+  await userEvent.setup().click(await screen.findByRole('link', { name: 'Download' }));
+  await waitFor(() => expect(screen.getByTitle('File download')).toHaveAttribute(
+    'src', '/api/git/file/download?dir=%2Frepo%2Fwt%2Fsrc&path=src%2Fa.ts&remoteId=rem1',
+  ));
+  expect(screen.getByText('const a = 1;')).toBeInTheDocument();
+});
+
 it('opens an ignored linked file after the user enables ignored files', async () => {
   renderLinkedFile('./report.txt');
   expect(await screen.findByText('The linked file is not listed in this checkout.')).toBeInTheDocument();
@@ -103,10 +131,17 @@ it('opens an ignored linked file after the user enables ignored files', async ()
   );
 });
 
-it('does not open Explorer for an absolute path in the query', () => {
-  renderLinkedFile('/repo/wt/src/a.ts');
-  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-  expect(api.repoFiles).not.toHaveBeenCalled();
+it('resolves an absolute file outside the session subdirectory against the owner checkout root', async () => {
+  vi.mocked(api.repoFiles).mockResolvedValue({ root: '/repo/wt', files: ['big.txt'] });
+  renderLinkedFile('/repo/wt/big.txt');
+  expect(await screen.findByText('Showing the first 1 MiB of this file.')).toBeInTheDocument();
+  expect(api.repoFile).toHaveBeenCalledWith('/repo/wt/src', 'big.txt', 'rem1', expect.anything(), false);
+});
+
+it('refuses absolute paths outside the checkout even when the relative name is listed', async () => {
+  renderLinkedFile('/repo/other/src/a.ts');
+  expect(await screen.findByText('The linked file is not listed in this checkout.')).toBeInTheDocument();
+  expect(api.repoFile).not.toHaveBeenCalled();
 });
 
 it.each([

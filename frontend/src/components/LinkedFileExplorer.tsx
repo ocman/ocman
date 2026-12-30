@@ -7,7 +7,7 @@ const ExploreModal = lazyComponent(() => import('./ExploreModal').then(m => m.Ex
 export function LinkedFileExplorer({ dir, remoteId }: { dir: string; remoteId: string }) {
   const [params, setParams] = useSearchParams();
   const path = params.get(EXPLORE_FILE_PARAM);
-  if (!path || !isExploreFilePath(path.replace(/^\.\//, ''))) return null;
+  if (!path || !isExploreFilePath(path.replace(/^(?:\.\/|\/)/, ''))) return null;
   const initialFile = path.startsWith('./') ? dir.replace(/\/+$/, '') + path.slice(1) : path;
   function close() {
     setParams(current => {
