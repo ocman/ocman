@@ -56,7 +56,7 @@ func (b *backend) cancelPrompt(id string) {
 		return
 	}
 	if err := b.prompts.CancelPrompt(id); err != nil {
-		log.WithError(err).WithField("session_id", pr.SessionID).Error("codex: a prompt's cancellation was refused")
+		log.WithError(err).WithField("native_session_id", pr.SessionID).Error("codex: a prompt's cancellation was refused")
 	}
 }
 

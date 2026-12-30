@@ -27,14 +27,21 @@ var logFieldAliases = map[string]string{
 	"project_dir":    "directory",
 	"project_root":   "directory",
 	"repo_root":      "directory",
-	"worktree":       "worktree_path",
+	"worktree":       "worktree_path for a path, worktree_requested for the choice",
 	"repository":     "repo",
 	"id":             "a name that says which ID, such as session_id",
 }
 
 var logFieldName = regexp.MustCompile(`^[a-z][a-z0-9]*(_[a-z0-9]+)*$`)
 
-func logFieldProblem(name string) string {
+// nativeSessionCode runs below the ownership adapter, which translates Ocman
+// session IDs to the agent's own.
+var nativeSessionCode = regexp.MustCompile(`internal/(platforms/((claude|codex|opencode)/)?provider|providersupervisor)/`)
+
+func logFieldProblem(path, name string) string {
+	if name == "session_id" && nativeSessionCode.MatchString(filepath.ToSlash(path)) {
+		return "use native_session_id; adapters never see the Ocman ID"
+	}
 	if want, ok := logFieldAliases[name]; ok {
 		return "use " + want
 	}
@@ -87,7 +94,7 @@ func TestLogFieldNamesAreConsistent(t *testing.T) {
 			}
 			logFieldNames(file, func(name string, pos token.Pos) {
 				seen++
-				if problem := logFieldProblem(name); problem != "" {
+				if problem := logFieldProblem(path, name); problem != "" {
 					t.Errorf("%s: log field %q: %s", fset.Position(pos), name, problem)
 				}
 			})
@@ -112,7 +119,7 @@ func f() {
 		t.Fatal(err)
 	}
 	problems := map[string]bool{}
-	logFieldNames(file, func(name string, _ token.Pos) { problems[name] = logFieldProblem(name) != "" })
+	logFieldNames(file, func(name string, _ token.Pos) { problems[name] = logFieldProblem("p.go", name) != "" })
 	if len(problems) != 3 || !problems["sessionID"] || !problems["owner"] || problems["session_id"] {
 		t.Fatalf("problems = %v", problems)
 	}

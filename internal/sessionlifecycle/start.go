@@ -79,8 +79,8 @@ func (m *Module) HandleStartSession(w http.ResponseWriter, r *http.Request) {
 		creation.Agent, creation.Model, creation.Reasoning = req.Send.Agent, req.Send.Model, req.Send.Reasoning
 	}
 	ctx := r.Context()
-	httpx.AddLogFields(w, log.Fields{"session_id": req.DraftID, "platform": req.Platform, "directory": req.Directory, "worktree_path": req.Worktree})
-	logger := withSessionID(log.WithContext(ctx).WithFields(log.Fields{"platform": req.Platform, "directory": req.Directory, "worktree_path": req.Worktree}), req.DraftID)
+	httpx.AddLogFields(w, log.Fields{"session_id": req.DraftID, "platform": req.Platform, "directory": req.Directory, "worktree_requested": req.Worktree})
+	logger := withSessionID(log.WithContext(ctx).WithFields(log.Fields{"platform": req.Platform, "directory": req.Directory, "worktree_requested": req.Worktree}), req.DraftID)
 	logger.Info("hub: start session")
 	permissionRules, err := m.startPermissionRules(ctx, req)
 	if err != nil {

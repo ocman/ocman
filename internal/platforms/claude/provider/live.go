@@ -164,7 +164,7 @@ func (l *live) publishFailed(id string, err error) {
 			root = parent
 		}
 	}
-	log.WithError(err).WithField("session_id", root).Error("claude: an event was refused; failing the turn")
+	log.WithError(err).WithField("native_session_id", root).Error("claude: an event was refused; failing the turn")
 	if p := l.procs[root]; p != nil && p.busy {
 		p.refused = err
 		_ = p.cmd.Process.Kill()

@@ -300,6 +300,6 @@ func (b *backend) errorMessage(id, text string) {
 		"time":  map[string]any{"created": ts, "completed": ts},
 		"error": map[string]any{"name": "UnknownError", "data": map[string]any{"message": text}}}
 	if err := b.publishMessage(id, info, nil); err != nil {
-		log.WithError(err).WithField("session_id", id).Error("codex: a turn's failure message was refused")
+		log.WithError(err).WithField("native_session_id", id).Error("codex: a turn's failure message was refused")
 	}
 }

@@ -202,7 +202,7 @@ func (l *live) evictLocked(scheduled bool) bool {
 		}
 		defer done()
 	}
-	log.WithFields(log.Fields{"session_id": last.id, "schedules": len(last.schedules)}).
+	log.WithFields(log.Fields{"native_session_id": last.id, "schedules": len(last.schedules)}).
 		Warn("claude: ending a session's schedules to free a process slot")
 	l.stopLocked(last)
 	return true

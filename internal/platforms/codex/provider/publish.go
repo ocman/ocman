@@ -123,6 +123,6 @@ func (b *backend) settle(id string, status db.SessionStatus, admission uint64) {
 		return s != nil && s.running && s.accepted == admission
 	}, func(e providerprotocol.Event) { b.apply(id, "", e) }, events...)
 	if err != nil { // these events are small and valid: only an exhausted sequence refuses them
-		log.WithError(err).WithField("session_id", id).Error("codex: a turn's end was refused")
+		log.WithError(err).WithField("native_session_id", id).Error("codex: a turn's end was refused")
 	}
 }

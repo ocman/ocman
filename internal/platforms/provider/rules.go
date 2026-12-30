@@ -270,7 +270,7 @@ func (a *Adapter) answerByRule(prompt platforms.LivePrompt, reply string) {
 			if !pending { // the provider already reported the reply
 				return
 			}
-			log.WithError(err).WithFields(log.Fields{"platform": a.ID(), "session_id": sessionID, "permission_id": id, "attempt": attempt}).
+			log.WithError(err).WithFields(log.Fields{"platform": a.ID(), "native_session_id": sessionID, "permission_id": id, "attempt": attempt}).
 				Warn("provider: delivering a rule-decided permission reply failed; retrying")
 			select {
 			case <-a.ctx.Done():
