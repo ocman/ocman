@@ -507,28 +507,60 @@ func (m *Module) restorePluginLocked(old *state.PluginRegistration, target, back
 	return errors.Join(plugininstall.Error("The update failed. The previous version was restored."), cause)
 }
 
-// uninstallPluginLocked removes a disabled plugin's executable. Its settings
-// and data stay until "remove-data", as after a manual removal.
-func (m *Module) uninstallPluginLocked(ctx context.Context, p state.PluginRegistration) error {
+// removePluginExecutable verifies the registered file before deleting it.
+// A missing executable is already removed.
+func removePluginExecutable(p state.PluginRegistration) error {
 	dir, err := plugins.DiscoveryDirectory()
 	if err != nil {
 		return err
 	}
-	if p.Enabled || p.Removed || p.Health.Status == "conflict" || filepath.Dir(p.ExecutablePath) != dir {
+	if p.Health.Status == "conflict" || filepath.Dir(p.ExecutablePath) != dir {
 		return errPluginConflict
 	}
 	err = verifyInstalled(p)
 	if err == nil {
 		err = os.Remove(p.ExecutablePath)
 	}
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return err
+}
+
+func (m *Module) clearPluginSource(ctx context.Context, id string) error {
+	m.updates.forget(id)
+	return m.plugins.deletePluginSource(ctx, id)
+}
+
+// uninstallPluginLocked keeps settings and data for a future reinstall.
+func (m *Module) uninstallPluginLocked(ctx context.Context, p state.PluginRegistration) error {
+	if p.Enabled || p.Removed {
+		return errPluginConflict
+	}
+	if err := removePluginExecutable(p); err != nil {
 		return err
 	}
 	if err := m.store.RemovePlugin(ctx, p.Description.ID); err != nil {
 		return err
 	}
-	m.updates.forget(p.Description.ID)
-	return m.plugins.deletePluginSource(ctx, p.Description.ID)
+	return m.clearPluginSource(ctx, p.Description.ID)
+}
+
+func (m *Module) deletePluginLocked(ctx context.Context, p state.PluginRegistration) error {
+	if err := removePluginExecutable(p); err != nil {
+		return err
+	}
+	id := p.Description.ID
+	m.toolConfirmations.revoke(id)
+	m.stopOnePluginLocked(id)
+	delete(m.stderr, id)
+	if err := m.store.RemovePlugin(ctx, id); err != nil {
+		return err
+	}
+	if err := m.clearPluginSource(ctx, id); err != nil {
+		return err
+	}
+	return m.store.DeletePluginPermanently(ctx, id)
 }
 
 // pluginUpdate is an installed source and what its repository offers now.

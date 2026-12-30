@@ -334,6 +334,11 @@ keeps its settings and data. If the executable was replaced since the last scan,
 click **Rescan plugins** first; ocman does not delete or update a file it has not
 scanned.
 
+**Delete plugin**, under **Permissions**, removes the executable, configuration,
+secrets, grants, and private data from the selected host after confirmation. It
+also stops a running plugin. If the executable is already missing, the same
+action clears the remaining registration and data.
+
 ### Install by hand
 
 Put a regular executable named `ocman-plugin-<name>` directly under

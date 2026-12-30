@@ -144,7 +144,7 @@ func (m *Module) localPluginOperation(ctx context.Context, req remote.PluginRequ
 			return pluginResponse(nil, plugins.ErrInvalidMessage)
 		}
 	case "configuration", "grants":
-	case "enable", "disable", "restart", "retry", "configuration/validate", "remove-data", "uninstall",
+	case "enable", "disable", "restart", "retry", "configuration/validate", "remove-data", "uninstall", "delete",
 		"conversations/retry", "conversations/discard", "tools/confirm":
 		if req.Read {
 			return pluginResponse(nil, plugins.ErrInvalidMessage)

@@ -69,7 +69,7 @@ export function usePluginManagement(plugin: PluginRegistration, owner: string, r
         message = 'Could not enable plugin. The owner rejected its configuration or grants. Review settings and permissions before retrying.';
         requestConfiguration();
       }
-      if (action === 'uninstall' && failure instanceof APIError && failure.status === 409) message = 'The executable changed since the last scan. Rescan plugins, then retry.';
+      if ((action === 'uninstall' || action === 'delete') && failure instanceof APIError && failure.status === 409) message = 'The executable changed since the last scan. Rescan plugins, then retry.';
       setError(message);
       if (action === 'configuration') setConfigurationAttempt((attempt) => attempt + 1);
     } finally {

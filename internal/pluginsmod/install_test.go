@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -12,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ocman/ocman/internal/module/moduletest"
 	"github.com/ocman/ocman/internal/plugininstall"
 	"github.com/ocman/ocman/internal/plugininstall/installtest"
 	"github.com/ocman/ocman/internal/remote"
@@ -379,6 +381,87 @@ func TestInstallAdoptsManualPluginAndNoticesManualChange(t *testing.T) {
 	f.publish(pluginVersion{version: "v2"})
 	if u := f.updates(); !u.Modified || u.Available {
 		t.Fatalf("update of a replaced file = %+v", u)
+	}
+}
+
+func TestDeletePlugin(t *testing.T) {
+	for _, scenario := range []string{"installed", "missing", "rescanned", "replaced"} {
+		t.Run(scenario, func(t *testing.T) {
+			dir := t.TempDir()
+			t.Setenv("OCMAN_PLUGIN_DIR", dir)
+			m := bound(NewModule(Deps{Store: statetest.Open(t, Schema)}), t.Context())
+			t.Cleanup(m.Stop)
+			f := &installFixture{T: t, m: m, dir: dir}
+			path := filepath.Join(dir, "ocman-plugin-test")
+			if err := os.WriteFile(path, []byte((pluginVersion{version: "1.0.0"}).script(t)), 0700); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := m.RescanPlugins(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if err := m.plugins.savePluginSource(t.Context(), pluginSource{PluginID: installID}); err != nil {
+				t.Fatal(err)
+			}
+			f.enable()
+			dataDir, err := m.store.PluginDataDir(t.Context(), installID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dataDir, "private"), []byte("data"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			switch scenario {
+			case "missing", "rescanned":
+				if err := os.Remove(path); err != nil {
+					t.Fatal(err)
+				}
+				if scenario == "rescanned" {
+					if _, err := f.m.RescanPlugins(t.Context()); err != nil {
+						t.Fatal(err)
+					}
+				}
+			case "replaced":
+				if err := os.WriteFile(path, []byte("replacement"), 0700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			mux := moduletest.Mount(m)
+			url := "/api/plugins/" + installID + "/delete?ownerId=local"
+			if stale := moduletest.Do(mux, "POST", url, `{"approval":"stale"}`, ""); stale.Code != http.StatusConflict {
+				t.Fatalf("stale confirmation: %d %s", stale.Code, stale.Body)
+			}
+			input := `{"approval":"` + f.plugin().Approval + `"}`
+			response := moduletest.Do(mux, "POST", url, input, "")
+			if scenario == "replaced" {
+				if response.Code != http.StatusConflict || !f.plugin().Enabled {
+					t.Fatalf("changed installation was affected: %d", response.Code)
+				}
+				if data, err := os.ReadFile(path); err != nil || string(data) != "replacement" {
+					t.Fatalf("replacement was affected: %q, %v", data, err)
+				}
+				return
+			}
+			if response.Code != http.StatusOK {
+				t.Fatalf("delete failed: %d %s", response.Code, response.Body)
+			}
+			if _, err := os.Stat(dataDir); !os.IsNotExist(err) {
+				t.Fatalf("plugin data remains: %v", err)
+			}
+			if retry := moduletest.Do(mux, "POST", url, input, ""); retry.Code != http.StatusOK {
+				t.Fatalf("retry failed: %d %s", retry.Code, retry.Body)
+			}
+			if _, err := os.Stat(path); !os.IsNotExist(err) {
+				t.Fatalf("executable remains: %v", err)
+			}
+			registrations, err := f.m.store.ListPlugins(t.Context())
+			if err != nil || len(registrations) != 0 || f.m.processes[installID] != nil {
+				t.Fatalf("plugin remains: %+v, %v", registrations, err)
+			}
+			sources, err := f.m.plugins.pluginSources(t.Context())
+			if err != nil || len(sources) != 0 {
+				t.Fatalf("install source remains: %+v, %v", sources, err)
+			}
+		})
 	}
 }
 

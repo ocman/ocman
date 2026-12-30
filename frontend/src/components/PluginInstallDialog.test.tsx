@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { renderWithQuery } from '../test/renderWithQuery';
@@ -158,6 +158,18 @@ it('uninstalls a disabled plugin after confirmation', async () => {
   expect(plugins.mutate).not.toHaveBeenCalled();
   fireEvent.click(await screen.findByRole('button', { name: 'Uninstall plugin' }));
   await waitFor(() => expect(plugins.mutate).toHaveBeenCalledWith('local', id, 'uninstall', undefined));
+});
+
+it.each([true, false])('deletes a plugin after confirmation (executable present: %s)', async (present) => {
+  vi.mocked(plugins.list).mockResolvedValue([{ ...registration(present), removed: !present }]);
+  renderSettings(`&plugin=${id}&pluginTab=permissions`);
+  fireEvent.click(await screen.findByRole('button', { name: 'Delete plugin' }));
+  expect(plugins.mutate).not.toHaveBeenCalled();
+  vi.mocked(plugins.list).mockResolvedValue([]);
+  const dialog = await screen.findByRole('dialog', { name: /Delete/ });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Delete plugin' }));
+  expect(await screen.findByText('No plugins discovered.')).toBeVisible();
+  expect(plugins.mutate).toHaveBeenCalledWith('local', id, 'delete', { approval: registration(present).approval });
 });
 
 /** Starts an installation and closes the dialog while it runs. */

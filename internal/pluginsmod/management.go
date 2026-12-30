@@ -132,7 +132,7 @@ func (m *Module) managementRoutes(r module.Router) {
 	}
 	r.Public("GET /api/plugins/{id}/stderr", auth(local(manage("stderr", true))))
 	for _, action := range []string{"grants", "configuration", "enable", "disable", "restart", "retry",
-		"configuration/validate", "remove-data", "uninstall",
+		"configuration/validate", "remove-data", "uninstall", "delete",
 		// Retrying or discarding a dead letter is a privileged control, not a
 		// read: it decides whether a reply reaches a thread. It takes the same
 		// localhost-only POST path as every other plugin mutation.
@@ -171,7 +171,7 @@ func (m *Module) manageLocalPlugin(ctx context.Context, id, action string, read 
 	p, err := m.store.GetPlugin(ctx, id)
 	if err != nil {
 		// Allow retrying file cleanup after a partially successful deletion.
-		if errors.Is(err, state.ErrPluginNotFound) && action == "remove-data" {
+		if errors.Is(err, state.ErrPluginNotFound) && (action == "remove-data" || action == "delete") {
 			err = m.store.DeletePluginPermanently(ctx, id)
 			if err == nil {
 				return map[string]bool{"removed": true}, nil
@@ -206,7 +206,7 @@ func (m *Module) manageLocalPlugin(ctx context.Context, id, action string, read 
 	if err := m.mutatePluginLocked(ctx, p, action, input); err != nil {
 		return nil, err
 	}
-	if action == "configuration/validate" || action == "remove-data" {
+	if action == "configuration/validate" || action == "remove-data" || action == "delete" {
 		return map[string]bool{"ok": true}, nil
 	}
 	return m.store.GetPlugin(ctx, id)
@@ -358,6 +358,11 @@ func (m *Module) mutatePluginLocked(ctx context.Context, p state.PluginRegistrat
 		return m.store.SetPluginConfiguration(ctx, id, values, input.Secrets)
 	case "uninstall":
 		return m.uninstallPluginLocked(ctx, p)
+	case "delete":
+		if input.Approval == "" || input.Approval != p.Approval {
+			return errPluginConflict
+		}
+		return m.deletePluginLocked(ctx, p)
 	case "remove-data":
 		if p.Enabled {
 			return errPluginConflict

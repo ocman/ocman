@@ -107,6 +107,22 @@ export function PluginSettingsCard(props: Props) {
   return <PluginSettingsContent {...props} management={management} />;
 }
 
+function DeletePluginButton({ plugin, owner, management }: { plugin: PluginRegistration; owner: string; management: PluginManagement }) {
+  const confirm = useConfirm();
+  const { name } = plugin.description;
+  async function remove() {
+    if (await confirm({
+      title: `Delete ${name}?`,
+      description: `This permanently deletes the executable, settings, secrets, grants, and private data for ${name} on ${owner}. Any running plugin process will stop.`,
+      confirmLabel: 'Delete plugin',
+      destructive: true,
+    })) await management.mutate('delete', { approval: plugin.approval });
+  }
+  return <Button type="button" size="small" variant="danger" disabled={plugin.health.status === 'conflict'} onClick={() => void remove()}>
+    {management.pendingAction === 'delete' ? 'Deleting…' : 'Delete plugin'}
+  </Button>;
+}
+
 export function PluginSettingsContent({ plugin: p, owner, view = 'permissions', onDirtyChange, onCancel, onOpenSettings, management }: Omit<Props, 'refresh'> & { management: PluginManagement }) {
   const { busy, error, review, setReview, requestEnable, configurationAttempt, configurationSaved, configurationFocus, configurationRequested, enableNeedsConfiguration, pendingAction, remove, setRemove, mutate } = management;
   const d = p.description;
@@ -147,6 +163,7 @@ export function PluginSettingsContent({ plugin: p, owner, view = 'permissions', 
           {permissions && <>
             <Button type="button" size="small" variant="danger" disabled={!p.grants?.length} onClick={() => { void mutate('grants', { grants: [] }); }}>Revoke grants</Button>
             <Button type="button" size="small" variant="danger" disabled={p.enabled || blocked} onClick={() => void uninstall()}>Uninstall</Button>
+            <DeletePluginButton plugin={p} owner={owner} management={management} />
             <Button type="button" size="small" variant="danger" disabled={p.enabled} onClick={() => setRemove(true)}>Remove data</Button>
           </>}
         </ButtonGroup>
