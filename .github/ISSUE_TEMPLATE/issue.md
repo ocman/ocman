@@ -39,6 +39,15 @@ Remove sections that do not apply. Redact tokens and private session content.
 - Local session or multi-remote setup:
 - Installation method:
 
+## Diagnostics
+
+<!--
+For bugs, attach the report from Settings → System → Application health → Download report.
+Read it first and remove anything private. If ocman does not start, attach the log file:
+~/Library/Logs/ocman/ocman.log on macOS, ~/.local/state/ocman/ocman.log on Linux.
+If an error showed a reference, paste it here.
+-->
+
 ## Additional context
 
 <!-- Relevant logs, screenshots, related issues, or workarounds you have tried. -->

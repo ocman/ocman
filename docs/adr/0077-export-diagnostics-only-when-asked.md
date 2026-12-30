@@ -1,10 +1,12 @@
 # Export diagnostics only when asked
 
-To find out why ocman is slow or fails, its traces, metrics and logs are useful. They also describe the user's work, so they must not leave the machine unnoticed.
+To find out why ocman is slow or fails, its traces, metrics and logs are useful. They also describe the user's work, so they must not leave the machine unnoticed. But most users have no collector, and still need a way to give a maintainer enough to help them.
 
 ## Decision
 
-Ocman exports diagnostics only to a collector that the user configures. Without one, it exports nothing.
+Ocman exports diagnostics only to a collector that the user configures. Without one, it exports nothing. A user with a problem can download a report and decide what to do with it.
+
+### Export
 
 - **It uses OpenTelemetry,** so the user can choose the collector.
 - **A setting can stop the export,** even when a collector is configured. It is separate from usage reports ([ADR 0026](0026-send-opt-out-usage-reports.md)).
@@ -12,6 +14,20 @@ Ocman exports diagnostics only to a collector that the user configures. Without 
 - **Content stays out of metric labels.** Commands, prompts, paths, session IDs and credentials are never used there.
 - **Go profiles have a separate switch.** They show which code uses the processor and memory, which the macOS tools cannot show well for Go. They are off by default, available only on the local machine and refuse requests from web pages.
 
+### Report
+
+- **It is one text file,** made when the user downloads it from Application health. It has the version, setup checks, platforms, the state of remote machines and the newest log lines. Ocman does not send it.
+- **It leaves out the names and addresses of remote machines** and removes known credential formats. Log lines can still name projects and sessions, so the file and the page ask the user to read it first.
+- **It covers one machine.** Each remote has its own log and its own report.
+
+### Log
+
+- **Everything that fails reaches one file:** server errors, handler panics, messages from libraries, errors in the browser and the report of a crash. A desktop app has no terminal in which to see them.
+- **Its size is limited while ocman runs.** At 10 MB the file is moved aside, and one older file is kept.
+- **The level can be changed** at startup, to get more detail when a problem can be repeated.
+- **Every request has an ID.** A response that hides its cause shows the ID, the log lines about the request name it, and it goes along to remote machines. The server makes the ID, because one from a client could be forged.
+- **Browsers on other machines can report errors only after a login.** Without a password only local browsers can, so that an anonymous client cannot fill the log.
+
 ## Consequences
 
-The profile address has no login, so any user on the machine can read profiles while it is on. Both options need a restart to change. Setup is described in [Configuration](../configuration/_index.md#opentelemetry-optional) and [Profiling](../other/profiling.md).
+The profile address has no login, so any user on the machine can read profiles while it is on. The export, profiles and log level need a restart to change. Removing credentials works by their shape, so it cannot promise to find every one. Setup is described in [Configuration](../configuration/_index.md#opentelemetry-optional) and [Profiling](../other/profiling.md), and reporting a problem in [Troubleshooting](../faq/troubleshooting.md).

@@ -33,6 +33,7 @@ or browser/backend data flows.
 | MCP, routines, webhooks | `internal/mcp`, `internal/routines`, `internal/webhook` | [integrations.md](integrations.md) |
 | Artifacts, sharing, previews | `internal/artifacts`, `internal/sharing`, `internal/share`, `internal/relay`, `internal/previews` | [integrations.md](integrations.md) |
 | Analytics and telemetry | `internal/analytics`, `internal/analyticsdata`, `internal/telemetry` | [integrations.md](integrations.md) |
+| Diagnostics report, log file, request IDs | `internal/diagnostics`, `internal/app/logfile.go`, `internal/httpx/requestid.go` | [backend.md](backend.md) |
 | Dashboard | `frontend/src` | [frontend.md](frontend.md) |
 
 ## Ownership that package names do not show

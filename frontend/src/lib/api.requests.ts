@@ -29,11 +29,14 @@ export class BackendUnavailableError extends Error {
 export class APIError extends Error {
   readonly status: number;
   readonly conversationError?: string;
-  constructor(message: string, status: number, conversationError?: string) {
+  /** Finds this failure in the server log. */
+  readonly requestId?: string;
+  constructor(message: string, status: number, conversationError?: string, requestId?: string) {
     super(message);
     this.name = 'APIError';
     this.status = status;
     this.conversationError = conversationError;
+    this.requestId = requestId;
   }
 }
 
@@ -104,8 +107,11 @@ export async function raiseForUnauthorized(resp: Response): Promise<void> {
 export async function throwForStatus(resp: Response): Promise<never> {
   const body = await resp.text().catch(() => '');
   if (resp.status === 401) throw raiseAuthError(body || 'unauthorized');
-  throw new APIError(envelopeMessage(body) ?? (body || statusLine(resp)), resp.status,
-    resp.headers.get('X-Ocman-Conversation-Error') ?? undefined);
+  const requestId = resp.headers.get('X-Ocman-Request-Id') ?? undefined;
+  let message = envelopeMessage(body) ?? (body || statusLine(resp));
+  // The server hides the cause here, so give the user something to quote.
+  if (requestId && message.trim() === 'internal server error') message = `internal server error (reference ${requestId})`;
+  throw new APIError(message, resp.status, resp.headers.get('X-Ocman-Conversation-Error') ?? undefined, requestId);
 }
 
 function envelopeMessage(body: string): string | undefined {

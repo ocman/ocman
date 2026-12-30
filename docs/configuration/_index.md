@@ -294,7 +294,8 @@ locality must not be used to justify `-auth-trust-localhost`.
 | `-conversations-db` | `state_conv.db` beside `state.db` | Retained conversation store. Also `OCMAN_CONVERSATIONS_DB`; deprecated alias `-statev2-db`. |
 | `-gui` | Auto-enabled in an app bundle, otherwise `false` | Open a native Wails desktop window. Only the desktop build (`make build-desktop`) includes it; headless builds exit with an error. |
 | `-gui-addr` | `127.0.0.1:0` | Backend listen address in desktop mode; the default picks an ephemeral port. |
-| `-log-file` | _(platform default)_ | Also write the log to this file (plain text, dir `0700`, file `0600`). Default `~/Library/Logs/ocman/ocman.log` on macOS, otherwise `$XDG_STATE_HOME/ocman/ocman.log` (`~/.local/state/ocman/ocman.log`). A file over 10 MB at startup moves to `ocman.log.1`. `-` or `off` logs to stderr only. Check this file when the desktop app fails to start. |
+| `-log-file` | _(platform default)_ | Also write the log to this file (plain text, dir `0700`, file `0600`). Default `~/Library/Logs/ocman/ocman.log` on macOS, otherwise `$XDG_STATE_HOME/ocman/ocman.log` (`~/.local/state/ocman/ocman.log`). A file over 10 MB moves to `ocman.log.1`, replacing the previous one. `-` or `off` logs to stderr only. Check this file when the desktop app fails to start. |
+| `-log-level` | `info` | Least severe messages to log: `error`, `warn`, `info` or `debug`. `debug` adds a line for every request. Also `OCMAN_LOG_LEVEL`. See [troubleshooting](../faq/troubleshooting.md). |
 | `-gui-boot-timeout` | `10s` | With `-gui`, how long to wait for the backend to answer before showing an error dialog instead of opening the window. In `-gui` mode every startup failure shows a native alert (macOS `osascript`, Linux `zenity` when installed) naming the log file. |
 | `-mcp-addr` | `127.0.0.1:8227` | Loopback listen address for the MCP endpoint. Clients authenticate with the bearer token in `mcp-token` beside `state.db` (see [MCP authentication](../features/mcp.md#authentication)); non-loopback addresses are refused. Empty disables it. |
 | `-platforms` | _(unset)_ | **Deprecated.** Comma-separated platforms (`opencode`, `claudecode`, `codex`, `antigravity`) to connect on the first start, skipping onboarding. It is ignored with a warning when platforms were already selected in Settings or the configuration file, and after any earlier start, even one that saved no connections. If the welcome screen is shown, choose **Set up a platform**; otherwise use **Settings → Platform connections**. Also `OCMAN_PLATFORMS` and `startup.platforms`. Use [Platform connections](../platforms/platform-connections.md) instead. |
@@ -323,6 +324,7 @@ locality must not be used to justify `-auth-trust-localhost`.
 | `OCMAN_CONVERSATIONS_DB` | Retained conversation database path, unless `-conversations-db` is supplied. `OCMAN_STATEV2_DB` is a deprecated fallback alias. |
 | `OCMAN_RELAY_URL` | Share relay base URL, unless `-relay-url` is supplied. |
 | `OCMAN_PUBLIC_BASE_URL` | Externally reachable base URL (same as `-public-base-url`, which takes precedence). Set it whenever something other than your own browser follows ocman's links — a shared session, or a [conversation plugin](../features/plugins/) posting attention notices into a chat thread. |
+| `OCMAN_LOG_LEVEL` | Log level, unless `-log-level` is supplied. |
 | `OCMAN_PPROF_ADDR` | Loopback address for Go profiles, unless `-pprof-addr` is supplied. Unset falls back to `startup.pprof-addr` in the configuration file; an explicit empty value turns profiling off. |
 | `OCMAN_AUTH_TRUST_LOCALHOST` | Truthy value enables the loopback auth bypass. |
 | `OCMAN_INSECURE_NO_AUTH` | Truthy value allows a non-loopback listen address with no password configured. |
@@ -570,6 +572,10 @@ rewriting port 4317 to 4318.
 
 All other configuration uses standard `OTEL_*` env vars (`OTEL_SERVICE_NAME`,
 `OTEL_RESOURCE_ATTRIBUTES`, `OTEL_TRACES_SAMPLER`, `OTEL_EXPORTER_OTLP_HEADERS`, etc.).
+
+A request to a [remote machine](../features/multi-remote.md) stays in one trace when
+both machines export to the same collector. Log lines about a traced request name its
+`trace_id`, and the trace has the request's reference as `ocman.request_id`.
 
 For local dev, `make otel-up` starts a bundled Grafana LGTM stack with Grafana on `:3000`
 and OTLP/HTTP on `:4318`. The `make dev*` targets export `OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318`

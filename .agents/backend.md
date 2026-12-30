@@ -81,6 +81,12 @@ recovery because the bus cannot recover a panic in a separate goroutine.
   `httpx.Unavailable` for expected conditions such as a disconnected machine, or
   `mcp.RequestFailed` in tools. Wrap a recorder that calls a handler directly in
   `httpx.WithRequestLog` or `mcp.WithToolLog`.
+- Start a log line about a request with `httpx.LogEntry(w)` or
+  `log.WithContext(ctx)`. Only then does it carry `request_id` and `trace_id`.
+  Never log a request's own `X-Ocman-Request-Id` header: a client can forge it.
+- A handler panic is logged by `withPanicLog`; do not add another recovery around
+  a handler. The diagnostics report includes the log, so content that may not be
+  logged may not go in setup checks either.
 - Field names are snake_case, and one thing has one name: `session_id`,
   `native_session_id`, `platform`, `permission_id`, `message_id`, `plugin_id`,
   `directory` for a project or checkout, `worktree_path`, `forge_host` and `repo`.

@@ -82,6 +82,7 @@ Environment overrides currently supported by the file loader are:
 | --- | --- |
 | `OCMAN_ADDR` | `addr` |
 | `OCMAN_GUI` | `gui` |
+| `OCMAN_LOG_LEVEL` | `log-level` |
 | `OCMAN_MCP_ADDR` | `mcp-addr` |
 | `OCMAN_PLATFORMS` | `platforms` |
 | `OCMAN_PPROF_ADDR` | `pprof-addr` |

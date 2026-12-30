@@ -6,7 +6,7 @@ import { postJSON } from '../lib/api.requests';
 import { useShortcutDispatcher, useShortcutRegistry } from '../lib/shortcutRegistry';
 import { OneOffSessionAction } from './OneOffSessionAction';
 
-vi.mock('../lib/api.requests', () => ({ postJSON: vi.fn() }));
+vi.mock('../lib/api.requests', () => ({ fetchJSON: vi.fn(), postJSON: vi.fn() }));
 const post = vi.mocked(postJSON);
 
 function Harness({ onNavigate, shortcutOnly }: { onNavigate?: () => void; shortcutOnly?: boolean }) {

@@ -121,10 +121,10 @@ export const api = {
     },
   },
   // Best-effort logging must never interrupt the caller.
-  debugLog: async (level: 'debug' | 'info' | 'warn' | 'error', message: string, data?: unknown): Promise<void> => {
+  debugLog: async (level: 'debug' | 'info' | 'warn' | 'error', message: string, data?: unknown, source?: { build: string; page: string }): Promise<void> => {
     try {
       await fetch('/api/debug/log', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ level, message, data }), keepalive: true });
+        body: JSON.stringify({ level, message, data, ...source }), keepalive: true });
     } catch { /* Deliberately ignored. */ }
   },
   async systemStats(signal?: AbortSignal): Promise<SystemStats> { return fetchJSON<SystemStats>('/api/system/stats', signal); },

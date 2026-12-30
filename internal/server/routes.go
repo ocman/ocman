@@ -10,6 +10,8 @@ import (
 	"strings"
 
 	log "github.com/sirupsen/logrus"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/ocman/ocman/internal/httpx"
 	"github.com/ocman/ocman/internal/webui"
@@ -75,10 +77,10 @@ func (s *Server) routes() (*http.ServeMux, error) {
 	// New-session machine picker resolver (multi-remote support).
 	api.HandleFunc("POST /api/sessions/resolve-targets", auth(s.handleResolveTargets))
 
-	// Best-effort remote-logging sink for the frontend. Localhost-only so
-	// it can't be used to flood logs from the network. See
-	// handleDebugLog for the JSON shape.
-	api.HandleFunc("POST /api/debug/log", s.requireLocalhost(s.handleDebugLog))
+	// Best-effort remote-logging sink for the frontend. Network clients need
+	// a login even where other routes are open, so anonymous ones can't flood
+	// the log. See handleDebugLog for the JSON shape.
+	api.HandleFunc("POST /api/debug/log", s.requireLocalOrLogin(s.handleDebugLog))
 
 	mux := http.NewServeMux()
 	mux.Handle("/api/", withLogRoute(api, s.invalidateSessionWrites(api)))
@@ -106,6 +108,9 @@ func withLogRoute(mux *http.ServeMux, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, route := mux.Handler(r)
 		httpx.AddLogFields(w, log.Fields{"route": route, "path": r.URL.Path})
+		// Inside otelhttp, so later log lines and the trace name each other.
+		httpx.SetLogContext(w, r.Context())
+		trace.SpanFromContext(r.Context()).SetAttributes(attribute.String("ocman.request_id", httpx.RequestID(r.Context())))
 		next.ServeHTTP(w, r)
 	})
 }

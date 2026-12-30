@@ -5,6 +5,7 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	stdlog "log"
 	"net"
 	"os"
 	"os/signal"
@@ -19,6 +20,7 @@ import (
 
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/gui"
+	"github.com/ocman/ocman/internal/httpx"
 	"github.com/ocman/ocman/internal/mcpauth"
 	"github.com/ocman/ocman/internal/platformconnections"
 	"github.com/ocman/ocman/internal/platforms"
@@ -76,6 +78,9 @@ func run() {
 	// Before the log file and OTel hooks, so they export the type too.
 	platformTypes := &platforms.LogTypeHook{}
 	log.AddHook(platformTypes)
+	log.AddHook(httpx.LogContextHook{})
+	stdlog.SetFlags(0) // logrus adds the time
+	stdlog.SetOutput(stdLogWriter{})
 
 	// When started by launchd / a login item after a reboot, ocman
 	// inherits a minimal PATH that omits homebrew and version-manager
@@ -110,6 +115,7 @@ func run() {
 	remoteManaged := flag.Bool("remote-managed", false, "run as a managed remote: auto-approve settings come from the connected hub instead of this machine (requires -remote-listen)")
 	insecureNoAuth := flag.Bool("insecure-no-auth", false, "allow a non-loopback -addr/-gui-addr or a public -public-base-url with no password configured (also "+insecureNoAuthEnv+"=1)")
 	logFile := flag.String("log-file", "", "log file path in addition to stderr (empty = ~/Library/Logs/ocman/ocman.log on macOS, else $XDG_STATE_HOME/ocman/ocman.log; \"-\" or \"off\" = stderr only)")
+	logLevel := flag.String("log-level", "info", "least severe messages to log: error, warn, info or debug (also OCMAN_LOG_LEVEL)")
 	resolvedConfigPath, configErr := prepareFileConfig(flag.CommandLine, os.Args[1:], *configPath)
 	if configErr != nil {
 		setupFailedConfigDiagnostics(flag.CommandLine, os.Args[1:])
@@ -126,6 +132,15 @@ func run() {
 		log.WithError(toolPathErr).Warn("login shell PATH unavailable; tools may look missing")
 	}
 	fatal := gui.Fatalf
+	level, err := parseLogLevel(*logLevel)
+	if err != nil {
+		fatal("%v", err)
+	}
+	log.SetLevel(level)
+	log.WithFields(log.Fields{
+		"version": version, "go_version": runtime.Version(), "os": runtime.GOOS, "arch": runtime.GOARCH,
+		"pid": os.Getpid(), "gui": *guiMode, "log_level": level.String(), "log_file": logPath,
+	}).Info("ocman starting")
 	if err := resolveConfigAuth(flag.CommandLine, os.Args[1:]); err != nil {
 		fatal("Failed to load authentication configuration: %v", err)
 	}

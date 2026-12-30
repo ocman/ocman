@@ -447,7 +447,7 @@ func (s *Server) startMCPListener() func() {
 	mux.HandleFunc("/mcp", h)
 	mux.HandleFunc("/mcp/", h)
 	mux.HandleFunc("POST /hook", s.requireLoopbackPeer(s.requireMCPToken(s.handleHook)))
-	srv := newHTTPServer(ln.Addr().String(), s.requests.track(withSecurityHeaders(s.withMCPReadiness(mux))))
+	srv := newHTTPServer(ln.Addr().String(), s.requests.track(withSecurityHeaders(withRequestID(withPanicLog(s.withMCPReadiness(mux))))))
 	listenerCtx, stopRequests := context.WithCancel(s.lifetime())
 	srv.BaseContext = func(net.Listener) context.Context { return listenerCtx }
 	done := make(chan struct{})

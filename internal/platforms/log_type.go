@@ -54,8 +54,8 @@ func (h *LogTypeHook) kind(id ID) ID {
 	return ""
 }
 
-// nativeKind is an adapter's platform type, never its routing key.
-func nativeKind(p Platform) ID {
+// NativeKind is an adapter's platform type, never its routing key.
+func NativeKind(p Platform) ID {
 	if native, ok := p.(interface{ NativeKind() ID }); ok {
 		return native.NativeKind().Base()
 	}

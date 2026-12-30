@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"runtime/debug"
 	"strings"
 	"time"
 
@@ -47,6 +48,7 @@ type statusRecorder struct {
 	log         *httpx.RequestLog // nil on a recorder nested in another
 	status      int
 	wroteHeader bool
+	hijacked    bool
 }
 
 func (r *statusRecorder) WriteHeader(code int) {
@@ -79,7 +81,9 @@ func (r *statusRecorder) Write(b []byte) (int, error) {
 // embedded writer when it supports hijacking.
 func (r *statusRecorder) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 	if hj, ok := r.ResponseWriter.(http.Hijacker); ok {
-		return hj.Hijack()
+		conn, rw, err := hj.Hijack()
+		r.hijacked = r.hijacked || err == nil
+		return conn, rw, err
 	}
 	return nil, nil, errors.New("underlying ResponseWriter does not support hijacking")
 }
@@ -97,6 +101,9 @@ func (r *statusRecorder) Flush() {
 // FlushError reports the underlying flush error, so a stream can end on a
 // dead client instead of writing into it.
 func (r *statusRecorder) FlushError() error {
+	if !r.wroteHeader {
+		r.WriteHeader(http.StatusOK) // as net/http does on a flush
+	}
 	return http.NewResponseController(r.ResponseWriter).Flush()
 }
 
@@ -151,6 +158,19 @@ func (s *Server) requireLoopbackPeer(h http.HandlerFunc) http.HandlerFunc {
 		// csrfSafe still applies: a page on another origin must not be
 		// able to drive MCP tools from the user's browser.
 		if !isLoopback(r) || !s.csrfSafe(r) {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		h(w, r)
+	}
+}
+
+// requireLocalOrLogin admits what requireLocalhost does, plus a signed-in
+// browser on another machine. Without a password, only local clients pass.
+func (s *Server) requireLocalOrLogin(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		signedIn := s.auth != nil && s.auth.hasValidCookie(r) && s.csrfSafe(r)
+		if !signedIn && !s.isPrivilegedRequest(r) {
 			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		}
@@ -297,6 +317,49 @@ func withSecurityHeaders(next http.Handler) http.Handler {
 	})
 }
 
+// withRequestID gives every request an ID, returned in a header and logged with
+// each line about it, so a user can quote one failure. A client's own ID is
+// not used: it could repeat or forge another request's.
+func withRequestID(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		id := httpx.NewRequestID()
+		w.Header().Set(httpx.RequestIDHeader, id)
+		next.ServeHTTP(w, r.WithContext(httpx.WithRequestID(r.Context(), id)))
+	})
+}
+
+// withPanicLog logs a handler panic with its stack and answers 500. net/http
+// would print it to stderr only, including the panic value, and drop the
+// connection. That still happens when the response has already started.
+func withPanicLog(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rec, ok := w.(*statusRecorder)
+		if !ok {
+			rec = &statusRecorder{ResponseWriter: w, log: httpx.NewRequestLog(r.Context())}
+		}
+		defer func() {
+			v := recover()
+			if v == nil {
+				return
+			}
+			if err, ok := v.(error); ok && errors.Is(err, http.ErrAbortHandler) {
+				panic(http.ErrAbortHandler)
+			}
+			rec.log.Entry().WithFields(log.Fields{
+				"method": r.Method,
+				"path":   r.URL.Path,
+				"type":   fmt.Sprintf("%T", v), // never the value: it can hold user input
+				"stack":  string(debug.Stack()),
+			}).Error("request handler panicked")
+			if rec.wroteHeader || rec.hijacked {
+				panic(http.ErrAbortHandler)
+			}
+			http.Error(rec, "internal server error", http.StatusInternalServerError)
+		}()
+		next.ServeHTTP(rec, r)
+	})
+}
+
 // noiseSkip returns true for paths that we deliberately do not log:
 //   - Session streams (`/api/session/{id}/stream`) are long-lived and
 //     would either log a single 0ms entry on connect (useless) or
@@ -355,18 +418,18 @@ func withRequestTimingClock(next http.Handler, now func() time.Time) http.Handle
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if noiseSkip(r.URL.Path) {
 			// Handler diagnostics still need the request's fields.
-			next.ServeHTTP(&statusRecorder{ResponseWriter: w, log: &httpx.RequestLog{}}, r)
+			next.ServeHTTP(&statusRecorder{ResponseWriter: w, log: httpx.NewRequestLog(r.Context())}, r)
 			return
 		}
 
 		start := now()
 		collector := srvtiming.NewCollector()
 		r = r.WithContext(srvtiming.WithCollector(r.Context(), collector))
-		rec := &statusRecorder{ResponseWriter: w, timings: collector, log: &httpx.RequestLog{}}
+		rec := &statusRecorder{ResponseWriter: w, timings: collector, log: httpx.NewRequestLog(r.Context())}
 		next.ServeHTTP(rec, r)
 		dur := now().Sub(start)
 
-		fields := rec.log.Fields() // what the handlers recorded about the request
+		fields := log.Fields{}
 		fields["method"] = r.Method
 		fields["path"] = r.URL.Path
 		fields["status"] = rec.status
@@ -394,6 +457,7 @@ func withRequestTimingClock(next http.Handler, now func() time.Time) http.Handle
 				msg = "request failed"
 			}
 		}
-		log.WithFields(fields).Log(level, msg)
+		// Adds what the handlers recorded about the request.
+		rec.log.Entry().WithFields(fields).Log(level, msg)
 	})
 }

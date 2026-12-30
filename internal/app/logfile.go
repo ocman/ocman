@@ -1,16 +1,19 @@
 package app
 
 import (
+	"bytes"
+	"fmt"
+	"io"
 	"os"
 	"path/filepath"
+	"runtime/debug"
+	"sync"
 
 	log "github.com/sirupsen/logrus"
 )
 
-// logFileMaxBytes caps the log file: a file larger than this at startup is
-// moved to <path>.1 (replacing any previous one) before a fresh file opens.
-// ponytail: size checked on open only, a long-running process can grow past
-// it; add rotation if single runs ever get that chatty.
+// logFileMaxBytes caps the log file: a larger file is moved to <path>.1
+// (replacing any previous one) before the next line is written.
 const logFileMaxBytes = 10 << 20
 
 // defaultLogPath is ~/Library/Logs/ocman/ocman.log on macOS, otherwise
@@ -51,10 +54,80 @@ func openLogFile(path string) (*os.File, error) {
 	return os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 }
 
+// parseLogLevel accepts the levels ocman uses. "panic" and "fatal" would hide
+// every error.
+func parseLogLevel(value string) (log.Level, error) {
+	switch value {
+	case "error", "warn", "info", "debug":
+		return log.ParseLevel(value)
+	}
+	return 0, fmt.Errorf("invalid -log-level %q: use error, warn, info or debug", value)
+}
+
+// logFile is the open log file. It moves the file aside when it is too large
+// and receives the runtime's report when the process crashes.
+type logFile struct {
+	mu   sync.Mutex
+	path string
+	file *os.File
+}
+
+func newLogFile(path string) (*logFile, error) {
+	f, err := openLogFile(path)
+	if err != nil {
+		return nil, err
+	}
+	l := &logFile{path: path}
+	l.use(f)
+	return l, nil
+}
+
+// use switches to f. A crash report otherwise goes only to stderr, which a
+// desktop app does not have. Without it logging still works.
+func (l *logFile) use(f *os.File) {
+	l.file = f
+	_ = debug.SetCrashOutput(f, debug.CrashOptions{})
+}
+
+func (l *logFile) Write(b []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if fi, err := l.file.Stat(); err == nil && fi.Size() > logFileMaxBytes {
+		// Another ocman process may share the path and have moved the file
+		// already; opening the path again is then enough. On failure keep the
+		// current file: a large log is better than none.
+		if f, err := openLogFile(l.path); err == nil {
+			old := l.file
+			l.use(f)
+			_ = old.Close()
+		}
+	}
+	return l.file.Write(b)
+}
+
+// isStderr reports whether stderr is redirected to the log file.
+func (l *logFile) isStderr() bool {
+	file, err := l.file.Stat()
+	if err != nil {
+		return false
+	}
+	stderr, err := os.Stderr.Stat()
+	return err == nil && os.SameFile(file, stderr)
+}
+
+// stdLogWriter sends Go's standard logger to logrus, so what net/http and other
+// libraries report reaches the log file too.
+type stdLogWriter struct{}
+
+func (stdLogWriter) Write(b []byte) (int, error) {
+	log.WithField("source", "stdlog").Warn(string(bytes.TrimSpace(b)))
+	return len(b), nil
+}
+
 // fileHook writes every entry to a file with a plain (uncolored) formatter,
 // while the logger's own output stays colored stderr.
 type fileHook struct {
-	file      *os.File
+	file      io.Writer
 	formatter log.Formatter
 }
 
@@ -75,10 +148,14 @@ func setupLogFile(path string) string {
 	if path == "" {
 		return ""
 	}
-	f, err := openLogFile(path)
+	f, err := newLogFile(path)
 	if err != nil {
 		log.WithError(err).WithField("path", path).Warn("cannot open log file; logging to stderr only")
 		return ""
+	}
+	if f.isStderr() {
+		// ocman-ctl appends stderr to the same file: write each line once.
+		log.SetOutput(io.Discard)
 	}
 	log.AddHook(&fileHook{file: f, formatter: &log.TextFormatter{DisableColors: true, FullTimestamp: true}})
 	return path

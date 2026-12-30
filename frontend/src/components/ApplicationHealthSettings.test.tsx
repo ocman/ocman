@@ -99,3 +99,12 @@ it.each([
   renderHealth();
   expect(await screen.findByText('Reconnecting')).toBeVisible();
 });
+
+it('offers a diagnostics report to attach to a bug report', async () => {
+  vi.mocked(fetchJSON).mockResolvedValue({ status: 'ready', sources: 1 });
+  renderHealth();
+  const link = await screen.findByRole('link', { name: 'Download report' });
+  expect(link).toHaveAttribute('href', '/api/diagnostics');
+  expect(link).toHaveAttribute('download');
+  expect(screen.getByText(/Nothing is sent/)).toBeVisible();
+});

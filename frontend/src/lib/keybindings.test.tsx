@@ -7,7 +7,7 @@ import { KEYBINDINGS_QUERY_KEY, type Keybindings } from './keybindings';
 import { useShortcut, useShortcutDispatcher, useShortcutLabel, useShortcutRegistry } from './shortcutRegistry';
 import { KeyboardShortcutsDialog } from '../components/KeyboardShortcutsDialog';
 
-vi.mock('./api.requests', () => ({ fetchJSON: vi.fn() }));
+vi.mock('./api.requests', () => ({ fetchJSON: vi.fn(), postJSON: vi.fn() }));
 
 function Action({ id = 'test.action', handler = () => {} }: { id?: string; handler?: () => void }) {
   useShortcut({ id, scope: 'site', description: id, handler });

@@ -834,7 +834,7 @@ flowchart TD
     Server --> AutoApprove[internal/autoapprove<br/>session rules, safe-command cache + Judge seam]
     Browser -->|/permissions: session policy + request history| AutoApprove
     AutoApprove -->|per-permission backend selection| Judge[OpenCode judge, else<br/>claude -p haiku judge]
-    Server -->|"modules(): routes, Start, Run, Finalize, tools, Bus"| Modules[feature modules<br/>autoapprove, queuemod, asides, pluginsmod, routines, sessiontitles, webhook, artifacts, inbox, sharing, notifications, snooze, favorites, sessionmodels, projectsmod, autoarchive, tmuxmod, filesystem, projectforge, previews, analytics, termmod, gitmod, remotesmod, platformsettings]
+    Server -->|"modules(): routes, Start, Run, Finalize, tools, Bus"| Modules[feature modules<br/>autoapprove, queuemod, asides, pluginsmod, routines, sessiontitles, webhook, artifacts, inbox, sharing, notifications, snooze, favorites, sessionmodels, projectsmod, autoarchive, tmuxmod, diagnostics, filesystem, projectforge, previews, analytics, termmod, gitmod, remotesmod, platformsettings]
     Modules --> Lifecycle[internal/sessionlifecycle<br/>prepare, start + direct actions]
     Lifecycle -->|mutations + first delivery callback| Sessions[internal/sessionsvc<br/>shared agent mutations]
     Modules -->|"queuemod: bounded preparation, then admitted delivery"| Sessions
@@ -1570,6 +1570,14 @@ flowchart TD
   memory profiles on loopback only. `internal/app` starts it once per process,
   outside the server composition, so it has no route on the dashboard, MCP or
   remote listeners. See [profiling](profiling.md#capture-go-profiles-from-a-running-backend).
+- **internal/diagnostics.** `GET /api/diagnostics` builds the text report users
+  attach to bug reports: version, setup checks, platform kinds, remote health and
+  the newest log lines, with known credential formats removed. It is made on
+  request, needs a login and is never sent anywhere by ocman.
+- **Request IDs.** Every HTTP request gets an ID, returned as
+  `X-Ocman-Request-Id`. `httpx.LogContextHook` adds it, and the trace ID, to log
+  lines made with the request's context. `internal/remote` passes both on over
+  gRPC, so a remote's log lines name the hub's request.
 - **Inbox.** The `inbox` MCP tool is deliberately limited to `help`, `send`, and
   `recall`. Sends write the owning host's `state.db`; remote sends and recalls
   cross the owner-routed gRPC seam. The browser alone lists, reads, and

@@ -108,6 +108,7 @@ func resolveConfigAuth(fs *flag.FlagSet, args []string) error {
 var startupEnvironment = map[string]string{
 	"addr":             "OCMAN_ADDR",
 	"gui":              "OCMAN_GUI",
+	"log-level":        "OCMAN_LOG_LEVEL",
 	"mcp-addr":         "OCMAN_MCP_ADDR",
 	"platforms":        "OCMAN_PLATFORMS",
 	"pprof-addr":       "OCMAN_PPROF_ADDR",

@@ -28,6 +28,8 @@ func (s *Server) WithVersion(v string) *Server {
 func (s *Server) handleDebugLog(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Level   string          `json:"level"`
+		Build   string          `json:"build"` // of the loaded page, which can be older than the server
+		Page    string          `json:"page"`
 		Message string          `json:"message"`
 		Data    json.RawMessage `json:"data"`
 	}
@@ -38,6 +40,12 @@ func (s *Server) handleDebugLog(w http.ResponseWriter, r *http.Request) {
 	fields := log.Fields{"source": "fe"}
 	if ua := r.Header.Get("User-Agent"); ua != "" {
 		fields["ua"] = ua
+	}
+	if req.Build != "" {
+		fields["build"] = req.Build
+	}
+	if req.Page != "" {
+		fields["page"] = req.Page
 	}
 	if len(req.Data) > 0 {
 		fields["data"] = string(req.Data)

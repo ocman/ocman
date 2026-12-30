@@ -10,14 +10,20 @@
 // up in the server log without any extra call sites.
 
 import { api } from './api';
+import { templatePath } from './perfRing';
+
+// Tells a page that is older than the server apart from a current one.
+const build = typeof __OCMAN_BUILD_HASH__ === 'string' ? __OCMAN_BUILD_HASH__ : '';
 
 type Level = 'debug' | 'info' | 'warn' | 'error';
 
 // Serialise arbitrary values into something JSON.stringify can handle.
-// Errors get flattened to { name, message, stack } so we keep the stack.
+// Errors get flattened to { name, message, stack } so we keep the stack, plus
+// the status and request ID of a failed API call.
 function toSerializable(value: unknown): unknown {
   if (value instanceof Error) {
-    return { name: value.name, message: value.message, stack: value.stack };
+    const { status, requestId } = value as { status?: unknown; requestId?: unknown };
+    return { name: value.name, message: value.message, stack: value.stack, status, requestId };
   }
   if (Array.isArray(value)) return value.map(toSerializable);
   if (value && typeof value === 'object') {
@@ -33,7 +39,7 @@ function toSerializable(value: unknown): unknown {
 function send(level: Level, message: string, data?: unknown) {
   const serialisable = data === undefined ? undefined : toSerializable(data);
   // Fire-and-forget; api.debugLog already swallows fetch errors.
-  void api.debugLog(level, message, serialisable);
+  void api.debugLog(level, message, serialisable, { build, page: templatePath(window.location.pathname) });
 }
 
 // Cancellation (an aborted fetch, Safari dropping requests when the tab is

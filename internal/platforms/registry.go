@@ -62,7 +62,7 @@ func (r *Registry) register(id ID, p Platform, replace bool) error {
 	if _, exists := r.byID[id]; exists && !replace {
 		return fmt.Errorf("connection %s already registered", id)
 	}
-	r.kinds.Store(id, nativeKind(p))
+	r.kinds.Store(id, NativeKind(p))
 	if r.canonical && !CanonicalAdapter(p) {
 		log.WithField("platform", id).Error("refusing non-canonical session adapter after identity cutover")
 		return fmt.Errorf("connection %s has no canonical session boundary", id)

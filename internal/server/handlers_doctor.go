@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"net/http"
 
 	"github.com/ocman/ocman/internal/hostsvc"
@@ -18,13 +19,16 @@ func (s *Server) WithToolPathError(err error) *Server {
 // explain what is missing and how to fix it. Host-scoped checks come
 // from the local Host; process-scoped ones are added around them.
 func (s *Server) handleDoctor(w http.ResponseWriter, r *http.Request) {
+	httpx.WriteJSON(w, map[string]any{"checks": s.doctorChecks(r.Context()), "logPath": s.logPath})
+}
+
+func (s *Server) doctorChecks(ctx context.Context) []hostsvc.DoctorCheck {
 	var checks []hostsvc.DoctorCheck
 	if c, ok := s.openCodeVersionCheck(); ok {
 		checks = append(checks, c)
 	}
-	checks = append(checks, s.router().Local().Doctor(r.Context())...)
-	checks = append(checks, s.mcpListenerCheck(), s.loginShellPathCheck())
-	httpx.WriteJSON(w, map[string]any{"checks": checks, "logPath": s.logPath})
+	checks = append(checks, s.router().Local().Doctor(ctx)...)
+	return append(checks, s.mcpListenerCheck(), s.loginShellPathCheck())
 }
 
 // openCodeVersionCheck reports an installed OpenCode older than v2, which

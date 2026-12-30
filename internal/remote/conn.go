@@ -128,7 +128,9 @@ func (c *RemoteConn) Connect(ctx context.Context) error {
 		dialTarget(c.address),
 		grpc.WithTransportCredentials(transport),
 		grpc.WithPerRPCCredentials(bearerCreds{token: c.token, requireTLS: c.useTLS()}),
-		grpc.WithChainUnaryInterceptor(func(ctx context.Context, method string, req, reply any, cc *grpc.ClientConn, invoker grpc.UnaryInvoker, opts ...grpc.CallOption) error {
+		grpc.WithStatsHandler(clientTracing()),
+		grpc.WithChainStreamInterceptor(requestIDStreamClient),
+		grpc.WithChainUnaryInterceptor(requestIDUnaryClient, func(ctx context.Context, method string, req, reply any, cc *grpc.ClientConn, invoker grpc.UnaryInvoker, opts ...grpc.CallOption) error {
 			if c.supportsGzip.Load() {
 				opts = append(opts, grpc.UseCompressor(gzip.Name))
 			}

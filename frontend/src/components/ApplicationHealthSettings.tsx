@@ -4,7 +4,7 @@ import { lazy, Suspense, useState } from 'react';
 import { fetchJSON } from '../lib/api.requests';
 import { useVisiblePollingQuery } from '../lib/useVisiblePollingQuery';
 import { useBackendStatus } from '../lib/backendStatus';
-import { RouteButton } from './Control';
+import { AnchorButton, RouteButton } from './Control';
 import { SettingRow } from './SettingRow';
 
 const InstanceHealth = lazy(() => import('../pages/dashboard/InstanceHealth').then((m) => ({ default: m.InstanceHealth })));
@@ -96,6 +96,14 @@ export function ApplicationHealthSettings() {
         <RouteButton to="/background-tasks" size="small" variant="ghost">
           Background tasks
         </RouteButton>
+      </SettingRow>
+      <SettingRow
+        label="Diagnostics report"
+        desc="Download recent logs, setup checks and version details to attach to a bug report. Nothing is sent. Known credential formats are removed, but the file can still name projects, sessions and machines, so read it before you share it."
+      >
+        <AnchorButton href="/api/diagnostics" download size="small" variant="ghost">
+          Download report
+        </AnchorButton>
       </SettingRow>
       <details onToggle={(event) => setExpanded(event.currentTarget.open)}>
         <summary>Instance health · storage, inventory and foreground usage</summary>

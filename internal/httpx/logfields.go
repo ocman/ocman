@@ -15,8 +15,36 @@ import (
 // its session, platform and directory. A nil RequestLog records nothing.
 type RequestLog struct {
 	mu     sync.Mutex
+	ctx    context.Context // request ID and trace for LogContextHook
 	fields log.Fields
 	direct bool // no middleware logs this request's failure
+}
+
+// NewRequestLog starts a log for the request served under ctx.
+func NewRequestLog(ctx context.Context) *RequestLog { return &RequestLog{ctx: ctx} }
+
+// Entry starts a log line with the recorded fields and the request's context.
+func (l *RequestLog) Entry() *log.Entry {
+	entry := log.WithFields(l.Fields())
+	if l == nil {
+		return entry
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.ctx == nil {
+		return entry
+	}
+	return entry.WithContext(l.ctx)
+}
+
+// SetLogContext replaces the context of the request's later log lines, such as
+// after a trace has started.
+func SetLogContext(w http.ResponseWriter, ctx context.Context) {
+	if l := requestLogOf(w); l != nil {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		l.ctx = ctx
+	}
 }
 
 // Fields returns a copy of what was recorded so far.
@@ -88,7 +116,7 @@ func AddLogFields(w http.ResponseWriter, fields log.Fields) { requestLogOf(w).ad
 
 // LogEntry starts a log line carrying the request's fields.
 func LogEntry(w http.ResponseWriter) *log.Entry {
-	return log.WithFields(requestLogOf(w).Fields())
+	return requestLogOf(w).Entry()
 }
 
 // Fail logs err with the request's fields and answers with a message that is

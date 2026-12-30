@@ -3,6 +3,11 @@ title: FAQ
 weight: 4
 ---
 
+## Something went wrong. What do I send?
+
+Download the report under **Settings → System → Application health** and attach it to your
+issue. See [Troubleshooting](troubleshooting.md).
+
 ## Does ocman replace the OpenCode CLI?
 
 No. It reads the same session database and drives running instances over

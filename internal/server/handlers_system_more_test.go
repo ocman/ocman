@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func getJSON[T any](t *testing.T, h http.HandlerFunc, target string) T {
@@ -79,6 +80,38 @@ func TestDebugLogRoute_MethodAndLocalhostEnforcement(t *testing.T) {
 			req.Host = "localhost:8228"
 			if tt.origin != "" {
 				req.Header.Set("Origin", tt.origin)
+			}
+			rr := httptest.NewRecorder()
+			serveRoutes(t, srv, rr, req)
+			if rr.Code != tt.wantCode {
+				t.Fatalf("got %d, want %d: %s", rr.Code, tt.wantCode, rr.Body.String())
+			}
+		})
+	}
+}
+
+// A signed-in phone or tablet has no reachable devtools, so its errors must
+// arrive too. An anonymous network client still cannot fill the log.
+func TestDebugLogAcceptsSignedInNetworkBrowsers(t *testing.T) {
+	srv := testServer(t)
+	srv.auth = newTestAuth(t, "hunter2")
+	for _, tt := range []struct {
+		name, site string
+		cookie     bool
+		wantCode   int
+	}{
+		{"signed in", "same-origin", true, http.StatusNoContent},
+		{"anonymous", "same-origin", false, http.StatusForbidden},
+		{"signed in, cross-site", "cross-site", true, http.StatusForbidden},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, "/api/debug/log", strings.NewReader(`{"message":"hi"}`))
+			req.RemoteAddr = "192.168.1.20:1234"
+			req.Host = "192.168.1.5:8228"
+			req.Header.Set("Origin", "http://192.168.1.5:8228")
+			req.Header.Set("Sec-Fetch-Site", tt.site)
+			if tt.cookie {
+				req.AddCookie(&http.Cookie{Name: authCookieName, Value: srv.auth.signToken(time.Now().Add(time.Hour))})
 			}
 			rr := httptest.NewRecorder()
 			serveRoutes(t, srv, rr, req)
