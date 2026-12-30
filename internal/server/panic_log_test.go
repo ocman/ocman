@@ -72,7 +72,12 @@ func TestHandlerPanicAbortsAStartedResponse(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			srv := newHTTPServer(ln.Addr().String(), withPanicLog(tc.handler))
+			handled := make(chan struct{})
+			logged := withPanicLog(tc.handler)
+			srv := newHTTPServer(ln.Addr().String(), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				defer close(handled)
+				logged.ServeHTTP(w, r)
+			}))
 			go func() { _ = srv.Serve(ln) }()
 			defer srv.Close()
 			client := &http.Client{Timeout: 5 * time.Second}
@@ -83,6 +88,12 @@ func TestHandlerPanicAbortsAStartedResponse(t *testing.T) {
 			}
 			if err == nil {
 				t.Fatal("the truncated response looked complete")
+			}
+			// The client can see the connection drop before the panic is logged.
+			select {
+			case <-handled:
+			case <-time.After(5 * time.Second):
+				t.Fatal("the handler did not finish")
 			}
 			if got := len(hook.AllEntries()) == 1; got != tc.logged {
 				t.Fatalf("logged = %v, want %v: %v", got, tc.logged, hook.AllEntries())
