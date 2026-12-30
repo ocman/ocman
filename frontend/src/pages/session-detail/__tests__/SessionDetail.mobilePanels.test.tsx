@@ -8,7 +8,7 @@
 // and testable in jsdom.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, renderHook, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { useShortcutDispatcher } from '../../../lib/shortcutRegistry';
 import userEvent from '@testing-library/user-event';
 import { flushPromises, makeSession, makeSessionDetail, renderSessionPage } from './harness';
@@ -17,6 +17,7 @@ import type { SessionInfo, FileChange } from '../../../lib/api';
 import * as gitInfoHook from '../../../lib/useGitInfo';
 import { visibleSidebarSessions } from '../../../lib/sidebarHelpers';
 import { checkoutKey } from '../../../lib/projectIdentity';
+import { HeaderPortal } from '../MobileHeaderControls';
 
 let slot: HTMLDivElement;
 let navigationSlot: HTMLSpanElement;
@@ -46,6 +47,16 @@ afterEach(() => {
 });
 
 describe('SessionDetail — phone overlay panels', () => {
+  it('mounts the phone controls when the lazy details header adds its slot', async () => {
+    const portal = <HeaderPortal slot="phone-session-tools-slot"><button>Open session list</button></HeaderPortal>;
+    const { rerender } = render(<>{portal}</>);
+    expect(screen.queryByRole('button', { name: 'Open session list' })).toBeNull();
+
+    rerender(<>{portal}<div id="phone-session-tools-slot" /></>);
+    const control = await screen.findByRole('button', { name: 'Open session list' });
+    expect(control.parentElement).toHaveAttribute('id', 'phone-session-tools-slot');
+  });
+
   it('uses the sidebar order for Option+J/K', async () => {
     const previous = makeSession({ id: 'previous', title: 'Previous pinned', pinned: true, pinnedAt: 20, timeUpdated: 100 });
     const current = makeSession({ id: 'sess_1', title: 'Current pinned', pinned: true, pinnedAt: 10, timeUpdated: 200 });

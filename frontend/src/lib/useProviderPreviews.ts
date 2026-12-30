@@ -6,7 +6,7 @@ import { useDocumentVisible } from './usePanelVisible';
 import { PR_CHECKS_REFRESH_EVENT } from './prChecksCache';
 import { PREVIEW_AUTH_EVENT, PreviewOwnerContext, PreviewSessionContext, loadPreviewConfig, previewCandidates, resolvePreviews } from './previews';
 import type { PreviewConfig, PreviewProvider, PreviewResult } from './previews';
-import { beginPreviewRead, previewReadIsCurrent, publishPreview } from './sharedPreviews';
+import { beginPreviewRead, previewReadIsCurrent, publishFailedPreviewRead, publishPreview } from './sharedPreviews';
 
 // The request batcher adds 20 ms, keeping the total initial delay at 300 ms.
 const RESOLVE_DELAY_MS = 280;
@@ -92,6 +92,7 @@ export function useProviderPreviews(text: string, openGraph = false): { previews
   useEffect(() => {
     if (!visible || waiting) return;
     const abort = new AbortController();
+    let read = 0;
     const timer = setTimeout(() => {
       // Wait for text to settle before scanning candidates and triggering
       // pending skeleton state, avoiding per-token regex and state churn.
@@ -103,7 +104,7 @@ export function useProviderPreviews(text: string, openGraph = false): { previews
         const worth = openGraph ? /^https?:\/\//.test(text) : config ? candidates.length > 0 : /https:\/\//.test(text);
         if (!worth || abort.signal.aborted) return;
         const refresh = refreshPending.current;
-        const read = beginPreviewRead();
+        read = beginPreviewRead();
         const previews = openGraph
           ? await resolvePreviews(text, owner, abort.signal, refresh, true)
           : await resolvePreviews(text, owner, abort.signal, refresh);
@@ -116,6 +117,10 @@ export function useProviderPreviews(text: string, openGraph = false): { previews
         }
       }).catch((error: unknown) => {
         // Keep an existing card on refresh failure; initial failures use plain links.
+        const shown = lastResolved.current;
+        if (!abort.signal.aborted && shown?.text === text && shown.owner === owner && shown.session === session) {
+          for (const preview of shown.previews) publishFailedPreviewRead(owner, preview, read);
+        }
         if (!abort.signal.aborted && !recovered && owner !== 'local' &&
             error instanceof APIError && error.status === 503 && error.message.trim() === 'owner unavailable') {
           setOutage({ lookup, since: Date.now() });

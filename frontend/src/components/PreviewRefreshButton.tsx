@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { beginForgeStatusRead, publishForgeStatus } from '../lib/forgeItemStatus';
 import { fetchPreviewChecks, fetchPreviewPRStatus, reloadPreview } from '../lib/previews';
 import type { PreviewResult } from '../lib/previews';
-import { beginPreviewRead, previewChecksKeys, previewPRContext, previewReadIsCurrent, publishPreview } from '../lib/sharedPreviews';
+import { beginPreviewRead, previewChecksKeys, previewPRContext, previewReadIsCurrent, publishFailedPreviewRead, publishPreview } from '../lib/sharedPreviews';
 import { queryClient } from '../lib/queryClient';
 import { seedPRChecks } from '../lib/usePRChecks';
 import { seedPRMergeability } from '../lib/usePRMergeability';
@@ -55,7 +55,9 @@ export function PreviewRefreshButton({ preview, owner }: { preview: PreviewResul
         }
       }
     } catch {
-      if (!signal.aborted && previewReadIsCurrent(read)) setFailed(true);
+      if (signal.aborted || !previewReadIsCurrent(read)) return;
+      publishFailedPreviewRead(owner, preview, read);
+      setFailed(true);
     }
   };
 

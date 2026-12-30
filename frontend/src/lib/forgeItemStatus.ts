@@ -33,8 +33,12 @@ export function publishForgeStatus(client: QueryClient, kind: Kind, owner: strin
   });
 }
 
-export function useForgeStatus(kind: Kind, owner: string, item: Identity) {
-  return useQuery<Observation>({ queryKey: forgeStatusKey(kind, owner, item), queryFn: skipToken }, queryClient).data;
+export function useForgeStatus(kind: Kind, owner: string, item: Identity | undefined) {
+  return useQuery<Observation>({
+    queryKey: item ? forgeStatusKey(kind, owner, item) : ['forge-item-status', kind, owner],
+    queryFn: skipToken,
+    subscribed: !!item,
+  }, queryClient).data;
 }
 
 const mergedKey = ['linked-pr-merged'];
@@ -64,7 +68,9 @@ export function useCurrentForgePR(owner: string, snapshot: PR): PR {
   return merged ? { ...pr, status: 'merged', mergeable: undefined } : pr;
 }
 
-export function applyForgePRStatus(pr: PR, current?: ForgeStatus): PR {
+export function applyForgePRStatus(pr: PR, current?: ForgeStatus): PR;
+export function applyForgePRStatus(pr: ForgeStatus, current?: ForgeStatus): ForgeStatus;
+export function applyForgePRStatus(pr: ForgeStatus, current?: ForgeStatus): ForgeStatus {
   if (!current || compareStatus(current, pr) < 0) return pr;
   const headSha = current.headSha ?? pr.headSha;
   const sameRevision = headSha === pr.headSha && current.status === pr.status;
