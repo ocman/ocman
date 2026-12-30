@@ -3,7 +3,6 @@ import { ProjectScopePicker } from '../../components/ProjectScopePicker';
 import { SearchSelect } from '../../components/SearchSelect';
 import { FilterField } from '../../components/FilterField';
 import type { useAnalyticsView } from './analyticsView';
-import { CopyButton } from '../../components/CopyButton';
 import { Button, TextField, CheckboxField } from '../../components/Control';
 import { Drawer } from '../../components/Drawer';
 import { ModalFooter } from '../../components/ModalFooter';
@@ -179,7 +178,6 @@ function FilterFields({
           Previous period
         </label>
       )}
-      {view && <CopyButton size="small" text={window.location.href} label="Copy link" />}
     </>
   );
 }
