@@ -7,6 +7,7 @@
 .subscription-key { width: 22px; border-top: 2px solid var(--subtext0); }
 .subscription-key--dashed { border-top-style: dashed; }
 .subscription-key--dotted { border-top-style: dotted; }
+.subscription-projection-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 18px; }
 .subscription-burndown-header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin-bottom: 12px; }
 .subscription-burndown-header h3 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 15px; }
 .subscription-comparison-header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 20px; margin-bottom: 12px; }

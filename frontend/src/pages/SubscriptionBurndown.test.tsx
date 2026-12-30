@@ -17,7 +17,7 @@ const quota = (label: string, y: number, left = 3 * DAY, at = now): Subscription
 });
 function mount(View: typeof SubscriptionBurndown, series: SubscriptionHistorySeries[]) {
   const groups: SubscriptionHistoryGroup[] = [{ id: 'a', name: 'Work', platformName: 'Codex', series }];
-  render(<View groups={groups} colors={new Map([['a', '#3987e5']])} range={range} />);
+  render(<View groups={groups} colors={new Map([['a', '#3987e5']])} range={range} projectionType="average" onProjectionChange={vi.fn()} />);
 }
 
 describe('SubscriptionBurndown', () => {

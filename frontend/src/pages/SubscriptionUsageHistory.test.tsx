@@ -86,16 +86,48 @@ describe('SubscriptionUsageHistory', () => {
     expect(chart.mock.lastCall?.[0].options.scales.x).toMatchObject({ min: 1793548800000, max: 1793548800000 + 86_400_000 });
   });
 
-  it('expires a projection while refreshes keep failing', () => {
+  it('switches the projection and summary together and expires the selected line when stale', () => {
     const at = 1793548800000;
-    const week = { sampleIntervalMs: 300000, samples: [{ sampledAt: at, provider: { id: 'codex', name: 'Codex', status: 'ok',
-      windows: [{ name: '7 days', usedPercent: 40, resetsAt: new Date(at + 3 * 86_400_000).toISOString() }] } }] };
+    const sampleIntervalMs = 300_000;
+    const reset = at + 3 * 86_400_000;
+    const week = { sampleIntervalMs, samples: [2, 1, 0].map(offset => ({
+      sampledAt: at - offset * sampleIntervalMs,
+      provider: { id: 'codex', name: 'Codex', status: 'ok', windows: [
+        { name: '7 days', usedPercent: 40 - offset, resetsAt: new Date(reset).toISOString() },
+      ] },
+    })) };
     vi.mocked(useProviderUsageHistory).mockReturnValue({ data: week, dataUpdatedAt: at, error: new Error('Offline'), refetch: vi.fn() } as never);
-    mount();
+    mount('/analytics/subscription?remoteId=local');
+    expect(screen.getByRole('radio', { name: 'Average pace' })).toBeChecked();
     expect(screen.getByText('On pace to last')).toBeInTheDocument();
+    expect(chart.mock.lastCall?.[0].data.datasets.slice(2)).toMatchObject([
+      { label: 'Average-pace projection', data: [{ x: at, y: 60 }, { x: reset, y: 30 }] },
+    ]);
+    fireEvent.click(screen.getByRole('radio', { name: 'Recent pace' }));
+    expect(screen.getByRole('radio', { name: 'Recent pace' })).toBeChecked();
+    expect(screen.getByTestId('location')).toHaveTextContent('?remoteId=local&subscriptionProjection=recent');
+    expect(screen.getByText(/^At this pace, empty/)).toBeInTheDocument();
+    expect(chart.mock.lastCall?.[0].data.datasets.slice(2)).toMatchObject([
+      { label: 'Recent-pace projection', data: [{ x: at, y: 60 }, { x: at + 60 * sampleIntervalMs, y: 0 }] },
+    ]);
+    fireEvent.click(screen.getByRole('radio', { name: 'Average pace' }));
+    expect(screen.getByText('On pace to last')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('radio', { name: 'Recent pace' }));
     act(() => { vi.advanceTimersByTime(16 * 60_000); });
     expect(screen.queryByText('On pace to last')).not.toBeInTheDocument();
     expect(screen.getByText(/^Last reading/)).toBeInTheDocument();
     expect(screen.getByText('60% left')).toBeInTheDocument();
+    expect(chart.mock.lastCall?.[0].data.datasets.slice(2)).toMatchObject([{ label: 'Recent-pace projection', data: [] }]);
+  });
+
+  it('restores recent pace from the URL and explains when more readings are needed', () => {
+    const sample = data.samples[0];
+    const windows = [{ name: '7 days', usedPercent: 40, resetsAt: new Date(sample.sampledAt + 86_400_000).toISOString() }];
+    const history = { ...data, samples: [{ ...sample, provider: { ...sample.provider, windows } }] };
+    vi.mocked(useProviderUsageHistory).mockReturnValue({ data: history, dataUpdatedAt: sample.sampledAt, refetch: vi.fn() } as never);
+    mount('/analytics/subscription?subscriptionProjection=recent');
+    expect(screen.getByRole('radio', { name: 'Recent pace' })).toBeChecked();
+    expect(screen.getByText('Needs more readings to project')).toBeInTheDocument();
+    expect(chart.mock.lastCall?.[0].data.datasets.slice(2)).toMatchObject([{ label: 'Recent-pace projection', data: [] }]);
   });
 });

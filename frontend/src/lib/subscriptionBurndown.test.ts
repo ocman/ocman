@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { accountColorSlots, burndownLayout, burndownState, comparisonPanels, evenUseLine, quotaPeriodStart, timeTicks } from './subscriptionBurndown';
+import { accountColorSlots, burndownLayout, burndownState, comparisonPanels, evenUseLine, quotaPeriodStart, recentPaceLine, timeTicks } from './subscriptionBurndown';
 import type { SubscriptionHistoryGroup, SubscriptionHistorySeries } from './subscriptionHistorySeries';
 
 const HOUR = 3_600_000;
@@ -49,6 +49,38 @@ describe('burndownState', () => {
       .toMatchObject({ kind: 'lasts', left: 60, end: { x: now + 3 * DAY, y: 30 } });
     expect(burndownState(quota('7 days', 80, { resetsAt: now + 3 * DAY }), now, interval))
       .toMatchObject({ kind: 'runs-out', left: 20, end: { x: now + DAY, y: 0 } });
+  });
+});
+
+describe('recentPaceLine', () => {
+  const interval = 300_000;
+
+  it('gives newer changes more weight and stops when the quota runs out', () => {
+    const series = quota('7 days', 60, { resetsAt: now + 3 * DAY });
+    series.periods[0].from = now - 2 * DAY;
+    series.data.unshift({ x: now - 2 * DAY, y: 0 }, { x: now - DAY, y: 10 });
+    const state = burndownState(series, now, interval);
+    const [start, end] = recentPaceLine(series, state);
+    expect(start).toEqual({ x: now, y: 40 });
+    expect((end.x - now) / DAY).toBeCloseTo(40 / ((10 + 2 * 50) / 3));
+    expect(end.y).toBeCloseTo(0);
+  });
+
+  it('ignores changes across gaps and resets and projects a flat pace to reset', () => {
+    const resetsAt = now + DAY;
+    const series = quota('7 days', 70, { resetsAt });
+    series.data.unshift(
+      { x: now - 2 * DAY, y: 99 },
+      { x: now - DAY, y: 10 },
+      { x: now - 4 * interval, y: null },
+      { x: now - 3 * interval, y: 70 },
+      { x: now - interval, y: 70 },
+    );
+    const state = burndownState(series, now, interval);
+    expect(recentPaceLine(series, state)).toEqual([{ x: now, y: 30 }, { x: resetsAt, y: 30 }]);
+    series.data.splice(-2, 1);
+    expect(recentPaceLine(series, state)).toEqual([]);
+    expect(recentPaceLine(series, burndownState(series, now + HOUR, interval))).toEqual([]);
   });
 });
 

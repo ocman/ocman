@@ -608,6 +608,11 @@ normalizes the returned quota windows and budgets; it has no provider tokens
 or direct provider HTTP clients. Local API estimates remain explicitly separate
 from account-reported allowances and budgets.
 
+The Subscription burndown shows one forecast at a time. **Average pace**
+uses the consumption rate since the quota period began. **Recent pace**
+estimates the rate from recorded changes in the current period and gives
+newer readings more weight. The selected pace also drives the quota summary.
+
 ### Feature architecture
 
 Feature-specific designs live with their feature documentation:

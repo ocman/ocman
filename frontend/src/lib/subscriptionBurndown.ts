@@ -93,6 +93,39 @@ export function burndownState(series: SubscriptionHistorySeries, now: number, sa
     : { kind: 'lasts', ...base, resetsAt, end: { x: resetsAt, y: 100 - used * (resetsAt - start) / elapsed } };
 }
 
+/** Estimate the pace from recorded changes in the current quota period. */
+export function recentPaceLine(series: SubscriptionHistorySeries, state: BurndownState): TimePoint[] {
+  if (!('end' in state)) return [];
+  const start = quotaPeriodStart(series.label, state.resetsAt);
+  const period = series.periods.at(-1);
+  if (start === undefined || !period) return [];
+  const from = Math.max(start, period.from);
+  // On a weekly quota, intervals one day older count half as much.
+  const halfLife = (state.resetsAt - start) / 7;
+  let weightedTime = 0;
+  let weightedUsage = 0;
+  let intervals = 0;
+  for (let i = series.data.length - 1; i > 0; i--) {
+    const reading = series.data[i];
+    const previous = series.data[i - 1];
+    if (previous.x < from) break;
+    if (reading.y === null || previous.y === null || reading.x <= previous.x) continue;
+    const duration = reading.x - previous.x;
+    const age = state.at - reading.x + duration / 2;
+    const weight = 2 ** (-age / halfLife);
+    weightedTime += weight * duration;
+    weightedUsage += weight * Math.max(0, reading.y - previous.y);
+    intervals++;
+  }
+  if (intervals < 2) return [];
+  const pace = weightedUsage / weightedTime;
+  const leftAtReset = state.left - pace * (state.resetsAt - state.at);
+  const end = leftAtReset <= 0
+    ? { x: state.at + state.left / pace, y: 0 }
+    : { x: state.resetsAt, y: leftAtReset };
+  return [{ x: state.at, y: state.left }, end];
+}
+
 /** Evenly spaced local clock times, or midnights, for a time axis. */
 export function timeTicks(min: number, max: number): { values: number[]; days: boolean } {
   const span = max - min;

@@ -23,6 +23,7 @@ export function SubscriptionUsageHistory() {
   const history = useProviderUsageHistory(days);
   const groups = history.data ? subscriptionHistorySeries(history.data) : [];
   const view = params.get('subscriptionView') === 'compare' ? 'compare' : 'burndown';
+  const projectionType = params.get('subscriptionProjection') === 'recent' ? 'recent' : 'average';
   const [clock, setClock] = useState(Date.now);
   useEffect(() => {
     const timer = setInterval(() => setClock(Date.now()), 60_000);
@@ -62,7 +63,7 @@ export function SubscriptionUsageHistory() {
       <TabsList aria-label="Subscription views" className="subscription-tabs">
         <TabsTrigger value="burndown">Burndown</TabsTrigger><TabsTrigger value="compare">Compare accounts</TabsTrigger>
       </TabsList>
-      <TabsContent value="burndown"><SubscriptionBurndown {...charts} /></TabsContent>
+      <TabsContent value="burndown"><SubscriptionBurndown {...charts} projectionType={projectionType} onProjectionChange={value => setParam('subscriptionProjection', value)} /></TabsContent>
       <TabsContent value="compare"><SubscriptionComparison {...charts} /></TabsContent>
     </Tabs>}
   </div>;

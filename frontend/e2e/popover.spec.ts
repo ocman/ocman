@@ -54,6 +54,10 @@ test('provider usage history exposes chart readings by keyboard', async ({ mocke
   await expect(page.getByRole('tab', { name: 'Burndown' })).toBeFocused();
   await page.keyboard.press('Tab');
   await page.keyboard.press('Tab');
+  await expect(page.getByRole('radio', { name: 'Average pace' })).toBeFocused();
+  await page.keyboard.press('ArrowRight');
+  await expect(page.getByRole('radio', { name: 'Recent pace' })).toBeChecked();
+  await page.keyboard.press('Tab');
   await expect(toggle).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');
