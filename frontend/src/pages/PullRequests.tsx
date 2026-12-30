@@ -138,7 +138,7 @@ export function PullRequests() {
     try {
       const { failedMachines } = await pullRequestsApi.unlink(row);
       if (failedMachines.length > 0) {
-        setActionError(`${name} is still linked on ${failedMachines.join(', ')}. Check that ocman is connected and up to date there, then unlink it again.`);
+        setActionError(`${name} may still be linked on ${failedMachines.join(', ')}. Check that ocman is connected and up to date there, then unlink it again.`);
         void client.invalidateQueries({ queryKey: QUERY_KEY });
       } else {
         // A read that started before the unlink can still contain the PR.

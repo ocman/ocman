@@ -54,7 +54,7 @@ export const pullRequestsApi = {
   stats: ({ dir, range }: PullRequestStatsQuery, signal?: AbortSignal) =>
     fetchJSON<PullRequestStats>(`/api/analytics/pull-requests${queryString({ ...range, dir })}`, signal),
   list: (signal?: AbortSignal, refresh = false) => fetchJSON<PullRequestsResponse>(`/api/pull-requests${refresh ? '?refresh=true' : ''}`, signal),
-  /** Removes the PR from every session. Names the connected machines that kept their links. */
+  /** Removes the PR from every session. Names the connected machines that did not confirm it. */
   unlink: ({ remote: { host, type, repo }, number }: PullRequestRow) => postJSON<{ failedMachines: string[] }>('/api/pull-requests/unlink', { remote: { host, type, repo }, number }),
 };
 

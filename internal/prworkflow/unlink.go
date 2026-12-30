@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"slices"
 	"sync"
 	"time"
 
@@ -47,49 +46,46 @@ func (m *Module) unlinkAll(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var machines []Machine
-	if m.d.Machines != nil && m.d.SidebarLinks != nil {
+	if m.d.Machines != nil {
 		var err error
 		if machines, err = m.d.Machines(r.Context()); err != nil {
 			httpx.ServerError(w, "reading connected machines", err)
 			return
 		}
 	}
-	if err := m.removeLinksTo(r.Context(), key, ""); err != nil {
+	if err := m.removeLinksTo(r.Context(), key); err != nil {
 		httpx.ServerError(w, "unlinking a PR from its sessions", err)
 		return
 	}
-	httpx.WriteJSON(w, map[string][]string{"failedMachines": m.unlinkOnMachines(r.Context(), machines, key, req)})
+	httpx.WriteJSON(w, map[string][]string{"failedMachines": m.unlinkOnMachines(r.Context(), machines, req)})
 }
 
-// unlinkAllOperation serves a hub's unlinkAll for the sessions it sees on platform.
-func (m *Module) unlinkAllOperation(w http.ResponseWriter, r *http.Request, platform string) {
+// unlinkAllOperation serves a hub's unlinkAll. It covers every platform, because
+// a deleted session no longer has one.
+func (m *Module) unlinkAllOperation(w http.ResponseWriter, r *http.Request) {
 	key, _, ok := readUnlinkAll(w, r)
 	if !ok {
 		return
 	}
-	if err := m.removeLinksTo(r.Context(), key, platform); err != nil {
+	if err := m.removeLinksTo(r.Context(), key); err != nil {
 		httpx.ServerError(w, "unlinking a PR from its sessions", err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// removeLinksTo removes the links stored here to the PR with this prStatusURL,
-// only those of platform's conversations unless it is empty.
-func (m *Module) removeLinksTo(ctx context.Context, key, platform string) error {
+// removeLinksTo removes the links stored here to the PR with this prStatusURL.
+func (m *Module) removeLinksTo(ctx context.Context, key string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	links, err := m.links(ctx, "")
 	if err != nil {
 		return err
 	}
-	links = slices.DeleteFunc(links, func(l Link) bool { return prStatusURL(l) != key })
-	if platform != "" {
-		if links, err = m.onPlatform(ctx, links, platform); err != nil {
-			return err
-		}
-	}
 	for _, l := range links {
+		if prStatusURL(l) != key {
+			continue
+		}
 		if err := m.unlink(ctx, l); err != nil && !errors.Is(err, errLinkGone) {
 			return err
 		}
@@ -107,9 +103,10 @@ func (m *Module) unlink(ctx context.Context, l Link) error {
 	return m.remove(ctx, l)
 }
 
-// unlinkOnMachines asks each machine whose snapshot has the PR to remove its
-// links, and returns the names of those that did not.
-func (m *Module) unlinkOnMachines(ctx context.Context, machines []Machine, key string, req unlinkAllRequest) []string {
+// unlinkOnMachines asks each connected machine to remove its links, and returns
+// the names of those that did not. The hub's snapshots can lag behind a new
+// link, so they do not decide whom to ask.
+func (m *Module) unlinkOnMachines(ctx context.Context, machines []Machine, req unlinkAllRequest) []string {
 	body, err := json.Marshal(req)
 	if err != nil {
 		log.WithError(err).Error("encoding a PR unlink for session owners")
@@ -122,7 +119,7 @@ func (m *Module) unlinkOnMachines(ctx context.Context, machines []Machine, key s
 		wg.Go(func() {
 			// Stays set if the calls panic.
 			errs[i] = errors.New("unlinking did not finish")
-			module.RunWithRecover("pr-unlink", func() { errs[i] = m.unlinkOnMachine(ctx, machine, key, body) })
+			module.RunWithRecover("pr-unlink", func() { errs[i] = m.unlinkOnMachine(ctx, machine, body) })
 		})
 	}
 	wg.Wait()
@@ -136,15 +133,10 @@ func (m *Module) unlinkOnMachines(ctx context.Context, machines []Machine, key s
 	return failed
 }
 
-func (m *Module) unlinkOnMachine(ctx context.Context, machine Machine, key string, body []byte) error {
+func (m *Module) unlinkOnMachine(ctx context.Context, machine Machine, body []byte) error {
 	var failures []error
+	// Each call also refreshes the hub's snapshot of its platform.
 	for _, platform := range machine.Platforms {
-		rows, _ := m.d.SidebarLinks(platform)
-		if !slices.ContainsFunc(rows, func(row platforms.PullRequestSidebarLink) bool {
-			return prStatusURL(Link{Remote: row.Remote, Number: row.Number}) == key
-		}) {
-			continue
-		}
 		owner, err := m.remote(Target{Platform: platform, RemoteID: machine.ID})
 		if err == nil && owner == nil {
 			err = platforms.ErrRemoteOffline

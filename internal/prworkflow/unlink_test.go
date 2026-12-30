@@ -105,18 +105,16 @@ func TestUnlinkAllReachesConnectedMachines(t *testing.T) {
 	box.store(t, "r1", 1)
 	box.store(t, "r2", 1)
 	box.store(t, "r3", 2)
-	box.store(t, "elsewhere", 1)
-	box.m.d.Platform = platformOf("opencode", map[string]string{"elsewhere": "claude"})
+	// A deleted session has no platform any more.
+	box.store(t, "deleted", 1)
+	box.m.d.Platform = platformOf("opencode", map[string]string{"deleted": ""})
 	hub.m.d.Machines = func(context.Context) ([]Machine, error) {
 		return []Machine{{ID: "box", Name: "Box", Platforms: []string{"r-box:opencode"}}, {ID: "old", Name: "Old", Platforms: []string{"r-old:opencode"}},
-			{ID: "gone", Name: "Gone", Platforms: []string{"r-gone:opencode"}}, {ID: "none", Name: "None", Platforms: []string{"r-none:opencode"}}, {ID: "off", Name: "Off"}}, nil
+			{ID: "gone", Name: "Gone", Platforms: []string{"r-gone:opencode"}}, {ID: "off", Name: "Off"}}, nil
 	}
-	hub.m.d.SidebarLinks = func(platform string) ([]platforms.PullRequestSidebarLink, platforms.PullRequestSidebarStatus) {
-		number := 1
-		if platform == "r-none:opencode" {
-			number = 2
-		}
-		return []platforms.PullRequestSidebarLink{{SessionID: "r1", Number: number, Remote: forge.Remote{Host: "github.com", Type: forge.RemoteTypeGitHub, Repo: "Team/Repo"}}}, platforms.PRSidebarReady
+	// Snapshots lag behind their owner, so one without the PR proves nothing.
+	hub.m.d.SidebarLinks = func(string) ([]platforms.PullRequestSidebarLink, platforms.PullRequestSidebarStatus) {
+		return nil, platforms.PRSidebarReady
 	}
 	hub.m.d.Remote = func(target Target) (platforms.PullRequestWorkflow, error) {
 		switch target.Platform {
@@ -127,7 +125,7 @@ func TestUnlinkAllReachesConnectedMachines(t *testing.T) {
 		case "r-gone:opencode":
 			return nil, platforms.ErrRemoteOffline
 		}
-		t.Errorf("asked %s, which does not have the PR", target.Platform)
+		t.Errorf("asked %s", target.Platform)
 		return nil, nil
 	}
 	if failed := hub.unlinkAll(t, unlinkBody, http.StatusOK); !slices.Equal(failed, []string{"Old", "Gone"}) {
@@ -136,7 +134,7 @@ func TestUnlinkAllReachesConnectedMachines(t *testing.T) {
 	if left := hub.linkedTo(t); len(left) != 0 {
 		t.Fatalf("hub left=%v", left)
 	}
-	if left := box.linkedTo(t); !slices.Equal(left, []string{"elsewhere", "r3"}) {
+	if left := box.linkedTo(t); !slices.Equal(left, []string{"r3"}) {
 		t.Fatalf("box left=%v", left)
 	}
 }
@@ -158,8 +156,10 @@ func TestUnlinkAllOperationReportsFailures(t *testing.T) {
 	if got := run(`{}`); got != http.StatusBadRequest {
 		t.Fatalf("invalid: %d", got)
 	}
-	x.m.d.Platform = func(context.Context, string) (string, error) { return "", errors.New("unreadable") }
+	if _, err := x.m.d.DB.SQL().Exec(`DROP TABLE pr_workflow_import`); err != nil {
+		t.Fatal(err)
+	}
 	if got := run(unlinkBody); got != http.StatusInternalServerError || len(x.linkedTo(t)) != 1 {
-		t.Fatalf("unknown platform: %d", got)
+		t.Fatalf("failed removal: %d", got)
 	}
 }

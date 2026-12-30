@@ -193,7 +193,7 @@ func (m *Module) Operation(ctx context.Context, platform string, req platforms.P
 	case "change":
 		m.change(w, r)
 	case "unlink-all":
-		m.unlinkAllOperation(w, r, platform)
+		m.unlinkAllOperation(w, r)
 	case "checks":
 		m.checks(w, r)
 	case "feedback":

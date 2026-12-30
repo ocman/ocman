@@ -640,7 +640,7 @@ Feature-specific designs live with their feature documentation:
   outdated statuses and checks in one bounded background run and announces the
   result with `ocman.pr.metadata`.
   `POST /api/pull-requests/unlink` removes a PR's links here and, through the
-  `unlink-all` owner operation, on each connected machine whose snapshot has it.
+  `unlink-all` owner operation, on every connected machine.
   Analytics → Pull requests reads `GET /api/analytics/pull-requests`, daily
   counts from the same links and snapshots. Session start dates come from the
   retained history; owners send theirs with the snapshot. The status worker also backfills

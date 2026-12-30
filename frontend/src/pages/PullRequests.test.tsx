@@ -102,7 +102,7 @@ describe('PullRequests', () => {
     expect(mocks.confirm).toHaveBeenCalledWith(expect.objectContaining({ description: expect.stringContaining('from its session') }));
     expect(await screen.findByText('Could not unlink acme/viewer#1. offline')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Unlink acme/viewer#1' }));
-    expect(await screen.findByText(/acme\/viewer#1 is still linked on Box/)).toBeInTheDocument();
+    expect(await screen.findByText(/acme\/viewer#1 may still be linked on Box/)).toBeInTheDocument();
     expect(list).toHaveBeenCalledTimes(2);
     expect(screen.getByRole('button', { name: 'Unlink acme/viewer#1' })).toBeEnabled();
   });
