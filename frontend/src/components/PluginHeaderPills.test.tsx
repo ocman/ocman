@@ -335,6 +335,8 @@ it('leaves Escape to the focused control while a popover is only hovered', async
   act(() => composer.focus());
   fireEvent.mouseEnter(pill);
   await screen.findByRole('dialog');
+  // A timer opened it, so its key listener may attach only after it rendered.
+  await act(async () => {});
   fireEvent.keyDown(composer, { key: 'Escape' });
   expect(onKeyDown).toHaveBeenCalledTimes(1);
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
