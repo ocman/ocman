@@ -3,6 +3,7 @@ import type { PluginRegistration } from '../lib/plugins';
 import type { PluginUpdate } from '../lib/pluginInstall';
 import { useUnsavedChangesGuard } from '../lib/useUnsavedChangesGuard';
 import { usePluginManagement } from '../lib/usePluginManagement';
+import { useConfirm } from '../lib/useConfirm';
 import { Drawer } from './Drawer';
 import { Button } from './Control';
 import { ToggleField } from './ToggleField';
@@ -11,6 +12,19 @@ import { PluginStatus } from './PluginCatalogList';
 import { PluginSettingsContent } from './PluginSettingsCard';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from './Tabs';
 import styles from './PluginCatalog.module.css';
+
+type PendingPlugin = NonNullable<PluginRegistration['pending']>;
+
+function PendingReview({ plugin, pending }: { plugin: PluginRegistration; pending: PendingPlugin }) {
+  const added = pending.description.requestedGrants?.filter((grant) => !plugin.description.requestedGrants?.includes(grant)) ?? [];
+  const needsReview = added.length > 0 || pending.description.scope !== plugin.description.scope;
+  return <>
+    <p>Version {plugin.description.version} → {pending.description.version}</p>
+    <p>Checksum <code className={styles.checksum}>{pending.checksum}</code></p>
+    {added.length > 0 && <p>New grants requested: {added.join(', ')}</p>}
+    {needsReview && <p>The plugin will be disabled until you review its permissions.</p>}
+  </>;
+}
 
 export type PluginSettingsView = 'settings' | 'permissions' | 'diagnostics';
 const views: PluginSettingsView[] = ['settings', 'permissions', 'diagnostics'];
@@ -26,6 +40,15 @@ export function PluginSettingsDrawer({ plugin, owner, ownerName, update, onUpdat
     if (view !== 'settings') setParams((previous) => { const next = new URLSearchParams(previous); next.set('pluginTab', 'settings'); return next; });
   });
   const { busy, pendingAction, review } = management;
+  const confirm = useConfirm();
+  async function installNew(pending: PendingPlugin) {
+    if (await confirm({
+      title: `Install the new version of ${plugin.description.name}?`,
+      description: 'This approves the executable found in the plugin directory and restarts the plugin. The previous version cannot be restored.',
+      details: <PendingReview plugin={plugin} pending={pending} />,
+      confirmLabel: 'Install new version',
+    })) await management.mutate('install-new', { approval: pending.approval });
+  }
   const { confirmDiscard } = useUnsavedChangesGuard(dirty);
   async function navigate(tab?: string) {
     if (busy || (dirty && !await confirmDiscard())) return false;
@@ -54,6 +77,11 @@ export function PluginSettingsDrawer({ plugin, owner, ownerName, update, onUpdat
         </div>
       </div>
     </div>
+    {plugin.pending && <div className={styles.detailSummary}>
+      <span className={styles.muted}>New version {plugin.pending.description.version} found in the plugin directory. {plugin.description.version} keeps running until you install it.</span>
+      <Button size="small" variant="accent" disabled={busy || dirty} onClick={() => { if (plugin.pending) void installNew(plugin.pending); }}>
+        {pendingAction === 'install-new' ? 'Installing…' : 'Install new version'}</Button>
+    </div>}
     {update && <div className={styles.detailSummary}>
       <span className={styles.muted}>{update.modified ? 'Executable replaced by hand. Originally installed' : 'Installed'} from {update.source} ({update.version})
         {update.available && ` · ${update.latest} is available`}</span>

@@ -153,3 +153,41 @@ for (const phone of [false, true]) {
     await expect(page.getByRole('tab', { name: 'Settings', exact: true })).toHaveAttribute('aria-selected', 'true');
   });
 }
+
+for (const phone of [false, true]) {
+  test(`a version found by a rescan is installed after review on ${phone ? 'phone' : 'desktop'}`, async ({ mockedPage: page }, testInfo) => {
+    await page.setViewportSize(phone ? { width: 390, height: 844 } : { width: 1440, height: 1000 });
+    const running: PluginRegistration = {
+      ownerId: 'local', approval: 'reviewed', checksum: 'a1'.repeat(32), enabled: true, removed: false, grants: [],
+      description: { id: 'org.example.pentest', name: 'Pentest', version: '1.0.0', scope: 'owner', requestedGrants: [] },
+      configuration: { values: {}, secrets: {} }, health: { status: 'ready', restartCount: 0 },
+    };
+    const next = { approval: 'reviewed-new', checksum: 'b2'.repeat(32), description: { ...running.description, version: '2.0.0' } };
+    let current = running;
+    await page.route('/api/capabilities', (route) => route.fulfill({ json: {
+      platforms: [], hosts: [{ remoteId: 'local', remoteName: 'This machine', pluginManagement: true, capabilities: {} }],
+    } }));
+    await page.route('/api/plugins?*', (route) => route.fulfill({ json: [current] }));
+    await page.route('/api/plugins/discovery?*', (route) => route.fulfill({ json: [] }));
+    await page.route('/api/plugins/rescan?*', (route) => { current = { ...running, pending: next }; return route.fulfill({ json: [current] }); });
+    await page.route('/api/plugins/org.example.pentest/install-new?*', (route) => {
+      expect(route.request().postDataJSON()).toEqual({ approval: 'reviewed-new' });
+      current = { ...running, ...next };
+      return route.fulfill({ json: current });
+    });
+    await page.goto('/settings?tab=plugins');
+    await page.getByRole('button', { name: 'Rescan plugins' }).click();
+    await expect(page.getByText('New version ready to install')).toBeVisible();
+    await expect(page.getByRole('row', { name: /Pentest/ })).toContainText('Enabled · Healthy');
+    await page.getByRole('link', { name: 'Pentest', exact: true }).click();
+    const drawer = page.getByRole('dialog', { name: 'Pentest', exact: true });
+    await page.screenshot({ path: testInfo.outputPath('found.png') });
+    await drawer.getByRole('button', { name: 'Install new version' }).click();
+    const review = page.getByRole('dialog', { name: 'Install the new version of Pentest?' });
+    await expect(review).toContainText('1.0.0 → 2.0.0');
+    await page.screenshot({ path: testInfo.outputPath('review.png') });
+    await review.getByRole('button', { name: 'Install new version' }).click();
+    await expect(drawer.getByRole('button', { name: 'Install new version' })).toHaveCount(0);
+    await expect(drawer).toContainText('2.0.0');
+  });
+}

@@ -132,7 +132,7 @@ func (m *Module) managementRoutes(r module.Router) {
 	}
 	r.Public("GET /api/plugins/{id}/stderr", auth(local(manage("stderr", true))))
 	for _, action := range []string{"grants", "configuration", "enable", "disable", "restart", "retry",
-		"configuration/validate", "remove-data", "uninstall", "delete",
+		"configuration/validate", "remove-data", "uninstall", "delete", "install-new",
 		// Retrying or discarding a dead letter is a privileged control, not a
 		// read: it decides whether a reply reaches a thread. It takes the same
 		// localhost-only POST path as every other plugin mutation.
@@ -280,6 +280,19 @@ func approvedPluginGrants(p state.PluginRegistration, grants *[]string, all bool
 	return !all || len(seen) == len(p.Description.RequestedGrants)
 }
 
+// needsCurrentExecutable reports whether action would restart p's approved
+// executable. Once a new version replaced it, that only stops the plugin.
+// Revoking a grant still goes ahead, because it must always take effect.
+func needsCurrentExecutable(p state.PluginRegistration, action string, input pluginManagementInput) bool {
+	switch action {
+	case "restart", "retry", "configuration":
+		return true
+	case "grants":
+		return input.Grants != nil && slices.ContainsFunc(*input.Grants, func(grant string) bool { return !slices.Contains(p.Grants, grant) })
+	}
+	return false
+}
+
 func (m *Module) mutatePluginLocked(ctx context.Context, p state.PluginRegistration, action string, input pluginManagementInput) error {
 	id := p.Description.ID
 	if action != "configuration/validate" {
@@ -288,7 +301,12 @@ func (m *Module) mutatePluginLocked(ctx context.Context, p state.PluginRegistrat
 	if action == "disable" || action == "grants" || action == "remove-data" || action == "uninstall" {
 		m.toolConfirmations.revoke(id)
 	}
+	if _, waiting := m.pending[id]; waiting && needsCurrentExecutable(p, action, input) {
+		return errPluginConflict
+	}
 	switch action {
+	case "install-new":
+		return m.installPendingLocked(ctx, p, input.Approval)
 	case "enable", "restart", "retry":
 		if p.Removed || p.Health.Status == "conflict" {
 			return errPluginConflict
@@ -330,6 +348,9 @@ func (m *Module) mutatePluginLocked(ctx context.Context, p state.PluginRegistrat
 			return err
 		}
 		m.stopOnePluginLocked(id)
+		if err := m.adoptPendingLocked(ctx, id); err != nil {
+			return err
+		}
 		if p.Health.Status == "conflict" {
 			return nil
 		}

@@ -57,14 +57,22 @@ func (m *Module) RescanPlugins(ctx context.Context) ([]plugins.Discovery, error)
 	if m.store == nil {
 		return catalog, nil
 	}
-	if err := m.recordPluginDiscovery(ctx, catalog, previous, known); err != nil {
-		m.stopPluginProcessesLocked()
-		return nil, err
-	}
-	if err := m.syncPluginProcessesLocked(ctx); err != nil {
+	if err := m.applyDiscoveryLocked(ctx, catalog, previous, known); err != nil {
 		return nil, err
 	}
 	return catalog, nil
+}
+
+// applyDiscoveryLocked records a complete scan and reconciles processes. A
+// client that left meanwhile must not leave it half recorded, which would stop
+// every plugin.
+func (m *Module) applyDiscoveryLocked(ctx context.Context, catalog []plugins.Discovery, previous []state.PluginRegistration, known map[string]string) error {
+	ctx = context.WithoutCancel(ctx)
+	if err := m.recordPluginDiscovery(ctx, catalog, previous, known); err != nil {
+		m.stopPluginProcessesLocked()
+		return err
+	}
+	return m.syncPluginProcessesLocked(ctx)
 }
 
 // SyncPluginProcesses applies durable enable/disable changes. Management callers
@@ -233,11 +241,20 @@ func (m *Module) recordPluginDiscovery(ctx context.Context, catalog []plugins.Di
 			}
 		}
 	}
+	m.pending = make(map[string]pendingPlugin)
 	for _, old := range previous {
-		if _, exists := byID[old.Description.ID]; exists {
+		id := old.Description.ID
+		if candidate, exists := byID[id]; exists {
+			if candidate.Err == nil && m.supervisedLocked(old) && !sameExecutable(old, candidate) {
+				m.pending[id] = newPendingPlugin(candidate)
+				delete(byID, id)
+			}
 			continue
 		}
-		if err := m.store.RemovePlugin(ctx, old.Description.ID); err != nil {
+		if m.keepUndescribedLocked(old, catalog) {
+			continue
+		}
+		if err := m.store.RemovePlugin(ctx, id); err != nil {
 			return err
 		}
 	}

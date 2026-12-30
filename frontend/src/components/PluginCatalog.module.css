@@ -12,6 +12,7 @@
 .attention { color: var(--warning); }
 .warning { padding: 12px; border: 1px solid var(--warning); border-radius: var(--radius); }
 .warning summary { cursor: pointer; color: var(--warning); }
+.checksum { overflow-wrap: anywhere; }
 .detailSummary { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; }
 .quickActions { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
 .enableControl { display: flex; align-items: center; gap: 8px; color: var(--subtext0); font-size: 12px; }

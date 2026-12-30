@@ -433,7 +433,8 @@ flowchart LR
 - **Native plugin executables.** Startup and explicit rescans describe direct
   executables from the local plugin directory. Each describe has a fresh token,
   minimal environment, bounded output, and a fifteen-second deadline. Duplicate
-  identities conflict; changed binaries lose approval. Discovery itself executes
+  identities conflict; a changed binary waits for review while the running version
+  continues, or loses approval if none is running. Discovery itself executes
   trusted code. Grants minimize brokered context, not operating-system access.
   `ui.v1` plugins stream an approved browser bundle over the same NDJSON
   connection; the hub serves it only for its own installations.

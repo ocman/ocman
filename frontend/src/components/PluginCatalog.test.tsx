@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { renderWithQuery } from '../test/renderWithQuery';
 import { api } from '../lib/api';
+import { APIError } from '../lib/api.requests';
 import { plugins, type PluginRegistration } from '../lib/plugins';
 import { ConfirmProvider } from './ConfirmDialog';
 import { PluginSettings } from './PluginSettings';
@@ -216,3 +217,44 @@ it('preserves settings and secrets when dirty Back is declined, then allows Back
   expect(screen.getByLabelText('Token')).toHaveValue('');
 });
 
+
+function withPending() {
+  const plugin = registration('Forgejo');
+  plugin.pending = { approval: 'reviewed-new', checksum: 'new-checksum',
+    description: { ...plugin.description, version: '2.0', requestedGrants: ['context.owner'] } };
+  return plugin;
+}
+
+it('offers a version found by a rescan as an install action', async () => {
+  vi.mocked(plugins.rescan).mockResolvedValue([withPending()]);
+  renderCatalog();
+  await screen.findByRole('link', { name: 'Forgejo' });
+  fireEvent.click(screen.getByRole('button', { name: 'Rescan plugins' }));
+  expect(await screen.findByText('New version ready to install')).toBeVisible();
+  expect(plugins.mutate).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('link', { name: 'Forgejo' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Install new version' }));
+  const review = await screen.findByRole('dialog', { name: 'Install the new version of Forgejo?' });
+  expect(review).toHaveTextContent('Version 1.0 → 2.0');
+  expect(review).toHaveTextContent('new-checksum');
+  expect(review).toHaveTextContent('New grants requested: context.owner');
+  expect(review).toHaveTextContent('disabled until you review');
+  fireEvent.click(within(review).getByRole('button', { name: 'Install new version' }));
+  await waitFor(() => expect(plugins.mutate).toHaveBeenCalledWith('local', 'org.example.forgejo', 'install-new', { approval: 'reviewed-new' }));
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Install new version' })).not.toBeInTheDocument());
+});
+
+it('installs nothing when cancelled and explains a file that changed after the scan', async () => {
+  vi.mocked(plugins.list).mockResolvedValue([withPending()]);
+  vi.mocked(plugins.mutate).mockRejectedValue(new APIError('conflict', 409));
+  renderCatalog('&plugin=org.example.forgejo&pluginTab=diagnostics');
+  fireEvent.click(await screen.findByRole('button', { name: 'Install new version' }));
+  fireEvent.click(within(await screen.findByRole('dialog', { name: /Install the new version/ })).getByRole('button', { name: 'Cancel' }));
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: /Install the new version/ })).not.toBeInTheDocument());
+  expect(plugins.mutate).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Restart' }));
+  expect(await screen.findByText(/Install the new version, then retry/)).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Install new version' }));
+  fireEvent.click(within(await screen.findByRole('dialog', { name: /Install the new version/ })).getByRole('button', { name: 'Install new version' }));
+  expect(await screen.findByText(/changed since the last scan/)).toBeVisible();
+});

@@ -122,7 +122,7 @@ func (m *Module) localPluginOperation(ctx context.Context, req remote.PluginRequ
 		}
 		m.mu.Lock()
 		defer m.mu.Unlock()
-		return pluginResponse(m.store.ListPlugins(ctx))
+		return pluginResponse(m.listPluginsLocked(ctx))
 	case "actions", "invoke":
 		if req.Action.Validate() != nil {
 			return pluginResponse(nil, plugins.ErrInvalidMessage)
@@ -144,7 +144,7 @@ func (m *Module) localPluginOperation(ctx context.Context, req remote.PluginRequ
 			return pluginResponse(nil, plugins.ErrInvalidMessage)
 		}
 	case "configuration", "grants":
-	case "enable", "disable", "restart", "retry", "configuration/validate", "remove-data", "uninstall", "delete",
+	case "enable", "disable", "restart", "retry", "configuration/validate", "remove-data", "uninstall", "delete", "install-new",
 		"conversations/retry", "conversations/discard", "tools/confirm":
 		if req.Read {
 			return pluginResponse(nil, plugins.ErrInvalidMessage)
@@ -168,7 +168,7 @@ type pluginArtifact struct {
 // OwnerID qualifies the registration and each capability instance. The tuple
 // (ownerId, description.id, capability/instance id) is the public identity.
 type ownedPlugin struct {
-	state.PluginRegistration
+	listedPlugin
 	OwnerID string `json:"ownerId"`
 }
 
@@ -217,7 +217,7 @@ func (m *Module) RouteOperation(ctx context.Context, owner string, req remote.Pl
 			actions[i].OwnerID = owner
 		}
 		return pluginResponse(actions, nil)
-	case "enable", "disable", "restart", "retry", "configuration", "grants", "uninstall":
+	case "enable", "disable", "restart", "retry", "configuration", "grants", "uninstall", "install-new":
 		if !req.Read {
 			var registration ownedPlugin
 			if err := json.Unmarshal(response.Value, &registration); err != nil {

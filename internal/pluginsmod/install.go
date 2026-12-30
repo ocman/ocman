@@ -305,6 +305,9 @@ func (m *Module) placePlugin(ctx context.Context, dir string, confirmed []state.
 	if installedFile(old) != installedFile(findPlugin(confirmed, id)) {
 		return false, plugininstall.Error("This plugin was changed while the new version was prepared. Nothing was installed.")
 	}
+	if _, waiting := m.pending[id]; waiting {
+		return false, plugininstall.Error("Another new version of this plugin is waiting in the plugin directory. Install that one or disable the plugin, then try again.")
+	}
 	if old != nil {
 		switch {
 		case old.Health.Status == "conflict":
@@ -408,6 +411,7 @@ func (m *Module) registerInstalledLocked(ctx context.Context, old *state.PluginR
 	if err := m.store.DiscoverPlugin(ctx, candidate.Description, candidate.Path, candidate.Checksum, nil); err != nil {
 		return false, err
 	}
+	delete(m.pending, id)
 	p, err := m.store.GetPlugin(ctx, id)
 	if err != nil {
 		return false, err
@@ -547,10 +551,16 @@ func (m *Module) uninstallPluginLocked(ctx context.Context, p state.PluginRegist
 }
 
 func (m *Module) deletePluginLocked(ctx context.Context, p state.PluginRegistration) error {
-	if err := removePluginExecutable(p); err != nil {
+	id := p.Description.ID
+	executable := p
+	if pending, ok := m.pending[id]; ok {
+		// The new version a rescan found is what is on disk now.
+		executable.ExecutablePath, executable.Checksum = pending.path, pending.Checksum
+	}
+	if err := removePluginExecutable(executable); err != nil {
 		return err
 	}
-	id := p.Description.ID
+	delete(m.pending, id)
 	m.toolConfirmations.revoke(id)
 	m.stopOnePluginLocked(id)
 	delete(m.stderr, id)

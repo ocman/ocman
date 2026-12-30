@@ -253,7 +253,7 @@ it rejects enabled plugins and permits retrying file cleanup after an I/O failur
 After startup discovery, the server starts one `Process` for each enabled local
 registration. `RescanPlugins` and `SyncPluginProcesses` reconcile the same map;
 unchanged registrations keep their process, while disable, removal and conflicts
-stop it. Management callers must reconcile after changing enablement. The server
+stop it. A changed or undescribable executable does not stop a running process. Management callers must reconcile after changing enablement. The server
 waits for process shutdown on exit, including early startup failures.
 
 Each launch rechecks the approved executable checksum, runs `<binary> serve` in
@@ -331,10 +331,11 @@ reads return only presence flags. The server exposes these endpoints:
 | --- | --- | --- |
 | GET | `/api/plugins` | Catalog, including disabled, conflicted and removed registrations |
 | GET | `/api/plugins/discovery` | Up to 128 rejected filenames and safe host errors from the latest scan, owner-local |
-| POST | `/api/plugins/rescan` | Rescan executables and return the catalog |
+| POST | `/api/plugins/rescan` | Rescan executables and return the catalog. A changed executable of a running plugin is listed as `pending` and does not run |
 | GET | `/api/plugins/{id}/health` | Status, restart count and safe last error |
 | GET | `/api/plugins/{id}/grants` | Requested and approved grants |
 | POST | `/api/plugins/{id}/enable` | `{"approval":"<catalog fingerprint>","grants":["context.owner"]}`; approve the reviewed registration and exactly all requested grants. Omit `grants` to reuse existing approval when the catalog reports `canReenable`. |
+| POST | `/api/plugins/{id}/install-new` | `{"approval":"<pending fingerprint>"}`; install the reviewed `pending` executable and restart. New grants, scope or required settings leave the plugin disabled for review |
 | POST | `/api/plugins/{id}/disable` | `{}`; stop execution, retain configuration, mappings and data |
 | POST | `/api/plugins/{id}/grants` | `{"grants":[]}`; replace approvals with a declared subset, stop in-flight work and restart |
 | GET | `/api/plugins/{id}/configuration` | Public `values` and boolean secret-presence indicators |

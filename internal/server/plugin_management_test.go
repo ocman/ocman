@@ -118,7 +118,7 @@ func TestPluginManagementGuards(t *testing.T) {
 	for _, endpoint := range []struct{ method, path string }{
 		{"GET", ""}, {"GET", "/discovery"}, {"GET", base + "/health"}, {"GET", base + "/configuration"}, {"GET", base + "/grants"}, {"GET", base + "/stderr"},
 		{"GET", "/updates"}, {"POST", "/updates"}, {"GET", "/install"}, {"POST", "/install"}, {"POST", "/install/preview"}, {"POST", base + "/uninstall"},
-		{"POST", "/rescan"}, {"POST", base + "/enable"}, {"POST", base + "/disable"}, {"POST", base + "/grants"},
+		{"POST", "/rescan"}, {"POST", base + "/enable"}, {"POST", base + "/disable"}, {"POST", base + "/install-new"}, {"POST", base + "/grants"},
 		{"POST", base + "/configuration/validate"}, {"POST", base + "/configuration"}, {"POST", base + "/restart"}, {"POST", base + "/retry"}, {"POST", base + "/remove-data"},
 	} {
 		t.Run(endpoint.method+endpoint.path, func(t *testing.T) {

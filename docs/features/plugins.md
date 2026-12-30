@@ -359,7 +359,19 @@ Set `PLUGIN_DIR` to match `OCMAN_PLUGIN_DIR` if the owning ocman process uses a
 directory override.
 
 Ocman scans at startup. Click **Rescan plugins** after installing, replacing, or
-removing an executable; there is no filesystem watcher. New registrations start
+removing an executable; there is no filesystem watcher. A rescan does not stop a
+running plugin whose executable changed or could not be checked. When it finds a
+new version, the plugin shows **New version ready to install** and the old one
+keeps running. Open the plugin and click **Install new version** to review the
+version and checksum and restart into it. Grants carry over as for an
+[update](#update-and-uninstall), but ocman cannot restore the version you
+replaced if the new one does not start. Until you install it, the plugin cannot
+restart or save settings. Restarting ocman first loses the old version's
+approval, and you review the new one when you enable it.
+
+A rescan does stop a plugin whose executable is gone or whose ID conflicts.
+
+New registrations start
 disabled. Review the ID, version, SHA-256 checksum, capabilities, execution scope,
 and requested grants. Configure required settings, then click **Enable** and
 **Approve grants and enable**. Enablement requires approval of all requested
@@ -367,7 +379,7 @@ grants, including an explicit empty set when none are requested.
 Approval is bound to the reviewed executable and declaration. If another rescan
 changes them before approval, refresh the catalog and review the new registration.
 
-Changed code or declarations revoke approval, except for an update you confirm in ocman. Duplicate plugin IDs conflict and
+Changed code or declarations need your approval before they run: confirm the new version of a running plugin, or enable a stopped one again. Duplicate plugin IDs conflict and
 disable all matching candidates. An executable path cannot change its registered
 plugin ID. Fix the installation and rescan before approving it again.
 
@@ -939,7 +951,7 @@ authentication and origin protection.
 | Symptom | Check |
 | --- | --- |
 | No plugin discovered | Selected owner, directory override, executable name/permission, regular file, describe handshake and exit |
-| Conflict or approval lost | Duplicate IDs, changed binary/declaration, attempted ID change at a registered path; correct files and rescan |
+| Conflict or approval lost | Duplicate IDs, binary/declaration changed while the plugin was stopped, attempted ID change at a registered path; correct files and rescan |
 | Enabled but unhealthy | Recent stderr, configuration initialization, stdout framing, cancellation; repair and explicitly retry |
 | Action missing | Placement, selected owner, negotiated capability, enablement, and required grants |
 | Owner unavailable | Remote connection and that owner's plugin-management support |

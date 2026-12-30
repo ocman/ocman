@@ -64,7 +64,7 @@ export function PluginCatalogList({ catalog, owner, updates }: { catalog: Plugin
           <td><div className={styles.pluginIdentity}><span className={styles.pluginIcon} aria-hidden="true"><PluginNavIcon ownerId={owner} pluginId={plugin.description.id} icon={plugin.description.icon} /></span>
             <div><Link to={href}>{plugin.description.name}</Link><small>{plugin.description.id}</small></div>
           </div></td>
-          <td><PluginStatus plugin={plugin} />{updates?.some((update) => update.available && update.pluginId === plugin.description.id) && <small>Update available</small>}</td><td>{plugin.description.version}</td>
+          <td><PluginStatus plugin={plugin} />{plugin.pending && <small>New version ready to install</small>}{updates?.some((update) => update.available && update.pluginId === plugin.description.id) && <small>Update available</small>}</td><td>{plugin.description.version}</td>
         </tr>;
       })}</tbody>
     </DataTable>}

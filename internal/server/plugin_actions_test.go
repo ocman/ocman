@@ -317,11 +317,22 @@ func TestPluginActionProjectPathGrant(t *testing.T) {
 	if lines := strings.Split(strings.TrimSuffix(calls(), "\n"), "\n"); len(lines) != 3 || !strings.Contains(lines[2], `"projectId":"prd_1"`) || strings.Contains(lines[2], `"directory"`) {
 		t.Fatalf("missing inventory leaked or omitted the call: %q", lines)
 	}
-	// A checksum change revokes the stored approval, so the directory is gone
-	// even though every grant was previously approved.
+	// The approval belongs to the reviewed executable. A changed one does not
+	// inherit it while the approved process runs, and revokes it once none does.
+	approved, err := sdb.GetPlugin(t.Context(), d.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(exe, []byte(script+"# changed\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := s.pluginsModule().RescanPlugins(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if p, err := sdb.GetPlugin(t.Context(), d.ID); err != nil || !p.Enabled || p.Checksum != approved.Checksum || p.Approval != approved.Approval {
+		t.Fatalf("running plugin changed without review: %+v %v", p, err)
+	}
+	s.pluginsModule().Stop()
 	if _, err := s.pluginsModule().RescanPlugins(t.Context()); err != nil {
 		t.Fatal(err)
 	}

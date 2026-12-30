@@ -40,6 +40,8 @@ export interface PluginRegistration {
     secrets: Record<string, boolean> | null;
   };
   health: { status: string; restartCount: number; lastError?: string };
+  /** A new executable the last rescan found; the running version stays until it is installed. */
+  pending?: Pick<PluginRegistration, 'approval' | 'checksum' | 'description'>;
 }
 
 /** Conversation plugins are the only ones that owe replies to a provider. */
@@ -57,7 +59,7 @@ export interface PluginInput {
 
 export type PluginMutation =
   | 'enable' | 'disable' | 'retry' | 'restart' | 'grants' | 'configuration' | 'remove-data' | 'uninstall'
-  | 'delete' | 'conversations/retry' | 'conversations/discard' | 'tools/confirm';
+  | 'delete' | 'install-new' | 'conversations/retry' | 'conversations/discard' | 'tools/confirm';
 
 export interface PluginToolDescriptor {
   name: string;

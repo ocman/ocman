@@ -61,7 +61,7 @@ export function usePluginManagement(plugin: PluginRegistration, owner: string, r
     } catch (failure) {
       // A response body can contain submitted configuration or secrets.
       const validationRejected = failure instanceof APIError && failure.status === 400;
-      let message = `Could not ${action === 'grants' ? 'update grants for' : action} plugin. Check its health and retry.`;
+      let message = `Could not ${action === 'grants' ? 'update grants for' : action === 'install-new' ? 'install the new version of' : action} plugin. Check its health and retry.`;
       if (action === 'configuration') message = validationRejected
         ? 'Configuration was rejected. Review the declared settings and saved values before retrying.'
         : 'Could not confirm configuration was saved and activated. After activation failure, the server attempts to restore the last working configuration. Review saved values and plugin health before retrying.';
@@ -69,7 +69,10 @@ export function usePluginManagement(plugin: PluginRegistration, owner: string, r
         message = 'Could not enable plugin. The owner rejected its configuration or grants. Review settings and permissions before retrying.';
         requestConfiguration();
       }
-      if ((action === 'uninstall' || action === 'delete') && failure instanceof APIError && failure.status === 409) message = 'The executable changed since the last scan. Rescan plugins, then retry.';
+      if (failure instanceof APIError && failure.status === 409) {
+        if (action === 'uninstall' || action === 'delete' || action === 'install-new') message = 'The executable changed since the last scan. Rescan plugins, then retry.';
+        else if (plugin.pending) message = 'A new version replaced this executable. Install the new version, then retry.';
+      }
       setError(message);
       if (action === 'configuration') setConfigurationAttempt((attempt) => attempt + 1);
     } finally {

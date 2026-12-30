@@ -112,7 +112,8 @@ type Module struct {
 	mu          sync.Mutex
 	recovered   bool
 	discovery   []pluginDiscoveryFailure
-	ctx         context.Context // processes run under it; nil once stopped
+	pending     map[string]pendingPlugin // by plugin ID, from the latest scan
+	ctx         context.Context          // processes run under it; nil once stopped
 	workerCtx   context.Context
 	stopWorkers context.CancelFunc
 	stopping    bool
