@@ -5,7 +5,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -107,8 +109,26 @@ func serveLive(t *testing.T, fixturePath string, tweak func(*Options)) *liveHarn
 			h.events.mu.Unlock()
 		},
 	})
-	t.Cleanup(l.stopAll)
+	t.Cleanup(func() { endChildren(t, l) })
 	return h
+}
+
+// endChildren does not wait for stopAll's delayed kill, because the test binary
+// can exit first and leave a blocked child running forever.
+func endChildren(t *testing.T, l *live) {
+	t.Helper()
+	l.stopAll()
+	l.mu.Lock()
+	left := slices.Collect(maps.Keys(l.retiring))
+	l.mu.Unlock()
+	for _, p := range left {
+		_ = p.cmd.Process.Kill()
+		select {
+		case <-p.done:
+		case <-time.After(5 * time.Second):
+			t.Errorf("claude child %d did not end", p.cmd.Process.Pid)
+		}
+	}
 }
 
 func (h *liveHarness) create(t *testing.T) string {
@@ -409,5 +429,31 @@ func TestIdleTimeoutResumesSession(t *testing.T) {
 	// Ownership survives a restart of the provider.
 	if !strings.Contains(string(must(os.ReadFile(filepath.Join(h.dir, "owned.json")))), id) {
 		t.Fatal("owned sessions are not persisted")
+	}
+}
+
+// The children of a harness must not outlive its test, not even one that is
+// blocked and so ignores its closed stdin.
+func TestHarnessEndsBlockedChildren(t *testing.T) {
+	var p *proc
+	if !t.Run("blocked", func(t *testing.T) {
+		rows := fmt.Sprintf(`{"direction":"stdin","message":{"type":"user"}}`+"\n"+`{"direction":"wait","message":%q}`+"\n", filepath.Join(t.TempDir(), "never"))
+		h := startLive(t, writeFixture(t, rows), nil)
+		id := h.create(t)
+		h.send(t, id, "hi")
+		waitFor(t, "child running", func() bool {
+			h.live.mu.Lock()
+			defer h.live.mu.Unlock()
+			p = h.live.procs[id]
+			return p != nil
+		})
+	}) {
+		return
+	}
+	select {
+	case <-p.done:
+	default:
+		_ = p.cmd.Process.Kill()
+		t.Fatal("the child outlived its test")
 	}
 }
