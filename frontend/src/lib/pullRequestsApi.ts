@@ -1,4 +1,4 @@
-import { fetchJSON, queryString } from './api.requests';
+import { fetchJSON, postJSON, queryString } from './api.requests';
 import type { PRLink } from './prWorkflowApi';
 import type { CIState, PR, Upstream } from './upstreamApi';
 
@@ -54,6 +54,8 @@ export const pullRequestsApi = {
   stats: ({ dir, range }: PullRequestStatsQuery, signal?: AbortSignal) =>
     fetchJSON<PullRequestStats>(`/api/analytics/pull-requests${queryString({ ...range, dir })}`, signal),
   list: (signal?: AbortSignal, refresh = false) => fetchJSON<PullRequestsResponse>(`/api/pull-requests${refresh ? '?refresh=true' : ''}`, signal),
+  /** Removes the PR from every session. Names the connected machines that kept their links. */
+  unlink: ({ remote: { host, type, repo }, number }: PullRequestRow) => postJSON<{ failedMachines: string[] }>('/api/pull-requests/unlink', { remote: { host, type, repo }, number }),
 };
 
 export const pullRequestKey = (row: PullRequestRow) => `${row.remote.host}/${row.remote.repo}#${row.number}`;

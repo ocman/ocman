@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, SearchField, SelectField } from '../components/Control';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../components/DropdownMenu';
 import { HostBadge } from '../components/HostBadge';
+import { IconButton } from '../components/IconButton';
 import { InlineAlert } from '../components/InlineAlert';
 import { LaunchPullRequestFixModal } from '../components/LaunchPullRequestFixModal';
 import { ModalReturnFocusContext } from '../components/ModalReturnFocusContext';
@@ -15,7 +16,7 @@ import { SkeletonLines } from '../components/Skeleton';
 import { usePageTitle } from '../lib/headerContext';
 import { beginLinkedPRRead, useConfirmedPRMerges } from '../lib/linkedPRState';
 import { prWorkflowApi } from '../lib/prWorkflowApi';
-import { NEXT_STEPS, pullRequestKey, pullRequestLink, pullRequestStatus, pullRequestsApi, repositoryKey, type PullRequestRow, type PullRequestSession } from '../lib/pullRequestsApi';
+import { NEXT_STEPS, pullRequestKey, pullRequestLink, pullRequestStatus, pullRequestsApi, repositoryKey, type PullRequestRow, type PullRequestSession, type PullRequestsResponse } from '../lib/pullRequestsApi';
 import { queryEventRefresh } from '../lib/queryEventRefresh';
 import { pollingQuery } from '../lib/resilientPolling';
 import { PR_FIXES, type HandleResponse, type PRFixAction } from '../lib/upstreamApi';
@@ -79,7 +80,8 @@ export function PullRequests() {
   const client = useQueryClient();
   const confirm = useConfirm();
   const [merging, setMerging] = useState('');
-  const [mergeError, setMergeError] = useState('');
+  const [unlinking, setUnlinking] = useState<ReadonlySet<string>>(new Set());
+  const [actionError, setActionError] = useState('');
   // Kept here, not in the row, so a refresh that moves the PR leaves the dialog open.
   const [fix, setFix] = useState<{ row: PullRequestRow; action: PRFixAction }>();
   const fixTrigger = useRef<HTMLElement>(null);
@@ -95,6 +97,7 @@ export function PullRequests() {
   const merged = useConfirmedPRMerges(saved.map((row) => pullRequestLink(row, row.sessions[0])));
   const open = saved.filter((_, index) => !merged[index]);
 
+  const unavailable = list.data?.unavailableMachines ?? [];
   const { rows, active, clear, controls } = usePullRequestFilters(open);
 
   const refresh = async () => {
@@ -112,15 +115,40 @@ export function PullRequests() {
   const merge = async (row: PullRequestRow, { sessionId, platform }: PullRequestSession) => {
     if (!await confirm({ title: `Merge PR #${row.number}?`, description: `Merge "${row.pr.title}" using the forge's default merge method. Current checks will be verified again before merging.`, confirmLabel: 'Merge PR' })) return;
     setMerging(pullRequestKey(row));
-    setMergeError('');
+    setActionError('');
     try {
       const result = await prWorkflowApi.change(sessionId, platform, { action: 'merge', number: row.number, host: row.remote.host, repo: row.remote.repo, headSha: row.pr.headSha });
       if (result) beginLinkedPRRead(client)([result]);
     } catch (error) {
-      setMergeError(`Could not merge ${row.remote.repo}#${row.number}. ${error instanceof Error ? error.message : ''}`.trim());
+      setActionError(`Could not merge ${row.remote.repo}#${row.number}. ${error instanceof Error ? error.message : ''}`.trim());
     }
     setMerging('');
     void client.invalidateQueries({ queryKey: QUERY_KEY });
+  };
+  const unlink = async (row: PullRequestRow) => {
+    const key = pullRequestKey(row), name = `${row.remote.repo}#${row.number}`;
+    const from = row.sessions.length === 1 ? 'its session' : `all ${row.sessions.length} sessions`;
+    if (!await confirm({
+      title: `Unlink PR #${row.number}?`, confirmLabel: 'Unlink PR', destructive: true,
+      description: `Unlink "${row.pr.title}" from ${from} and stop watching it. It disappears from this list. The PR, its branch and the sessions are kept.${
+        unavailable.length > 0 ? ` Sessions on ${unavailable.join(', ')} may stay linked, because their links cannot be read now.` : ''}`,
+    })) return;
+    setUnlinking((current) => new Set(current).add(key));
+    setActionError('');
+    try {
+      const { failedMachines } = await pullRequestsApi.unlink(row);
+      if (failedMachines.length > 0) {
+        setActionError(`${name} is still linked on ${failedMachines.join(', ')}. Check that ocman is connected and up to date there, then unlink it again.`);
+        void client.invalidateQueries({ queryKey: QUERY_KEY });
+      } else {
+        // A read that started before the unlink can still contain the PR.
+        await client.cancelQueries({ queryKey: QUERY_KEY });
+        client.setQueryData<PullRequestsResponse>(QUERY_KEY, (data) => data && { ...data, pullRequests: data.pullRequests.filter((other) => pullRequestKey(other) !== key) });
+      }
+    } catch (error) {
+      setActionError(`Could not unlink ${name}. ${error instanceof Error ? error.message : ''}`.trim());
+    }
+    setUnlinking((current) => { const next = new Set(current); next.delete(key); return next; });
   };
 
   if (!localAccess) return <main className={styles.page}>
@@ -129,7 +157,6 @@ export function PullRequests() {
   if (list.isError && !list.data) return <main className={styles.page}>
     <PageState error title="Pull requests are unavailable" description={list.error.message} onRetry={() => void list.refetch()} retrying={list.isFetching} />
   </main>;
-  const unavailable = list.data?.unavailableMachines ?? [];
   const repoCount = new Set(rows.map(repositoryKey)).size;
   const steps = NEXT_STEPS.map((step) => ({ ...step, rows: rows.filter((row) => row.nextStep === step.id) })).filter((step) => step.rows.length > 0);
 
@@ -143,13 +170,14 @@ export function PullRequests() {
     </header>
     {refreshError ? <InlineAlert onRetry={() => void refresh()} retrying={refreshing}>Could not refresh pull requests. {refreshError}</InlineAlert>
       : list.error && <InlineAlert onRetry={() => void list.refetch()} retrying={list.isFetching}>Could not refresh pull requests. {list.error.message}</InlineAlert>}
-    {mergeError && <InlineAlert>{mergeError}</InlineAlert>}
+    {actionError && <InlineAlert>{actionError}</InlineAlert>}
     {launched && <LaunchNotice {...launched} />}
     {unavailable.length > 0 && <InlineAlert tone="warning">Pull requests from {unavailable.join(', ')} may be missing. The {unavailable.length === 1 ? 'machine is' : 'machines are'} offline, still syncing or running an older version.</InlineAlert>}
     {list.isPending ? <SkeletonLines rows={8} label="Loading pull requests" />
       : steps.length > 0 ? <div className={styles.queue}>{steps.map((step) => <section key={step.id} aria-label={step.label}>
         <h2 className={styles.step}><i className={`bi ${step.icon}`} aria-hidden="true" />{step.label}<span className={styles.stepCount}>{step.rows.length}</span><small>{step.hint}</small></h2>
         <ul>{step.rows.map((row) => <Row key={pullRequestKey(row)} row={row} refreshing={!!list.data?.refreshing} merging={merging}
+          unlinking={unlinking.has(pullRequestKey(row))} onUnlink={() => void unlink(row)}
           onFix={step.id === 'needs' ? (action, trigger) => { fixTrigger.current = trigger; setFix({ row, action }); } : undefined}
           onMerge={step.id === 'ready' && row.pr.headSha ? (session) => void merge(row, session) : undefined} />)}</ul>
       </section>)}</div>
@@ -178,7 +206,7 @@ function FixMenu({ row, name, onFix }: { row: PullRequestRow; name: string; onFi
   const applies = { feedback: true, checks: row.checks?.state === 'failure', conflicts: row.pr.mergeable === false };
   return <DropdownMenu>
     <DropdownMenuTrigger asChild>
-      <Button ref={trigger} className={styles.action} size="small" aria-label={`Actions for ${name}`}>Actions <i className="bi bi-chevron-down" aria-hidden="true" /></Button>
+      <Button ref={trigger} size="small" aria-label={`Actions for ${name}`}>Actions <i className="bi bi-chevron-down" aria-hidden="true" /></Button>
     </DropdownMenuTrigger>
     <DropdownMenuContent>
       {PR_FIXES.map(({ action, label }) => <DropdownMenuItem key={action} disabled={!applies[action]} onSelect={() => onFix(action, trigger.current)}>{label}…</DropdownMenuItem>)}
@@ -186,8 +214,8 @@ function FixMenu({ row, name, onFix }: { row: PullRequestRow; name: string; onFi
   </DropdownMenu>;
 }
 
-function Row({ row, refreshing, merging, onFix, onMerge }: {
-  row: PullRequestRow; refreshing: boolean; merging: string;
+function Row({ row, refreshing, merging, unlinking, onUnlink, onFix, onMerge }: {
+  row: PullRequestRow; refreshing: boolean; merging: string; unlinking: boolean; onUnlink: () => void;
   onFix?: (action: PRFixAction, trigger: HTMLElement | null) => void; onMerge?: (session: PullRequestSession) => void;
 }) {
   const status = pullRequestStatus(row, refreshing);
@@ -207,7 +235,10 @@ function Row({ row, refreshing, merging, onFix, onMerge }: {
     </div>
     <div className={styles.status} data-tone={status.tone}><i className={`bi ${TONE_ICON[status.tone]}`} aria-hidden="true" /><span>{status.label}{status.detail && <small> · {status.detail}</small>}</span></div>
     <div className={styles.sessions}><PullRequestSessions sessions={row.sessions} label={name} /></div>
-    {onFix && reachable && <FixMenu row={row} name={name} onFix={onFix} />}
-    {onMerge && reachable && <Button className={styles.action} size="small" variant="accent" aria-label={`Merge ${name}`} disabled={!!merging} aria-busy={merging === pullRequestKey(row)} onClick={() => onMerge(reachable)}>Merge</Button>}
+    <div className={styles.actions}>
+      {onFix && reachable && <FixMenu row={row} name={name} onFix={onFix} />}
+      {onMerge && reachable && <Button size="small" variant="accent" aria-label={`Merge ${name}`} disabled={!!merging || unlinking} aria-busy={merging === pullRequestKey(row)} onClick={() => onMerge(reachable)}>Merge</Button>}
+      <IconButton variant="ghost" icon="bi-x-lg" label={`Unlink ${name}`} disabled={unlinking || merging === pullRequestKey(row)} onClick={onUnlink} />
+    </div>
   </li>;
 }

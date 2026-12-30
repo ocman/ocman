@@ -158,7 +158,7 @@ func (m *Module) Operation(ctx context.Context, platform string, req platforms.P
 	w := httpx.WithRequestLog(recorder)
 	httpx.AddLogFields(w, log.Fields{"operation": req.Operation, "session_id": req.SessionID, "platform": platform})
 	method := http.MethodGet
-	if req.Operation == "change" || req.Operation == "feedback" {
+	if req.Operation == "change" || req.Operation == "feedback" || req.Operation == "unlink-all" {
 		method = http.MethodPost
 	}
 	r := httptest.NewRequestWithContext(ctx, method, "/", bytes.NewReader(req.Body))
@@ -192,6 +192,8 @@ func (m *Module) Operation(ctx context.Context, platform string, req platforms.P
 		m.listLinks(w, r, true)
 	case "change":
 		m.change(w, r)
+	case "unlink-all":
+		m.unlinkAllOperation(w, r, platform)
 	case "checks":
 		m.checks(w, r)
 	case "feedback":

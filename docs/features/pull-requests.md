@@ -104,6 +104,11 @@ working on it. When several sessions share a PR, the row shows how many. Hover
 or select that count to list them. Search matches PR titles, numbers, branches
 and session names. Search, repository and machine filters are kept in the URL.
 
+**Unlink** (the cross at the end of a row) asks for confirmation, then removes the
+PR from every linked session, including deleted ones, and stops its watches. The
+PR, its branch and the sessions are kept. Links on a machine that is offline stay,
+so the PR returns when that machine reconnects.
+
 The list opens from saved statuses and rereads outdated ones in the background
 while the page is open, longest unread first and up to 40 PRs at a time.
 **Refresh** rereads them sooner. A warning names machines whose PRs may be

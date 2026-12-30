@@ -50,7 +50,7 @@ func (p *remotePlatform) PullRequestOperation(ctx context.Context, req platforms
 	}
 	if response.Status >= http.StatusOK && response.Status < http.StatusMultipleChoices {
 		switch req.Operation {
-		case "change", "created", "import":
+		case "change", "created", "import", "unlink-all":
 			select {
 			case p.prSidebar.refresh <- struct{}{}:
 			default:

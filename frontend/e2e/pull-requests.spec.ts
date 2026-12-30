@@ -90,6 +90,35 @@ for (const [name, width, height] of [['desktop', 1360, 860], ['phone', 390, 844]
   });
 }
 
+for (const [name, width, height] of [['desktop', 1360, 860], ['phone', 390, 844]] as const) {
+  test(`unlinks a pull request from all sessions on ${name}`, async ({ mockedPage: page }) => {
+    await page.setViewportSize({ width, height });
+    let rows = pullRequests;
+    let sent: unknown;
+    await page.route('/api/pull-requests*', (route) => route.fulfill({ json: { pullRequests: rows, unavailableMachines: [], refreshing: false } }));
+    await page.route('/api/pull-requests/unlink', (route) => {
+      sent = route.request().postDataJSON();
+      rows = rows.filter(({ number }) => number !== 412);
+      return route.fulfill({ json: { failedMachines: [] } });
+    });
+    await page.goto('/pull-requests');
+    const button = page.getByRole('button', { name: 'Unlink acme/viewer#412' });
+    await button.click({ timeout: 15_000 });
+    const dialog = page.getByRole('dialog', { name: 'Unlink PR #412?' });
+    await expect(dialog).toContainText('all 3 sessions');
+    await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
+    if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/unlink-${name}.png` });
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    expect(sent).toBeUndefined();
+    if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/rows-${name}.png` });
+    await button.click();
+    await dialog.getByRole('button', { name: 'Unlink PR' }).click();
+    await expect(button).toHaveCount(0);
+    expect(sent).toEqual({ remote: { host: 'github.com', type: 'github', repo: 'acme/viewer' }, number: 412 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  });
+}
+
 test('hides pull requests from a browser without local access', async ({ mockedPage: page }) => {
   await page.route('/api/capabilities', (route) => route.fulfill({ json: { localAccess: false, hosts: [], platforms: [] } }));
   await page.goto('/pull-requests');

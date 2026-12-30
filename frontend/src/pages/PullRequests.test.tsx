@@ -33,6 +33,7 @@ function show(entry = '/pull-requests') {
 }
 const list = vi.spyOn(pullRequestsApi, 'list');
 const change = vi.spyOn(prWorkflowApi, 'change');
+const unlink = vi.spyOn(pullRequestsApi, 'unlink');
 
 beforeEach(() => { vi.clearAllMocks(); mocks.updated.length = 0; mocks.localAccess = true; mocks.confirm.mockResolvedValue(true); });
 
@@ -70,6 +71,40 @@ describe('PullRequests', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Merge acme/viewer#1' }));
     expect(await screen.findByText('Could not merge acme/viewer#1. Checks are no longer passing.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Merge acme/viewer#1' })).toBeEnabled();
+  });
+
+  it('unlinks from every session after confirming, without an older read restoring the PR', async () => {
+    const shared = pr(1, { nextStep: 'stale', sessions: [session('a'), session('b')] });
+    list.mockResolvedValue(reply([shared, pr(2)], { unavailableMachines: ['Box'] }));
+    unlink.mockResolvedValue({ failedMachines: [] });
+    show();
+    mocks.confirm.mockResolvedValueOnce(false);
+    await userEvent.click(await screen.findByRole('button', { name: 'Unlink acme/viewer#1' }));
+    expect(mocks.confirm).toHaveBeenCalledWith(expect.objectContaining({ title: 'Unlink PR #1?', destructive: true, description: expect.stringMatching(/from all 2 sessions.*Sessions on Box may stay linked/) }));
+    expect(unlink).not.toHaveBeenCalled();
+    let answer = (_: PullRequestsResponse) => {};
+    list.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve; }));
+    act(() => mocks.updated.forEach((cb) => cb()));
+    await waitFor(() => expect(list).toHaveBeenCalledTimes(2));
+    await userEvent.click(screen.getByRole('button', { name: 'Unlink acme/viewer#1' }));
+    await waitFor(() => expect(screen.queryByRole('link', { name: 'Change 1' })).not.toBeInTheDocument());
+    await act(async () => answer(reply([shared, pr(2)])));
+    expect(unlink).toHaveBeenCalledExactlyOnceWith(shared);
+    expect(screen.queryByRole('link', { name: 'Change 1' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Change 2' })).toBeInTheDocument();
+  });
+
+  it('keeps the row and explains why when an unlink fails or misses a machine', async () => {
+    list.mockResolvedValue(reply([pr(1)]));
+    unlink.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({ failedMachines: ['Box'] });
+    show();
+    await userEvent.click(await screen.findByRole('button', { name: 'Unlink acme/viewer#1' }));
+    expect(mocks.confirm).toHaveBeenCalledWith(expect.objectContaining({ description: expect.stringContaining('from its session') }));
+    expect(await screen.findByText('Could not unlink acme/viewer#1. offline')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Unlink acme/viewer#1' }));
+    expect(await screen.findByText(/acme\/viewer#1 is still linked on Box/)).toBeInTheDocument();
+    expect(list).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole('button', { name: 'Unlink acme/viewer#1' })).toBeEnabled();
   });
 
   it('filters by PR, session, repository and machine through the URL', async () => {

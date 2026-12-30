@@ -147,6 +147,7 @@ func (m *Module) stopStarts(l Link) {
 func (*Module) Name() string { return "pr-workflow" }
 func (m *Module) Routes(r module.Router) {
 	r.Local("GET /api/pull-requests", m.overview)
+	r.Local("POST /api/pull-requests/unlink", m.unlinkAll)
 	// Counts only, so it is as open as the other analytics.
 	r.Handle("GET /api/analytics/pull-requests", m.stats)
 	r.Local("GET /api/session/{id}/pull-requests", m.list)
@@ -340,13 +341,7 @@ func (m *Module) change(w http.ResponseWriter, r *http.Request) {
 		}
 		switch req.Action {
 		case "unlink":
-			m.stopStarts(l)
-			// First, so a failure cannot leave the PR to be linked again.
-			if err := m.recordUnlinked(r.Context(), l); err != nil {
-				httpx.Fail(w, "unlinking PR", err, "Could not unlink PR", http.StatusInternalServerError)
-				return
-			}
-			if err := m.remove(r.Context(), l); errors.Is(err, errLinkGone) {
+			if err := m.unlink(r.Context(), l); errors.Is(err, errLinkGone) {
 				http.Error(w, "Linked PR changed during the unlink. Retry the unlink.", http.StatusConflict)
 				return
 			} else if err != nil {
