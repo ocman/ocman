@@ -40,7 +40,9 @@ type acpExecution struct {
 	loading      map[string]bool // verified roots whose resume notifications precede the response
 	fresh        map[string]bool
 	generation   uint64
+	admitMu      sync.Mutex // orders a prompt and a turn Codex starts itself
 	turns        map[string]*acpTurn
+	held         map[string]*heldUpdates       // updates awaiting the previous turn's settlement
 	children     map[string]acpChild           // ACP ID to proven native identity
 	proofQueues  map[string]*rootProofQueue    // per-root FIFO queues when a child's native proof is pending
 	childChanged chan struct{}                 // wakes interactions queued behind native identity proof
@@ -64,7 +66,14 @@ type acpTurn struct {
 	cancelled  bool
 	userSeeded bool
 	command    bool
-	title      string // requested title to persist once a fresh thread materializes
+	fresh      bool          // the thread has no native history yet
+	autonomous bool          // started by Codex, not by a prompt
+	ended      chan struct{} // closed when Codex reports an autonomous turn over
+	// Protected by acpExecution.mu.
+	idle     bool   // the thread went idle while the prompt was open
+	returned bool   // the turn ended and is settling
+	aborted  bool   // the user stopped it
+	title    string // requested title to persist once a fresh thread materializes
 	// Native user seeding polls history off the shared ACP notification
 	// goroutine. Items recorded meanwhile wait in buffered, in first-seen order.
 	buffered   []string
@@ -74,7 +83,7 @@ type acpTurn struct {
 }
 
 func newACPExecution(b *backend) *acpExecution {
-	return &acpExecution{b: b, loaded: map[string]bool{}, loading: map[string]bool{}, fresh: map[string]bool{}, turns: map[string]*acpTurn{}, children: map[string]acpChild{}, proofQueues: map[string]*rootProofQueue{}, childChanged: make(chan struct{}), commands: map[string]advertisedCommands{}, configured: map[string]sessionConfig{}}
+	return &acpExecution{b: b, loaded: map[string]bool{}, loading: map[string]bool{}, fresh: map[string]bool{}, turns: map[string]*acpTurn{}, held: map[string]*heldUpdates{}, children: map[string]acpChild{}, proofQueues: map[string]*rootProofQueue{}, childChanged: make(chan struct{}), commands: map[string]advertisedCommands{}, configured: map[string]sessionConfig{}}
 }
 
 // acquire prevents a live but stale writer from being replaced while it is
@@ -140,7 +149,7 @@ func (a *acpExecution) start(ctx context.Context, installed codexInstall) (*acpe
 	if env == nil {
 		env = os.Environ()
 	}
-	env = append([]string{}, env...)
+	env = withAgentMode(append([]string{}, env...))
 	if a.b.opts.CLI != "" {
 		env = append(env, "CODEX_PATH="+a.b.opts.CLI)
 	}
@@ -357,12 +366,29 @@ func absoluteACPDirectory(dir string) error {
 
 func (a *acpExecution) abort(ctx context.Context, id string) error {
 	a.mu.Lock()
-	c, turn := a.client, a.turns[id]
+	c, target := a.client, ""
+	if turn := a.turns[id]; turn != nil {
+		turn.aborted = true
+		target = id
+	} else {
+		for acpID, child := range a.children {
+			if !child.running {
+				continue
+			}
+			if child.native == id {
+				target = acpID // the adapter knows a subagent only by its ACP ID
+				break
+			}
+			if child.root == id {
+				target = id // stops the subagents that outlived the root's turn
+			}
+		}
+	}
 	a.mu.Unlock()
-	if c == nil || turn == nil {
+	if c == nil || target == "" {
 		return nil
 	}
-	return c.Cancel(ctx, acp.SessionId(id))
+	return c.Cancel(ctx, acp.SessionId(target))
 }
 
 func (a *acpExecution) settle(id string, turn *acpTurn, err error, cancelled bool) {

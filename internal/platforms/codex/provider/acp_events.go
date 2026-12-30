@@ -30,7 +30,7 @@ type acpItem struct {
 	infoPublished bool
 }
 
-func (a *acpExecution) update(ctx context.Context, p acp.SessionNotification) error {
+func (a *acpExecution) update(_ context.Context, p acp.SessionNotification) error {
 	id := string(p.SessionId)
 	if usage := p.Update.UsageUpdate; usage != nil {
 		return acpexec.PublishUsage(id, usage, a.b.sup.Publish)
@@ -43,6 +43,19 @@ func (a *acpExecution) update(ctx context.Context, p acp.SessionNotification) er
 	}
 	if commands := p.Update.AvailableCommandsUpdate; commands != nil {
 		a.observeCommands(id, commands.AvailableCommands)
+		return nil
+	}
+	if a.heldBack(p) {
+		return nil
+	}
+	return a.apply(p)
+}
+
+// apply records an update in the session's current turn.
+func (a *acpExecution) apply(p acp.SessionNotification) error {
+	id := string(p.SessionId)
+	if status := threadStatus(p.Update); status != "" {
+		a.observeStatus(id, status)
 		return nil
 	}
 	a.mu.Lock()
@@ -351,6 +364,11 @@ func (a *acpExecution) reconcile(parent context.Context, id string, turn *acpTur
 		return err
 	}
 	conv.AddTurn(last)
+	if turn.command {
+		if err := a.b.replaceLive(id, conv); err != nil {
+			return err
+		}
+	}
 	for _, message := range conv.Messages {
 		var info map[string]any
 		if err := json.Unmarshal(message.Data, &info); err != nil {
@@ -385,7 +403,24 @@ func acpFinalTurn(ctx context.Context, native *codexappserver.Client, id string,
 		if err != nil && !acpHistoryPending(err) {
 			return nil, err
 		}
-		if len(turns) == 0 {
+		// Another turn may already follow this one, so prefer proof of identity
+		// over the latest turn.
+		own := turn.nativeID
+		if own == "" && turn.command && len(turn.items) > 0 {
+			if own, err = turn.nativeTurnOf(ctx, native, id); err != nil {
+				return nil, err
+			}
+		}
+		index := slices.IndexFunc(turns, func(t codexappserver.Turn) bool { return own != "" && t.ID == own })
+		if index >= 0 {
+			if acpTurnSettled(&turns[index], cancelled) {
+				return &turns[index], nil
+			}
+		} else if turn.autonomous {
+			if cancelled || len(turn.items) == 0 {
+				return nil, nil // Codex does not store a reply that was cut off
+			}
+		} else if len(turns) == 0 {
 			if cancelled || turn.command {
 				return nil, nil
 			}
@@ -395,8 +430,7 @@ func acpFinalTurn(ctx context.Context, native *codexappserver.Client, id string,
 				if cancelled || turn.command {
 					return nil, nil
 				}
-			} else if last.Status != codexappserver.TurnInProgress &&
-				(last.Status != codexappserver.TurnInterrupted || last.CompletedAt > 0 || last.Error != nil || cancelled) {
+			} else if acpTurnSettled(&last, cancelled) {
 				return &last, nil
 			}
 		}
@@ -408,6 +442,11 @@ func acpFinalTurn(ctx context.Context, native *codexappserver.Client, id string,
 		case <-timer.C:
 		}
 	}
+}
+
+func acpTurnSettled(turn *codexappserver.Turn, cancelled bool) bool {
+	return turn.Status != codexappserver.TurnInProgress &&
+		(turn.Status != codexappserver.TurnInterrupted || turn.CompletedAt > 0 || turn.Error != nil || cancelled)
 }
 
 func acpHistoryPending(err error) bool {

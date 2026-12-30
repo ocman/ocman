@@ -10,7 +10,6 @@ import (
 	"time"
 
 	acp "github.com/coder/acp-go-sdk"
-	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/platforms"
 	acpexec "github.com/ocman/ocman/internal/platforms/acp"
 	codexappserver "github.com/ocman/ocman/internal/platforms/codex/appserver"
@@ -91,23 +90,15 @@ func (a *acpExecution) send(ctx context.Context, id string, req platforms.SendMe
 			turn.baseTurn = turns[len(turns)-1].ID
 		}
 	}
-	err = a.b.sup.BeginTurn(id, func() {
-		a.b.mu.Lock()
-		defer a.b.mu.Unlock()
-		s.accepted++
-		s.running, s.status, s.view = true, db.StatusBusy, nil
-		turn.admission = s.accepted
-		turn.conv = &Converter{SessionID: id, ProviderID: s.provider, ModelID: s.model}
-		if fresh {
-			turn.title = s.title
-		}
-	})
+	turn.fresh = fresh
+	ready, err := a.admit(id, turn)
 	if err != nil {
 		return providersupervisor.WithStatus(http.StatusConflict, err)
 	}
-	a.mu.Lock()
-	a.turns[id] = turn
-	a.mu.Unlock()
+	if !ready {
+		// Codex continued the thread's goal meanwhile.
+		return a.steer(ctx, c, id, input)
+	}
 	// The HTTP send acknowledges admission. The supervisor lifetime owns the
 	// admitted prompt, not the short request deadline or browser connection.
 	admitted = true
@@ -117,6 +108,7 @@ func (a *acpExecution) send(ctx context.Context, id string, req platforms.SendMe
 		if a.b.ctx.Err() == nil {
 			a.settle(id, turn, codexUpgradeTurnError(err, launch, a.b.opts.CLI), response == acp.StopReasonCancelled)
 		}
+		a.drain(id)
 	}()
 	return nil
 }
@@ -124,6 +116,7 @@ func (a *acpExecution) send(ctx context.Context, id string, req platforms.SendMe
 func (a *acpExecution) run(c *acpexec.Client, id string, input []acp.ContentBlock, turn *acpTurn) (acp.StopReason, error) {
 	stopTitle := a.startTitleWrite(id, turn)
 	response, err := c.Prompt(a.b.ctx, acp.PromptRequest{SessionId: acp.SessionId(id), Prompt: input})
+	a.endTurn(id, turn)
 	stopTitle()
 	if a.b.ctx.Err() != nil {
 		return "", a.b.ctx.Err() // supervisor shutdown never publishes a false completion

@@ -19,12 +19,14 @@ import (
 type State struct {
 	CLI                string                     `json:"cli"`
 	Home               string                     `json:"home"`
+	AgentMode          string                     `json:"agentMode"` // INITIAL_AGENT_MODE
 	Directory          string                     `json:"directory"`
 	CreatedAt          int64                      `json:"createdAt"`
 	Revision           int64                      `json:"revision"`
 	Turns              []codexappserver.Turn      `json:"turns"`
 	Items              []codexappserver.ItemEntry `json:"items"`
 	Calls              []string                   `json:"calls"`
+	Cancelled          []string                   `json:"cancelled"` // session/cancel targets
 	ClientCapabilities map[string]any             `json:"clientCapabilities"`
 	// Goal is the thread's /goal, read by the native fake's thread/goal/get.
 	Goal *codexappserver.ThreadGoal `json:"goal,omitempty"`
@@ -101,6 +103,7 @@ func (a *agent) handle(ctx context.Context, method string, raw json.RawMessage) 
 		a.mu.Lock()
 		a.state.ClientCapabilities = request.ClientCapabilities
 		a.state.CLI, a.state.Home = os.Getenv("CODEX_PATH"), os.Getenv("CODEX_HOME")
+		a.state.AgentMode = os.Getenv("INITIAL_AGENT_MODE")
 		a.saveLocked()
 		a.mu.Unlock()
 		return map[string]any{"protocolVersion": 1, "agentInfo": map[string]any{"name": "codex-acp-test", "version": "2.5.0"},
@@ -169,7 +172,11 @@ func (a *agent) handle(ctx context.Context, method string, raw json.RawMessage) 
 		}
 		return map[string]any{}, nil
 	case "session/cancel":
+		var req acp.CancelNotification
+		_ = json.Unmarshal(raw, &req)
 		a.mu.Lock()
+		a.state.Cancelled = append(a.state.Cancelled, string(req.SessionId))
+		a.saveLocked()
 		if a.cancel != nil {
 			a.cancel()
 		}

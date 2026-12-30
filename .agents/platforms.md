@@ -157,7 +157,11 @@ before idle. Permission/question resolutions must be published before returning
 their ACP callbacks. Raw shell, fork-at-message and ACP loaded-writer probes
 are unsupported and capability-gated. A thread goal (`/goal`) is Codex's only
 self-continuing work: native work reads it with `thread/goal/get` and pauses it
-through codex-acp's `_session/goal`. Tests use
+through codex-acp's `_session/goal`. Codex starts a goal's turns without a
+prompt; `acp_autonomous.go` admits and settles them from `threadStatus` updates.
+Those updates arrive on the notification goroutine all sessions share, so never
+do RPC or wait there. The adapter's mode, not `config.toml`, sets approvals and
+sandbox (`acp_mode.go`). Tests use
 `codextest` fakes and the recorded fixtures under
 `codex/provider/testdata/<version>` plus `codex/acptest`, never real agents; re-record with the
 `codexrecord`-tagged recorder. A new installation starts without connections; `platformsettings.Default` only seeds upgraded installations that never saved a platform choice, and excludes Codex.

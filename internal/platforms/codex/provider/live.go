@@ -216,6 +216,8 @@ func (b *backend) applyEntry(id string, entry viewEntry) {
 			s.view = nil
 		}
 		s.status = db.SessionStatus(p.Status.Type)
+	case "message.removed":
+		s.forget(event.Properties)
 	case "session.idle":
 		s.running = false
 		if s.status != db.StatusError && s.status != db.StatusInterrupted {

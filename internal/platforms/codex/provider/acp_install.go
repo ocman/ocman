@@ -56,7 +56,7 @@ func unavailableCodexInstall(err error) error {
 func (a *acpExecution) checkUpgradeIdle(ctx context.Context) error {
 	busy := &platforms.BusyError{Message: "Codex was updated while work is still running. Let it finish or stop it, then retry."}
 	a.mu.Lock()
-	if a.leases != 0 || len(a.proofQueues) != 0 {
+	if a.leases != 0 || len(a.turns) != 0 || len(a.proofQueues) != 0 {
 		a.mu.Unlock()
 		return busy
 	}

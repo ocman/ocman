@@ -90,7 +90,8 @@ account metadata and token accounting.
 - **Composer.** Send, image attachments, abort, rename, model and reasoning
   effort. A message sent while a turn runs is added to that turn (Codex's
   ACP steering extension) rather than starting another; Ctrl/Cmd+Enter holds it for the
-  next turn instead. Replies, reasoning summaries and command output stream
+  next turn instead. Stopping a subagent stops it and the subagents it started;
+  the main session keeps running. Replies, reasoning summaries and command output stream
   as they arrive. Native turn reconciliation publishes complete tool payloads
   and accounting before idle. File edits show as patches.
 - **Slash commands.** `/review` reviews your uncommitted changes, or follows
@@ -103,6 +104,9 @@ account metadata and token accounting.
   for the session's directory is offered too: `/<skill> <prompt>` sends the prompt with that
   skill attached. Compaction and reviews run as turns, so the session shows as
   busy until they finish.
+- **Goals.** While a `/goal` is active, Codex starts turns by itself. Each one
+  shows as a normal running turn: its output streams, its permission requests
+  reach you, and messages you send join it. Stopping it also pauses the goal.
 - **Fork.** `/fork` copies the whole thread through ACP. Forking at a selected
   prompt is unavailable.
 - **Panels and usage.** The session changes panel lists every file Codex
@@ -126,8 +130,17 @@ app, then retry. Ocman never deletes Codex's writer-lock files.
 
 ## Permissions
 
-Codex's own approval policy and sandbox, from your `config.toml` and project
-trust, decide which actions Codex asks about; ocman does not override them.
+Ocman runs Codex in the adapter's `workspace-write` mode: Codex edits files in
+the workspace without asking, and asks before it writes elsewhere or uses the
+network. The adapter sends its mode with every turn, so the `approval_policy`,
+`approvals_reviewer` and `sandbox_mode` in your `config.toml` do not apply to
+turns ocman starts. To use another mode, set `INITIAL_AGENT_MODE` to
+`read-only`, `agent` or `agent-full-access` in the environment ocman's Codex
+supervisor starts in. The supervisor runs in tmux, so a tmux server that is
+already running keeps its old environment. In `agent` mode Codex's own reviewer
+answers requests before ocman sees them; in `agent-full-access` mode Codex
+never asks.
+
 Each request Codex makes is decided by ocman like any other platform's: the
 session's permission mode, "Allow always" replies, then the
 auto-approve reviewer or you. Command approvals match the exact command and
@@ -148,6 +161,8 @@ none of these, prompts are left to you.
 - No agent selector: Codex has no main agents to switch between.
 - No direct `!` shell execution or fork-at-message through ACP. Raw shell
   requests fail as unsupported; they are never sent to the model as prompts.
+- After ocman reconnects to a session with an active goal, the adapter denies
+  permission requests until you send that session a message.
 - Form questions support strings, choices and booleans. Secret and unsupported
   structured forms are declined rather than guessed or routed to another session.
 - ACP notices without native message IDs go to diagnostics rather than creating

@@ -11,6 +11,9 @@ Ocman runs Codex through the Agent Client Protocol (ACP), using the `codex-acp` 
 - **The transport is shared.** Antigravity runs through the same ACP code.
 - **One supervisor per machine** runs the adapter, so a turn and a waiting prompt survive a restart of ocman.
 - **Both sides use the same Codex.** The adapter gets the same executable and home directory as the reader.
+- **Codex asks ocman, not its own reviewer.** The adapter sets the approval policy and sandbox of every turn from its own mode, which overrides the user's `config.toml`. Its default mode has Codex's reviewer answer requests, so ocman's rules, reviewer and user would not see them. Ocman therefore starts it in `workspace-write` mode, unless the user's environment names another mode.
+- **A turn Codex starts itself is a turn like any other.** An active goal makes Codex continue without a prompt. The adapter marks such a turn only with the thread's status, so ocman opens a turn when the thread becomes active and settles it when it stops being active. The session is busy meanwhile, and output, stopping and permission requests work as usual. Updates that arrive while the previous turn is still settling wait for it.
+- **Stopping a subagent stops that subagent.** Ocman sends the adapter's own ID for it. Stopping a main session whose turn has ended still stops the subagents it left running.
 - **What ACP does not offer is hidden,** such as forking from a chosen message and plain shell commands.
 - **Another program's thread is left alone.** Codex allows one writer per thread. Ocman reports the conflict and does not stop the other program.
 
@@ -21,4 +24,4 @@ Ocman runs Codex through the Agent Client Protocol (ACP), using the `codex-acp` 
 
 ## Consequences
 
-Codex needs the adapter and Node.js installed. Some features of the native protocol are lost until ACP supports them, and ocman now depends on the adapter's quality as well. Setup is in [Codex](../platforms/codex.md).
+Codex needs the adapter and Node.js installed. Some features of the native protocol are lost until ACP supports them, and ocman now depends on the adapter's quality as well. After a reconnect, the adapter itself denies permission requests until the session gets a prompt, so a goal that continues before then cannot ask. Setup is in [Codex](../platforms/codex.md).

@@ -258,8 +258,8 @@ func (b *backend) publishChildStatus(id string, status db.SessionStatus) error {
 // Interactions may outlive the parent's foreground turn. Resolve them through
 // the negotiated child mapping, never by treating ACP wrapper IDs as native IDs.
 func (a *acpExecution) interactionSession(ctx context.Context, id string) (string, bool) {
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
+	proof := time.NewTimer(5 * time.Second)
+	defer proof.Stop()
 	for {
 		a.mu.Lock()
 		if child, ok := a.children[id]; ok {
@@ -270,7 +270,17 @@ func (a *acpExecution) interactionSession(ctx context.Context, id string) (strin
 		root, err := url.PathUnescape(prefix)
 		pending := wrapped && err == nil && (a.loaded[root] || a.loading[root])
 		active, changed := a.turns[id] != nil, a.childChanged
+		settling := a.held[id] != nil
 		a.mu.Unlock()
+		if settling {
+			// The request belongs to the turn after the one being settled.
+			select {
+			case <-changed:
+				continue
+			case <-ctx.Done():
+				return id, false
+			}
+		}
 		if !pending {
 			return id, active
 		}
@@ -278,6 +288,8 @@ func (a *acpExecution) interactionSession(ctx context.Context, id string) (strin
 		// preceding child's proof rather than cancelling a legitimate prompt.
 		select {
 		case <-changed:
+		case <-proof.C:
+			return id, false
 		case <-ctx.Done():
 			return id, false
 		}

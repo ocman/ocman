@@ -30,9 +30,10 @@ import (
 // mcp-token/v1: supervisors from before the MCP bearer token drain and are
 // replaced, so no session keeps connecting without it.
 // cli-upgrade/v1: supervisors that cannot notice a replaced Codex CLI drain too.
+// ask-ocman/v1: older ones let Codex's own reviewer answer approvals.
 // They outlive ocman updates, so a provider fix that must reach running
 // supervisors needs a new entry here.
-const supervisorIdentity = "codex-supervisor/acp-v1-subagents/mcp-token-v1/command-catalog-v1/project-layers-v1/native-work-v1/prompt-suggestions-v1/cli-upgrade-v1"
+const supervisorIdentity = "codex-supervisor/acp-v1-subagents/mcp-token-v1/command-catalog-v1/project-layers-v1/native-work-v1/prompt-suggestions-v1/cli-upgrade-v1/ask-ocman-v1"
 
 type costCalculator interface {
 	CalcCost(string, int64, int64, int64, int64) float64
