@@ -4,7 +4,7 @@ The browser used to parse OpenCode's first event format, and every other source 
 
 ## Decision
 
-Ocman defines its own versioned conversation events. One producer per machine, `convstream.Hub`, merges a platform's live events with stored history and serves every reader.
+Ocman defines its own versioned conversation events. `convstream.Hub`, on the machine that serves the browser, merges a platform's live events with stored history and serves every reader.
 
 - **Every event has a cursor,** `epoch:seq`. A reader reconnects from its last cursor and replays what it missed from a bounded log. If the log no longer reaches that far, it reloads the conversation.
 - **Events say how long they matter.** `durable` events match stored history, `live` events describe current state such as status and prompts, and `ephemeral` events are text deltas. A delta carries its character offset, so replaying it is harmless.
@@ -12,7 +12,7 @@ Ocman defines its own versioned conversation events. One producer per machine, `
 - **The message format is the one ocman already uses** in its API and history, not a second schema.
 - **Status is settled in one place,** on the owner. The browser does not guess whether a finished turn failed.
 - **A slow reader is disconnected, never waited for.** It then reconnects from its cursor.
-- **The hub forwards a remote's events unchanged.** It does not interpret platform formats.
+- **A remote still sends the older format.** The owner forwards its live frames in OpenCode's first event format, and the hub converts them. The cursor and replay log of a remote conversation therefore live on the hub, not on the owner.
 
 ## Considered and left out
 
@@ -21,4 +21,4 @@ Ocman defines its own versioned conversation events. One producer per machine, `
 
 ## Consequences
 
-Every platform needs a mapping to these events, and the format is a contract between ocman versions on different machines. The browser applies the events through the reducer in [ADR 0010](0010-fold-live-session-state-through-pure-reducers.md). The full design is in [spec/conversation-events](../../spec/conversation-events/design.md).
+Every platform needs a mapping to these events, and between machines the older format remains the contract. The browser applies the events through the reducer in [ADR 0010](0010-fold-live-session-state-through-pure-reducers.md). The full design is in [spec/conversation-events](../../spec/conversation-events/design.md).

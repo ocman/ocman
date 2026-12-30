@@ -132,7 +132,7 @@ SQLite sidecars, and fails rather than continuing if existing paths cannot be se
 Before upgrading an existing state database, ocman saves a consistent SQLite backup
 beside it, named `state.db.backup-v<old>-to-v<new>-<unique>.db`. The backup includes
 committed WAL data and has owner-only permissions (`0600`). One backup covers the
-entire migration batch, which runs in a single transaction. Startup logs the backup
+entire migration batch. Core and module migrations each run in their own transaction. Startup logs the backup
 path and refuses to migrate if the backup cannot be created or synced to disk.
 Fresh databases, in-memory databases, and databases already at the current version
 do not need a backup. Backups cover the state database only, not external artifact

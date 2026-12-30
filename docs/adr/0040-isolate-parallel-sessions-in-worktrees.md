@@ -7,7 +7,8 @@ Two sessions in one checkout overwrite each other's edits, trigger each other's 
 - **The user or caller chooses a worktree; it is one target among others.** Linked worktrees, directories without Git and repositories without a usable commit use the current checkout.
 - **Paths are predictable.** A worktree lives in `<repo-parent>/.worktrees/<repo>/<slug>/`, outside the main checkout. The slug only names the directory. Git always receives the branch name unchanged.
 - **Git is the source of truth for which worktrees exist.** Ocman lists them on demand. A table of its own would drift as soon as someone removed a worktree by hand.
-- **New branches start from the origin's default branch,** fetched at creation within a short time budget. Existing branches and explicit local refs are never updated automatically.
+- **New branches start from the remote's default branch,** unless the caller chooses another base. Ocman uses `origin`, or the only remote if it has another name.
+- **Fetching is best effort.** Ocman refreshes the base at creation, within two seconds. If that fails, it uses the last known remote or local state, so a new branch can miss recent commits. Existing branches and explicit local refs are never updated automatically.
 - **Worktree sessions share the project's runtime.** Each session has its own working directory, not its own agent server or tmux session.
 - **Approvals do not travel.** A worktree or child session never copies another session's approvals, rules or permission mode.
 

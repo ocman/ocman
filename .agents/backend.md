@@ -112,8 +112,8 @@ A module with new tables queried in its own package declares a
 register in `server.ModuleSchemas()`. Tests open
 `state.Open(statetest.Path(t), <pkg>.Schema)`.
 
-`state.Open` runs core then module schemas in list order in one transaction,
-tracked in `module_schema_version`. Back up existing data first unless the core
+`state.Open` commits the core migrations, then runs all module schemas in list
+order in a second transaction, tracked in `module_schema_version`. Back up existing data first unless the core
 batch already did. Fail closed on duplicate modules/tables, nil migrations,
 declared tables not created, or foreign keys into another module's tables. Log
 and skip schemas newer than this build, as with a newer core schema.

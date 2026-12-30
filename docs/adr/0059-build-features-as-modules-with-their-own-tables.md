@@ -10,7 +10,7 @@ Each such feature is a module under `internal/`, and `Server.modules()` is the o
 - **Modules do not import each other or the server.** They receive narrow interfaces and functions instead.
 - **Modules exchange typed events on one bus.** It is synchronous and calls subscribers in order. An event type is added only when a module needs it.
 - **Background work belongs to a module's lifetime.** The server waits for it at shutdown, so it cannot outlive the database.
-- **A module can own its tables.** It declares them with their own numbered migrations. Ocman runs core migrations first and then the modules', in one transaction.
+- **A module can own its tables.** It declares them with their own numbered migrations. Ocman runs the core migrations first and then those of all modules, each group in its own transaction. If a module migration fails, no module changes, the core migrations stay applied and startup stops.
 - **Tables stay separate.** Two modules cannot declare the same table or point a foreign key at each other's tables. Startup fails if they do.
 - **Migrations are only added, never changed.**
 

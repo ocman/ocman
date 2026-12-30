@@ -9,7 +9,8 @@ Choosing another platform's model moves the conversation to that platform when t
 - **Ocman passes the context on.** The new platform receives a summary built from the history, as quoted data. It keeps the first request and the most recent messages, within the size the platform accepts, and marks what was left out. Going back to an earlier platform adds only what happened since.
 - **Nothing is stopped without asking.** If work is running or waiting, ocman lists it and the user confirms exactly that list. Queued messages and permission rules move along.
 - **A queued switch waits** for running work and never stops it.
-- **It fails closed.** If ocman cannot list or stop the old work, or the new platform cannot hold the rules, the switch is refused before anything stops.
+- **It fails closed.** If ocman cannot list the old work, or the new platform cannot hold the rules, the switch is refused before anything stops.
+- **Stopping is not undone.** Ocman stops the confirmed work one item at a time. If one item cannot be stopped, the conversation stays on the old platform, but what was already stopped stays stopped.
 - **The old platform receives nothing more.** Messages, pull request notices and plugin prompts go to the active one.
 - **It stays on the same machine.**
 

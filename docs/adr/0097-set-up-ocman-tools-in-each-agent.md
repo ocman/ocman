@@ -10,7 +10,7 @@ Ocman connects the agents it manages to its MCP server and gives them its bundle
 - **An entry that is already there is kept working.** Ocman can repair it at startup, but never adds one by itself.
 - **A file with comments is not rewritten,** because the comments would be lost. Ocman shows what to add by hand.
 - **Other agents get the server when ocman starts them,** so their configuration files do not change. The access token stays off the command line.
-- **Skills use each platform's own place for skills.** Ocman does not replace a skill the user owns or has changed.
+- **Skills use each platform's own place for skills.** Ocman never replaces a skill the user put there. Edits to a skill that ocman installed are kept for Codex and Antigravity, but overwritten for OpenCode and Claude Code.
 
 ## Consequences
 
