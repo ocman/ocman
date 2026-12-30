@@ -12,8 +12,8 @@ import (
 )
 
 // CheckCleanupWorktree admits only unchanged, branch-backed checkouts in the
-// managed layout. Ignored files are work too; only ignored node_modules trees
-// are disposable. No force, git clean, branch deletion or recursive rm is used.
+// managed layout. Ignored files never keep a worktree. No force, git clean,
+// branch deletion or recursive rm is used.
 func CheckCleanupWorktree(ctx context.Context, project, path, branch, head string) error {
 	if err := managedCleanupPath(project, path); err != nil {
 		return err
@@ -38,8 +38,8 @@ func CheckCleanupWorktree(ctx context.Context, project, path, branch, head strin
 	return checkDisposableCheckout(ctx, path)
 }
 
-// checkDisposableCheckout refuses a checkout holding anything Git could not
-// recreate from the repository.
+// checkDisposableCheckout refuses a checkout holding work Git could not recreate
+// from the repository. Ignored files don't count as work.
 func checkDisposableCheckout(ctx context.Context, path string) error {
 	flags, err := cleanupGit(ctx, path, "ls-files", "-v", "-z")
 	if err != nil {
@@ -73,43 +73,25 @@ func checkDisposableCheckout(ctx context.Context, path string) error {
 			return refuseWorktree(GuardGitOperation, "worktree has pending Git operation "+name)
 		}
 	}
-	guard, file, err := localWork(ctx, path)
+	file, err := localWork(ctx, path)
 	if err != nil {
 		return err
 	}
-	switch guard {
-	case GuardDirty:
-		return &WorktreeRefusal{Guard: guard, Reason: fmt.Sprintf("%v: %q is modified or untracked", ErrWorktreeDirty, file), cause: ErrWorktreeDirty}
-	case GuardIgnoredFiles:
-		return &WorktreeRefusal{Guard: guard, Reason: fmt.Sprintf("%v: removal would delete the ignored local file or directory %q", ErrWorktreeDirty, file), cause: ErrWorktreeDirty}
+	if file != "" {
+		return &WorktreeRefusal{Guard: GuardDirty, Reason: fmt.Sprintf("%v: %q is modified or untracked", ErrWorktreeDirty, file), cause: ErrWorktreeDirty}
 	}
 	return nil
 }
 
-// localWork returns the guard that local files trigger, with one such file, or
-// an empty guard when the checkout holds only committed work.
-func localWork(ctx context.Context, path string) (guard, file string, err error) {
-	status, err := cleanupGit(ctx, path, "status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignored=matching", "--ignore-submodules=none")
+// localWork returns one modified or untracked file, or an empty string when the
+// checkout holds only committed work.
+func localWork(ctx context.Context, path string) (string, error) {
+	status, err := cleanupGit(ctx, path, "status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignore-submodules=none")
 	if err != nil {
-		return "", "", err
+		return "", err
 	}
-	for _, entry := range strings.Split(status, "\x00") {
-		if entry == "" {
-			continue
-		}
-		ignored, isIgnored := strings.CutPrefix(entry, "!! ")
-		if !isIgnored {
-			return GuardDirty, entry[min(3, len(entry)):], nil
-		}
-		if guard == "" && !disposableDependency(ignored) {
-			guard, file = GuardIgnoredFiles, ignored
-		}
-	}
-	return guard, file, nil
-}
-
-func disposableDependency(path string) bool {
-	return strings.HasSuffix(path, "/") && filepath.Base(strings.TrimSuffix(path, "/")) == "node_modules"
+	entry, _, _ := strings.Cut(status, "\x00")
+	return entry[min(3, len(entry)):], nil
 }
 
 func managedCleanupPath(project, path string) error {

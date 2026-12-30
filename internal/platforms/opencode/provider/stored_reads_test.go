@@ -133,6 +133,14 @@ func TestStoredSessionOverlayUsesOnlySSEObservationsAndIngestedParents(t *testin
 	if !rows[0].PendingPermission || !rows[0].LiveConnection || rows[0].Title != "stored" || rows[0].Status != db.StatusBusy {
 		t.Fatalf("SSE overlay lost: %+v", rows[0])
 	}
+	lookups := map[string]int{}
+	previous := resolveSessionDirectory
+	t.Cleanup(func() { resolveSessionDirectory = previous })
+	resolveSessionDirectory = func(dir string) string { lookups[dir]++; return dir }
+	shared := []db.Session{{ID: "a", Directory: "/shared"}, {ID: "b", Directory: "/shared"}, {ID: "c", Directory: "/shared"}}
+	if err := a.EnrichStoredSessions(t.Context(), shared, nil); err != nil || lookups["/shared"] != 1 || !shared[2].LiveConnection {
+		t.Fatalf("shared directory resolved %d times: %+v %v", lookups["/shared"], shared, err)
+	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	if err := a.EnrichStoredSessions(ctx, rows, nil); !errors.Is(err, context.Canceled) {

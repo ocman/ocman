@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"testing"
@@ -12,6 +13,7 @@ import (
 	"github.com/ocman/ocman/internal/state"
 	"github.com/ocman/ocman/internal/state/statetest"
 	"github.com/ocman/ocman/internal/statev2"
+	logtest "github.com/sirupsen/logrus/hooks/test"
 )
 
 type initialImportPlatform struct{ fakePlatform }
@@ -19,7 +21,6 @@ type initialImportPlatform struct{ fakePlatform }
 type cleanupImportConnection struct {
 	initialImportPlatform
 	source string
-	reads  int
 }
 
 func (p *cleanupImportConnection) HistoryIdentity(context.Context) (platforms.HistoryIdentity, error) {
@@ -35,8 +36,18 @@ func (p *cleanupImportConnection) HistoryInventory(context.Context) ([]db.Histor
 }
 
 func (p *cleanupImportConnection) WorktreeSessions(context.Context) ([]db.Session, error) {
-	p.reads++
-	return nil, nil
+	return nil, errors.New("cleanup must read ocman's database")
+}
+
+// cleanupBlockers returns why sweeps so far could not read an owner's sessions.
+func cleanupBlockers(hook *logtest.Hook) map[string]string {
+	blockers := map[string]string{}
+	for _, entry := range hook.AllEntries() {
+		if entry.Message == "worktree cleanup inventory blocked" {
+			blockers[entry.Data["platform"].(string)] = entry.Data["reason_code"].(string)
+		}
+	}
+	return blockers
 }
 
 func TestWorktreeCleanupUsesConnectionImportReadiness(t *testing.T) {
@@ -58,14 +69,17 @@ func TestWorktreeCleanupUsesConnectionImportReadiness(t *testing.T) {
 	}
 	s := New(nil, core, "127.0.0.1:0", registry, nil).WithConversationHistory(history, "owner")
 	cleanup := s.worktreeCleanupModule()
+	hook := logtest.NewGlobal()
 	if err := cleanup.Sweep(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	for key, p := range connections {
-		if p.reads != 0 {
-			t.Fatalf("%s inventoried before import completed", key)
+	blockers := cleanupBlockers(hook)
+	for key := range connections {
+		if blockers[string(key)] != "initial_import_pending" {
+			t.Fatalf("%s: swept before import completed: %v", key, blockers)
 		}
 	}
+	hook.Reset()
 	if err := s.taskManager().Start(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -86,10 +100,8 @@ func TestWorktreeCleanupUsesConnectionImportReadiness(t *testing.T) {
 	if err := cleanup.Sweep(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	for key, p := range connections {
-		if p.reads != 1 {
-			t.Errorf("%s inventory reads after successful import = %d, want 1", key, p.reads)
-		}
+	if blockers := cleanupBlockers(hook); len(blockers) != 0 {
+		t.Errorf("still blocked after import: %v", blockers)
 	}
 	archives, err := core.ArchivedSessions(t.Context())
 	if err != nil || len(archives) != len(connections) {

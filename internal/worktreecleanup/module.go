@@ -21,9 +21,12 @@ type Deps struct {
 	Store   *state.DB
 	Entries func() []platforms.RegistryEntry
 	Router  func() *hostsvc.Router
-	Ready   func(string) bool
-	Now     func() time.Time
-	Idle    func(context.Context) error
+	// Stored reads this machine's sessions. Nil asks the registered adapters,
+	// which is how remote owners are always read.
+	Stored *StoredSessions
+	Ready  func(string) bool
+	Now    func() time.Time
+	Idle   func(context.Context) error
 	// Caller resolves the session calling the worktrees tool. Nil disables the tool.
 	Caller func(ctx context.Context, kind, reference string) (*db.Session, error)
 }

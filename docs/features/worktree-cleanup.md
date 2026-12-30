@@ -39,7 +39,7 @@ has a `sweep_id` shared by its checkout outcomes and unavailable-owner records.
   inventory is unavailable, it is disconnected, or it cannot perform cleanup.
 
 Common retention codes are `session_not_archived`, `session_grace_period`,
-`directory_grace_period` and `session_pending_work`. Checkouts can also be
+`directory_grace_period`, `session_pending_work` and `removal_limit`. Checkouts can also be
 retained for `unsafe_worktree_identity`, `worktree_inventory_failed`,
 `eligibility_read_failed`, `receipt_write_failed` or `owner_check_failed`.
 `owner_check_failed` includes owner-side filesystem, terminal and session
@@ -60,6 +60,11 @@ one checkout, every session must qualify. Native child sessions may inherit
 their parent's archive, but their own activity and pending work still protect
 the checkout. Unknown or orphan worktrees are not swept.
 
+The machine that owns the worktrees reads all of this from its own databases,
+not from the agent platforms. Sessions of a platform or connection you disabled,
+removed or uninstalled therefore still count: archived ones can be cleaned up,
+and unarchived ones still protect their checkout.
+
 Existing archives receive a fresh seven-day grace period when this feature's
 schema is first installed. Deadlines and recovery receipts survive restarts.
 
@@ -67,14 +72,17 @@ schema is first installed. Deadlines and recovery receipts survive restarts.
 
 Cleanup retains a checkout when any check fails or cannot be completed:
 
-- An owning session is active, waiting, externally managed, has pending prompts,
-  queued messages, or background work. Pending owner-local application tasks also
+- An owning session is active, has an unanswered permission or
+  question, queued messages, or background work. A finished session that only
+  waits for your next message doesn't count. Pending owner-local application tasks also
    defer cleanup. Inline observations of scheduled checks do not count as pending
    executions, so tracking maintenance cannot block cleanup itself.
 - A managed terminal or tmux session still uses the checkout.
-- An Antigravity conversation has the checkout as an additional workspace.
-- Tracked edits, untracked files or ignored local files exist. Ignored
-  `node_modules` directories are the only disposable-file exception.
+- A connected platform reports a session in the checkout that Ocman has not
+  imported, or an Antigravity conversation has it as an additional workspace.
+  A platform that is gone or can't answer doesn't block cleanup.
+- Tracked edits or untracked files exist. Ignored files don't count: they are
+  deleted with the checkout, including ones such as `.env` or a local database.
 - Git reports a locked worktree, detached HEAD, submodules or an unfinished Git
   operation. Submodule checkouts are retained even when they appear clean.
 - The path is not a direct child of the project's managed `.worktrees` directory,
@@ -89,15 +97,23 @@ delivery, creation, archive changes and terminal launches. External processes
 that Ocman does not manage can still race filesystem checks, so avoid running
 untracked external workloads in archived worktrees.
 
+A session you run outside Ocman counts from the moment Ocman imports it. An
+external agent process that sat idle for the whole seven days isn't detected.
+
 Session work waits while a removal holds that fence, so automatic removal gets
 15 seconds. One that takes longer is stopped and recorded as a failure, and can
 leave a partly deleted checkout. Removing a worktree yourself does not hold the
 fence and gets two minutes.
 
+One sweep tries at most 25 removals, because each one pauses session work. The
+rest are retained as `removal_limit` until a later sweep.
+
 Agents can also remove a worktree when you ask them to, through the
 [`worktrees` MCP tool](../mcp/#list-and-remove-worktrees). It uses the same file,
 Git, terminal and session checks and holds the same fence, but gets two minutes
-to delete the files. It doesn't require archived sessions or the seven-day wait,
+to delete the files. Unlike automatic cleanup, it refuses a session that waits on
+you, even when it only waits for a next message, unless its platform is gone. It
+also asks connected platforms whether their sessions are idle. It doesn't require archived sessions or the seven-day wait,
 doesn't wait for pending application tasks, and accepts a detached HEAD whose
 commit is on a local or remote-tracking branch.
 
@@ -115,6 +131,9 @@ Earlier eligibility skips are visible in the INFO outcome logs even when no
 recovery receipt was created. Unsafe checkouts are retried on later sweeps.
 
 ## Implementation
+
+[ADR 0017](https://github.com/ocman/ocman/blob/main/docs/adr/0017-clean-up-worktrees-from-stored-sessions.md)
+explains why cleanup works this way.
 
 ```mermaid
 flowchart LR
@@ -136,6 +155,11 @@ recovery receipts. `internal/state` owns archive persistence and the mutation
 fence. `internal/hostsvc/local` performs owner-side filesystem and terminal
 checks through `internal/git`. Dedicated authenticated gRPC operations preserve
 that boundary for remote owners and fail closed on older versions.
+
+`StoredSessions` builds the owner's session inventory from the conversation
+history, the session catalog and the last recorded live observations. It works
+without an adapter. A hub reads a remote owner through that owner's adapters, and
+the owner repeats the checks against its own databases.
 
 Each sweep reads the archive history once and groups sessions by checkout, so
 ineligible checkouts are rejected without holding the mutation fence. That

@@ -20,7 +20,6 @@ const (
 	GuardMissing         = "missing"
 	GuardLocked          = "locked"
 	GuardDirty           = "dirty"
-	GuardIgnoredFiles    = "ignored_files"
 	GuardSubmodules      = "submodules"
 	GuardGitOperation    = "git_operation"
 	GuardDetachedCommits = "detached_commits"
@@ -118,10 +117,9 @@ func ManagedWorktree(project, path string) bool {
 
 // Local file states of a checkout. StateUnknown means it could not be read.
 const (
-	StateClean        = "clean"
-	StateDirty        = GuardDirty
-	StateIgnoredFiles = GuardIgnoredFiles
-	StateUnknown      = "unknown"
+	StateClean   = "clean"
+	StateDirty   = GuardDirty
+	StateUnknown = "unknown"
 )
 
 // checkoutStateBudget bounds one listing however many checkouts it covers.
@@ -157,12 +155,12 @@ func checkoutState(ctx context.Context, entry Worktree) string {
 	if entry.Bare || ctx.Err() != nil {
 		return StateUnknown
 	}
-	guard, _, err := localWork(ctx, entry.Path)
+	file, err := localWork(ctx, entry.Path)
 	switch {
 	case err != nil:
 		return StateUnknown
-	case guard == "":
+	case file == "":
 		return StateClean
 	}
-	return guard
+	return StateDirty
 }

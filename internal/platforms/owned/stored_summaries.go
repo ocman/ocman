@@ -16,6 +16,7 @@ func (a *Adapter) storedSessions(ctx context.Context, directory, id string) ([]d
 	return a.storedSessionInventory(ctx, directory, id, false)
 }
 
+// WorktreeSessions leaves message counts, tokens and costs unset.
 func (a *Adapter) WorktreeSessions(ctx context.Context) ([]db.Session, error) {
 	return a.storedSessionInventory(ctx, "", "", true)
 }
@@ -43,7 +44,13 @@ func (a *Adapter) storedSessionInventory(ctx context.Context, directory, id stri
 }
 
 func (a *Adapter) storedInstanceSessions(ctx context.Context, instance statev2.Instance, directory, id string, includeChildren bool) ([]db.Session, error) {
-	summaries, err := a.history.SessionSummaries(ctx, instance.ID, directory, id)
+	var summaries []statev2.SessionSummary
+	var err error
+	if includeChildren {
+		summaries, err = a.history.MaintenanceSummaries(ctx, instance.ID)
+	} else {
+		summaries, err = a.history.SessionSummaries(ctx, instance.ID, directory, id)
+	}
 	if err != nil {
 		return nil, err
 	}

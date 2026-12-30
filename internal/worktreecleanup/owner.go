@@ -4,6 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
+
+	log "github.com/sirupsen/logrus"
 
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/git"
@@ -67,9 +70,6 @@ func (m *Module) verifyOwner(ctx context.Context, req hostsvc.CleanupWorktreeReq
 	for _, s := range req.Sessions {
 		expected[state.Key{Platform: s.Platform, SessionID: s.SessionID}] = s.TimeUpdated
 	}
-	if err := m.verifyRuntimeInventory(ctx, req.Path, expected, within); err != nil {
-		return err
-	}
 	owners, failed := m.inventory(ctx)
 	if len(failed[state.LocalRemoteID]) != 0 {
 		return fmt.Errorf("owner inventory is incomplete")
@@ -80,7 +80,7 @@ func (m *Module) verifyOwner(ctx context.Context, req hostsvc.CleanupWorktreeReq
 			continue
 		}
 		updated, ok := expected[state.Key{Platform: s.route, SessionID: s.ID}]
-		if !ok || updated != activityStamp(s.Session) || !settled(s.Session) {
+		if !ok || updated != activityStamp(s.Session) || !finished(s.Session) {
 			return fmt.Errorf("session inventory changed or work is active")
 		}
 		seen++
@@ -91,18 +91,49 @@ func (m *Module) verifyOwner(ctx context.Context, req hostsvc.CleanupWorktreeReq
 		if at+retention.Milliseconds() > m.now().UnixMilli() {
 			return fmt.Errorf("recent owner-local session activity")
 		}
-		if err := m.verifySessionWork(ctx, s); err != nil {
+		queued, err := m.hasQueuedWork(ctx, s)
+		if err != nil {
 			return err
+		}
+		if queued {
+			return refuseSession(s.ID, git.GuardSessionQueued, "session has queued work")
 		}
 	}
 	if seen != len(expected) {
 		return fmt.Errorf("owning sessions disappeared")
 	}
-	return nil
+	return m.refuseUnknownSessions(ctx, req.Path, expected)
+}
+
+// refuseUnknownSessions catches what ocman's database does not hold: a session
+// it has not imported yet, or an extra workspace of an Antigravity conversation.
+// The database stays the authority, so a platform that is gone or cannot answer
+// does not keep the checkout.
+func (m *Module) refuseUnknownSessions(ctx context.Context, path string, expected map[state.Key]int64) error {
+	for _, entry := range m.d.Entries() {
+		reader, ok := entry.Platform.(platforms.RuntimeSessionReader)
+		if remote, _ := platforms.SplitPlatformID(string(entry.Key)); remote != "" || !ok {
+			continue
+		}
+		readCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		rows, err := reader.GetSessionIdentities(readCtx)
+		cancel()
+		if err != nil {
+			log.WithError(err).WithFields(log.Fields{"component": "worktreecleanup", "platform": string(entry.Key)}).Debug("worktree cleanup: platform cannot list its own sessions")
+			continue
+		}
+		for _, row := range rows {
+			if _, ok := expected[state.Key{Platform: string(entry.Key), SessionID: row.ID}]; !ok && within(path, row.Directory) {
+				return refuseSession(row.ID, git.GuardUnverified, "a session missing from ocman's inventory uses this checkout")
+			}
+		}
+	}
+	return ctx.Err()
 }
 
 // verifySessionWork asks the owning adapter itself, because the stored inventory
-// can lag behind a turn, a queue or background work that just started.
+// can lag behind a turn, a queue or background work that just started. A removed
+// platform has nobody left to ask and runs nothing.
 func (m *Module) verifySessionWork(ctx context.Context, s session) error {
 	queued, err := m.hasQueuedWork(ctx, s)
 	if err != nil {
@@ -111,12 +142,9 @@ func (m *Module) verifySessionWork(ctx context.Context, s session) error {
 	if queued {
 		return refuseSession(s.ID, git.GuardSessionQueued, "session has queued work")
 	}
-	var p platforms.Platform
-	for _, entry := range m.d.Entries() {
-		if string(entry.Key) == s.route {
-			p = entry.Platform
-			break
-		}
+	p := m.adapter(s.route)
+	if p == nil && m.d.Stored != nil {
+		return nil
 	}
 	if p == nil {
 		return fmt.Errorf("session %s: adapter disappeared", s.ID)

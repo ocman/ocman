@@ -177,7 +177,7 @@ func TestStaleSnapshotDoesNotRecordActivity(t *testing.T) {
 
 func TestRetainedCheckoutsStillRecordActivityWhenSeen(t *testing.T) {
 	f := newFixture(t)
-	f.p.SessionList[0].Status, f.p.SessionList[0].TimeUpdated = db.StatusWaiting, 150
+	f.p.SessionList[0].Status, f.p.SessionList[0].TimeUpdated = db.StatusBusy, 150
 	f.sweep(t, 0)
 	f.now = f.now.Add(retention)
 	f.p.SessionList[0].Status = db.StatusDone

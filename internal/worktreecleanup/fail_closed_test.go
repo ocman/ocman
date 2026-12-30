@@ -134,30 +134,11 @@ func cleanupRequest() hostsvc.CleanupWorktreeRequest {
 	return hostsvc.CleanupWorktreeRequest{WorktreeCheckpoint: hostsvc.WorktreeCheckpoint{Project: "/projects/repo", Path: testPath, Branch: "retained", Head: "abc"}, Sessions: []hostsvc.WorktreeSessionCheck{{Platform: "fake", SessionID: "s1", TimeUpdated: 100}}}
 }
 
-func TestOwnerRejectsUnverifiableBackgroundAndNativeWork(t *testing.T) {
+func TestOwnerRejectsUnverifiableWork(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
 		setup func(*testing.T, *fixture)
 	}{
-		{"background task", func(_ *testing.T, f *fixture) {
-			p := &backgroundCleanupPlatform{cleanupPlatform: f.p, snapshot: &platforms.BackgroundSnapshot{Count: 1}}
-			f.m.d.Entries = legacyEntry(p)
-		}},
-		{"background read failed", func(_ *testing.T, f *fixture) {
-			p := &backgroundCleanupPlatform{cleanupPlatform: f.p, err: errors.New("cannot inspect background work")}
-			f.m.d.Entries = legacyEntry(p)
-		}},
-		{"native inventory failed", func(_ *testing.T, f *fixture) {
-			f.p.SessionIdentitiesFn = func(context.Context) ([]db.Session, error) { return nil, errors.New("native inventory unavailable") }
-		}},
-		{"native lifecycle failed", func(_ *testing.T, f *fixture) {
-			f.p.SessionLifecycleFn = func(string) (db.SessionLifecycle, error) {
-				return db.SessionLifecycle{}, errors.New("native lifecycle unavailable")
-			}
-		}},
-		{"bounded lifecycle unsupported", func(_ *testing.T, f *fixture) {
-			f.m.d.Entries = legacyEntry(f.p.Fake)
-		}},
 		{"queue read failed", func(t *testing.T, f *fixture) { execFixtureSQL(t, f, "DROP TABLE queued_message") }},
 		{"activity read failed", func(t *testing.T, f *fixture) { execFixtureSQL(t, f, "DROP TABLE worktree_cleanup_activity") }},
 		{"queued work", func(t *testing.T, f *fixture) {
@@ -184,7 +165,7 @@ func TestSchedulingAndRemovalStopOnPersistenceFailure(t *testing.T) {
 			f := newFixture(t)
 			execFixtureSQL(t, f, "DROP TABLE "+table)
 			owners, _ := f.m.inventory(t.Context())
-			if _, err := f.m.clean(t.Context(), f.h, f.h, "local", testPath, owners["local"]); err == nil {
+			if _, err := f.m.clean(t.Context(), f.h, f.h, "local", testPath, owners["local"], new(1)); err == nil {
 				t.Fatal("cleanup ignored missing persistence")
 			}
 			if len(f.h.removed) != 0 {
@@ -200,10 +181,48 @@ func TestSchedulingAndRemovalStopOnPersistenceFailure(t *testing.T) {
 		}
 		return errors.New("owner refused removal")
 	}
-	if _, err := f.m.clean(t.Context(), f.h, f.h, "local", testPath, owners["local"]); err == nil {
+	if _, err := f.m.clean(t.Context(), f.h, f.h, "local", testPath, owners["local"], new(1)); err == nil {
 		t.Fatal("lost outcome persistence failure")
 	}
 	if len(f.h.removed) != 0 {
 		t.Fatal("owner refusal was ignored")
+	}
+}
+
+// Removing a checkout on request has no seven quiet days behind it, so it asks a
+// connected platform too.
+func TestRemovalRejectsUnverifiableBackgroundAndNativeWork(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		setup func(*testing.T, *fixture)
+	}{
+		{"background task", func(_ *testing.T, f *fixture) {
+			p := &backgroundCleanupPlatform{cleanupPlatform: f.p, snapshot: &platforms.BackgroundSnapshot{Count: 1}}
+			f.m.d.Entries = legacyEntry(p)
+		}},
+		{"background read failed", func(_ *testing.T, f *fixture) {
+			p := &backgroundCleanupPlatform{cleanupPlatform: f.p, err: errors.New("cannot inspect background work")}
+			f.m.d.Entries = legacyEntry(p)
+		}},
+		{"native inventory failed", func(_ *testing.T, f *fixture) {
+			f.p.SessionIdentitiesFn = func(context.Context) ([]db.Session, error) { return nil, errors.New("native inventory unavailable") }
+		}},
+		{"native lifecycle failed", func(_ *testing.T, f *fixture) {
+			f.p.SessionLifecycleFn = func(string) (db.SessionLifecycle, error) {
+				return db.SessionLifecycle{}, errors.New("native lifecycle unavailable")
+			}
+		}},
+		{"bounded lifecycle unsupported", func(_ *testing.T, f *fixture) {
+			f.m.d.Entries = legacyEntry(f.p.Fake)
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFixture(t)
+			tc.setup(t, f)
+			if _, _, err := f.m.AdmitRemoval(t.Context(), hostsvc.WorktreeRemovalRequest{Path: testPath}); err == nil {
+				t.Fatal("removal admitted unverifiable work")
+			}
+			assertActivityLeaseReleased(t, f)
+		})
 	}
 }

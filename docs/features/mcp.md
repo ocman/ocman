@@ -449,9 +449,8 @@ told to remove a worktree only when you ask for it.
 
 `list` returns each worktree's `path`, `branch`, `head`, `main`, `locked`,
 `managed` and `state`, plus the sessions using it with their status and whether
-they have queued messages. `state` is `clean`, `dirty`, `ignored_files` or
-`unknown`. It lists up to 20 sessions per worktree, active and queued ones
-first, and leaves out finished subagents. `session_count` is the total, and
+they have queued messages. `state` is `clean`, `dirty` or `unknown`. It lists up
+to 20 sessions per worktree, active and queued ones first, and leaves out finished subagents. `session_count` is the total, and
 `sessions_incomplete` means some sessions could not be read, so a worktree
 without sessions may still be in use.
 
@@ -461,8 +460,8 @@ The machine that owns the worktree checks every guard itself. A refusal returns
 - `main_checkout`, `not_a_worktree`, `unmanaged` or `missing`: the path isn't a
   worktree in the `.worktrees` directory Ocman manages for the project.
 - `locked`, `git_operation` or `submodules`: Git needs the checkout.
-- `dirty` or `ignored_files`: removal would delete modified, untracked or ignored
-  files. Ignored `node_modules` directories don't count.
+- `dirty`: removal would delete modified or untracked files. Ignored files don't
+  count and are deleted.
 - `detached_commits`: HEAD is detached at commits that no local or
   remote-tracking branch contains.
 - `caller_checkout`: the calling session works there. On this machine, a client

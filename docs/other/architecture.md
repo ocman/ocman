@@ -796,7 +796,8 @@ for tracked jobs and excluded internal timers.
 ## 2. Backend composition
 
 Archived checkout maintenance belongs to `internal/worktreecleanup`. Its hourly
-worker uses persisted archive/activity timestamps, owner-side safety checks and
+worker reads the owner's sessions from `state.db` and the conversation history, so
+removed platforms still count, and uses owner-side safety checks and
 the shared session mutation fence. Dedicated Host/gRPC cleanup and restoration
 operations retain branches and conversation history. See
 [archived worktree cleanup](../features/worktree-cleanup.md).

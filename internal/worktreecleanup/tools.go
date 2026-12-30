@@ -384,7 +384,7 @@ func toolHelp() map[string]any {
 			"there is no force option; when a guard refuses, report it to the user instead of deleting files, stopping sessions or running git yourself to get around it",
 			"deleting or moving the branch afterwards blocks the sessions that used the worktree, because it can no longer be restored",
 			"take directory and remote_id from the projects tool and path from list; a directory exists only on its own machine",
-			"state is clean, dirty (modified or untracked files), ignored_files (only ignored files that removal would delete) or unknown; branch is empty when HEAD is detached",
+			"state is clean, dirty (modified or untracked files) or unknown; ignored files are not reported and removal deletes them; branch is empty when HEAD is detached",
 			"sessions lists up to 20 per worktree, active ones first; session_count is the total. Finished subagents are left out. sessions_incomplete means some could not be read",
 		},
 		"guards": map[string]string{
@@ -394,7 +394,6 @@ func toolHelp() map[string]any {
 			git.GuardMissing:         "The directory is missing or a symlink.",
 			git.GuardLocked:          "The worktree is locked in git.",
 			git.GuardDirty:           "It has modified or untracked files, or index flags that can hide them.",
-			git.GuardIgnoredFiles:    "It has ignored files, such as .env, other than node_modules.",
 			git.GuardSubmodules:      "It contains submodules.",
 			git.GuardGitOperation:    "A merge, rebase or other git operation is unfinished, or HEAD moved during the check.",
 			git.GuardDetachedCommits: "HEAD is detached at commits that no local or remote-tracking branch contains.",

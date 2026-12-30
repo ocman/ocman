@@ -2,11 +2,14 @@ package server
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/hostsvc"
+	"github.com/ocman/ocman/internal/platformconnections"
 	"github.com/ocman/ocman/internal/platforms"
+	"github.com/ocman/ocman/internal/sessioncatalog"
 	"github.com/ocman/ocman/internal/worktreecleanup"
 )
 
@@ -15,6 +18,7 @@ func (s *Server) worktreeCleanupModule() *worktreecleanup.Module {
 		Store:   s.stateDB,
 		Entries: s.registry.Entries,
 		Router:  s.router,
+		Stored:  s.storedCleanupSessions(),
 		Idle: func(ctx context.Context) error {
 			count, err := s.taskManager().MaintenanceBlockers(ctx)
 			if err != nil {
@@ -36,6 +40,30 @@ func (s *Server) worktreeCleanupModule() *worktreecleanup.Module {
 			return remote != "" || s.historyIngest == nil || s.historyIngest.InitialImportReady(id)
 		},
 	})
+}
+
+// storedCleanupSessions is nil without conversation history.
+func (s *Server) storedCleanupSessions() *worktreecleanup.StoredSessions {
+	if s.historyAnalytics == nil || s.stateDB == nil {
+		return nil
+	}
+	catalog, err := sessioncatalog.New(s.stateDB)
+	if err != nil {
+		return nil
+	}
+	return &worktreecleanup.StoredSessions{
+		History: s.historyAnalytics.Store, Catalog: catalog, Owner: s.historyOwner, Halts: s.stateDB.SessionHalts,
+		Connection: func(ctx context.Context, platform, source string) (string, error) {
+			if s.connectionStore == nil {
+				return "", nil
+			}
+			id, err := s.connectionStore.SourceConnection(ctx, platform, source)
+			if errors.Is(err, platformconnections.ErrNotFound) {
+				return "", nil
+			}
+			return id, err
+		},
+	}
 }
 
 func (s *Server) beginWorktreeSessionActivity(ctx context.Context, p platforms.Platform, id string) (context.Context, func(), error) {

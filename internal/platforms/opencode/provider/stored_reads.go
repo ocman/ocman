@@ -21,9 +21,15 @@ func (a *Adapter) EnrichStoredSessions(ctx context.Context, rows []db.Session, p
 	permissions, questions := a.prompts.pendingSessionIDs()
 	permissions = platforms.BubblePromptSessions(permissions, parents)
 	questions = platforms.BubblePromptSessions(questions, parents)
+	// Finding a port resolves symlinks, and many sessions share a directory.
+	byDirectory := map[string]string{}
 	for i := range rows {
 		row := &rows[i]
-		port := a.rt.portForDirectory(ports, row.Directory)
+		port, ok := byDirectory[row.Directory]
+		if !ok {
+			port = a.rt.portForDirectory(ports, row.Directory)
+			byDirectory[row.Directory] = port
+		}
 		row.Status = a.settleStatusOnPort(row.ID, port, row.Status)
 		row.Notice = a.sessionNoticeOnPort(row.ID, port)
 		row.LiveConnection = port != ""

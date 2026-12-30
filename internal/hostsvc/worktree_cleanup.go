@@ -35,7 +35,7 @@ type WorktreeMaintenance interface {
 // WorktreeDetail is a checkout with what decides whether it can be removed.
 type WorktreeDetail struct {
 	git.Worktree
-	// State is one of git's checkout states: clean, dirty, ignored_files or unknown.
+	// State is one of git's checkout states: clean, dirty or unknown.
 	State string `json:"state"`
 	// Managed means ocman's worktree layout, the only one it removes.
 	Managed bool `json:"managed"`

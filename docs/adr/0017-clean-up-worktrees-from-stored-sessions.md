@@ -1,0 +1,30 @@
+# Clean up worktrees from stored sessions
+
+Ocman creates a worktree for most sessions, and archiving a session leaves its worktree behind. Cleanup exists to remove those checkouts, but it had removed eight ever while hundreds piled up. It treated a finished turn as pending work, kept every checkout with ignored files, and depended on each agent platform answering. A platform that was slow, removed, or confused by one session blocked all the others.
+
+## Decision
+
+Ocman removes a managed worktree seven days after its sessions were archived and went quiet. It decides from its own databases.
+
+- **The database is the authority.** The machine that owns the worktree reads all its sessions from the session catalog, the conversation history and the last recorded live state. Sessions of a removed platform count like any other: archived ones can be cleaned up, unarchived ones protect their checkout.
+- **Platforms can only add a veto.** Just before a removal, connected platforms are asked for sessions in that checkout that ocman doesn't know. No answer is not a veto.
+- **Archiving says the conversation is over.** A session waiting for its next message doesn't hold its checkout. An unanswered permission or question, a queued message or background work does.
+- **Ignored files are disposable.** Tracked edits and untracked files keep a checkout. Ignored files are deleted with it, including `.env` files and local databases.
+- **Branches and history always stay.** The next message to the session recreates the checkout from its branch. That makes a removal recoverable, except for ignored files.
+- **Merge state is not checked.** The branch survives, so unmerged work is not lost. It also means that squashing or rebasing instead of merging makes no difference.
+- **Removals are spread out.** Each one pauses session work, so an hourly sweep tries at most 25.
+- **Removal on request stays stricter.** It has no seven quiet days behind it, so it still asks connected platforms whether their sessions are idle, and refuses one that waits for a message.
+
+## Considered and left out
+
+- **Asking each platform for its live state before every removal.** It catches more, but one session that changed directory made the Claude check fail for every worktree, and a removed platform can never answer.
+- **A list of ignored files that are safe to delete.** Each project ignores different files, so the list would never be complete and most checkouts would stay.
+- **Removing worktrees once their branch is merged.** Squash and rebase merges are hard to recognize, and the branch is kept anyway.
+
+## Consequences
+
+Cleanup is only as current as ocman's import. An agent started outside ocman that sits idle in an archived worktree for the full seven days is not noticed.
+
+Activity times decide when the seven days start again. The database read and the platform adapters, which hubs still use for remote machines, must derive the same times. Otherwise every session's wait restarts.
+
+[Archived worktree cleanup](../features/worktree-cleanup.md) describes the full list of checks.

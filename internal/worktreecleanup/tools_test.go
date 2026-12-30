@@ -377,7 +377,7 @@ func TestWorktreesToolHelp(t *testing.T) {
 	if _, ok := tool.InputSchema.Properties["force"]; ok || !strings.Contains(tool.Description, "only when the user asked for it") {
 		t.Fatalf("tool = %+v", tool)
 	}
-	for _, guard := range []string{git.GuardMainCheckout, git.GuardNotWorktree, git.GuardUnmanaged, git.GuardMissing, git.GuardLocked, git.GuardDirty, git.GuardIgnoredFiles, git.GuardSubmodules, git.GuardGitOperation, git.GuardDetachedCommits, git.GuardCallerCheckout, git.GuardSessionBusy, git.GuardSessionWaiting, git.GuardSessionQueued, git.GuardSessionExternal, git.GuardTerminal, git.GuardUnverified} {
+	for _, guard := range []string{git.GuardMainCheckout, git.GuardNotWorktree, git.GuardUnmanaged, git.GuardMissing, git.GuardLocked, git.GuardDirty, git.GuardSubmodules, git.GuardGitOperation, git.GuardDetachedCommits, git.GuardCallerCheckout, git.GuardSessionBusy, git.GuardSessionWaiting, git.GuardSessionQueued, git.GuardSessionExternal, git.GuardTerminal, git.GuardUnverified} {
 		if !strings.Contains(text, `"`+guard+`"`) {
 			t.Errorf("help leaves out guard %s", guard)
 		}

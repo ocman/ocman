@@ -86,7 +86,7 @@ func TestCheckRemovableWorktreeGuards(t *testing.T) {
 			runGit(t, path, "update-index", "--assume-unchanged", "README.md")
 			return ""
 		}},
-		{name: "ignored secret", guard: GuardIgnoredFiles, change: func(t *testing.T, _, path string) string {
+		{name: "ignored files", change: func(t *testing.T, _, path string) string {
 			writeCleanupFile(t, path, ".env")
 			return ""
 		}},
@@ -163,10 +163,9 @@ func TestCheckRemovableWorktreeReportsGitFailures(t *testing.T) {
 	if err := checkHeadOnBranch(t.Context(), repo, strings.Repeat("1", 40)); err == nil || guardOf(err) != "" {
 		t.Fatalf("unknown commit = %v, want a failure", err)
 	}
-	// Automatic cleanup matches on this error, whichever local files it found.
-	writeCleanupFile(t, path, ".env")
-	if _, err := CheckRemovableWorktree(t.Context(), repo, path); !errors.Is(err, ErrWorktreeDirty) || !strings.Contains(err.Error(), ".env") {
-		t.Fatalf("ignored file refusal = %v", err)
+	writeCleanupFile(t, path, "notes.txt")
+	if _, err := CheckRemovableWorktree(t.Context(), repo, path); !errors.Is(err, ErrWorktreeDirty) || !strings.Contains(err.Error(), "notes.txt") {
+		t.Fatalf("untracked file refusal = %v", err)
 	}
 }
 
@@ -184,7 +183,7 @@ func TestCheckoutStates(t *testing.T) {
 		}
 		entries = append(entries, Worktree{Path: created.Path})
 	}
-	want := []string{StateClean, StateDirty, StateUnknown, StateUnknown, StateIgnoredFiles, StateClean, StateClean}
+	want := []string{StateClean, StateDirty, StateUnknown, StateUnknown, StateClean, StateClean, StateClean}
 	if got := CheckoutStates(t.Context(), entries); !slices.Equal(got, want) {
 		t.Fatalf("states = %v, want %v", got, want)
 	}

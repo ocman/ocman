@@ -256,7 +256,6 @@ func TestCleanupSafetyDeferrals(t *testing.T) {
 		setup func(*fixture)
 	}{
 		{"busy", func(f *fixture) { f.p.SessionList[0].Status = db.StatusBusy }},
-		{"waiting", func(f *fixture) { f.p.SessionList[0].Status = db.StatusWaiting }},
 		{"unknown status", func(f *fixture) { f.p.SessionList[0].Status = "" }},
 		{"permission", func(f *fixture) { f.p.SessionList[0].PendingPermission = true }},
 		{"question", func(f *fixture) { f.p.SessionList[0].PendingQuestion = true }},
@@ -305,12 +304,6 @@ func TestOwnerSnapshotRecheck(t *testing.T) {
 			f.p.SessionList = append(f.p.SessionList, db.Session{ID: "new", Directory: testPath, Status: db.StatusDone})
 		}},
 		{"changed activity", func(f *fixture) { f.p.SessionList[0].TimeUpdated++ }},
-		{"lifecycle failure", func(f *fixture) { f.p.lifecycleErr = errors.New("unavailable") }},
-		{"lifecycle busy", func(f *fixture) { f.p.lifecycle = &platforms.SessionLifecycle{Status: db.StatusBusy} }},
-		{"external process", func(f *fixture) { f.p.lifecycle = &platforms.SessionLifecycle{Status: db.StatusDone, ReadOnly: true} }},
-		{"live task", func(f *fixture) { f.p.Live = &platforms.LiveState{BackgroundTaskCount: 1} }},
-		{"native queue", func(f *fixture) { f.p.native = []platforms.NativeQueuedMessage{{ID: "held"}} }},
-		{"native read failure", func(f *fixture) { f.p.nativeErr = errors.New("offline") }},
 		{"incomplete", func(f *fixture) { f.m.d.Ready = func(string) bool { return false } }},
 		{"disappeared", func(f *fixture) { f.p.SessionList = nil }},
 		{"recent touch", func(f *fixture) { _ = f.m.touch(t.Context(), state.Key{Platform: "fake", SessionID: "s1"}) }},

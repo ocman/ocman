@@ -174,7 +174,7 @@ func TestOwnerCleanupRechecksInventoryAfterCandidateSelection(t *testing.T) {
 	f.sweep(t, 0)
 }
 
-func TestOwnerTaskAndNativeLifecycleGuards(t *testing.T) {
+func TestOwnerTaskGuard(t *testing.T) {
 	f := newFixture(t)
 	f.m.d.Idle = func(context.Context) error { return errors.New("pending application task") }
 	req := hostsvc.CleanupWorktreeRequest{Sessions: []hostsvc.WorktreeSessionCheck{{Platform: "fake", SessionID: "s1", TimeUpdated: 100}}, WorktreeCheckpoint: hostsvc.WorktreeCheckpoint{Path: testPath}}
@@ -182,18 +182,11 @@ func TestOwnerTaskAndNativeLifecycleGuards(t *testing.T) {
 		t.Fatal("ignored pending tasks")
 	}
 	f.m.d.Idle = nil
-	f.p.SessionLifecycleFn = func(string) (db.SessionLifecycle, error) {
-		return db.SessionLifecycle{Directory: testPath, Status: db.StatusBusy}, nil
+	_, release, err := f.m.AdmitCleanup(t.Context(), req)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if _, _, err := f.m.AdmitCleanup(t.Context(), req); err == nil {
-		t.Fatal("ignored fresh native execution")
-	}
-	f.p.SessionLifecycleFn = func(string) (db.SessionLifecycle, error) {
-		return db.SessionLifecycle{Directory: testPath, Status: db.StatusDone, LatestMessageCreated: 101}, nil
-	}
-	if _, _, err := f.m.AdmitCleanup(t.Context(), req); err == nil {
-		t.Fatal("ignored a just-completed native turn not ingested yet")
-	}
+	release()
 }
 
 func TestUnsupportedOwnerDoesNotLeaveAnUnusableRecoveryReceipt(t *testing.T) {

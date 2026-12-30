@@ -35,13 +35,13 @@ type inventoryBlocker struct {
 	platformID, reason string
 }
 
-// inventory fails an entire owner closed if any of its adapters cannot provide
-// a complete inventory. A disconnected remote never falls back to local paths.
+// inventory fails an entire owner closed if any of its sessions cannot be read.
+// A disconnected remote never falls back to local paths.
 func (m *Module) inventory(ctx context.Context) (map[string][]session, map[string][]inventoryBlocker) {
 	return m.inventoryOf(ctx, "")
 }
 
-// inventoryOf reads only the named owner's adapters; empty reads every owner's.
+// inventoryOf reads only the named owner's sessions; empty reads every owner's.
 func (m *Module) inventoryOf(ctx context.Context, only string) (map[string][]session, map[string][]inventoryBlocker) {
 	owners, failed := map[string][]session{}, map[string][]inventoryBlocker{}
 	for _, entry := range m.d.Entries() {
@@ -53,6 +53,9 @@ func (m *Module) inventoryOf(ctx context.Context, only string) (map[string][]ses
 		}
 		if m.d.Ready != nil && !m.d.Ready(id) {
 			failed[owner] = append(failed[owner], inventoryBlocker{id, "initial_import_pending"})
+			continue
+		}
+		if m.d.Stored != nil && remote == "" {
 			continue
 		}
 		readCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
@@ -72,7 +75,30 @@ func (m *Module) inventoryOf(ctx context.Context, only string) (map[string][]ses
 			owners[owner] = append(owners[owner], session{Session: row, key: state.Key{Platform: string(p.ID()), SessionID: row.ID}, route: id})
 		}
 	}
+	const local = state.LocalRemoteID
+	if m.d.Stored != nil && (only == "" || only == local) && len(failed[local]) == 0 {
+		readCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		defer cancel()
+		rows, err := m.d.Stored.Read(readCtx, func(route string) bool { return m.adapter(route) != nil })
+		if err != nil {
+			failed[local] = append(failed[local], inventoryBlocker{"history", inventoryReadReason(err)})
+			return owners, failed
+		}
+		for _, row := range rows {
+			owners[local] = append(owners[local], session{Session: row.Session, key: state.Key{Platform: row.Platform, SessionID: row.ID}, route: row.Route})
+		}
+	}
 	return owners, failed
+}
+
+// adapter returns the platform registered under a routing key, or nil.
+func (m *Module) adapter(route string) platforms.Platform {
+	for _, entry := range m.d.Entries() {
+		if string(entry.Key) == route {
+			return entry.Platform
+		}
+	}
+	return nil
 }
 
 type archiveIndex map[state.Key]state.ArchivedSession
@@ -164,7 +190,7 @@ func (m *Module) eligible(ctx context.Context, owner, path string, rows []sessio
 		if err != nil {
 			return nil, err
 		}
-		if queued || !settled(s.Session) {
+		if queued || !finished(s.Session) {
 			return nil, cleanupError("session_pending_work", fmt.Errorf("session %s still has active or pending work", s.ID))
 		}
 		_, base := platforms.SplitPlatformID(s.route)
@@ -190,9 +216,26 @@ func settled(s db.Session) bool {
 		!s.PendingPermission && !s.PendingQuestion && s.BackgroundTaskCount == 0 && s.BackgroundServiceCount == 0 && !s.Stale
 }
 
+// finished is settled for an archived session. A turn that ended normally leaves
+// its session waiting for a next message, which archiving rules out. Only an
+// unanswered prompt is still pending work.
+func finished(s db.Session) bool {
+	if s.Status == db.StatusWaiting {
+		s.Status = db.StatusDone
+	}
+	return settled(s)
+}
+
 func activityStamp(s db.Session) int64 {
 	return max(s.TimeUpdated, s.LastMessageAt, s.LastUserPromptAt, s.LastTurnCompletedAt, s.LastHaltAt)
 }
+
+// maxRemovalAttempts bounds one sweep. Each attempt holds the fence all session
+// work waits on, so a backlog is spread over later sweeps. Targets come in random
+// order, so checkouts that keep failing cannot starve the others.
+const maxRemovalAttempts = 25
+
+var errRemovalLimit = cleanupError("removal_limit", errors.New("this sweep reached its removal limit"))
 
 func (m *Module) Sweep(ctx context.Context) (err error) {
 	if m.d.Store == nil {
@@ -217,6 +260,7 @@ func (m *Module) Sweep(ctx context.Context) (err error) {
 	if err != nil {
 		return fmt.Errorf("reading archived sessions: %w", err)
 	}
+	attempts := maxRemovalAttempts
 	for _, target := range targets {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -226,8 +270,10 @@ func (m *Module) Sweep(ctx context.Context) (err error) {
 		// repeats every check with current archives under the maintenance lease.
 		removed := false
 		_, err := m.eligible(ctx, target.owner, target.path, target.rows, archives, m.observed)
-		if err == nil || errors.Is(err, errUnobserved) {
-			removed, err = m.clean(ctx, target.host, target.maintenance, target.owner, target.path, target.rows)
+		if err == nil && attempts == 0 {
+			err = errRemovalLimit
+		} else if err == nil || errors.Is(err, errUnobserved) {
+			removed, err = m.clean(ctx, target.host, target.maintenance, target.owner, target.path, target.rows, &attempts)
 		}
 		report.checkout(target.owner, target.path, removed, err)
 		progress.Completed = report.checked
@@ -311,7 +357,9 @@ func managedCheckout(dir string) string {
 	return filepath.Join(parent, strings.Split(rel, string(filepath.Separator))[0])
 }
 
-func (m *Module) clean(ctx context.Context, host hostsvc.Host, maintenance hostsvc.WorktreeMaintenance, owner, path string, rows []session) (bool, error) {
+// clean repeats every check under the fence, then removes the checkout. attempts
+// is the sweep's remaining removals.
+func (m *Module) clean(ctx context.Context, host hostsvc.Host, maintenance hostsvc.WorktreeMaintenance, owner, path string, rows []session, attempts *int) (bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
 	ctx, release := m.d.Store.WorktreeMaintenance(ctx)
@@ -323,6 +371,11 @@ func (m *Module) clean(ctx context.Context, host hostsvc.Host, maintenance hosts
 	checks, err := m.eligible(ctx, owner, path, rows, archives, m.observe)
 	if err != nil {
 		return false, err
+	}
+	// Checked here too: a checkout whose activity was only now recorded gets past
+	// the check in Sweep.
+	if *attempts == 0 {
+		return false, errRemovalLimit
 	}
 	project := state.ProjectRootForDirectory(path)
 	entries, err := host.ListWorktrees(ctx, project)
@@ -346,6 +399,7 @@ func (m *Module) clean(ctx context.Context, host hostsvc.Host, maintenance hosts
 	if err := m.remember(ctx, owner, checkpoint); err != nil {
 		return false, cleanupError("receipt_write_failed", err)
 	}
+	*attempts--
 	err = maintenance.CleanupWorktree(ctx, hostsvc.CleanupWorktreeRequest{WorktreeCheckpoint: checkpoint, Sessions: checks})
 	reason := ""
 	if err != nil {

@@ -56,9 +56,13 @@ func TestCleanupWorktreeGuards(t *testing.T) {
 		}, false},
 		{"ignored dependencies", func(t *testing.T, _, path string) { writeCleanupFile(t, path, "node_modules/pkg/index.js") }, true},
 		{"nested ignored dependencies", func(t *testing.T, _, path string) { writeCleanupFile(t, path, "frontend/node_modules/pkg/index.js") }, true},
+		{"untracked beside ignored", func(t *testing.T, _, path string) {
+			writeCleanupFile(t, path, ".env")
+			writeCleanupFile(t, path, "notes.txt")
+		}, false},
 		{"untracked", func(t *testing.T, _, path string) { writeCleanupFile(t, path, "notes.txt") }, false},
-		{"ignored secret", func(t *testing.T, _, path string) { writeCleanupFile(t, path, ".env") }, false},
-		{"ignored cache", func(t *testing.T, _, path string) { writeCleanupFile(t, path, ".cache/state.db") }, false},
+		{"ignored secret", func(t *testing.T, _, path string) { writeCleanupFile(t, path, ".env") }, true},
+		{"ignored cache", func(t *testing.T, _, path string) { writeCleanupFile(t, path, ".cache/state.db") }, true},
 		{"tracked edit", func(t *testing.T, _, path string) { writeCleanupFile(t, path, ".gitignore") }, false},
 		{"staged edit", func(t *testing.T, _, path string) {
 			writeCleanupFile(t, path, "staged")
