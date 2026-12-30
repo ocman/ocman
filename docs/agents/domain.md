@@ -17,4 +17,4 @@ This is a single-context repository:
 └── docs/adr/
 ```
 
-Use glossary terms in plans, Issues, tests, and implementation. Surface conflicts with an existing ADR instead of silently overriding it.
+Use glossary terms in plans, Issues, tests, and implementation. Surface conflicts with an existing ADR instead of silently overriding it. Every feature needs a current record; see [the design record guide](../../.agents/design-records.md).

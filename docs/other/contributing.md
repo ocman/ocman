@@ -162,6 +162,9 @@ Without JavaScript, the same links navigate to the complete feature tour.
 - Update user-facing documentation in `docs/` when behavior changes. Update
   [architecture diagrams](architecture.md) when their components or data flows
   change.
+- Add a design record in `docs/adr/` for a new feature, and update the existing
+  one when behavior or the way something works changes. `make adr-check` runs
+  the check that CI applies to feature commits.
 - Run `make test` and `make lint`. Run `make test-e2e` for browser workflow
   changes and `make build` for build or packaging changes.
 - Describe what changed and how you verified it. Include screenshots for

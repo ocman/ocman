@@ -1,8 +1,8 @@
 # Project instructions
 
-Ocman is a Go backend and React/TypeScript dashboard for OpenCode and Claude
-Code sessions, with opt-in Codex and Antigravity support. It supports local and
-remote machines through shared adapters.
+Ocman is a Go backend and React/TypeScript dashboard for OpenCode, Claude Code,
+Codex and Antigravity sessions. It supports local and remote machines through
+shared adapters.
 
 ## Rules for every task
 
@@ -26,6 +26,12 @@ remote machines through shared adapters.
 - Keep changes small and consistent with surrounding code. New behavior needs
   tests; bug fixes need a regression test observed failing before the fix.
   Coverage must not drop. Do not lower the coverage baseline.
+- **Required: keep the design records in `docs/adr/` current.** Before changing a
+  feature, read its record. A new feature needs a new record; a change in
+  behavior or in how something works must update the existing record in the same
+  PR, whatever the commit type. The task is not done without it. Never invent
+  the reasons: ask the user when they are not documented. Follow the
+  [design record guide](.agents/design-records.md).
 - Route session work through `platforms.Platform` and host/directory work through
   `hostsvc.Host`. Explicit remote owners must fail closed when disconnected.
 - Keep the frontend platform-agnostic. Gate behavior through capabilities, not
@@ -46,6 +52,8 @@ make docs-build       # build the documentation site
 For code changes, run the relevant tests and `make lint`; run the coverage
 checks described in the testing guide before committing. For documentation-only
 changes, check links and build the site when changing published `docs/` content.
+Always run `make adr-check` after committing; it must pass before you push or
+open a PR.
 
 ## Read the guidance for your task
 
@@ -67,6 +75,7 @@ do not load the whole folder. Markdown links do not automatically load files.
 | Remote ownership, projects, PRs or issues | [.agents/remotes-and-forges.md](.agents/remotes-and-forges.md) |
 | Plugin protocol, SDK, panes or conversation delivery | [.agents/plugins.md](.agents/plugins.md) |
 | MCP, routines, webhooks, artifacts, sharing or security | [.agents/integrations.md](.agents/integrations.md) |
+| Adding a feature, or changing behavior or how something works | [.agents/design-records.md](.agents/design-records.md) |
 | Product copy, terminology or UI labels | [GLOSSARY.md](GLOSSARY.md) |
 | Factory, permission or plugin concepts and design decisions | [CONTEXT.md](CONTEXT.md) and the relevant records in [docs/adr/](docs/adr/) |
 

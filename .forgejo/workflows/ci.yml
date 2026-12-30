@@ -10,6 +10,20 @@ permissions:
   contents: write
 
 jobs:
+  design-record:
+    name: Design Record
+    if: github.event_name == 'pull_request'
+    runs-on: [ubuntu-latest, amd64]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Features add or update a design record
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: ./scripts/check-adr.sh "origin/${BASE_REF}"
+
   frontend:
     name: Frontend
     runs-on: [ubuntu-latest, amd64]

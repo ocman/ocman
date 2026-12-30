@@ -13,7 +13,9 @@ reproduction steps or environment where relevant. -->
 ## Change
 
 <!-- Explain how this fixes the problem. If it spans components or clients,
-explain why those changes are needed for the same fix. Split independent fixes. -->
+explain why those changes are needed for the same fix. Split independent fixes.
+If behavior or the way something works changes, link the docs/adr/ record you added
+or updated. -->
 
 ## Scope
 

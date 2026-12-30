@@ -95,6 +95,8 @@ from the mirror; see `docs/other/releases.md`. Preserve Forgejo-aware setup and
   coverage baseline. Coverage collection fails when `go list` leaves out the SDK
   protocol package or an internal package with a test file that has no
   `//go:build` line.
+- Design Record runs only on PRs and requires a `docs/adr/` change for features;
+  see [design-records.md](design-records.md).
 - Playwright runs Chromium against the built Vite bundle.
 
 The weekly `.forgejo/workflows/fuzz.yml` workflow runs `scripts/fuzz_test.sh`

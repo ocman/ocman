@@ -23,3 +23,11 @@ repos:
         pass_filenames: false
         files: '^frontend/'
         stages: [pre-push]
+      # Same check as the Design Record CI job.
+      - id: design-record
+        name: features add or update a design record
+        language: system
+        entry: make adr-check
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]

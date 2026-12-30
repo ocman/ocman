@@ -1,4 +1,4 @@
-.PHONY: docs docs-build dev dev-backend dev-remote dev-relay dev-frontend dev-prod dev-prod-watch kill-dev restart-claude-supervisors frontend-deps build build-frontend build-backend build-desktop install-plugin installer-mac run clean test test-dev-scripts test-all-fast test-backend test-frontend test-e2e test-e2e-dev perf install-e2e-browsers test-race test-fuzz coverage coverage-check coverage-local lint lint-backend lint-frontend lint-css-tokens lint-fuzz-scripts lint-release-scripts lint-ci-scripts contracts proto otel-up otel-down otel-logs otel-reset check-caddy-host caddy-up caddy-down caddy-cert install-hooks help
+.PHONY: adr-check docs docs-build dev dev-backend dev-remote dev-relay dev-frontend dev-prod dev-prod-watch kill-dev restart-claude-supervisors frontend-deps build build-frontend build-backend build-desktop install-plugin installer-mac run clean test test-dev-scripts test-all-fast test-backend test-frontend test-e2e test-e2e-dev perf install-e2e-browsers test-race test-fuzz coverage coverage-check coverage-local lint lint-backend lint-frontend lint-css-tokens lint-fuzz-scripts lint-release-scripts lint-ci-scripts contracts proto otel-up otel-down otel-logs otel-reset check-caddy-host caddy-up caddy-down caddy-cert install-hooks help
 
 # Build version, stamped into main.version (CLI + desktop) and the macOS
 # bundle's Info.plist. Override: make build VERSION=1.2.3
@@ -387,13 +387,18 @@ lint-release-scripts:
 	python3 scripts/test_tag_selection.py
 	python3 scripts/test_check_published_release.py
 
-# Self-tests for the scripts CI uses to read pinned tool versions and to list
-# the Go packages coverage runs.
+# Self-tests for the scripts CI uses to read pinned tool versions, to list the
+# Go packages coverage runs and to require design records.
 lint-ci-scripts:
 	./scripts/ci-tool-versions_test.sh
 	./scripts/go-test-packages_test.sh
+	./scripts/check-adr_test.sh
 	bash -n install.sh
 	python3 scripts/test_install.py
+
+# Compares committed work with origin/main, as CI does for a PR.
+adr-check: ## Check that feature commits add or update a design record
+	./scripts/check-adr.sh
 
 # Refresh the Go DTO snapshot (frontend/src/lib/contracts/go-dtos.json) that
 # the frontend's hand-written API types are checked against. The Go test
