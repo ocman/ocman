@@ -2,9 +2,12 @@ package codexprovider
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
+	"time"
 
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/platforms"
@@ -103,14 +106,63 @@ func (b *backend) history(ctx context.Context, id string) (*db.HistorySnapshot, 
 	return snap, err
 }
 
+// lifecycleAttempts bounds how often a settled thread is read again when its
+// history moved: a turn's last writes can land just after it settles.
+const lifecycleAttempts = 3
+
+// lifecycle answers a running turn from the live view. Its history is written
+// continuously, so reading all of it is slow and usually fails as changed.
 func (b *backend) lifecycle(ctx context.Context, id string) (*platforms.SessionLifecycle, error) {
-	snap, err := b.history(ctx, id)
-	if err != nil {
-		return nil, err
+	for attempt := 1; ; attempt++ {
+		if out := b.runningLifecycle(id); out != nil {
+			return out, nil
+		}
+		snap, err := b.history(ctx, id)
+		if err == nil {
+			out := StoredLifecycle(snap)
+			b.mu.Lock()
+			out.Status = b.statusLocked(id, snap.InferredStatus)
+			b.mu.Unlock()
+			return out, nil
+		}
+		if !errors.Is(err, db.ErrHistoryChanged) || attempt == lifecycleAttempts {
+			return nil, err
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(time.Duration(attempt) * 100 * time.Millisecond):
+		}
 	}
-	out := StoredLifecycle(snap)
+}
+
+// runningLifecycle is nil unless this supervisor is driving a turn. The latest
+// message is the turn's own, or empty until its first one is published.
+func (b *backend) runningLifecycle(id string) *platforms.SessionLifecycle {
 	b.mu.Lock()
-	out.Status = b.statusLocked(id, snap.InferredStatus)
-	b.mu.Unlock()
-	return out, nil
+	defer b.mu.Unlock()
+	s := b.sessions[id]
+	if s == nil || !s.running {
+		return nil
+	}
+	out := &platforms.SessionLifecycle{Status: db.StatusBusy}
+	for _, entry := range slices.Backward(s.view) {
+		if !strings.HasPrefix(entry.key, "m:") {
+			continue
+		}
+		var props struct {
+			Info struct {
+				ID   string `json:"id"`
+				Role string `json:"role"`
+				Time struct {
+					Created int64 `json:"created"`
+				} `json:"time"`
+			} `json:"info"`
+		}
+		if json.Unmarshal(entry.event.Properties, &props) == nil {
+			out.LatestMessageID, out.LatestMessageCreated, out.LatestMessageRole = props.Info.ID, props.Info.Time.Created, props.Info.Role
+		}
+		break
+	}
+	return out
 }
