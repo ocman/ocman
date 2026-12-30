@@ -179,6 +179,7 @@ function HeaderPill({ item, ui, trigger: openedBy, onOpen, onClose, sink }: {
       </>}
     </Button>
     <Popover open={open} onClose={onClose} triggerRef={trigger} id={id} label={`${notice.title} details`} style={position} autoFocus={openedBy !== 'hover'} captureEscape={openedBy !== 'hover'}>
+      {notice.microphone && <p className={styles.microphone}><span className={styles.dot} aria-hidden="true" />Microphone in use</p>}
       {ui && (openedBy !== 'hover' || ui.index.url === hoverURL) ? <HostBoundary summary={summary}>
         <Suspense fallback={<LoadingState>Loading {notice.title}…</LoadingState>}>
           <PluginPopoverHost ui={ui} noticeId={notice.id} trigger={openedBy ?? 'click'} onClose={onClose} sink={sink} fallback={summary} />

@@ -76,6 +76,23 @@ it('marks the pill only while its plugin uses the microphone', async () => {
   expect(screen.queryByTestId('microphone-dot')).not.toBeInTheDocument();
 });
 
+it.each([['the summary', false], ["the plugin's own popover", true]])('says in %s that the microphone is in use, until it is released', async (_, own) => {
+  const show = (microphone?: boolean) => { snapshot = { local: { [recorder]: { pluginLabel: 'Meeting recorder', notices: [{ ...recording, microphone }] } } }; };
+  show(true);
+  if (own) {
+    uis = [inAppUI()];
+    mocks.popover.mockResolvedValue(() => <p>Custom popover</p>);
+  }
+  const { client } = renderWithQuery(<MemoryRouter><PluginHeaderPills /></MemoryRouter>);
+  fireEvent.click(await screen.findByRole('button', { name: /Recording meeting/ }));
+  const popover = screen.getByRole('dialog', { name: 'Recording meeting details' });
+  expect(await within(popover).findByText(own ? 'Custom popover' : 'Audio is being captured.')).toBeInTheDocument();
+  expect(within(popover).getByText('Microphone in use')).toBeVisible();
+  show();
+  await act(() => client.invalidateQueries({ queryKey: ['plugin-notices'] }));
+  await waitFor(() => expect(within(popover).queryByText('Microphone in use')).not.toBeInTheDocument());
+});
+
 it('opens a summary with the notice body and declared actions from the pill', async () => {
   renderWithQuery(<MemoryRouter><PluginHeaderPills /></MemoryRouter>);
   const pill = await screen.findByRole('button', { name: /Recording meeting/ });

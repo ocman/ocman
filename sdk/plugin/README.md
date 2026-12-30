@@ -320,6 +320,7 @@ gives an error result; treat that as "unknown" and carry on without it.
 
 While a claim lasts, ocman also shows the plugin's own header notices with
 a dot and an animated border, so the user can see that the microphone is in use.
+The popover then starts with "Microphone in use", also above your `HeaderPopover`.
 
 A claim is information, not a lock. Two plugins can use the microphone at once,
 and each decides for itself how to react. A browser claim does not say which

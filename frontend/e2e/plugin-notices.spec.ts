@@ -208,6 +208,16 @@ test('a header pill shows the turning logo ring only while its plugin uses the m
   // The hover style of ghost buttons must not replace the ring.
   await pill.hover();
   await expect(pill).toHaveCSS('background-image', /conic-gradient/);
+  const inUse = page.getByRole('dialog', { name: 'Assistant details' }).getByText('Microphone in use');
+  await expect(inUse).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath('popover.png'), clip: { x: 880, y: 0, width: 400, height: 160 } });
+  await page.mouse.move(5, 600);
+  await expect(inUse).toBeHidden();
+  // The keyboard reaches the same text.
+  await pill.press('Enter');
+  await expect(inUse).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(inUse).toBeHidden();
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await expect(pill).toHaveCSS('animation-name', 'none');
   await expect(pill).toHaveCSS('background-image', /conic-gradient/);

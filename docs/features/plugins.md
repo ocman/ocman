@@ -180,7 +180,8 @@ that listens in the browser.
 
 While a plugin says it is using a microphone, its button in the header shows
 a dot and gets an animated border in the colors of the ocman logo. The border does not move when
-your system is set to reduce motion.
+your system is set to reduce motion. Opening the button also says **Microphone in
+use**.
 
 Ocman only passes this on. It does not open or block a microphone, and it never
 receives audio through this capability. A claim ends when the plugin releases
