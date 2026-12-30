@@ -90,6 +90,25 @@ func TestConcurrentRotationKeepsTheOldLog(t *testing.T) {
 	}
 }
 
+// A process can find the log too large and pause. By the time it rotates,
+// another process has done so and the path holds the new, small file.
+func TestLateRotationLeavesTheNewLog(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "ocman.log")
+	for name, text := range map[string]string{path: "new\n", path + ".1": "history\n"} {
+		if err := os.WriteFile(name, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := rotateLogFile(path); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]string{path: "new\n", path + ".1": "history\n"} {
+		if b, err := os.ReadFile(name); string(b) != want {
+			t.Errorf("%s = %q, %v; want %q", filepath.Base(name), b, err, want)
+		}
+	}
+}
+
 func TestLogFileFollowsAnotherProcessRotation(t *testing.T) {
 	isolateLogger(t)
 	path := filepath.Join(t.TempDir(), "ocman.log")

@@ -76,6 +76,9 @@ func rotateLogFile(path string) error {
 	if err != nil {
 		return err
 	}
+	if locked.Size() <= logFileMaxBytes {
+		return nil // moved before this process opened it: this is the new file
+	}
 	current, err := os.Stat(path)
 	if errors.Is(err, fs.ErrNotExist) || err == nil && !os.SameFile(locked, current) {
 		return nil // moved while waiting for the lock
