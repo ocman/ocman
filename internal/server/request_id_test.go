@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -110,6 +111,11 @@ func TestDiagnosticsReportHidesRemoteMachines(t *testing.T) {
 	}
 }
 
+// historyOnly is a connection that failed to start but has saved sessions.
+type historyOnly struct{ *fakePlatform }
+
+func (historyOnly) NativeAvailable(context.Context) bool { return false }
+
 // A reader of the report has no database to look up a connection ID in.
 func TestDiagnosticsReportNamesEachConnectionType(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "ocman.log")
@@ -128,7 +134,7 @@ func TestDiagnosticsReportNamesEachConnectionType(t *testing.T) {
 		}
 		return c.ID
 	}
-	running, failed, disabled, removed := create("claudecode", true), create("codex", true), create("claudecode", false), create("codex", true)
+	running, failed, disabled, removed, broken := create("claudecode", true), create("codex", true), create("claudecode", false), create("codex", true), create("opencode", true)
 	if err := srv.connectionStore.Remove(t.Context(), removed); err != nil {
 		t.Fatal(err)
 	}
@@ -139,6 +145,8 @@ func TestDiagnosticsReportNamesEachConnectionType(t *testing.T) {
 		}
 	}
 	register(running, &fakePlatform{PlatformID: "claudecode"})
+	register(broken, historyOnly{&fakePlatform{PlatformID: "opencode"}})
+	register("r-owner:codex", &fakePlatform{PlatformID: "r-owner:codex"})
 	register("r-owner:cnx_gone", &fakePlatform{PlatformID: "r-owner:opencode"})
 	srv.registry.Unregister("r-owner:cnx_gone")
 	if err := os.WriteFile(path, []byte("msg=lost directory=/data/"+removed+"/runtime\n"), 0o600); err != nil {
@@ -154,6 +162,7 @@ func TestDiagnosticsReportNamesEachConnectionType(t *testing.T) {
 	for _, want := range []string{
 		running + " (claudecode): available", failed + " (codex): unavailable",
 		disabled + " (claudecode): disabled", removed + " (codex): removed",
+		broken + " (opencode): unavailable, history only", "r-owner:codex (codex): connected",
 		"r-owner:cnx_gone (opencode): disconnected", "directory=/data/" + removed + "(codex)/runtime",
 	} {
 		if !strings.Contains(body, want) {

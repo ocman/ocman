@@ -51,6 +51,9 @@ func TestNamedSourceScopesReadsAndRetainsOfflineBrowsing(t *testing.T) {
 	if err != nil || detail == nil || len(detail.Messages) != 2 {
 		t.Fatalf("lost retained read: %+v %v", detail, err)
 	}
+	if !retained.Available(t.Context()) || retained.NativeAvailable(t.Context()) {
+		t.Fatal("retained history must be browsable but is not a usable integration")
+	}
 	if err := retained.ExecutionReady(t.Context()); err == nil {
 		t.Fatal("retained adapter admitted execution")
 	}

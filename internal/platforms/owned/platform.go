@@ -15,11 +15,16 @@ func (a *Adapter) DisplayName() string { return a.native.DisplayName() }
 // source is usable before its first ingestion and a disconnected one stays
 // browsable.
 func (a *Adapter) Available(ctx context.Context) bool {
-	if a.unavailable == nil && a.native.Available(ctx) {
+	if a.NativeAvailable(ctx) {
 		return true
 	}
 	instances, err := a.storedReadInstances(ctx, "")
 	return err == nil && len(instances) > 0
+}
+
+// NativeAvailable reports a usable integration only, without retained history.
+func (a *Adapter) NativeAvailable(ctx context.Context) bool {
+	return a.unavailable == nil && a.native.Available(ctx)
 }
 
 // Capabilities hides panels the integration cannot project from stored

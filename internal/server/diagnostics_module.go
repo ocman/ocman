@@ -42,14 +42,13 @@ func (s *Server) diagnosticsPlatforms(ctx context.Context) ([]diagnostics.Platfo
 	kinds := s.registry.Kinds()
 	states := make(map[platforms.ID]string, len(kinds))
 	for id := range kinds {
-		// The local ones that are gone get their state from the saved connection.
-		states[id] = "disconnected"
+		states[id] = "unavailable"
+		if remote, _ := platforms.SplitPlatformID(string(id)); remote != "" {
+			states[id] = "disconnected"
+		}
 	}
 	for _, e := range s.registry.Entries() {
-		states[e.Key] = "unavailable"
-		if e.Platform.Available(ctx) {
-			states[e.Key] = "available"
-		}
+		states[e.Key] = platformState(ctx, e)
 	}
 	var err error
 	if s.connectionStore != nil {
@@ -63,7 +62,7 @@ func (s *Server) diagnosticsPlatforms(ctx context.Context) ([]diagnostics.Platfo
 				states[id] = "removed"
 			case !c.Enabled:
 				states[id] = "disabled"
-			case states[id] != "available":
+			case states[id] == "": // never registered, because it failed to start
 				states[id] = "unavailable"
 			}
 		}
@@ -76,4 +75,20 @@ func (s *Server) diagnosticsPlatforms(ctx context.Context) ([]diagnostics.Platfo
 		return cmp.Or(cmp.Compare(a.Kind, b.Kind), cmp.Compare(a.ID, b.ID))
 	})
 	return out, err
+}
+
+// platformState tells a working platform from one whose saved sessions can only
+// be browsed, which Available does not.
+func platformState(ctx context.Context, e platforms.RegistryEntry) string {
+	if remote, _ := platforms.SplitPlatformID(string(e.Key)); remote != "" {
+		return "connected" // whether it works is in the report of that machine
+	}
+	browsable := e.Platform.Available(ctx)
+	if native, ok := e.Platform.(interface{ NativeAvailable(context.Context) bool }); ok && !native.NativeAvailable(ctx) && browsable {
+		return "unavailable, history only"
+	}
+	if browsable {
+		return "available"
+	}
+	return "unavailable"
 }
