@@ -199,7 +199,7 @@ test('a header pill shows the turning logo ring only while its plugin uses the m
     notices: [{ id: 'voice', tone: 'info', title: 'Assistant', placement: 'header', actions: [], ...(microphone && { microphone }) }] } } }));
   await page.goto('/sessions');
   const pill = page.locator('.header-plugin-pills button');
-  await expect(pill).toHaveAccessibleName(/Assistant.*microphone in use/);
+  await expect(pill).toHaveAccessibleName('Assistant Mic on');
   const angle = () => pill.evaluate((el) => getComputedStyle(el).getPropertyValue('--pill-ring-angle'));
   await expect(pill).toHaveCSS('background-image', /conic-gradient/);
   const start = await angle();
@@ -211,7 +211,12 @@ test('a header pill shows the turning logo ring only while its plugin uses the m
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await expect(pill).toHaveCSS('animation-name', 'none');
   await expect(pill).toHaveCSS('background-image', /conic-gradient/);
+  await expect(pill.getByText('Mic on')).toBeInViewport({ ratio: 1 });
   await page.mouse.move(5, 600);
+  // The label still fits a phone's narrower button.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(pill.getByText('Mic on')).toBeInViewport({ ratio: 1 });
+  await page.locator('.app-header').screenshot({ path: test.info().outputPath('phone.png') });
   microphone = false;
   await expect(pill).toHaveCSS('background-image', 'none');
   await expect(pill).toHaveAccessibleName('Assistant');

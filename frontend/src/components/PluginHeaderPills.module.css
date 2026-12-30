@@ -17,7 +17,6 @@
 
 /* The second selector outranks the hover style of ghost buttons. */
 .pill[data-microphone], .pill[data-microphone]:hover:not(:disabled) {
-  position: relative;
   padding: 0 9px;
   border: 2px solid transparent;
   background:
@@ -30,7 +29,7 @@
   .pill[data-microphone], .pill[data-microphone]:hover:not(:disabled) { animation: none; }
 }
 
-.srOnly { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.microphone { flex: none; color: var(--subtext0); }
 .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); flex-shrink: 0; }
 .pill[data-tone='warning'] .dot { background: var(--warning); }
 .pill[data-tone='critical'] .dot { background: var(--danger); }

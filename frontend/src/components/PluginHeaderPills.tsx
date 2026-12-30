@@ -173,7 +173,7 @@ function HeaderPill({ item, ui, trigger: openedBy, onOpen, onClose, sink }: {
       onClick={() => show('click')}>
       <span className={styles.dot} aria-hidden="true" />
       <span className={styles.pillTitle}>{notice.title}</span>
-      {notice.microphone && <span className={styles.srOnly}>, microphone in use</span>}
+      {notice.microphone && <>{' '}<span className={styles.microphone}>Mic on</span></>}
       {notice.startedAt ? <Elapsed since={notice.startedAt} /> : null}
     </Button>
     <Popover open={open} onClose={onClose} triggerRef={trigger} id={id} label={`${notice.title} details`} style={position} autoFocus={openedBy !== 'hover'} captureEscape={openedBy !== 'hover'}>

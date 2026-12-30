@@ -318,8 +318,8 @@ To read, send `plugin.NewMicrophoneStatus(operationID)` through
 the other plugins on the same ocman machine. An older host or a missing grant
 gives an error result; treat that as "unknown" and carry on without it.
 
-While a claim lasts, ocman also shows the plugin's own header notices with an
-animated border, so the user can see that the microphone is in use.
+While a claim lasts, ocman also shows the plugin's own header notices with
+"Mic on" and an animated border, so the user can see that the microphone is in use.
 
 A claim is information, not a lock. Two plugins can use the microphone at once,
 and each decides for itself how to react. A browser claim does not say which

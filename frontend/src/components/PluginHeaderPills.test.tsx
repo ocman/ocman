@@ -64,12 +64,14 @@ it('marks the pill only while its plugin uses the microphone', async () => {
   const show = (microphone?: boolean) => { snapshot = { local: { [recorder]: { pluginLabel: 'Meeting recorder', notices: [{ ...recording, microphone }] } } }; };
   show(true);
   const { client } = renderWithQuery(<MemoryRouter><PluginHeaderPills /></MemoryRouter>);
-  const pill = await screen.findByRole('button', { name: /Recording meeting.*microphone in use/ });
+  const pill = await screen.findByRole('button', { name: /Recording meeting Mic on/ });
   expect(pill).toHaveAttribute('data-microphone', 'true');
+  // Color alone must not carry the status.
+  expect(screen.getByText('Mic on')).toBeVisible();
   show();
   await act(() => client.invalidateQueries({ queryKey: ['plugin-notices'] }));
   await waitFor(() => expect(pill).not.toHaveAttribute('data-microphone'));
-  expect(pill).not.toHaveAccessibleName(/microphone in use/);
+  expect(screen.queryByText('Mic on')).not.toBeInTheDocument();
 });
 
 it('opens a summary with the notice body and declared actions from the pill', async () => {
