@@ -55,7 +55,7 @@ func (a *acpExecution) update(_ context.Context, p acp.SessionNotification) erro
 func (a *acpExecution) apply(p acp.SessionNotification) error {
 	id := string(p.SessionId)
 	if status := threadStatus(p.Update); status != "" {
-		a.observeStatus(id, status)
+		a.observeStatus(id, status, p)
 		return nil
 	}
 	a.mu.Lock()

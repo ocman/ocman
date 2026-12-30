@@ -217,6 +217,48 @@ func TestACPGoalTurnEndsOnThreadError(t *testing.T) {
 	g.busy()
 	g.status("systemError")
 	g.idle()
+	if status := g.rootStatus(); status != db.StatusError {
+		t.Fatalf("status = %q", status)
+	}
+}
+
+func TestACPGoalTurnReportsUnreadableHistory(t *testing.T) {
+	g := newGoalHarness(t)
+	g.status("active")
+	g.busy()
+	g.text("g1", "Work")
+	g.delta("Work")
+	g.fake().Handle(codexappserver.MethodThreadItems, func(json.RawMessage) (any, error) {
+		return nil, &codexappserver.RPCError{Code: -32603, Message: "history is unreadable"}
+	})
+	g.status("idle")
+	g.idle()
+	if status := g.rootStatus(); status != db.StatusError {
+		t.Fatalf("status = %q", status)
+	}
+}
+
+// The prompt's response can arrive long after the next turn began. That turn
+// must still be admitted once the prompt settles.
+func TestACPGoalTurnSurvivesALatePromptResponse(t *testing.T) {
+	t.Setenv("FAKE_CODEX_ACP_HANG", "1")
+	h, path := acpHarness(t)
+	g := &goalHarness{harness: h, t: t, path: path}
+	createACP(t, h)
+	sendACP(t, h, platforms.SendMessageRequest{Message: "/goal ship it"})
+	g.busy()
+	g.status("idle")
+	g.status("active")
+	time.Sleep(2 * promptReturnGrace) // the grace lapses first
+	g.text("g2", "Early")
+	g.delta("Early")
+	if err := g.b.acp.client.Cancel(t.Context(), "thr"); err != nil { // releases the fake's response
+		t.Fatal(err)
+	}
+	g.idle()
+	g.busy()
+	g.status("idle")
+	g.idle()
 }
 
 func TestACPMessageDuringGoalTurnJoinsIt(t *testing.T) {
@@ -248,8 +290,10 @@ func TestACPUpdatesWaitForThePromptToReturn(t *testing.T) {
 		return p
 	}
 	a.childChanged = make(chan struct{})
-	if a.heldBack(note("active")) || a.heldBack(note("idle")) {
-		t.Fatal("held the prompt's own status")
+	for _, status := range []string{"active", "idle"} {
+		if err := a.update(t.Context(), note(status)); err != nil || a.held["thr"] != nil {
+			t.Fatalf("held the prompt's own %s status: %v", status, err)
+		}
 	}
 	if !a.heldBack(note("active")) {
 		t.Fatal("gave the prompt's turn an update of the next one")

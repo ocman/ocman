@@ -3,6 +3,7 @@ package codexprovider
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 	"time"
@@ -58,20 +59,11 @@ func (a *acpExecution) heldBack(p acp.SessionNotification) bool {
 	id := string(p.SessionId)
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if turn := a.turns[id]; a.held[id] == nil && turn != nil && !turn.autonomous {
-		switch threadStatus(p.Update) {
-		case "":
-		case "active":
-			if turn.idle {
-				// Either the prompt has returned and this is a new turn, or the
-				// prompt runs several. Its response decides.
-				turn.idle = false
-				a.holdLocked(id)
-				time.AfterFunc(promptReturnGrace, func() { a.drain(id) })
-			}
-		default:
-			turn.idle = true
-		}
+	if turn := a.turns[id]; a.held[id] == nil && turn != nil && turn.idle && threadStatus(p.Update) == "active" {
+		// Either the prompt has returned and this is a new turn, or the prompt
+		// runs several. Its response decides; endTurn recovers a late one.
+		a.holdLocked(id)
+		time.AfterFunc(promptReturnGrace, func() { a.drain(id) })
 	}
 	held := a.held[id]
 	if held == nil {
@@ -94,6 +86,17 @@ func (a *acpExecution) endTurn(id string, turn *acpTurn) {
 	defer a.mu.Unlock()
 	turn.returned = true
 	a.holdLocked(id)
+	a.resumeNextLocked(id, turn)
+}
+
+// resumeNextLocked replays the start of a turn that began before the prompt's
+// response arrived, so that it outlives the prompt. It requires a.mu.
+func (a *acpExecution) resumeNextLocked(id string, turn *acpTurn) {
+	if turn.next != nil {
+		held := a.held[id]
+		held.list = append([]acp.SessionNotification{*turn.next}, held.list...)
+		turn.next = nil
+	}
 }
 
 // drain replays held updates in order, stopping when one of them ends a turn.
@@ -134,14 +137,24 @@ func (a *acpExecution) drain(id string) {
 }
 
 // observeStatus admits a turn Codex started itself and ends it.
-func (a *acpExecution) observeStatus(id, status string) {
+func (a *acpExecution) observeStatus(id, status string, p acp.SessionNotification) {
 	a.mu.Lock()
 	turn, c := a.turns[id], a.client
 	known := a.loaded[id] || a.loading[id]
 	if status != "active" && turn != nil && turn.autonomous && !turn.returned {
-		turn.returned = true
+		turn.returned, turn.threadFailed = true, status == "systemError"
 		a.holdLocked(id)
 		close(turn.ended)
+	} else if turn != nil && !turn.autonomous {
+		switch {
+		case status != "active":
+			turn.idle, turn.next = true, nil
+		case turn.idle:
+			turn.idle, turn.next = false, &p
+			if turn.returned {
+				a.resumeNextLocked(id, turn)
+			}
+		}
 	}
 	a.mu.Unlock()
 	if status == "active" && turn == nil && known && c != nil {
@@ -207,17 +220,20 @@ func (a *acpExecution) finishAutonomous(c *acpexec.Client, id string, turn *acpT
 		return // supervisor shutdown never publishes a false completion
 	}
 	a.mu.Lock()
-	cancelled := lost || turn.aborted
+	cancelled, threadFailed := lost || turn.aborted, turn.threadFailed
 	a.mu.Unlock()
 	turn.mu.Lock()
+	turn.failed = turn.failed || threadFailed
 	err := turn.err
 	if err == nil && !lost {
 		ctx, cancel := context.WithTimeout(a.b.ctx, autonomousReconcileTimeout)
-		// Ingestion still imports a turn whose history is late.
-		if err := a.reconcile(ctx, id, turn, cancelled); err != nil {
-			log.WithError(err).WithField("native_session_id", id).Warn("reconciling a turn Codex started")
-		}
+		err = a.reconcile(ctx, id, turn, cancelled)
 		cancel()
+		if errors.Is(err, context.DeadlineExceeded) {
+			// Late history is no failure of the turn: ingestion imports it.
+			log.WithError(err).WithField("native_session_id", id).Warn("reconciling a turn Codex started")
+			err = nil
+		}
 	}
 	turn.mu.Unlock()
 	a.mu.Lock()

@@ -70,10 +70,12 @@ type acpTurn struct {
 	autonomous bool          // started by Codex, not by a prompt
 	ended      chan struct{} // closed when Codex reports an autonomous turn over
 	// Protected by acpExecution.mu.
-	idle     bool   // the thread went idle while the prompt was open
-	returned bool   // the turn ended and is settling
-	aborted  bool   // the user stopped it
-	title    string // requested title to persist once a fresh thread materializes
+	idle         bool                     // the thread went idle while the prompt was open
+	next         *acp.SessionNotification // start of a turn after that idle
+	threadFailed bool                     // the thread ended an autonomous turn with a system error
+	returned     bool                     // the turn ended and is settling
+	aborted      bool                     // the user stopped it
+	title        string                   // requested title to persist once a fresh thread materializes
 	// Native user seeding polls history off the shared ACP notification
 	// goroutine. Items recorded meanwhile wait in buffered, in first-seen order.
 	buffered   []string
