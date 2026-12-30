@@ -7,6 +7,7 @@ import (
 	log "github.com/sirupsen/logrus"
 
 	"github.com/ocman/ocman/internal/db"
+	"github.com/ocman/ocman/internal/forge/forgehttp"
 	"github.com/ocman/ocman/internal/httpx"
 	"github.com/ocman/ocman/internal/remote"
 )
@@ -63,7 +64,11 @@ func (s *Server) handleResolveTargets(w http.ResponseWriter, r *http.Request) {
 	var keys []string
 	project, err := owner.ProjectUpstreams(r.Context(), req.Dir)
 	if err != nil && req.RemoteID != "" && req.RemoteID != "local" {
-		httpx.Fail(w, "reading the source project's git remotes", err, "Could not read the source project's git remotes", http.StatusBadGateway)
+		if !httpx.WriteCancellation(w, "reading the source project's git remotes", err) {
+			// Not the error: git can echo a remote URL that holds credentials.
+			httpx.LogEntry(w).WithFields(forgehttp.FailureFields(err)).Warn("reading the source project's git remotes")
+			http.Error(w, "Could not read the source project's git remotes", http.StatusBadGateway)
+		}
 		return
 	}
 	if err == nil && project != nil {

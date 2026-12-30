@@ -23,15 +23,9 @@ func forgeFailed(w http.ResponseWriter, operation string, err error, rl forge.Ra
 	if httpx.WriteCancellation(w, operation, err) {
 		return
 	}
-	fields := log.Fields{"rate_limited": rl.Limited, "stale": rl.Stale}
-	if err != nil {
-		fields["cause"] = forgehttp.FailureCause(err)
-	}
-	var response *forgehttp.ResponseError
-	if errors.As(err, &response) {
-		fields["upstream_status"] = response.Status
-	}
-	for _, known := range []error{errNoOwner, errForgeUnavailable, errUpstreamNotFound, forge.ErrRateLimited, forge.ErrUnauthenticated} {
+	fields := log.Fields(forgehttp.FailureFields(err))
+	fields["rate_limited"], fields["stale"] = rl.Limited, rl.Stale
+	for _, known := range []error{errNoOwner, errForgeUnavailable, errUpstreamNotFound} {
 		if errors.Is(err, known) {
 			fields[log.ErrorKey] = known
 		}
@@ -45,5 +39,5 @@ func logTarget(w http.ResponseWriter, t Target) {
 }
 
 func logPR(w http.ResponseWriter, remote forge.Remote, number int) {
-	httpx.AddLogFields(w, log.Fields{"forge_host": remote.Host, "repo": remote.Repo, "number": number})
+	httpx.AddLogFields(w, log.Fields{"remote": remote.Name, "forge_host": remote.Host, "repo": remote.Repo, "number": number})
 }

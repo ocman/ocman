@@ -83,8 +83,9 @@ recovery because the bus cannot recover a panic in a separate goroutine.
   `httpx.WithRequestLog` or `mcp.WithToolLog`.
 - Use `session_id`, `native_session_id`, `platform`, `remote_id`, `directory`,
   `permission_id`, `message_id` and `plugin_id` as field names in new logs.
-- Forge and git remote errors can hold credentials. Log `forgehttp.FailureCause`
-  and the upstream status, never their text.
+- Forge and git remote errors can hold credentials. Log `forgehttp.FailureFields`,
+  never their text. Log a configured URL through `httpx.URLOrigin`, and a remote or
+  repository a caller named only after it is resolved.
 - Log a platform or connection ID as `platform`. `platforms.LogTypeHook` then adds
   `platform_type`. Set `platform_type` yourself for a connection that may not be
   registered yet.

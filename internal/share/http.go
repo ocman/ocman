@@ -31,7 +31,7 @@ func TooLarge(message string) error {
 // limited) and only the relay's own answer says which. The full error is
 // still logged; the client gets the actionable part.
 func WriteRelayError(w http.ResponseWriter, relayURL string, err error) {
-	httpx.LogEntry(w).WithError(err).WithField("relay_url", relayURL).Error("publishing share to relay")
+	httpx.LogEntry(w).WithError(err).WithField("relay_url", httpx.URLOrigin(relayURL)).Error("publishing share to relay")
 
 	var relayErr *RelayError
 	if !errors.As(err, &relayErr) {

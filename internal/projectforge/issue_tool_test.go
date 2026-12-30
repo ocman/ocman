@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"github.com/mark3labs/mcp-go/mcptest"
+	log "github.com/sirupsen/logrus"
+	logtest "github.com/sirupsen/logrus/hooks/test"
 
 	"github.com/ocman/ocman/internal/forge"
 	"github.com/ocman/ocman/internal/hostsvc"
@@ -41,11 +43,12 @@ func (f *issueForge) LookupIssue(_ context.Context, _ string, number int) (forge
 type issueHost struct {
 	worktreeHost
 	upstreams *hostsvc.ProjectUpstreams
+	err       error
 }
 
 func (h *issueHost) RemoteID() string { return "box" }
 func (h *issueHost) ProjectUpstreams(context.Context, string) (*hostsvc.ProjectUpstreams, error) {
-	return h.upstreams, nil
+	return h.upstreams, h.err
 }
 
 type promptSessions struct {
@@ -170,6 +173,41 @@ func TestIssueToolLaunchRefusesAnUnreadableIssue(t *testing.T) {
 		if !failed || !strings.Contains(text, "issue_unreadable") || x.sessions.creates != 0 || x.host.got.Branch != "" {
 			t.Errorf("%s: %s, creates=%d branch=%q", mode, text, x.sessions.creates, x.host.got.Branch)
 		}
+	}
+}
+
+func TestIssueToolFailureLogsOnlySafeFields(t *testing.T) {
+	oldHooks := log.StandardLogger().ReplaceHooks(make(log.LevelHooks))
+	t.Cleanup(func() { log.StandardLogger().ReplaceHooks(oldHooks) })
+	hook := logtest.NewGlobal()
+	secret := errors.New("https://user:SECRET@forge/x failed")
+	for _, tc := range []struct {
+		name, action, message string
+		upstream, forge       error
+	}{
+		{"list upstreams", "list", "detecting upstreams", secret, nil},
+		{"launch upstreams", "launch", "handle: detect upstreams", secret, nil},
+		{"launch item", "launch", "handle: item unreadable; launch refused", nil, secret},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			x := newIssueFixture(t)
+			x.host.err, x.forge.err = tc.upstream, tc.forge
+			hook.Reset()
+			extra := map[string]any{"platform": "opencode", "number": 7, "mode": "session"}
+			if tc.action == "list" {
+				extra = map[string]any{"mine": "SECRET"}
+			}
+			if _, text, failed := x.call(t, tc.action, extra); !failed {
+				t.Fatalf("succeeded: %s", text)
+			}
+			entry := hook.LastEntry()
+			if entry == nil || entry.Message != tc.message || entry.Data["action"] != tc.action || entry.Data["cause"] != "other" {
+				t.Fatalf("entry = %+v", entry)
+			}
+			if text, _ := entry.String(); strings.Contains(text, "SECRET") {
+				t.Errorf("logged caller or forge text: %s", text)
+			}
+		})
 	}
 }
 

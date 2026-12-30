@@ -5,10 +5,41 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"syscall"
+
+	"github.com/ocman/ocman/internal/forge"
 )
+
+// FailureFields describes a forge or git remote failure in log fields that are
+// safe to write: its class, the upstream status and a known fixed error. An
+// unclassified error adds only its Go type.
+func FailureFields(err error) map[string]any {
+	fields := map[string]any{}
+	if err == nil {
+		return fields
+	}
+	fields["cause"] = FailureCause(err)
+	if fields["cause"] == "other" {
+		inner := err
+		for next := errors.Unwrap(inner); next != nil; next = errors.Unwrap(inner) {
+			inner = next
+		}
+		fields["cause_type"] = fmt.Sprintf("%T", inner)
+	}
+	var response *ResponseError
+	if errors.As(err, &response) {
+		fields["upstream_status"] = response.Status
+	}
+	for _, known := range []error{forge.ErrRateLimited, forge.ErrUnauthenticated} {
+		if errors.Is(err, known) {
+			fields["error"] = known
+		}
+	}
+	return fields
+}
 
 // FailureCause classifies a forge or git remote failure for logs.
 // Only fixed labels leave this classifier. Error strings, URL fields, DNS

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/ocman/ocman/internal/forge"
+	"github.com/ocman/ocman/internal/forge/forgehttp"
 	"github.com/ocman/ocman/internal/git"
 	"github.com/ocman/ocman/internal/hostsvc"
 	"github.com/ocman/ocman/internal/httpx"
@@ -216,7 +217,7 @@ func (m *Module) handleUpstreams(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "directory is not a git repository", http.StatusNotFound)
 			return
 		}
-		httpx.LogEntry(w).WithError(err).Warn("upstream: detect failed")
+		httpx.LogEntry(w).WithFields(forgehttp.FailureFields(err)).Warn("upstream: detect failed")
 		http.Error(w, "failed to detect upstreams", http.StatusBadGateway)
 		return
 	}

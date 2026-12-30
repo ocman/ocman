@@ -51,3 +51,30 @@ func TestLinkFailureNamesTargetWithoutForgeText(t *testing.T) {
 		})
 	}
 }
+
+func TestLinkFailureOmitsUnresolvedInput(t *testing.T) {
+	oldHooks := log.StandardLogger().ReplaceHooks(make(log.LevelHooks))
+	t.Cleanup(func() { log.StandardLogger().ReplaceHooks(oldHooks) })
+	hook := logtest.NewGlobal()
+	x := newFixture(t)
+	for _, body := range []string{
+		`{"action":"link","remote":"https://user:SECRET@forge/x","number":42}`,
+		`{"action":"link","host":"user:SECRET@forge","repo":"a/b","number":42}`,
+		`{"action":"SECRET","host":"SECRET","repo":"SECRET","number":42}`,
+	} {
+		w := httpx.WithRequestLog(httptest.NewRecorder())
+		req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body))
+		req.SetPathValue("id", "s1")
+		x.m.change(w, req)
+		// The request's own failure line carries every recorded field.
+		httpx.LogEntry(w).Warn("request failed")
+	}
+	if len(hook.AllEntries()) < 4 {
+		t.Fatalf("entries = %v", hook.AllEntries())
+	}
+	for _, entry := range hook.AllEntries() {
+		if text, _ := entry.String(); strings.Contains(text, "SECRET") {
+			t.Errorf("caller input logged: %s", text)
+		}
+	}
+}

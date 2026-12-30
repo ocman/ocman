@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -274,8 +275,11 @@ func (m *Module) change(w http.ResponseWriter, r *http.Request) {
 	if !httpx.ReadJSON(w, r, 4096, &req) {
 		return
 	}
-	httpx.AddLogFields(w, log.Fields{"action": req.Action, "remote": req.Remote})
-	logPR(w, forge.Remote{Host: req.Host, Repo: req.Repo}, req.Number)
+	// The remote and repository are the caller's text until they are resolved.
+	httpx.AddLogFields(w, log.Fields{"number": req.Number})
+	if slices.Contains([]string{"link", "unlink", "watch", "unwatch", "merge"}, req.Action) {
+		httpx.AddLogFields(w, log.Fields{"action": req.Action})
+	}
 	if req.Number <= 0 {
 		http.Error(w, "A positive PR number is required", http.StatusBadRequest)
 		return
@@ -308,6 +312,7 @@ func (m *Module) change(w http.ResponseWriter, r *http.Request) {
 		} else {
 			l, err = m.newLink(r.Context(), t, req.Remote, req.Number)
 		}
+		logPR(w, l.Remote, req.Number)
 		if err != nil {
 			forgeFailed(w, "linking PR", err, forge.RateLimit{}, "Could not link PR. Check its number, repository, forge configuration and owner connection.")
 			return
@@ -377,6 +382,7 @@ func (m *Module) requestedLink(w http.ResponseWriter, r *http.Request, t Target,
 	}
 	for _, l := range links {
 		if l.Remote.Host == req.Host && l.Remote.Repo == req.Repo && l.Number == req.Number {
+			logPR(w, l.Remote, l.Number)
 			return l, true
 		}
 	}
@@ -443,6 +449,7 @@ func writeSaved(w http.ResponseWriter, l Link, err error) {
 	httpx.WriteJSON(w, l)
 }
 
+// newLink reads the PR to link. A failure still returns the remote it resolved.
 func (m *Module) newLink(ctx context.Context, t Target, remote string, number int, known ...*forge.PR) (Link, error) {
 	if m.d.Owner == nil {
 		return Link{}, errNoOwner
@@ -461,7 +468,7 @@ func (m *Module) newLink(ctx context.Context, t Target, remote string, number in
 		}
 		f, ok := m.d.ResolveForge(rem)
 		if !ok {
-			return Link{}, errForgeUnavailable
+			return Link{Remote: rem}, errForgeUnavailable
 		}
 		var pr forge.PR
 		if len(known) > 0 && known[0] != nil {
@@ -469,7 +476,7 @@ func (m *Module) newLink(ctx context.Context, t Target, remote string, number in
 		} else {
 			pr, err = f.LookupPR(ctx, rem.Repo, number)
 			if err != nil {
-				return Link{}, err
+				return Link{Remote: rem}, err
 			}
 		}
 		return Link{Platform: t.Platform, SessionID: t.SessionID, Directory: t.Directory, RemoteID: t.RemoteID, Remote: rem, Number: number, PR: pr}, nil

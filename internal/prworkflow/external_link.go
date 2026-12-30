@@ -23,21 +23,22 @@ func explicitRemote(req changeRequest) (forge.Remote, error) {
 	return rem, nil
 }
 
+// externalLink is newLink for a repository that is not one of the project's remotes.
 func (m *Module) externalLink(ctx context.Context, t Target, req changeRequest) (Link, error) {
 	rem, err := explicitRemote(req)
 	if err != nil {
 		return Link{}, err
 	}
 	if err := m.checkOwner(ctx, Link{Platform: t.Platform, SessionID: t.SessionID, Directory: t.Directory, RemoteID: t.RemoteID}); err != nil {
-		return Link{}, err
+		return Link{Remote: rem}, err
 	}
 	f, ok := m.d.ResolveForge(rem)
 	if !ok {
-		return Link{}, fmt.Errorf("forge unavailable")
+		return Link{Remote: rem}, errForgeUnavailable
 	}
 	pr, err := f.LookupPR(ctx, rem.Repo, req.Number)
 	if err != nil {
-		return Link{}, err
+		return Link{Remote: rem}, err
 	}
 	return Link{Platform: t.Platform, SessionID: t.SessionID, Directory: t.Directory, RemoteID: t.RemoteID, Remote: rem, Number: req.Number, PR: pr}, nil
 }

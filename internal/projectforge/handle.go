@@ -90,7 +90,7 @@ func (m *Module) launch(w http.ResponseWriter, r *http.Request, req handleReques
 			http.Error(w, "dir is not a git repository", http.StatusNotFound)
 			return
 		}
-		httpx.LogEntry(w).WithError(err).Warn("handle: detect upstreams")
+		httpx.LogEntry(w).WithFields(forgehttp.FailureFields(err)).Warn("handle: detect upstreams")
 		http.Error(w, "failed to detect upstreams", http.StatusBadGateway)
 		return
 	}
@@ -117,12 +117,12 @@ func (m *Module) launch(w http.ResponseWriter, r *http.Request, req handleReques
 	// prompt: the user can recover inside the agent.
 	prompt, vars, pr, err := m.renderPrompt(r.Context(), f, rem, req)
 	if err != nil && req.requireItem {
-		httpx.LogEntry(w).WithError(err).Warn("handle: item unreadable; launch refused")
+		httpx.LogEntry(w).WithFields(forgehttp.FailureFields(err)).Warn("handle: item unreadable; launch refused")
 		writeListError(w, http.StatusBadGateway, req.Type+"_unreadable", fmt.Sprintf("Could not read %s #%d on %s/%s. Nothing was started. Check the number and the forge connection, then retry.", req.Type, req.Number, rem.Host, rem.Repo))
 		return
 	}
 	if err != nil {
-		httpx.LogEntry(w).WithError(err).Warn("handle: render prompt; falling back to minimal")
+		httpx.LogEntry(w).WithFields(forgehttp.FailureFields(err)).Warn("handle: render prompt; falling back to minimal")
 		prompt = markUntrusted(fallbackPrompt(req, rem, vars))
 	}
 	prompt = req.withIntent(prompt)
@@ -198,7 +198,7 @@ func (m *Module) launchWorktree(
 		if pr == nil {
 			fetched, err := f.LookupPR(r.Context(), rem.Repo, req.Number)
 			if err != nil {
-				httpx.LogEntry(w).WithError(err).Warn("handle worktree: fetch pr metadata")
+				httpx.LogEntry(w).WithFields(forgehttp.FailureFields(err)).Warn("handle worktree: fetch pr metadata")
 				http.Error(w, "failed to read PR metadata: "+err.Error(), http.StatusBadGateway)
 				return
 			}
@@ -316,7 +316,7 @@ func (m *Module) fetchForkHead(w http.ResponseWriter, r *http.Request, req handl
 	}
 	if err != nil {
 		// Not the error: git can echo a remote URL that holds credentials.
-		httpx.LogEntry(w).WithFields(log.Fields{"remote": req.Remote, "cause": forgehttp.FailureCause(err)}).Warn("handle worktree: fetch pr head failed")
+		httpx.LogEntry(w).WithFields(forgehttp.FailureFields(err)).WithField("remote", req.Remote).Warn("handle worktree: fetch pr head failed")
 		http.Error(w, "failed to fetch PR head", http.StatusBadGateway)
 		return "", false
 	}

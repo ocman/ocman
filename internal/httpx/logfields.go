@@ -1,8 +1,11 @@
 package httpx
 
 import (
+	"context"
+	"errors"
 	"maps"
 	"net/http"
+	"net/url"
 	"sync"
 
 	log "github.com/sirupsen/logrus"
@@ -13,6 +16,7 @@ import (
 type RequestLog struct {
 	mu     sync.Mutex
 	fields log.Fields
+	direct bool // no middleware logs this request's failure
 }
 
 // Fields returns a copy of what was recorded so far.
@@ -58,7 +62,7 @@ func (w *requestLogWriter) Unwrap() http.ResponseWriter { return w.ResponseWrite
 // WithRequestLog gives log fields to a request that bypasses the server's
 // middleware, such as an MCP tool or remote owner calling a handler directly.
 func WithRequestLog(w http.ResponseWriter) http.ResponseWriter {
-	return &requestLogWriter{ResponseWriter: w}
+	return &requestLogWriter{ResponseWriter: w, log: RequestLog{direct: true}}
 }
 
 func requestLogOf(w http.ResponseWriter) *RequestLog {
@@ -98,8 +102,23 @@ func Fail(w http.ResponseWriter, operation string, err error, message string, co
 }
 
 // Unavailable answers 503 for an expected condition such as a disconnected
-// machine. The cause appears on the request's failure line, not on its own.
+// machine. The cause appears on the request's failure line. A handler called
+// without the middleware has no such line, so the cause is logged here.
 func Unavailable(w http.ResponseWriter, err error, message string) {
-	AddLogFields(w, log.Fields{log.ErrorKey: err})
+	if l := requestLogOf(w); l != nil && !l.direct {
+		l.add(log.Fields{log.ErrorKey: err})
+	} else if !errors.Is(err, context.Canceled) {
+		LogEntry(w).WithError(err).Warn("request unavailable")
+	}
 	http.Error(w, message, http.StatusServiceUnavailable)
+}
+
+// URLOrigin reduces a configured URL to its scheme and host for logs, because
+// the rest can hold credentials.
+func URLOrigin(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		return "invalid"
+	}
+	return u.Scheme + "://" + u.Host
 }

@@ -138,7 +138,7 @@ func (m *Module) issueToolList(ctx context.Context, args issueArgs) *mcplib.Call
 		Pagination json.RawMessage `json:"pagination"`
 		RateLimit  json.RawMessage `json:"rateLimit"`
 	}
-	if failed := callIssueRoute(ctx, m.handleIssues, http.MethodGet, "/api/project/issues?"+q.Encode(), &list); failed != nil {
+	if failed := callIssueRoute(ctx, "list", m.handleIssues, http.MethodGet, "/api/project/issues?"+q.Encode(), &list); failed != nil {
 		return failed
 	}
 	result := map[string]any{"pagination": list.Pagination, "rateLimit": list.RateLimit}
@@ -166,7 +166,7 @@ func (m *Module) issueToolLaunch(ctx context.Context, args issueArgs) *mcplib.Ca
 		Remote: args.text["remote"], Platform: args.text["platform"], Mode: args.text["mode"], Number: args.number, requireItem: true}
 	launch := func(w http.ResponseWriter, r *http.Request) { m.launch(w, r, req) }
 	var launched map[string]any
-	if failed := callIssueRoute(ctx, launch, http.MethodPost, "/api/project/handle", &launched); failed != nil {
+	if failed := callIssueRoute(ctx, "launch", launch, http.MethodPost, "/api/project/handle", &launched); failed != nil {
 		return failed
 	}
 	return internalmcp.ToolResultJSON(launched)
@@ -174,13 +174,13 @@ func (m *Module) issueToolLaunch(ctx context.Context, args issueArgs) *mcplib.Ca
 
 // callIssueRoute runs a dashboard handler after MCP authentication, so owner
 // resolution and validation stay in one place.
-func callIssueRoute(ctx context.Context, handler http.HandlerFunc, method, path string, out any) *mcplib.CallToolResult {
+func callIssueRoute(ctx context.Context, action string, handler http.HandlerFunc, method, path string, out any) *mcplib.CallToolResult {
 	r, err := http.NewRequestWithContext(ctx, method, path, nil)
 	if err != nil {
 		return mcplib.NewToolResultError("invalid issue request")
 	}
 	w := httptest.NewRecorder()
-	handler(internalmcp.WithToolLog(w, "forge_issues", path), r)
+	handler(internalmcp.WithToolLog(w, "forge_issues", action), r)
 	if w.Code >= http.StatusBadRequest {
 		return mcplib.NewToolResultError(fmt.Sprintf("issue request failed (%d): %s", w.Code, strings.TrimSpace(w.Body.String())))
 	}

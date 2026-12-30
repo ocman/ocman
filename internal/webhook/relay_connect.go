@@ -84,7 +84,7 @@ func (m *Module) handleConnect(w http.ResponseWriter, r *http.Request) {
 	u, err := url.Parse(result.AuthorizationURL)
 	base, baseErr := url.Parse(relay)
 	if err != nil || baseErr != nil || u.Scheme != base.Scheme || u.Host != base.Host || u.User != nil || !strings.HasPrefix(u.Path, "/auth/connect/") || result.PollToken == "" || result.ExpiresAt <= time.Now().UnixMilli() {
-		httpx.LogEntry(w).WithField("relay_url", relay).Warn("relay returned an invalid sign-in connection")
+		httpx.LogEntry(w).WithField("relay_url", httpx.URLOrigin(relay)).Warn("relay returned an invalid sign-in connection")
 		http.Error(w, "invalid relay connection", http.StatusBadGateway)
 		return
 	}

@@ -29,6 +29,41 @@ func TestLogFieldsKeepKnownValues(t *testing.T) {
 	}
 }
 
+func TestUnavailableNamesCauseWithoutMiddleware(t *testing.T) {
+	oldHooks := log.StandardLogger().ReplaceHooks(make(log.LevelHooks))
+	t.Cleanup(func() { log.StandardLogger().ReplaceHooks(oldHooks) })
+	hook := logtest.NewGlobal()
+	cause := errors.New("machine disconnected")
+	w := WithRequestLog(httptest.NewRecorder())
+	AddLogFields(w, log.Fields{"session_id": "s1"})
+	Unavailable(w, cause, "owner unavailable")
+	entry := hook.LastEntry()
+	if entry == nil {
+		t.Fatal("nothing logged")
+	}
+	if logged, _ := entry.Data[log.ErrorKey].(error); !errors.Is(logged, cause) || entry.Data["session_id"] != "s1" {
+		t.Fatalf("entry = %+v", entry)
+	}
+	hook.Reset()
+	Unavailable(w, context.Canceled, "owner unavailable")
+	if len(hook.AllEntries()) != 0 {
+		t.Fatalf("cancellation logged: %v", hook.AllEntries())
+	}
+}
+
+func TestURLOrigin(t *testing.T) {
+	for raw, want := range map[string]string{
+		"https://user:SECRET@relay.example:8443/x?token=SECRET#k": "https://relay.example:8443",
+		"http://relay.example": "http://relay.example",
+		"SECRET":               "invalid",
+		"https://a b/%zz":      "invalid",
+	} {
+		if got := URLOrigin(raw); got != want {
+			t.Errorf("URLOrigin(%q) = %q, want %q", raw, got, want)
+		}
+	}
+}
+
 func TestFail(t *testing.T) {
 	oldHooks := log.StandardLogger().ReplaceHooks(make(log.LevelHooks))
 	t.Cleanup(func() { log.StandardLogger().ReplaceHooks(oldHooks) })
