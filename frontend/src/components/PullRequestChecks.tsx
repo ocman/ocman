@@ -1,8 +1,8 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react';
 import { getCachedPRChecks, prChecksCacheKey } from '../lib/prChecksCache';
 import type { PRLink } from '../lib/prWorkflowApi';
 import type { PullRequestChecks as Summary } from '../lib/pullRequestsApi';
-import type { CIState } from '../lib/upstreamApi';
+import type { CIState, PRChecks } from '../lib/upstreamApi';
 import { useLinkedPRChecks } from '../lib/useLinkedPRChecks';
 import { HoverPopover } from './HoverPopover';
 import { CIChecks } from './upstream/CIChecks';
@@ -14,20 +14,31 @@ const ORDER: Record<CIState, number> = { failure: 0, pending: 1, unknown: 2, suc
 export function PullRequestChecks({ link, summary, status, label, children }: { link: PRLink; summary?: Summary; status: string; label: string; children: ReactNode }) {
   if (!link.pr.headSha || summary?.total === 0) return children;
   return <HoverPopover className={styles.trigger} popoverClassName={styles.popover} triggerLabel={`${status}. Show checks for ${label}`} label={`Checks for ${label}`} trigger={children}>
-    {/* A new summary remounts the list, which compares the two again. */}
-    <CheckList key={summary && Object.values(summary).join()} link={link} summary={summary} />
+    <CheckList link={link} summary={summary} />
   </HoverPopover>;
 }
 
+/** Whether a saved list, which only holds finished checks, disagrees with the row. */
+const contradicts = ({ state, checks }: PRChecks, summary: Summary) => state !== summary.state || checks.length !== summary.total
+  || summary.done !== summary.total || checks.filter((check) => check.state === 'failure').length !== summary.failing;
+
 function CheckList({ link, summary }: { link: PRLink; summary?: Summary }) {
-  // Checks can be rerun on the same commit, so reread a saved list that contradicts the row.
-  const [outdated] = useState(() => {
-    const cached = getCachedPRChecks(prChecksCacheKey(link.remote.host, link.remote.repo, link.pr.headSha ?? ''));
-    // Only settled lists are saved, so all of their checks are done.
-    return !!cached && !!summary && (cached.state !== summary.state || cached.checks.length !== summary.total || summary.done !== summary.total
-      || cached.checks.filter(({ state }) => state === 'failure').length !== summary.failing);
+  // Checks can be rerun or added on the same commit, so reread a list saved
+  // before this summary. A list read after it can differ too: GitHub's counts
+  // sometimes leave out a check.
+  const outdated = () => {
+    const saved = getCachedPRChecks(prChecksCacheKey(link.remote.host, link.remote.repo, link.pr.headSha ?? ''));
+    return !!saved && !!summary && contradicts(saved, summary);
+  };
+  const [outdatedOnOpen] = useState(outdated);
+  const checks = useLinkedPRChecks(link, true, outdatedOnOpen);
+  const signature = summary && Object.values(summary).join();
+  const opened = useRef(false);
+  const compare = useEffectEvent(() => {
+    if (opened.current && outdated()) checks.retry?.();
+    opened.current = true;
   });
-  const checks = useLinkedPRChecks(link, true, outdated);
+  useEffect(() => compare(), [signature]);
   const sorted = checks.checks.toSorted((a, b) => ORDER[a.state] - ORDER[b.state]);
   return <CIChecks checks={{ ...checks, checks: sorted }} prNumber={link.number} />;
 }

@@ -10,7 +10,7 @@ export interface ChecksState {
   loaded: boolean;
   error: boolean;
   rateLimited?: boolean;
-  /** Reads again now instead of at the next poll. */
+  /** Reads again now, past cached results. */
   retry?: () => void;
 }
 
@@ -34,7 +34,9 @@ export function seedPRChecks(cacheKey: string, requestKey: string, value: PRChec
 
 /** Both PR rows and conversation previews share the repository + SHA cache. */
 export function usePRChecks(cacheKey: string, requestKey: string, visible: boolean, fetchChecks: (signal: AbortSignal, refresh: boolean) => Promise<PRChecks>, refreshOnMount = false): ChecksState {
-  const query = usePRQuery<PRChecks>(queryKey(cacheKey, requestKey), visible, async (signal, previous, refresh) => {
+  const query = usePRQuery<PRChecks>(queryKey(cacheKey, requestKey), visible, async (signal, previous, requested) => {
+    // A failed refresh stays one, or the next poll could settle on an older cached result.
+    const refresh = requested || !!previous?.refresh;
     const cached = !refresh && !previous ? getCachedPRChecks(cacheKey) : undefined;
     if (cached) return { value: cached };
     let failures = previous?.failures ?? 0;
@@ -46,7 +48,7 @@ export function usePRChecks(cacheKey: string, requestKey: string, visible: boole
     } catch (error) {
       signal.throwIfAborted();
       const delay = backoff(error instanceof UpstreamApiError ? error.envelope?.error.retryAfter : undefined);
-      return { value: previous?.value, error, failures, emptyResponses: 0, nextPollAt: Date.now() + delay };
+      return { value: previous?.value ?? getCachedPRChecks(cacheKey), error, failures, refresh, emptyResponses: 0, nextPollAt: Date.now() + delay };
     }
   }, refreshOnMount);
   return {
@@ -55,7 +57,7 @@ export function usePRChecks(cacheKey: string, requestKey: string, visible: boole
     loading: query.isFetching,
     loaded: !!query.data?.value,
     error: !!query.data?.error,
-    retry: () => void query.refetch(),
+    retry: query.refreshNow,
     rateLimited: !!(query.data?.value?.rateLimit?.limited || query.data?.value?.rateLimit?.stale),
   };
 }

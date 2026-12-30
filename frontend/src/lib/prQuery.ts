@@ -80,5 +80,7 @@ export function usePRQuery<T>(key: QueryKey, visible: boolean, run: (signal: Abo
   useEffect(() => {
     if (query.data && !query.isPlaceholderData) { fresh.current = false; consumed.current = generation; }
   }, [query.data, query.isPlaceholderData, generation]);
-  return { ...query, data: refreshOnMount && query.isFetching && query.data === initialData ? undefined : query.data };
+  /** Reads again now, past cached results. The last value stays until the read succeeds. */
+  const refreshNow = () => { fresh.current = true; void query.refetch(); };
+  return { ...query, refreshNow, data: refreshOnMount && query.isFetching && query.data === initialData ? undefined : query.data };
 }

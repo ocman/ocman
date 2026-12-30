@@ -302,6 +302,34 @@ describe('checks', () => {
     expect(checks).toHaveBeenCalledTimes(2);
   });
 
+  it('keeps an open list when rereading it fails, and retries past cached reads', async () => {
+    list.mockResolvedValue(reply([pr(1, { checks: { ...failing, total: 1, done: 1 } })]));
+    checks.mockResolvedValueOnce({ state: 'failure', checks: [lint] }).mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValue({ state: 'failure', checks: [lint, { name: 'e2e', state: 'failure' }] });
+    show();
+    await userEvent.click(await screen.findByRole('button', { name: /Show checks for/ }));
+    const popover = await dialog();
+    expect(await within(popover).findByText('lint')).toBeInTheDocument();
+    list.mockResolvedValue(reply([pr(1, { checks: { state: 'failure', failing: 2, total: 2, done: 2 } })]));
+    act(() => mocks.updated.forEach((cb) => cb()));
+    expect(await within(popover).findByText('Could not refresh checks.')).toBeInTheDocument();
+    expect(within(popover).getByText('lint')).toBeInTheDocument();
+    await userEvent.click(within(popover).getByRole('button', { name: 'Retry' }));
+    expect(await within(popover).findByText('e2e')).toBeInTheDocument();
+    expect(within(popover).queryByText('Could not refresh checks.')).not.toBeInTheDocument();
+    expect(checks.mock.calls.map((call) => call[2])).toEqual([false, true, true]);
+  });
+
+  it('falls back to a contradicted saved list when rereading it fails', async () => {
+    cachePRChecks(prChecksCacheKey('github.com', 'acme/viewer', 'abc'), { state: 'success', checks: [build] });
+    list.mockResolvedValue(reply([pr(1, { checks: failing })]));
+    checks.mockRejectedValue(new Error('offline'));
+    show();
+    await userEvent.click(await screen.findByRole('button', { name: /Show checks for/ }));
+    expect(await within(await dialog()).findByText('Could not refresh checks.')).toBeInTheDocument();
+    expect(within(await dialog()).getByText('build')).toBeInTheDocument();
+  });
+
   it('offers nothing to open without checks or a head commit', async () => {
     list.mockResolvedValue(reply([pr(1, { checks: { state: 'unknown', failing: 0, total: 0, done: 0 } }), pr(2, {}, { headSha: '' })]));
     show();
