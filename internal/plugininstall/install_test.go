@@ -372,3 +372,27 @@ func TestUnusableLocalCheckout(t *testing.T) {
 		})
 	}
 }
+
+// An incremental build may have nothing to do, so an old executable is
+// installed, but the user is told.
+func TestLocalCheckoutReportsReusedOutput(t *testing.T) {
+	r := installtest.New(t)
+	r.Commit(map[string]string{"ocman-plugin.yaml": manifest(""), "build.sh": "[ -e ocman-plugin-example ] || echo built > ocman-plugin-example\n"})
+	local, err := plugininstall.ParseSource(r.Dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, reused := range []bool{false, true} {
+		p, err := r.Installer.Prepare(t.Context(), local)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var output bytes.Buffer
+		if _, err := p.Stage(t.Context(), t.TempDir(), &output); err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Contains(output.String(), "did not change ocman-plugin-example"); got != reused {
+			t.Fatalf("reused = %v, want %v; output %q", got, reused, output.String())
+		}
+	}
+}

@@ -327,6 +327,8 @@ func (p *Prepared) build(ctx context.Context, output io.Writer) (string, error) 
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.WaitDelay = 5 * time.Second
+	// Only a local checkout can hold the output of an earlier build.
+	before, _ := os.Stat(filepath.Join(p.checkout, b.Output))
 	if err := cmd.Run(); err != nil {
 		if ctx.Err() == context.DeadlineExceeded {
 			return "", Error("The build took too long and was stopped.")
@@ -346,6 +348,10 @@ func (p *Prepared) build(ctx context.Context, output io.Writer) (string, error) 
 	info, statErr := os.Stat(built)
 	if err != nil || statErr != nil || !filepath.IsLocal(inside) || !info.Mode().IsRegular() {
 		return "", missing
+	}
+	if p.Method == MethodCheckout && before != nil && os.SameFile(before, info) && before.Size() == info.Size() && before.ModTime().Equal(info.ModTime()) {
+		// Normal when an incremental build has nothing to do, so not an error.
+		_, _ = fmt.Fprintf(output, "\nocman: the build did not change %s. The existing file is used.\n", b.Output)
 	}
 	return built, nil
 }

@@ -299,6 +299,8 @@ a `build` command.
 - Ocman runs the build command in that directory, so uncommitted changes are
   included and shown as `-modified` in the version. It never fetches, pulls or
   cleans the checkout.
+- If the build succeeds without changing its output, ocman uses the existing file
+  and says so in the build output.
 - The plugin's details then always offer **Rebuild**, which reviews and builds the
   checkout as it is now. **Update available** appears when its commit changes, not
   for uncommitted edits.
