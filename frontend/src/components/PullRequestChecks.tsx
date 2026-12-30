@@ -33,11 +33,15 @@ function CheckList({ link, summary }: { link: PRLink; summary?: Summary }) {
   const [outdatedOnOpen] = useState(outdated);
   const checks = useLinkedPRChecks(link, true, outdatedOnOpen);
   const signature = summary && Object.values(summary).join();
-  const compared = useRef(signature);
+  const seen = useRef(signature);
+  const changed = useRef(false);
   const compare = useEffectEvent(() => {
-    // A read already running may predate this summary, so judge its result.
-    if (checks.loading || compared.current === signature) return;
-    compared.current = signature;
+    // Remember every change: the counts can return to where they started.
+    if (seen.current !== signature) changed.current = true;
+    seen.current = signature;
+    // A read already running may predate the change, so judge its result.
+    if (checks.loading || !changed.current) return;
+    changed.current = false;
     if (outdated()) checks.retry?.();
   });
   useEffect(() => compare(), [signature, checks.loading]);

@@ -343,6 +343,25 @@ describe('checks', () => {
     expect(reads).toHaveLength(3);
   });
 
+  it('rereads when the row changes and changes back during a read', async () => {
+    const summary = (failed: number) => reply([pr(1, { checks: { state: 'failure', failing: failed, total: failed, done: failed } })]);
+    list.mockResolvedValue(summary(1));
+    let finish = (_: Awaited<ReturnType<typeof prWorkflowApi.checks>>) => {};
+    checks.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; })).mockResolvedValue({ state: 'failure', checks: [lint] });
+    show();
+    await userEvent.click(await screen.findByRole('button', { name: /Show checks for/ }));
+    await waitFor(() => expect(checks).toHaveBeenCalledOnce());
+    for (const failed of [2, 1]) {
+      list.mockResolvedValue(summary(failed));
+      act(() => mocks.updated.forEach((cb) => cb()));
+      await screen.findByRole('button', { name: new RegExp(`^${failed} checks? failing`) });
+    }
+    await act(async () => finish({ state: 'failure', checks: [lint, { name: 'e2e', state: 'failure' }] }));
+    await waitFor(() => expect(checks).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.queryByText('e2e')).not.toBeInTheDocument());
+    expect(within(await dialog()).getByText('lint')).toBeInTheDocument();
+  });
+
   it('falls back to a contradicted saved list when rereading it fails', async () => {
     cachePRChecks(prChecksCacheKey('github.com', 'acme/viewer', 'abc'), { state: 'success', checks: [build] });
     list.mockResolvedValue(reply([pr(1, { checks: failing })]));
