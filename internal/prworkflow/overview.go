@@ -60,12 +60,9 @@ type overviewLink struct {
 	sessionCreated time.Time // zero when unknown; read only for statistics
 }
 
-type overviewChecks struct {
-	State  forge.CIState `json:"state"`
-	Failed []string      `json:"failed"`
-	Total  int           `json:"total"`
-	Done   int           `json:"done"`
-}
+// overviewChecks leaves out the check names, which cost extra forge requests.
+// The page reads them when someone opens a PR's checks.
+type overviewChecks = forge.CheckSummary
 
 // overviewPR is one unfinished PR with every session linked to it.
 type overviewPR struct {
@@ -413,14 +410,16 @@ func (m *Module) startOverviewRefresh(rows []*overviewPR, force bool) bool {
 	return started
 }
 
-// refreshOverviewHost reads one host's rows in order. An unusable host still
-// counts as read, so an open page does not retry it at once. Any worker can
-// learn a rate limit meanwhile, so the pause is checked before every read.
+// refreshOverviewHost reads one host's PR statuses in order, then the checks of
+// their current heads. An unusable host still counts as read, so an open page
+// does not retry it at once. Any worker can learn a rate limit meanwhile, so the
+// pause is checked before every read.
 func (m *Module) refreshOverviewHost(ctx context.Context, rows []*overviewPR, force bool) {
 	f := m.statusForge(ctx, Link{Remote: rows[0].Remote, Number: rows[0].Number})
-	paused := func() bool { return m.hostPaused(Link{Remote: rows[0].Remote}) }
+	stopped := func() bool { return ctx.Err() != nil || m.hostPaused(Link{Remote: rows[0].Remote}) }
+	var due []*overviewPR
 	for _, p := range rows {
-		if ctx.Err() != nil || paused() {
+		if stopped() {
 			return
 		}
 		now := m.now()
@@ -442,22 +441,52 @@ func (m *Module) refreshOverviewHost(ctx context.Context, rows []*overviewPR, fo
 			m.overviewState.status[p.key] = now
 			m.overviewState.mu.Unlock()
 		}
-		current := &overviewPR{key: p.key, PR: pr}
-		if finished(pr) || !m.overviewState.checksDue(current, now, force) {
-			continue
+		current := &overviewPR{key: p.key, Remote: p.Remote, PR: pr}
+		if !finished(pr) && m.overviewState.checksDue(current, now, force) {
+			due = append(due, current)
 		}
-		if paused() {
+	}
+	if len(due) > 0 && !stopped() {
+		m.refreshOverviewChecks(ctx, f, due, stopped)
+	}
+}
+
+// refreshOverviewChecks reads the check summaries of rows on one host, in one
+// request where the forge can. A nil forge marks them as read without a result.
+func (m *Module) refreshOverviewChecks(ctx context.Context, f forge.Forge, rows []*overviewPR, stopped func() bool) {
+	if batch, ok := f.(forge.CheckSummarizer); ok {
+		commits := make([]forge.Commit, 0, len(rows))
+		for _, p := range rows {
+			commits = append(commits, forge.Commit{Repo: p.Remote.Repo, SHA: p.PR.HeadSHA})
+		}
+		now := m.now()
+		summaries, err := readSummaries(ctx, batch, commits)
+		if err != nil {
+			m.overviewHostFailed(rows[0], err)
+		}
+		for i, p := range rows {
+			var checks *overviewChecks
+			if summary, ok := summaries[commits[i]]; ok {
+				checks = &summary
+			}
+			m.overviewState.saveChecks(p.key, p.PR.HeadSHA, checks, now)
+		}
+		return
+	}
+	for _, p := range rows {
+		if stopped() {
 			return
 		}
+		now := m.now()
 		var checks *overviewChecks
 		if f != nil {
-			read, err := m.readOverviewChecks(ctx, f, p.Remote.Repo, pr.HeadSHA)
+			read, err := readOverviewChecks(ctx, f, p.Remote.Repo, p.PR.HeadSHA)
 			if err != nil && m.overviewHostFailed(p, err) {
 				f = nil
 			}
 			checks = read
 		}
-		m.overviewState.saveChecks(p.key, pr.HeadSHA, checks, now)
+		m.overviewState.saveChecks(p.key, p.PR.HeadSHA, checks, now)
 	}
 }
 
@@ -470,7 +499,14 @@ func (m *Module) overviewHostFailed(p *overviewPR, err error) bool {
 	return !isNotFound(err)
 }
 
-func (m *Module) readOverviewChecks(ctx context.Context, f forge.Forge, repo, sha string) (*overviewChecks, error) {
+func readSummaries(ctx context.Context, f forge.CheckSummarizer, commits []forge.Commit) (map[forge.Commit]forge.CheckSummary, error) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	summaries, _, err := f.CheckSummaries(ctx, commits)
+	return summaries, err
+}
+
+func readOverviewChecks(ctx context.Context, f forge.Forge, repo, sha string) (*overviewChecks, error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	ci, rl, err := f.Checks(ctx, repo, sha)
@@ -481,16 +517,9 @@ func (m *Module) readOverviewChecks(ctx context.Context, f forge.Forge, repo, sh
 		rl.Limited = true
 		return nil, &forgehttp.ResponseError{Status: http.StatusTooManyRequests, RateLimit: rl}
 	}
-	result := &overviewChecks{State: ci.State, Failed: []string{}, Total: len(ci.Checks)}
-	for _, c := range ci.Checks {
-		if c.State == forge.CIStateFailure {
-			result.Failed = append(result.Failed, c.Name)
-		}
-		if c.State == forge.CIStateFailure || c.State == forge.CIStateSuccess {
-			result.Done++
-		}
-	}
-	return result, nil
+	summary := forge.Summarize(ci.Checks)
+	summary.State = ci.State
+	return &summary, nil
 }
 
 // saveChecks keeps the last good result for the same commit when a read fails.

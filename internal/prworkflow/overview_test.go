@@ -210,8 +210,8 @@ func TestOverviewFailures(t *testing.T) {
 		{"rate limited lookup", func(f *overviewForge) {
 			f.err = &forgehttp.ResponseError{Status: http.StatusTooManyRequests, RateLimit: limited}
 		}, 1, 0, true},
-		{"rate limited checks", func(f *overviewForge) { f.rl = limited }, 1, 1, true},
-		{"checks failed", func(f *overviewForge) { f.checkErr = errors.New("timeout") }, 1, 1, false},
+		{"rate limited checks", func(f *overviewForge) { f.rl = limited }, 2, 1, true},
+		{"checks failed", func(f *overviewForge) { f.checkErr = errors.New("timeout") }, 2, 1, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			x := newOverviewFixture(t)
@@ -243,7 +243,7 @@ func TestOverviewKeepsChecksWhenARereadFails(t *testing.T) {
 	x.now = x.now.Add(time.Minute)
 	x.settle(t, "")
 	c := x.read(t, "").PullRequests[0].Checks
-	if c == nil || c.Total != 3 || c.Done != 2 || !slices.Equal(c.Failed, []string{"e2e"}) {
+	if c == nil || c.Total != 3 || c.Done != 2 || c.Failing != 1 {
 		t.Fatalf("checks=%+v", c)
 	}
 }

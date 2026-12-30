@@ -6,7 +6,7 @@ import { useCurrentForgePR } from '../../lib/forgeItemStatus';
 import { prChecksCacheKey } from '../../lib/prChecksCache';
 import { usePRChecks } from '../../lib/usePRChecks';
 import { usePRMergeability } from '../../lib/usePRMergeability';
-import type { ChecksState } from '../../lib/usePRChecks';
+import { CIChecks } from './CIChecks';
 import { ExpandableRow } from './ExpandableRow';
 import { SessionList } from '../PullRequestSessions';
 import { PRStatusBadge } from '../PRStatusBadge';
@@ -109,34 +109,5 @@ function PRRowSessions({ sessions, label }: { sessions: NonNullable<PR['sessions
     >
       <i className="bi bi-chat-left-text" aria-hidden="true" />
     </Link>
-  );
-}
-
-function CIChecks({ checks, prNumber }: { checks: ChecksState; prNumber: number }) {
-  if (checks.loading && !checks.loaded) {
-    return <div className="oc-upstream-ci-checks oc-upstream-ci-loading">Loading checks…</div>;
-  }
-  if (checks.error) {
-    return <div className="oc-upstream-ci-checks oc-upstream-ci-error">Failed to load checks.</div>;
-  }
-  if (!checks.loaded || checks.checks.length === 0) {
-    return <div className="oc-upstream-ci-checks oc-upstream-ci-empty">No CI checks.</div>;
-  }
-  return (
-    <ul className="oc-upstream-ci-checks" data-testid={`pr-detail-${prNumber}-checks`}>
-      {checks.checks.map((c, i) => (
-        <li key={`${c.name}-${i}`} className="oc-upstream-ci-check">
-          <span className={`oc-upstream-ci-dot oc-upstream-ci-dot-${c.state}`} aria-hidden="true" />
-          {c.url ? (
-            <a href={c.url} target="_blank" rel="noreferrer noopener" className="oc-upstream-ci-check-name">
-              {c.name || '(unnamed check)'}
-            </a>
-          ) : (
-            <span className="oc-upstream-ci-check-name">{c.name || '(unnamed check)'}</span>
-          )}
-          <span className="oc-upstream-ci-check-state">{c.state}</span>
-        </li>
-      ))}
-    </ul>
   );
 }

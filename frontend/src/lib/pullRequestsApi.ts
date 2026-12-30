@@ -8,7 +8,8 @@ export interface PullRequestSession {
   /** False while the session's machine is disconnected. */
   reachable: boolean;
 }
-export interface PullRequestChecks { state: CIState; failed: string[]; total: number; done: number }
+/** Counts only: the checks themselves take extra forge requests, so they load on demand. */
+export interface PullRequestChecks { state: CIState; failing: number; total: number; done: number }
 /** One unfinished PR with every session linked to it. */
 export interface PullRequestRow {
   remote: Upstream; number: number; pr: PR;
@@ -84,9 +85,9 @@ export interface PullRequestStatus { tone: 'bad' | 'good' | 'busy' | 'quiet'; la
 export function pullRequestStatus({ pr, checks }: PullRequestRow, refreshing: boolean): PullRequestStatus {
   const draft = pr.status === 'draft' && 'Draft';
   const join = (...parts: (string | false | undefined)[]) => parts.filter(Boolean).join(' · ') || undefined;
-  const failing = checks?.state === 'failure' && `${checks.failed.length} ${checks.failed.length === 1 ? 'check' : 'checks'} failing`;
+  const failing = checks?.state === 'failure' && `${checks.failing} ${checks.failing === 1 ? 'check' : 'checks'} failing`;
   if (pr.mergeable === false) return { tone: 'bad', label: 'Merge conflict', detail: join(failing, draft) };
-  if (failing) return { tone: 'bad', label: failing, detail: join(checks.failed.join(', '), draft) };
+  if (failing) return { tone: 'bad', label: failing, detail: join(draft) };
   if (checks?.state === 'pending') return { tone: 'busy', label: 'Checks running', detail: join(`${checks.done} of ${checks.total} done`, draft) };
   const result = !checks ? refreshing ? 'Loading checks…' : 'Checks unavailable' : checks.state === 'success' ? 'Checks passed' : checks.total === 0 ? 'No checks' : 'Check result unknown';
   if (draft) return { tone: 'quiet', label: draft, detail: result };

@@ -20,7 +20,7 @@ const session = (over = {}) => ({ platform: 'opencode', sessionId: 's1', title: 
 const box = session({ platform: 'r-box:opencode', sessionId: 's2', directory: '/srv/viewer', remoteId: 'box', remoteName: 'Box' });
 const row = (over: Partial<PullRequestRow> = {}, mergeable = true) => ({
   remote: { remote: '', host: 'github.com', type: 'github', repo: 'acme/viewer' }, number: 7, nextStep: 'needs', sessions: [session()],
-  checks: { state: 'failure', failed: ['lint'], total: 1, done: 1 },
+  checks: { state: 'failure', failing: 1, total: 1, done: 1 },
   pr: { number: 7, title: 'Change', status: 'open', url: 'https://github.com/acme/viewer/pull/7', updatedAt: new Date().toISOString(), mergeable, headSha: 'abc', branch: 'topic' }, ...over,
 }) as unknown as PullRequestRow;
 const started = { childSessionId: 'new', mode: 'worktree' as const, platform: 'opencode', remoteId: 'local' };

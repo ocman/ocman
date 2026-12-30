@@ -9,6 +9,7 @@ import { InlineAlert } from '../components/InlineAlert';
 import { LaunchPullRequestFixModal } from '../components/LaunchPullRequestFixModal';
 import { ModalReturnFocusContext } from '../components/ModalReturnFocusContext';
 import { PageState } from '../components/PageState';
+import { PullRequestChecks } from '../components/PullRequestChecks';
 import { PullRequestSessions } from '../components/PullRequestSessions';
 import { RefreshButton } from '../components/RefreshButton';
 import { RelativeTimestamp } from '../components/RelativeTime';
@@ -233,7 +234,7 @@ function Row({ row, refreshing, merging, unlinking, onUnlink, onFix, onMerge }: 
         {row.sessions.some((session) => session.watching) && <span><i className="bi bi-eye" aria-hidden="true" /> Watching</span>}
       </div>
     </div>
-    <div className={styles.status} data-tone={status.tone}><i className={`bi ${TONE_ICON[status.tone]}`} aria-hidden="true" /><span>{status.label}{status.detail && <small> · {status.detail}</small>}</span></div>
+    <div className={styles.status} data-tone={status.tone}><i className={`bi ${TONE_ICON[status.tone]}`} aria-hidden="true" /><PullRequestChecks link={pullRequestLink(row, reachable ?? row.sessions[0])} summary={row.checks} status={[status.label, status.detail].filter(Boolean).join(', ')} label={name}><span>{status.label}{status.detail && <small> · {status.detail}</small>}</span></PullRequestChecks></div>
     <div className={styles.sessions}><PullRequestSessions sessions={row.sessions} label={name} /></div>
     <div className={styles.actions}>
       {onFix && reachable && <FixMenu row={row} name={name} onFix={onFix} />}

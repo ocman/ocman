@@ -108,7 +108,9 @@ launches, using the owner's compound platform. Keep archive/quick settings in
   an error, not a guess. Only a remote session's legacy hub row keeps its route.
 - `GET /api/pull-requests` (the Pull requests page) must answer from saved links
   and remote snapshots without waiting for a forge. Forge reads belong in its
-  single bounded background run, which honors host pauses. Report machines whose
+  single bounded background run, which honors host pauses. That run reads check
+  summaries only, batched through `forge.CheckSummarizer` where the forge has it;
+  never add per-PR check lists to it. The page loads those on hover or click. Report machines whose
   links are unavailable instead of silently leaving them out. `nextStepOf` is the
   only definition of its groups; never regroup PRs in the frontend. The
   `pull_requests` MCP overview shows agents `Machine.AgentName`, never an address.

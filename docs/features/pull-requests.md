@@ -99,6 +99,9 @@ once, grouped by its next step:
   status are not known.
 - **Stale**: no activity for two weeks, whatever its status.
 
+Each PR shows its overall check status and how many checks fail or have finished.
+Hover or select that status to load the individual checks, failing ones first.
+
 Select the title to open the PR on the forge, or the session name to continue
 working on it. When several sessions share a PR, the row shows how many. Hover
 or select that count to list them. Search matches PR titles, numbers, branches
@@ -280,7 +283,8 @@ The `pull_requests` tool exposes these workflows to local agents. Start with
 - `overview` lists every open or draft PR linked to a session, across projects
   and machines, in the same groups as the
   [Pull requests page](#find-open-pull-requests): `needs`, `ready`, `waiting` and
-  `stale`. Each PR has its check summary and linked sessions.
+  `stale`. Each PR has its linked sessions and a check summary with
+  counts; use `checks` for the names.
   `unavailableMachines` names machines whose PRs may be missing. Like the page,
   it answers from saved statuses and rereads outdated ones in the background;
   `refreshing: true` means a later call returns newer values. Optional

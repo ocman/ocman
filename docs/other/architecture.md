@@ -638,7 +638,8 @@ Feature-specific designs live with their feature documentation:
   The Pull requests page reads `GET /api/pull-requests`, which merges local links
   with the hub's remote snapshots and answers from saved state. It then rereads
   outdated statuses and checks in one bounded background run and announces the
-  result with `ocman.pr.metadata`.
+  result with `ocman.pr.metadata`. Checks are summarized as counts, for GitHub in
+  one GraphQL request per run; the page reads a PR's individual checks on demand.
   `POST /api/pull-requests/unlink` removes a PR's links here and, through the
   `unlink-all` owner operation, on every connected machine.
   Analytics → Pull requests reads `GET /api/analytics/pull-requests`, daily

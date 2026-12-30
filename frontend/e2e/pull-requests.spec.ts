@@ -1,7 +1,7 @@
 import { test, expect } from './fixtures';
 
 const day = 86_400_000;
-const passed = { state: 'success', failed: [], total: 6, done: 6 };
+const passed = { state: 'success', failing: 0, total: 6, done: 6 };
 const local = (id: string, title: string, watching = false) => ({ platform: 'opencode', sessionId: id, title, directory: '/Users/me/code/viewer', remoteId: 'local', watching, reachable: true });
 const box = (id: string, title: string) => ({ ...local(id, title), platform: 'r-box:opencode', remoteId: 'box', remoteName: 'Workstation', directory: '/home/me/code/viewer' });
 const row = (repo: string, number: number, title: string, age: number, pr: object, checks: object | undefined, sessions: object[], nextStep: string) => ({
@@ -9,10 +9,10 @@ const row = (repo: string, number: number, title: string, age: number, pr: objec
   pr: { number, title, status: 'open', author: 'me', url: `https://github.com/${repo}/pull/${number}`, updatedAt: new Date(Date.now() - age).toISOString(), createdAt: '', labels: [], mergeable: true, headSha: 'abc', branch: 'topic', ...pr },
 });
 const pullRequests = [
-  row('acme/viewer', 412, 'Keep the selected region when the image reloads', day / 12, {}, { state: 'failure', failed: ['e2e', 'lint'], total: 6, done: 6 }, [local('s1', 'Region selection'), box('s2', 'Investigate the flaky region test'), local('s3', 'Review follow-up')], 'needs'),
+  row('acme/viewer', 412, 'Keep the selected region when the image reloads', day / 12, {}, { state: 'failure', failing: 2, total: 6, done: 6 }, [local('s1', 'Region selection'), box('s2', 'Investigate the flaky region test'), local('s3', 'Review follow-up')], 'needs'),
   row('acme/api', 88, 'Stream large exports instead of buffering them', day / 4, { mergeable: false }, passed, [box('s4', 'Export memory use')], 'needs'),
   row('acme/viewer', 409, 'Add keyboard shortcuts for layer visibility', day / 3, {}, passed, [local('s5', 'Layer shortcuts', true)], 'ready'),
-  row('acme/docs', 31, 'Explain how tokens are stored', day, {}, { state: 'pending', failed: [], total: 4, done: 1 }, [local('s6', 'Token storage docs')], 'waiting'),
+  row('acme/docs', 31, 'Explain how tokens are stored', day, {}, { state: 'pending', failing: 0, total: 4, done: 1 }, [local('s6', 'Token storage docs')], 'waiting'),
   row('acme/api', 85, 'Try a smaller connection pool', 2 * day, { status: 'draft' }, passed, [local('s7', 'Connection pool experiment'), local('s8', 'Pool benchmarks')], 'waiting'),
   row('acme/viewer', 351, 'Replace the color picker', 40 * day, {}, passed, [local('s9', 'Color picker')], 'stale'),
 ];
@@ -28,6 +28,15 @@ for (const [name, width, height] of [['desktop', 1360, 860], ['phone', 390, 844]
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 
     expect((await page.getByLabel('Search pull requests').boundingBox())!.width).toBeGreaterThan(200);
+
+    await page.route('/api/session/s1/pull-request-checks*', (route) => route.fulfill({ json: { state: 'failure', checks: [{ name: 'build', state: 'success' }, { name: 'lint', state: 'failure' }, { name: 'e2e', state: 'failure' }] } }));
+    const status = page.getByRole('button', { name: '2 checks failing. Show checks for acme/viewer#412' });
+    const checks = page.getByRole('dialog', { name: 'Checks for acme/viewer#412' });
+    if (name === 'desktop') await status.hover(); else await status.click();
+    await expect(checks.getByRole('listitem')).toHaveText([/lint/, /e2e/, /build/]);
+    if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/checks-${name}.png` });
+    if (name === 'desktop') await page.mouse.move(5, height - 5); else await page.keyboard.press('Escape');
+    await expect(checks).toBeHidden();
 
     const trigger = page.getByRole('button', { name: '3 sessions for acme/viewer#412' });
     const dialog = page.getByRole('dialog', { name: 'Sessions for acme/viewer#412' });

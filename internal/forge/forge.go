@@ -141,6 +141,39 @@ func RollUp(checks []Check) CIState {
 	return state
 }
 
+// CheckSummary is a commit's CI status without the individual checks.
+type CheckSummary struct {
+	State CIState `json:"state"`
+	// Failing counts failed checks and Done every check with a result.
+	Failing int `json:"failing"`
+	Total   int `json:"total"`
+	Done    int `json:"done"`
+}
+
+// Summarize counts checks and rolls up their state.
+func Summarize(checks []Check) CheckSummary {
+	s := CheckSummary{State: RollUp(checks), Total: len(checks)}
+	for _, c := range checks {
+		switch c.State {
+		case CIStateFailure:
+			s.Failing++
+			s.Done++
+		case CIStateSuccess:
+			s.Done++
+		}
+	}
+	return s
+}
+
+// Commit names a commit in a repository (owner/name).
+type Commit struct{ Repo, SHA string }
+
+// CheckSummarizer is implemented by forges that can summarize many commits in
+// one request. Commits that could not be read are missing from the result.
+type CheckSummarizer interface {
+	CheckSummaries(ctx context.Context, commits []Commit) (map[Commit]CheckSummary, RateLimit, error)
+}
+
 // Issue is the normalised shape of an issue returned by any Forge
 // implementation. Issues have no source branch and no requested
 // reviewers, so those PR fields are omitted here.

@@ -1,0 +1,5 @@
+.trigger.trigger { display: inline; min-width: 0; padding: 0; color: inherit; font-size: inherit; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.popover { padding: 4px 12px; }
+@media (max-width: 700px) {
+  .trigger.trigger { min-height: 44px; }
+}

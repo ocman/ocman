@@ -4,8 +4,10 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, useLocation } from 'react-router-dom';
+import { cachePRChecks, clearPRChecksCache, prChecksCacheKey } from '../lib/prChecksCache';
 import { prWorkflowApi } from '../lib/prWorkflowApi';
 import { pullRequestLink, pullRequestStatus, pullRequestsApi, type PullRequestRow, type PullRequestsResponse } from '../lib/pullRequestsApi';
+import { queryClient } from '../lib/queryClient';
 import { PullRequests } from './PullRequests';
 
 const mocks = vi.hoisted(() => ({ localAccess: true, confirm: vi.fn(), updated: [] as (() => void)[] }));
@@ -15,14 +17,14 @@ vi.mock('../lib/useConfirm', () => ({ useConfirm: () => mocks.confirm }));
 vi.mock('../lib/useGlobalEvents', async (original) => ({ ...(await original<typeof import('../lib/useGlobalEvents')>()), onPRMetadataUpdated: (cb: () => void) => { mocks.updated.push(cb); return () => undefined; } }));
 
 const session = (sessionId: string, over = {}) => ({ platform: 'opencode', sessionId, title: `Work ${sessionId}`, directory: '/code/viewer', remoteId: 'local', watching: false, reachable: true, ...over });
-const passed = { state: 'success' as const, failed: [], total: 3, done: 3 };
+const passed = { state: 'success' as const, failing: 0, total: 3, done: 3 };
 function pr(number: number, over: Partial<PullRequestRow> = {}, meta = {}): PullRequestRow {
   return {
     remote: { remote: 'origin', host: 'github.com', type: 'github', repo: 'acme/viewer' }, number, checks: passed, sessions: [session(`s${number}`)], nextStep: 'ready', ...over,
     pr: { number, title: `Change ${number}`, status: 'open', author: 'me', url: `https://github.com/acme/viewer/pull/${number}`, createdAt: '', updatedAt: new Date().toISOString(), labels: null, mergeable: true, headSha: 'abc', branch: `branch-${number}`, ...meta } as unknown as PullRequestRow['pr'],
   };
 }
-const failing = { state: 'failure' as const, failed: ['lint'], total: 3, done: 3 };
+const failing = { state: 'failure' as const, failing: 1, total: 3, done: 3 };
 const reply = (pullRequests: PullRequestRow[], over: Partial<PullRequestsResponse> = {}): PullRequestsResponse => ({ pullRequests, unavailableMachines: [], refreshing: false, ...over });
 
 function Location() { const l = useLocation(); return <output data-testid="location">{l.pathname}{l.search}</output>; }
@@ -247,14 +249,63 @@ describe('sessions of one PR', () => {
   });
 });
 
+describe('checks', () => {
+  const checks = vi.spyOn(prWorkflowApi, 'checks');
+  const lint = { name: 'lint', state: 'failure' as const, url: 'https://ci.example.com/lint' };
+  const build = { name: 'build', state: 'success' as const };
+  beforeEach(() => { queryClient.clear(); clearPRChecksCache(); });
+  const dialog = () => screen.findByRole('dialog', { name: 'Checks for acme/viewer#1' });
+
+  it('loads them only when their status is hovered, failures first', async () => {
+    list.mockResolvedValue(reply([pr(1, { checks: failing }), pr(2)]));
+    checks.mockResolvedValue({ state: 'failure', checks: [build, lint] });
+    show();
+    const trigger = await screen.findByRole('button', { name: '1 check failing. Show checks for acme/viewer#1' });
+    expect(checks).not.toHaveBeenCalled();
+    fireEvent.mouseEnter(trigger);
+    const items = await within(await dialog()).findAllByRole('listitem');
+    expect(items.map((item) => item.textContent)).toEqual(['lintfailure', 'buildsuccess']);
+    expect(within(items[0]).getByRole('link', { name: 'lint' })).toHaveAttribute('href', lint.url);
+    expect(checks).toHaveBeenCalledOnce();
+    expect(checks.mock.calls[0][0]).toMatchObject({ sessionId: 's1', number: 1, pr: { headSha: 'abc' } });
+  });
+
+  it('asks a connected machine and reports a failure', async () => {
+    list.mockResolvedValue(reply([pr(1, { sessions: [session('off', { reachable: false }), session('on')] })]));
+    checks.mockRejectedValue(new Error('offline'));
+    show();
+    await userEvent.click(await screen.findByRole('button', { name: /Show checks for acme\/viewer#1/ }));
+    expect(await within(await dialog()).findByText('Failed to load checks.')).toBeInTheDocument();
+    expect(checks.mock.calls[0][0]).toMatchObject({ sessionId: 'on' });
+  });
+
+  it.each([['agrees with', passed, 0], ['contradicts', failing, 1]])('a saved list that %s the row', async (_, summary, reads) => {
+    cachePRChecks(prChecksCacheKey('github.com', 'acme/viewer', 'abc'), { state: 'success', checks: [build] });
+    list.mockResolvedValue(reply([pr(1, { checks: summary })]));
+    checks.mockResolvedValue({ state: 'failure', checks: [lint] });
+    show();
+    await userEvent.click(await screen.findByRole('button', { name: /Show checks for/ }));
+    expect(await within(await dialog()).findByText(reads ? 'lint' : 'build')).toBeInTheDocument();
+    expect(checks).toHaveBeenCalledTimes(reads);
+    if (reads) expect(checks.mock.calls[0][2]).toBe(true);
+  });
+
+  it('offers nothing to open without checks or a head commit', async () => {
+    list.mockResolvedValue(reply([pr(1, { checks: { state: 'unknown', failing: 0, total: 0, done: 0 } }), pr(2, {}, { headSha: '' })]));
+    show();
+    expect(await screen.findByText('No checks')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Show checks/ })).not.toBeInTheDocument();
+  });
+});
+
 describe('status', () => {
   it.each([
     ['conflict wins over checks', pr(1, { checks: failing }, { mergeable: false }), 'Merge conflict', '1 check failing'],
-    ['failing draft', pr(1, { checks: failing }, { status: 'draft' }), '1 check failing', 'lint · Draft'],
-    ['running', pr(1, { checks: { state: 'pending', failed: [], total: 3, done: 1 } }), 'Checks running', '1 of 3 done'],
+    ['failing draft', pr(1, { checks: failing }, { status: 'draft' }), '1 check failing', 'Draft'],
+    ['running', pr(1, { checks: { state: 'pending', failing: 0, total: 3, done: 1 } }), 'Checks running', '1 of 3 done'],
     ['draft', pr(1, {}, { status: 'draft' }), 'Draft', 'Checks passed'],
-    ['no checks', pr(1, { checks: { state: 'unknown', failed: [], total: 0, done: 0 } }), 'No checks', undefined],
-    ['unclear checks', pr(1, { checks: { state: 'unknown', failed: [], total: 2, done: 2 } }), 'Check result unknown', undefined],
+    ['no checks', pr(1, { checks: { state: 'unknown', failing: 0, total: 0, done: 0 } }), 'No checks', undefined],
+    ['unclear checks', pr(1, { checks: { state: 'unknown', failing: 0, total: 2, done: 2 } }), 'Check result unknown', undefined],
     ['unread checks', pr(1, { checks: undefined }), 'Checks unavailable', undefined],
     ['unknown merge state', pr(1, {}, { mergeable: null }), 'Checks passed', 'Merge status unknown'],
     ['ready', pr(1), 'Checks passed', undefined],
