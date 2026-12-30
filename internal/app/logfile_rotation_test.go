@@ -99,7 +99,7 @@ func TestStandardLoggerReachesTheLogFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "ocman.log")
 	setupLogFile(path)
 	stdlog.New(stdLogWriter{}, "", 0).Print("http: something odd")
-	if b, _ := os.ReadFile(path); !strings.Contains(string(b), `level=warning msg="http: something odd" source=stdlog`) {
+	if b, _ := os.ReadFile(path); !strings.Contains(string(b), `level=error msg="http: something odd" source=stdlog`) {
 		t.Fatalf("log = %q", b)
 	}
 }

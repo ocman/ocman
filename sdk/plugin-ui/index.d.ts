@@ -1,4 +1,4 @@
-// @ocman/plugin-ui 1.5.0: the public, semver-versioned surface a plugin UI
+// @ocman/plugin-ui 1.6.0: the public, semver-versioned surface a plugin UI
 // bundle may import. The host provides the implementation at runtime; plugin
 // builds keep this module external (see @ocman/plugin-vite). Additions are
 // minor releases; removals or changed meaning are major releases.
@@ -36,7 +36,9 @@ export declare class PluginCallError extends Error {
   readonly category: string | null;
   /** Parsed Retry-After delay in milliseconds, otherwise null. Not an automatic retry policy. */
   readonly retryAfterMs: number | null;
-  constructor(status: number, category: string | null, retryAfterMs: number | null);
+  /** Reference that finds the failure in ocman's log, otherwise null. Also part of `message`. Since 1.6.0. */
+  readonly requestId: string | null;
+  constructor(status: number, category: string | null, retryAfterMs: number | null, requestId?: string | null);
 }
 
 /** Calls a plugin-defined ui.v1 method of this plugin, as a cached query. */

@@ -19,11 +19,14 @@ import (
 	"github.com/ocman/ocman/internal/telemetry"
 )
 
-// Remote is one configured remote machine, without its name or address.
+// Remote is one configured remote machine. The report never shows its address
+// or names: they are here to be masked wherever they appear.
 type Remote struct {
 	Enabled         bool
 	Health          string
 	ProtocolVersion int
+	Address         string
+	Names           []string
 }
 
 // Deps are read when a report is made, because most are set after startup.
@@ -94,8 +97,9 @@ func (m *Module) report(ctx context.Context, now time.Time, browser string) stri
 	line("\n== Remote machines ==")
 	remotes, err := m.deps.Remotes(ctx)
 	if err != nil {
-		line("could not be read: %v", err)
+		line("could not be read, so the text below can name them: %v", err)
 	}
+	mask := remoteMask(remotes)
 	for i, remote := range remotes {
 		line("remote %d: enabled=%t health=%s protocol=%d", i+1, remote.Enabled, remote.Health, remote.ProtocolVersion)
 	}
@@ -103,7 +107,7 @@ func (m *Module) report(ctx context.Context, now time.Time, browser string) stri
 	path := m.deps.LogPath()
 	if path == "" {
 		line("\n== Log ==\nNo log file: ocman logs to stderr only.")
-		return redact(b.String())
+		return mask(redact(b.String()))
 	}
 	line("\n== Log: newest %d KiB of %s ==", maxLogBytes>>10, path)
 	text, err := tailLog(path, maxLogBytes)
@@ -111,5 +115,5 @@ func (m *Module) report(ctx context.Context, now time.Time, browser string) stri
 		line("could not be read: %v", err)
 	}
 	b.WriteString(text)
-	return redact(b.String())
+	return mask(redact(b.String()))
 }

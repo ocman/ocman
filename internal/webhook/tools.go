@@ -51,7 +51,7 @@ func handleWebhookTool(ctx context.Context, handler http.Handler, req mcplib.Cal
 	}
 	r.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
-	handler.ServeHTTP(internalmcp.WithToolLog(w, "webhooks", action), r)
+	handler.ServeHTTP(internalmcp.WithToolLog(ctx, w, "webhooks", action), r)
 	if w.Code >= http.StatusBadRequest {
 		return mcplib.NewToolResultError(fmt.Sprintf("webhook request failed (%d): %s", w.Code, strings.TrimSpace(w.Body.String())))
 	}

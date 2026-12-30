@@ -44,7 +44,8 @@ Remove sections that do not apply. Redact tokens and private session content.
 <!--
 For bugs, attach the report from Settings → System → Application health → Download report.
 Read it first and remove anything private. If ocman does not start, attach the log file:
-~/Library/Logs/ocman/ocman.log on macOS, ~/.local/state/ocman/ocman.log on Linux.
+~/Library/Logs/ocman/ocman.log on macOS, $XDG_STATE_HOME/ocman/ocman.log on Linux
+(normally ~/.local/state/ocman/ocman.log), or the path you set with -log-file.
 If an error showed a reference, paste it here.
 -->
 

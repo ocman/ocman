@@ -12,8 +12,9 @@ weight: 1
 
 The report contains the ocman version, setup checks, platforms, the state of
 remote machines and the newest 1 MiB of the log. Ocman makes it when you download
-it and does not send it anywhere. It removes known credential formats, but the
-file can still name projects, sessions, machines and paths.
+it and does not send it anywhere. It removes known credential formats and hides
+the names and addresses of your configured remotes, but the file can still name
+projects, sessions, other machines and paths.
 
 For a problem with a session on a remote machine, also download the report from
 the dashboard of that machine, or copy its log file.

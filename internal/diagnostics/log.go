@@ -1,11 +1,18 @@
 package diagnostics
 
 import (
+	"cmp"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
+	"maps"
+	"net"
+	"net/netip"
 	"os"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -62,7 +69,86 @@ var redactions = []struct {
 	{regexp.MustCompile(`(https?://[^\s"'?#\\]+)[?#][^\s"'\\]+`), "$1?[redacted]"},
 	{regexp.MustCompile(`(?i)\b(bearer|basic)\s+[a-z0-9._~+/=-]{8,}`), "$1 [redacted]"},
 	{regexp.MustCompile(`\b(?:sk-[\w-]{16,}|gh[pousr]_\w{20,}|github_pat_\w{20,}|glpat-[\w-]{16,}|xox[a-z]-[\w-]{10,}|AKIA[0-9A-Z]{16}|eyJ[\w-]{8,}\.[\w-]+\.[\w-]+)`), "[redacted]"},
+	{regexp.MustCompile(`\b(lookup )[^\s:"\\]+`), "${1}[host]"},
 	{regexp.MustCompile(`(?i)((?:api[_-]?key|token|secret|password|passwd|authorization|cookie)\\*["']?\s*[:=]\s*)(?:\\*"[^"\\]*\\*"|'[^']*'|[^\s"'\\,;&}]+)`), "$1[redacted]"},
+}
+
+// ipPort matches the network addresses in connection errors.
+var ipPort = regexp.MustCompile(`\b\d{1,3}(?:\.\d{1,3}){3}:\d{1,5}\b|\[[0-9A-Fa-f:.]*:[0-9A-Fa-f:.]*(?:%[\w.-]+)?\]:\d{1,5}\b`)
+
+// redactIPPort keeps addresses that name no machine, such as a local OpenCode's.
+func redactIPPort(match string) string {
+	addr, err := netip.ParseAddrPort(match)
+	if err != nil || addr.Addr().IsLoopback() || addr.Addr().IsUnspecified() {
+		return match
+	}
+	return "[address]"
+}
+
+// remoteMask replaces the address and names of each remote with its number in
+// the report, also inside the text of an error.
+func remoteMask(remotes []Remote) func(string) string {
+	numbers := map[string]string{}
+	add := func(value string, number int) {
+		value = strings.ToLower(strings.TrimSpace(strings.ToValidUTF8(value, "")))
+		if ip, err := netip.ParseAddr(value); value == "" || value == "localhost" || err == nil && ip.IsLoopback() {
+			return
+		}
+		if _, taken := numbers[value]; !taken {
+			numbers[value] = fmt.Sprintf("[remote %d]", number)
+		}
+	}
+	for i, r := range remotes {
+		target := r.Address
+		if _, after, ok := strings.Cut(target, "://"); ok {
+			target = after
+		}
+		host := target
+		if h, _, err := net.SplitHostPort(target); err == nil {
+			host = h
+		}
+		add(host, i+1)
+		if _, masked := numbers[strings.ToLower(host)]; masked {
+			add(r.Address, i+1)
+			add(target, i+1)
+		}
+		for _, name := range r.Names {
+			add(name, i+1)
+			quoted := strconv.Quote(name) // as the log writes it
+			add(quoted[1:len(quoted)-1], i+1)
+		}
+	}
+	if len(numbers) == 0 {
+		return func(text string) string { return text }
+	}
+	// Longest first, so that a name inside an address does not split it.
+	values := slices.SortedFunc(maps.Keys(numbers), func(a, b string) int {
+		return cmp.Or(cmp.Compare(len(b), len(a)), cmp.Compare(a, b))
+	})
+	for i, value := range values {
+		// Whole words only: a machine named "box" must not change "inbox".
+		pattern := regexp.QuoteMeta(value)
+		if wordByte(value[0]) {
+			pattern = `\b` + pattern
+		}
+		if wordByte(value[len(value)-1]) {
+			pattern += `\b`
+		}
+		values[i] = pattern
+	}
+	pattern := regexp.MustCompile(`(?i)` + strings.Join(values, "|"))
+	return func(text string) string {
+		return pattern.ReplaceAllStringFunc(text, func(match string) string {
+			if label, ok := numbers[strings.ToLower(match)]; ok {
+				return label
+			}
+			return "[remote]" // case folding outside ToLower
+		})
+	}
+}
+
+func wordByte(b byte) bool {
+	return b == '_' || '0' <= b && b <= '9' || 'a' <= b && b <= 'z'
 }
 
 func redact(text string) string {
@@ -72,5 +158,5 @@ func redact(text string) string {
 	for _, r := range redactions {
 		text = r.pattern.ReplaceAllString(text, r.replacement)
 	}
-	return text
+	return ipPort.ReplaceAllStringFunc(text, redactIPPort)
 }

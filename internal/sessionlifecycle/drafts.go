@@ -206,7 +206,7 @@ func (m *Module) launchDraft(ctx context.Context, id string, raw []byte) {
 	if err != nil {
 		return
 	}
-	m.HandleStartSession(httpx.WithRequestLog(response), request)
+	m.HandleStartSession(httpx.WithRequestLog(ctx, response), request)
 	var result struct{ SessionID, FirstMessageError string }
 	var message string
 	if response.Code >= 400 || json.Unmarshal(response.Body.Bytes(), &result) != nil || result.SessionID != id {

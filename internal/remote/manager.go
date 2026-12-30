@@ -278,7 +278,6 @@ func (m *Manager) connectAndRegister(ctx context.Context, mr *managedRemote, loc
 		log.WithFields(log.Fields{
 			"remote_local_id": localID,
 			"remote_id":       mr.conn.RemoteID(),
-			"hostname":        mr.conn.Hostname(),
 		}).Info("remote: connected")
 
 		// Block until the transport drops (remote restart / network

@@ -47,9 +47,9 @@ func TestLogContextHookNamesRequestAndTrace(t *testing.T) {
 }
 
 func TestLogEntryCarriesTheRequestContext(t *testing.T) {
-	w := WithRequestLog(httptest.NewRecorder())
-	if LogEntry(w).Context != nil {
-		t.Fatal("unexpected context")
+	w := WithRequestLog(WithRequestID(t.Context(), "first0000000"), httptest.NewRecorder())
+	if got := RequestID(LogEntry(w).Context); got != "first0000000" {
+		t.Fatalf("request ID = %q", got)
 	}
 	ctx := WithRequestID(t.Context(), "abc123def456")
 	SetLogContext(w, ctx)

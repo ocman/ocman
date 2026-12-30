@@ -11,6 +11,9 @@ type Item = { id: string; name: string; category: string; status: 'draft' | 'act
 
 const tones: Record<Item['status'], PillTone> = { draft: 'warning', active: 'success', retired: 'neutral' };
 
+// The message carries the reference that finds the failure in ocman's log.
+const unavailable = (error: Error | null) => `${error ? `${error.message}. ` : ''}Check that the plugin is enabled, then retry.`;
+
 function StatusPill({ status }: { status: Item['status'] }) {
   return <Pill tone={tones[status]}>{status}</Pill>;
 }
@@ -41,9 +44,9 @@ function ItemList() {
   return <Page title="Catalog" description="A synthetic inventory rendered by the plugin's own React UI."
     actions={<Button variant="accent" disabled={reset.pending} onClick={() => void reset.run()}>Restore sample catalog</Button>}>
     <Section title="Items" actions={<SearchField aria-label="Filter items" placeholder="Filter items…" value={query} onChange={(e) => setQuery(e.target.value)} />}>
-      {items.isError && items.data && <InlineAlert onRetry={() => void items.refetch()} retrying={items.isFetching}>Could not refresh items.</InlineAlert>}
+      {items.isError && items.data && <InlineAlert onRetry={() => void items.refetch()} retrying={items.isFetching}>Could not refresh items. {items.error.message}</InlineAlert>}
       {items.isPending ? <SkeletonTable columns={['Name', 'Category', 'Owner', 'Priority', 'Status']} label="Loading items" />
-        : !items.data ? <PageState error title="Items unavailable" description="Check that the plugin is enabled, then retry.">
+        : !items.data ? <PageState error title="Items unavailable" description={unavailable(items.error)}>
           <Button disabled={items.isFetching} onClick={() => void items.refetch()}>Retry</Button></PageState>
           : items.data.items.length === 0 ? <PageState title="No items yet" description="Restore the sample catalog to add items." />
             : rows.length === 0 ? <PageState icon="search" title="No matching items" description="No item matches this filter."><Button onClick={() => setQuery('')}>Clear filter</Button></PageState>
@@ -72,7 +75,7 @@ function ItemDetail() {
     const missing = item.error instanceof PluginCallError && item.error.category === 'not_found';
     return <Page title={missing ? 'Item not found' : 'Item unavailable'} actions={back}>
       {missing ? <PageState icon="search" title="Item not found" description="It may have been removed." />
-        : <PageState error title="Item unavailable" description="Check that the plugin is enabled, then retry.">
+        : <PageState error title="Item unavailable" description={unavailable(item.error)}>
           <Button disabled={item.isFetching} onClick={() => void item.refetch()}>Retry</Button></PageState>}
     </Page>;
   }
@@ -84,7 +87,7 @@ function ItemDetail() {
     setStatus.mutate({ id: current.id, status });
   };
   return <Page title={current.name} description={current.category} actions={back}>
-    {item.isError && <InlineAlert onRetry={() => void item.refetch()} retrying={item.isFetching}>Could not refresh this item.</InlineAlert>}
+    {item.isError && <InlineAlert onRetry={() => void item.refetch()} retrying={item.isFetching}>Could not refresh this item. {item.error.message}</InlineAlert>}
     <Section title="Details">
       <Properties items={[
         { label: 'Owner', value: current.owner },
@@ -98,7 +101,7 @@ function ItemDetail() {
         {(['draft', 'active', 'retired'] as const).map((status) => <Button key={status} disabled={setStatus.isPending || current.status === status}
           aria-busy={saving === status} onClick={() => void changeStatus(status)}>{saving === status ? 'Saving…' : `Mark ${status}`}</Button>)}
       </ButtonGroup>
-      {setStatus.isError && <InlineAlert onRetry={() => setStatus.mutate(setStatus.variables)}>Could not change the status.</InlineAlert>}
+      {setStatus.isError && <InlineAlert onRetry={() => setStatus.mutate(setStatus.variables)}>Could not change the status. {setStatus.error.message}</InlineAlert>}
     </Section>
     <Section title="Raw record"><CodeBlock language="json">{JSON.stringify(current, null, 2)}</CodeBlock></Section>
   </Page>;

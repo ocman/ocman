@@ -155,7 +155,7 @@ func (m *Module) migrate(ctx context.Context, t Target, owner platforms.PullRequ
 func (m *Module) Operation(ctx context.Context, platform string, req platforms.PullRequestRequest) platforms.PullRequestResponse {
 	ctx = withOwnerCall(ctx, req.Conversation)
 	recorder := httptest.NewRecorder()
-	w := httpx.WithRequestLog(recorder)
+	w := httpx.WithRequestLog(ctx, recorder)
 	httpx.AddLogFields(w, log.Fields{"operation": req.Operation, "session_id": req.SessionID, "platform": platform})
 	method := http.MethodGet
 	if req.Operation == "change" || req.Operation == "feedback" || req.Operation == "unlink-all" {

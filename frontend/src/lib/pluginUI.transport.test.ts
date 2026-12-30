@@ -67,3 +67,12 @@ it('preserves cancellation while reading an error response body', async () => {
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response));
   await expect(callPluginUI('org.example.catalog', 'items.list', {})).rejects.toBe(error);
 });
+
+it('carries the request reference that finds the failure in the log', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('{"error":{"category":"internal","message":"private diagnostic"}}', {
+    status: 500, headers: { 'X-Ocman-Request-Id': 'abc123def456' },
+  })));
+  await expect(callPluginUI('org.example.catalog', 'items.list', {})).rejects.toMatchObject({
+    requestId: 'abc123def456', message: 'Plugin request failed (HTTP 500, reference abc123def456)',
+  });
+});

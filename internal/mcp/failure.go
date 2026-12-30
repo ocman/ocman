@@ -32,8 +32,8 @@ func sessionRequestFailed(ctx context.Context, action, platform, id string, err 
 
 // WithToolLog gives a handler that serves a tool call the log fields that name
 // the call. An HTTP request gets them from the server's middleware.
-func WithToolLog(w http.ResponseWriter, tool, action string) http.ResponseWriter {
-	w = httpx.WithRequestLog(w)
+func WithToolLog(ctx context.Context, w http.ResponseWriter, tool, action string) http.ResponseWriter {
+	w = httpx.WithRequestLog(ctx, w)
 	httpx.AddLogFields(w, log.Fields{"tool": tool, "action": action})
 	return w
 }

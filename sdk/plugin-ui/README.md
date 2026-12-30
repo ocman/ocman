@@ -19,6 +19,8 @@ for the component list and hooks, and
 
 ## Changes
 
+- **1.6.0**: Adds `requestId` to `PluginCallError` and to its message. It is the
+  reference that finds the failure in ocman's log, so show it with the error.
 - **1.5.0**: Adds `Mascot`, ocman's animated mascot, and `MASCOT_EMOTIONS`.
   Changing `emotion` animates from the current state, so any emotion can follow
   any other, including `logo`. Idle motion stops under reduced motion.
@@ -41,8 +43,8 @@ for the component list and hooks, and
 ## Status-aware read retries
 
 `usePluginCall` and `usePluginMutation` expose non-401 HTTP failures as
-`PluginCallError`, an `Error` subclass with `status`, `category` and
-`retryAfterMs`. Unknown or malformed categories and absent or invalid
+`PluginCallError`, an `Error` subclass with `status`, `category`, `retryAfterMs`
+and `requestId`. Unknown or malformed categories and absent or invalid
 `Retry-After` headers produce `null`. Delays are milliseconds, including HTTP-date
 headers measured at response handling. Error messages never include response
 diagnostics. Authentication, network and abort errors keep their existing types.

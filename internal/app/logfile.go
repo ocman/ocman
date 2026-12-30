@@ -116,11 +116,13 @@ func (l *logFile) isStderr() bool {
 }
 
 // stdLogWriter sends Go's standard logger to logrus, so what net/http and other
-// libraries report reaches the log file too.
+// libraries report reaches the log file too. Its lines have no level. They are
+// logged as errors, because net/http reports a handler's panic this way and that
+// must survive every -log-level.
 type stdLogWriter struct{}
 
 func (stdLogWriter) Write(b []byte) (int, error) {
-	log.WithField("source", "stdlog").Warn(string(bytes.TrimSpace(b)))
+	log.WithField("source", "stdlog").Error(string(bytes.TrimSpace(b)))
 	return len(b), nil
 }
 

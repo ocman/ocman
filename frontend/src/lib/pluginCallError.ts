@@ -8,13 +8,15 @@ export class PluginCallError extends Error {
   readonly status: number;
   readonly category: string | null;
   readonly retryAfterMs: number | null;
+  readonly requestId: string | null;
 
-  constructor(status: number, category: string | null, retryAfterMs: number | null) {
-    super(`Plugin request failed (HTTP ${status})`);
+  constructor(status: number, category: string | null, retryAfterMs: number | null, requestId: string | null = null) {
+    super(`Plugin request failed (HTTP ${status}${requestId ? `, reference ${requestId}` : ''})`);
     this.name = 'PluginCallError';
     this.status = status;
     this.category = category;
     this.retryAfterMs = retryAfterMs;
+    this.requestId = requestId;
   }
 }
 
@@ -28,7 +30,7 @@ export async function pluginCallResponseError(response: Response): Promise<Plugi
     if (error instanceof DOMException && error.name === 'AbortError') throw error;
     // Proxies can return non-JSON errors. Preserve status, never their body.
   }
-  return new PluginCallError(response.status, category, retryAfterMs(response.headers.get('Retry-After')));
+  return new PluginCallError(response.status, category, retryAfterMs(response.headers.get('Retry-After')), response.headers.get('X-Ocman-Request-Id'));
 }
 
 function retryAfterMs(value: string | null): number | null {

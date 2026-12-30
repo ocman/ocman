@@ -1,6 +1,6 @@
 // Runtime implementation of @ocman/plugin-ui (sdk/plugin-ui/index.d.ts),
 // served to plugin bundles as /plugin-shared/ocman-plugin-ui.js.
-export const PLUGIN_UI_VERSION = '1.5.0';
+export const PLUGIN_UI_VERSION = '1.6.0';
 export { Markdown } from './Markdown';
 export { PluginCallError } from '../lib/pluginCallError';
 export { MASCOT_EMOTIONS } from '../components/mascot';

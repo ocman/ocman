@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -15,6 +16,7 @@ import (
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	"github.com/ocman/ocman/internal/httpx"
+	"github.com/ocman/ocman/internal/remote"
 )
 
 var errTest = errors.New("disk on fire")
@@ -57,6 +59,36 @@ func TestRequestIDTiesResponseLogsAndTraceTogether(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("span attributes = %v", ended[0].Attributes())
+	}
+}
+
+// The log can name a machine in the text of a connection error, not only in a field.
+func TestDiagnosticsReportHidesRemoteMachines(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "ocman.log")
+	line := `level=warning msg="remote: connect failed, retrying" error="remote: hello grpc://build-box.example.test:8230: rpc error: ` +
+		`dial tcp 100.64.0.7:8230: lookup build-box.example.test on 10.0.0.1:53: no such host" hostname=buildhost name="My Builder" kept=yes` + "\n"
+	if err := os.WriteFile(path, []byte(line), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	srv := testServer(t).WithLogPath(path)
+	srv.SetRemoteManager(remote.NewManager(srv.registry, srv.router(), srv.stateDB, ""))
+	id, err := srv.stateDB.AddRemote(t.Context(), "grpc://build-box.example.test:8230", "token", "My Builder")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := srv.stateDB.SetRemoteHealth(t.Context(), id, "box", "offline", "buildhost", 0, 0); err != nil {
+		t.Fatal(err)
+	}
+	rr := httptest.NewRecorder()
+	serveRoutes(t, srv, rr, httptest.NewRequest(http.MethodGet, "/api/diagnostics", nil))
+	body := rr.Body.String()
+	for _, secret := range []string{"build-box", "100.64.0.7", "10.0.0.1", "buildhost", "My Builder"} {
+		if strings.Contains(body, secret) {
+			t.Errorf("report names %q", secret)
+		}
+	}
+	if !strings.Contains(body, "kept=yes") || !strings.Contains(body, "hello [remote 1]: rpc error") {
+		t.Errorf("report = %s", body)
 	}
 }
 

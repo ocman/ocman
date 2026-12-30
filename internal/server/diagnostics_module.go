@@ -29,7 +29,10 @@ func (s *Server) diagnosticsModule() *diagnostics.Module {
 			rows, err := s.remotes.List(ctx)
 			out := make([]diagnostics.Remote, 0, len(rows))
 			for _, r := range rows {
-				out = append(out, diagnostics.Remote{Enabled: r.Enabled, Health: r.Health, ProtocolVersion: r.ProtocolVersion})
+				out = append(out, diagnostics.Remote{
+					Enabled: r.Enabled, Health: r.Health, ProtocolVersion: r.ProtocolVersion,
+					Address: r.Address, Names: []string{r.DisplayName, r.Hostname},
+				})
 			}
 			return out, err
 		},

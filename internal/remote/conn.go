@@ -2,6 +2,7 @@ package remote
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -96,7 +97,8 @@ func dialTarget(address string) string {
 }
 
 // Connect dials the remote, runs Hello, and sets health accordingly.
-// Returns an error on dial/handshake failure; health reflects the cause.
+// Returns an error on dial/handshake failure; health reflects the cause. The
+// error leaves out the address, because it is logged and logs get shared.
 func (c *RemoteConn) Connect(ctx context.Context) error {
 	// A redial of an incompatible remote usually finds the same version, so
 	// keep showing the reason until the handshake says otherwise.
@@ -105,7 +107,7 @@ func (c *RemoteConn) Connect(ctx context.Context) error {
 	}
 	if !c.useTLS() && !c.trustedOverlay() {
 		c.setHealth(HealthOffline)
-		return fmt.Errorf("remote: address %q requires grpcs:// or explicit grpc:// trusted overlay", c.address)
+		return errors.New("remote: address requires grpcs:// or explicit grpc:// trusted overlay")
 	}
 
 	// Drop any previous transport before redialing (reconnect path) so
@@ -139,7 +141,7 @@ func (c *RemoteConn) Connect(ctx context.Context) error {
 	)
 	if err != nil {
 		c.setHealth(HealthOffline)
-		return fmt.Errorf("remote: dial %s: %w", c.address, err)
+		return fmt.Errorf("remote: dial: %w", err)
 	}
 
 	client := pb.NewOcmanClient(conn)
@@ -148,7 +150,7 @@ func (c *RemoteConn) Connect(ctx context.Context) error {
 	if err != nil {
 		conn.Close()
 		c.setHealth(classifyHandshakeError(err))
-		return fmt.Errorf("remote: hello %s: %w", c.address, err)
+		return fmt.Errorf("remote: hello: %w", err)
 	}
 	if !protocolCompatible(hello.ProtocolVersion) {
 		conn.Close()

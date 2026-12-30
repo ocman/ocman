@@ -89,8 +89,9 @@ func (w *requestLogWriter) Unwrap() http.ResponseWriter { return w.ResponseWrite
 
 // WithRequestLog gives log fields to a request that bypasses the server's
 // middleware, such as an MCP tool or remote owner calling a handler directly.
-func WithRequestLog(w http.ResponseWriter) http.ResponseWriter {
-	return &requestLogWriter{ResponseWriter: w, log: RequestLog{direct: true}}
+// ctx carries the caller's request ID and trace into the log lines.
+func WithRequestLog(ctx context.Context, w http.ResponseWriter) http.ResponseWriter {
+	return &requestLogWriter{ResponseWriter: w, log: RequestLog{ctx: ctx, direct: true}}
 }
 
 func requestLogOf(w http.ResponseWriter) *RequestLog {

@@ -57,7 +57,7 @@ func TestReportSaysWhatItCouldNotRead(t *testing.T) {
 	d := testDeps(filepath.Join(t.TempDir(), "missing.log"))
 	d.Remotes = func(context.Context) ([]Remote, error) { return nil, errors.New("database is closed") }
 	got := NewModule(d).report(t.Context(), time.Now(), "")
-	if !strings.Contains(got, "could not be read: database is closed") || strings.Count(got, "could not be read") != 2 {
+	if !strings.Contains(got, "the text below can name them: database is closed") || strings.Count(got, "could not be read") != 2 {
 		t.Fatalf("report = %s", got)
 	}
 	d.LogPath = func() string { return "" }
@@ -103,10 +103,34 @@ func TestRedact(t *testing.T) {
 		{`data="{\"password\":\"hunter2\",\"page\":\"/x\"}"`, `data="{\"password\":[redacted],\"page\":\"/x\"}"`},
 		{"api_key=abc123, retry", "api_key=[redacted], retry"},
 		{"using ghp_abcdefghijklmnopqrstuvwxyz01", "using [redacted]"},
+		{"dial tcp 100.64.0.7:8230: lookup old-box.example on [fe80::1%en0]:53: refused", "dial tcp [address]: lookup [host] on [address]: refused"},
+		{"dial tcp 127.0.0.1:4096, [::1]:4096 at 12:30:45", "dial tcp 127.0.0.1:4096, [::1]:4096 at 12:30:45"},
 		{"input_tokens=1234 session_id=ses_1 trace_id=4bf92f35", "input_tokens=1234 session_id=ses_1 trace_id=4bf92f35"},
 	} {
 		if got := redact(tc.in); got != tc.want {
 			t.Errorf("redact(%q) = %q, want %q", tc.in, got, tc.want)
 		}
+	}
+}
+
+func TestRemoteMask(t *testing.T) {
+	mask := remoteMask([]Remote{
+		{Address: "grpcs://box.example.test:8230", Names: []string{"box", ""}},
+		{Address: "192.0.2.9:8230", Names: []string{`Work "é"`, "BUILDER"}},
+		{Address: "grpc://127.0.0.1:9000", Names: []string{"localhost", "\xff"}}, // an SSH tunnel
+	})
+	for _, tc := range []struct{ in, want string }{
+		{"hello grpcs://box.example.test:8230: refused", "hello [remote 1]: refused"},
+		{"valid for x, not box.example.test", "valid for x, not [remote 1]"},
+		{"Box is not inbox or box_id", "[remote 1] is not inbox or box_id"},
+		{`name="Work \"é\"" host=builder ip=192.0.2.9`, `name="[remote 2]" host=[remote 2] ip=[remote 2]`},
+		{"dial 127.0.0.1:9000 localhost", "dial 127.0.0.1:9000 localhost"},
+	} {
+		if got := mask(tc.in); got != tc.want {
+			t.Errorf("mask(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+	if got := remoteMask(nil)("box"); got != "box" {
+		t.Errorf("no remotes: %q", got)
 	}
 }

@@ -20,7 +20,7 @@ func TestLogFieldsWithoutCarrier(t *testing.T) {
 }
 
 func TestLogFieldsKeepKnownValues(t *testing.T) {
-	w := WithRequestLog(httptest.NewRecorder())
+	w := WithRequestLog(t.Context(), httptest.NewRecorder())
 	AddLogFields(w, log.Fields{"session_id": "s1", "platform": "a"})
 	AddLogFields(w, log.Fields{"session_id": "", "platform": "b", "error": nil})
 	got := LogEntry(w).Data
@@ -34,7 +34,7 @@ func TestUnavailableNamesCauseWithoutMiddleware(t *testing.T) {
 	t.Cleanup(func() { log.StandardLogger().ReplaceHooks(oldHooks) })
 	hook := logtest.NewGlobal()
 	cause := errors.New("machine disconnected")
-	w := WithRequestLog(httptest.NewRecorder())
+	w := WithRequestLog(t.Context(), httptest.NewRecorder())
 	AddLogFields(w, log.Fields{"session_id": "s1"})
 	Unavailable(w, cause, "owner unavailable")
 	entry := hook.LastEntry()
@@ -70,7 +70,7 @@ func TestFail(t *testing.T) {
 	hook := logtest.NewGlobal()
 	cause := errors.New("database is locked")
 	rec := httptest.NewRecorder()
-	w := WithRequestLog(rec)
+	w := WithRequestLog(t.Context(), rec)
 	AddLogFields(w, log.Fields{"session_id": "s1"})
 	Fail(w, "unlinking PR", cause, "Could not unlink PR", http.StatusInternalServerError)
 	entry := hook.LastEntry()

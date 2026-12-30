@@ -2,6 +2,7 @@ package remote
 
 import (
 	"context"
+	"strings"
 	"testing"
 )
 
@@ -35,6 +36,8 @@ func TestRemoteConnRequiresExplicitPlaintextOptIn(t *testing.T) {
 	}
 	if err := bare.Connect(context.Background()); err == nil {
 		t.Fatal("bare address must be rejected before dialing")
+	} else if strings.Contains(err.Error(), "ws.local") {
+		t.Fatalf("error names the machine: %v", err)
 	}
 	if !NewRemoteConn("grpc://ws.local:8230", "tok").trustedOverlay() {
 		t.Fatal("grpc scheme must explicitly opt into trusted-overlay plaintext")

@@ -13,6 +13,7 @@ import (
 	"github.com/ocman/ocman/internal/forge"
 	"github.com/ocman/ocman/internal/forge/forgehttp"
 	"github.com/ocman/ocman/internal/httpx"
+	"github.com/ocman/ocman/internal/platforms"
 )
 
 func TestLinkFailureNamesTargetWithoutForgeText(t *testing.T) {
@@ -34,7 +35,7 @@ func TestLinkFailureNamesTargetWithoutForgeText(t *testing.T) {
 			rec := httptest.NewRecorder()
 			req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"action":"link","remote":"origin","number":42}`))
 			req.SetPathValue("id", "s1")
-			x.m.change(httpx.WithRequestLog(rec), req)
+			x.m.change(httpx.WithRequestLog(t.Context(), rec), req)
 			entry := hook.LastEntry()
 			if rec.Code != http.StatusBadGateway || entry == nil || entry.Message != "linking PR" {
 				t.Fatalf("response = %d, entry = %+v", rec.Code, entry)
@@ -62,7 +63,7 @@ func TestLinkFailureOmitsUnresolvedInput(t *testing.T) {
 		`{"action":"link","host":"user:SECRET@forge","repo":"a/b","number":42}`,
 		`{"action":"SECRET","host":"SECRET","repo":"SECRET","number":42}`,
 	} {
-		w := httpx.WithRequestLog(httptest.NewRecorder())
+		w := httpx.WithRequestLog(t.Context(), httptest.NewRecorder())
 		req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body))
 		req.SetPathValue("id", "s1")
 		x.m.change(w, req)
@@ -77,4 +78,27 @@ func TestLinkFailureOmitsUnresolvedInput(t *testing.T) {
 			t.Errorf("caller input logged: %s", text)
 		}
 	}
+}
+
+func TestOwnerFailureNamesTheRequest(t *testing.T) {
+	oldHooks := log.StandardLogger().ReplaceHooks(make(log.LevelHooks))
+	t.Cleanup(func() { log.StandardLogger().ReplaceHooks(oldHooks) })
+	log.AddHook(httpx.LogContextHook{})
+	hook := logtest.NewGlobal()
+	x := newFixture(t)
+	x.f.err = errors.New("failed")
+	// A hub's request ID reaches the owner in the call's context.
+	ctx := httpx.WithRequestID(t.Context(), "abc123def456")
+	x.m.Operation(ctx, "opencode", platforms.PullRequestRequest{
+		Operation: "change", SessionID: "s1", Body: []byte(`{"action":"link","remote":"origin","number":42}`),
+	})
+	for _, entry := range hook.AllEntries() {
+		if entry.Message == "linking PR" {
+			if entry.Data["request_id"] != "abc123def456" {
+				t.Fatalf("fields = %v", entry.Data)
+			}
+			return
+		}
+	}
+	t.Fatal("the failure was not logged")
 }
