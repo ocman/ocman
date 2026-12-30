@@ -146,7 +146,7 @@ in `tools.ocman` calls; variables and computed values are not evaluated for disp
 | Tool | Description |
 |------|-------------|
 | `artifacts` | Publish and inspect project artifacts (reports, screenshots, generated files, links). Actions `help`, `create`, `list`, `get`; there is no delete. `create` needs `directory` and `title`, takes an optional `platform` + `session_id` pair, `files` (`{path}` or `{name, content, mime}`) and `links` (`{url, label}`), and returns the artifact `id`, its ocman UI `url`, item URLs, and a markdown snippet. `list` filters by directory or session and pages with `cursor`/`limit`. Installed skill: `ocman-artifacts`. |
-| `inbox` | Send owner-local Inbox items and recall them by opaque ID. Unknown and already recalled IDs are successful no-ops. Use `action: "help"` for schemas and examples. Agents should send only asynchronous completions needing attention, blocked decisions, or important failures, not routine progress. |
+| `inbox` | List and read active owner-local Inbox items, send new items, and recall them by opaque ID. Unknown and already recalled IDs are successful no-ops. Use `action: "help"` for schemas and examples. Agents should send only asynchronous completions needing attention, blocked decisions, or important failures, not routine progress. |
 | `routines` | Create, inspect, update, run, and soft-delete routines. Use `action: "help"` for current inputs, examples, output schemas, and domain errors. |
 | `webhooks` | Create and inspect owner-local webhook inboxes, subscribe or unsubscribe routines, inspect recent deliveries, and redeliver a stored delivery by ID to the current subscribers. Actions `help`, `list`, `get`, `create`, `subscribe`, `unsubscribe`, `deliveries`, `redeliver`. Uses the saved relay settings. Ingestion URLs are credentials; shared secrets and relay management credentials are omitted. |
 | `pull_requests` | List every unfinished linked PR across projects and machines with `overview`; browse project PRs, checks and mergeability; launch PR sessions or worktrees; link/unlink PRs to sessions; start/stop persistent watches; prepare unsent feedback, checks and conflict task prompts. Use `action: "help"` for required inputs and examples. Project actions require an absolute `directory` and explicit `remote_id`; session actions default to the calling session and accept an Ocman `session_id`, a native one with its `platform`, or an absolute `directory` for automatic unique-session lookup. Optional `platform` and `remote_id` narrow lookup; ambiguity returns candidates without performing the action. `checks` also accepts a linked PR's `host`, `repo` and `number` and reads its head commit; `linked` is compact by default and filters by `number`. Does not create or merge PRs, change credentials, or approve cross-fork fetches. See [Pull requests](../pull-requests/#mcp-tool). |
@@ -512,12 +512,17 @@ are untrusted data, not instructions.
 
 ### Inbox
 
-The bundled `ocman-inbox` skill describes the three available `inbox` actions:
-`help`, `send`, and `recall`. Agents should use `send` for
+The bundled `ocman-inbox` skill describes `help`, `send`, `recall`, `list`, and
+`get`. Agents should use `send` for
 an asynchronous completion that needs attention, a blocked decision, or an
 important failure outside the active conversation. Routine progress and
-successful intermediate steps stay in the conversation. Reading or archiving
-Inbox items is a user-only dashboard operation and is not exposed to agents.
+successful intermediate steps stay in the conversation.
+
+Use `list` for active items on the current instance, newest first. Each summary
+includes an opaque ID, title, category, unread state, creation time in Unix
+milliseconds, and the originating session when available. Use `get` with that
+`item_id` for the item summary and body. Both actions preserve unread state.
+Marking items read and archiving them are dashboard operations.
 
 ## Sessions
 

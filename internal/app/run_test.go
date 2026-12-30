@@ -75,12 +75,12 @@ func TestEmbeddedSkillsUseActionContracts(t *testing.T) {
 		}
 	}
 	inboxSource := strings.ToLower(string(skills["ocman-inbox"]))
-	for _, required := range []string{"inbox", `"action":"help"`, `"action":"send"`, `"title":`, `"action":"recall"`, `"item_id":`, "asynchronous", "blocked", "important failure", "routine progress", "read or archive"} {
+	for _, required := range []string{"inbox", `"action":"help"`, `"action":"send"`, `"title":`, `"action":"recall"`, `"item_id":`, "asynchronous", "blocked", "important failure", "routine progress", `"action":"list"`, `"action":"get"`, "preserve unread"} {
 		if !strings.Contains(inboxSource, required) {
 			t.Errorf("Inbox skill is missing %q", required)
 		}
 	}
-	for _, forbidden := range []string{"list", "read", "archive", "pin", "unpin"} {
+	for _, forbidden := range []string{"read", "archive", "pin", "unpin"} {
 		if strings.Contains(inboxSource, `"action":"`+forbidden+`"`) {
 			t.Errorf("Inbox skill exposes unsupported action %q", forbidden)
 		}

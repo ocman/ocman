@@ -2,6 +2,7 @@ package inbox
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -37,7 +38,7 @@ func TestInboxToolDiscoveryAndActions(t *testing.T) {
 	}
 
 	help := testutil.CallTool(t, srv, "inbox", map[string]any{"action": "help"})
-	for _, text := range []string{"send", "recall", "title", "body", "item_id", "output_schema"} {
+	for _, text := range []string{"send", "recall", "list", "get", "title", "body", "item_id", "output_schema"} {
 		if !strings.Contains(testutil.ResultText(help), text) {
 			t.Fatalf("help result missing %q: %s", text, testutil.ResultText(help))
 		}
@@ -51,6 +52,8 @@ func TestInboxToolDiscoveryAndActions(t *testing.T) {
 		{args: map[string]any{"action": "pin", "item_id": "id"}, want: "unknown action"},
 		{args: map[string]any{"action": "unpin", "item_id": "id"}, want: "unknown action"},
 		{args: map[string]any{"action": "recall", "item_id": " "}, want: "item_id is required"},
+		{args: map[string]any{"action": "get", "item_id": " "}, want: "item_id is required"},
+		{args: map[string]any{"action": "get", "item_id": "unknown"}, want: "inbox item not found"},
 	} {
 		result := testutil.CallTool(t, srv, "inbox", test.args)
 		if !result.IsError || testutil.ResultText(result) != test.want {
@@ -81,6 +84,7 @@ func TestInboxToolDiscoveryAndActions(t *testing.T) {
 		t.Fatalf("send exposed more than the opaque ID: %s", testutil.ResultText(sent))
 	}
 
+	recalledID := items[0].ID
 	for _, id := range []string{items[0].ID, items[0].ID, "unknown"} {
 		if result := testutil.CallTool(t, srv, "inbox", map[string]any{"action": "recall", "item_id": id}); result.IsError {
 			t.Fatalf("recall %q failed: %s", id, testutil.ResultText(result))
@@ -88,6 +92,14 @@ func TestInboxToolDiscoveryAndActions(t *testing.T) {
 	}
 	if items, err := store.ListInboxItems(t.Context()); err != nil || len(items) != 0 {
 		t.Fatalf("items after recall = %#v, %v", items, err)
+	}
+	recalled := testutil.CallTool(t, srv, "inbox", map[string]any{"action": "get", "item_id": recalledID})
+	if !recalled.IsError || testutil.ResultText(recalled) != "inbox item not found" {
+		t.Fatalf("get recalled item = %s", testutil.ResultText(recalled))
+	}
+	empty := testutil.CallTool(t, srv, "inbox", map[string]any{"action": "list"})
+	if empty.IsError || !strings.Contains(testutil.ResultText(empty), `"items": []`) {
+		t.Fatalf("empty list = %s", testutil.ResultText(empty))
 	}
 	for _, category := range []string{"general", "routine"} {
 		if result := testutil.CallTool(t, srv, "inbox", map[string]any{"action": "send", "title": category, "body": "body", "category": category, "platform": "opencode", "session_id": "ses-origin"}); result.IsError {
@@ -107,6 +119,39 @@ func TestInboxToolDiscoveryAndActions(t *testing.T) {
 			t.Fatalf("category not stored: %+v", item)
 		}
 	}
+	if err := store.MarkInboxItemRead(t.Context(), items[1].ID); err != nil {
+		t.Fatal(err)
+	}
+	listing := testutil.CallTool(t, srv, "inbox", map[string]any{"action": "list"})
+	var list struct {
+		Items []inboxSummary `json:"items"`
+	}
+	listJSON := testutil.ResultText(listing)
+	if listing.IsError || json.Unmarshal([]byte(listJSON), &list) != nil || len(list.Items) != 2 || strings.Contains(listJSON, `"body"`) {
+		t.Fatalf("list result = %s", listJSON)
+	}
+	for i, summary := range list.Items {
+		if summary.ID != items[i].ID || summary.Title != items[i].Title || summary.Category != state.InboxGeneral ||
+			summary.CreatedAt != items[i].CreatedAt || summary.Unread != (i == 0) ||
+			summary.Session == nil || *summary.Session != *items[i].Session {
+			t.Fatalf("list item %d = %+v", i, summary)
+		}
+	}
+
+	got := testutil.CallTool(t, srv, "inbox", map[string]any{"action": "get", "item_id": items[0].ID})
+	var detail struct {
+		Item inboxSummary `json:"item"`
+		Body string       `json:"body"`
+	}
+	detailJSON := testutil.ResultText(got)
+	if got.IsError || json.Unmarshal([]byte(detailJSON), &detail) != nil ||
+		detail.Item.ID != items[0].ID || !detail.Item.Unread || detail.Body != items[0].Body {
+		t.Fatalf("get result = %s", detailJSON)
+	}
+	after, found, err := store.GetInboxItem(t.Context(), items[0].ID)
+	if err != nil || !found || after.ReadAt != 0 {
+		t.Fatalf("unread item after list and get = %+v, found = %v, err = %v", after, found, err)
+	}
 	for _, category := range []string{"permission", "factory"} {
 		result := testutil.CallTool(t, srv, "inbox", map[string]any{"action": "send", "title": "Unsupported category", "body": "body", "category": category})
 		if !result.IsError {
@@ -120,6 +165,8 @@ func TestInboxToolDiscoveryAndActions(t *testing.T) {
 	for _, args := range []map[string]any{
 		{"action": "send", "title": "title", "body": "body"},
 		{"action": "recall", "item_id": "id"},
+		{"action": "list"},
+		{"action": "get", "item_id": "id"},
 	} {
 		result := testutil.CallTool(t, srv, "inbox", args)
 		if !result.IsError || testutil.ResultText(result) != "inbox request failed" {
