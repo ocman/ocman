@@ -160,11 +160,11 @@ self-continuing work: native work reads it with `thread/goal/get` and pauses it
 through codex-acp's `_session/goal`. Tests use
 `codextest` fakes and the recorded fixtures under
 `codex/provider/testdata/<version>` plus `codex/acptest`, never real agents; re-record with the
-`codexrecord`-tagged recorder. Codex is opt-in: the default seed excludes it.
+`codexrecord`-tagged recorder. A new installation starts without connections; `platformsettings.Default` only seeds upgraded installations that never saved a platform choice, and excludes Codex.
 
 ## Antigravity
 
-`internal/platforms/antigravity` is opt-in, with one connection per machine.
+`internal/platforms/antigravity` allows one connection per machine.
 `antigravity/history` indexes the native `agy` store read-only, without starting
 the CLI. One owner-local tmux supervisor runs `antigravity/backend`, which drives
 `agy acp` through the `internal/platforms/acp` transport it shares with Codex.

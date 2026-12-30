@@ -45,7 +45,7 @@ reads, stores or refreshes your Codex credentials.
 3. Add a Codex connection. If the welcome screen is shown, choose **Set up a
    platform**; otherwise use **Settings → Platform connections**.
 
-   Codex is not enabled by default. Without an enabled OpenCode connection,
+   Without an enabled OpenCode connection,
    ocman does not need OpenCode, its binary or its database.
 4. Pick a Codex model when starting a new conversation. The model list holds
    the models `codex` reports (`model/list`), tagged with their platform; a

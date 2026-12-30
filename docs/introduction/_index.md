@@ -23,8 +23,8 @@ Required:
 
 - **OpenCode, Claude Code, Codex or Antigravity** for their respective actions.
   For OpenCode, install https://opencode.ai and run it once to create its
-  database. For Claude Code, install the `claude` CLI and log in. OpenCode and
-  Claude Code are enabled by default. For Codex, install the
+  database. For Claude Code, install the `claude` CLI and log in. A new
+  installation starts without a platform; the welcome screen lets you choose. For Codex, install the
   `codex` CLI, Node.js 22+ and `codex-acp`, sign in, and enable it in
   Settings → Platform connections. Settings shows the adapter install command, and setup
   checks the Codex CLI and adapter when Codex is enabled. See

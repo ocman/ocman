@@ -500,15 +500,14 @@ OpenCode.
 
 Setup, permissions, the opt-in
 terminal-session hooks, subscription usage and limits are described in
-[Claude Code](../platforms/claude-code.md). Codex is opt-in:
-add a Codex connection in Settings → Platform connections; see [Codex](../platforms/codex.md).
+[Claude Code](../platforms/claude-code.md). For Codex, add a connection in the
+same place; see [Codex](../platforms/codex.md).
 
 ## Antigravity (optional)
 
 Install the [Antigravity CLI](https://antigravity.google/cli) and tmux on the
 machine that will run sessions. Run `agy` there and sign in. Then add an
-Antigravity connection in **Settings → Platform connections**. Antigravity is
-opt-in: it is not enabled by default.
+Antigravity connection in **Settings → Platform connections**.
 
 Antigravity uses the machine user's current sign-in. Ocman cannot pin that
 sign-in to a named account or set up a separate configuration, so a machine has

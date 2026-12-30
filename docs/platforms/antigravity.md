@@ -3,7 +3,7 @@ title: Antigravity
 weight: 4
 ---
 
-Antigravity is opt-in. It uses the current CLI sign-in for the machine user, so you can add one Antigravity connection per machine.
+Antigravity uses the current CLI sign-in for the machine user, so you can add one Antigravity connection per machine.
 
 ## Setup
 
@@ -16,4 +16,4 @@ Antigravity is opt-in. It uses the current CLI sign-in for the machine user, so 
 
 Ocman can resume Antigravity sessions you start in ocman. Conversations started in the standalone CLI appear in history and update as you work, but you can only send messages to them through the CLI.
 
-See [Antigravity configuration](/docs/configuration/#antigravity-optional) to enable it for a single launch.
+See [Antigravity configuration](/docs/configuration/#antigravity-optional) for details.

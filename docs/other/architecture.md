@@ -51,7 +51,7 @@ Everything external that the ocman process touches.
 flowchart LR
     Browser[Browser SPA<br/>REST + SSE] --> Ocman[ocman<br/>Go binary :8228<br/>embedded public assets]
     Agent[Local MCP clients] -->|/mcp| Ocman
-    Ocman -->|HTTP/SSE or CLI protocols| Platforms[Local OpenCode, Claude Code<br/>and opt-in Codex and Antigravity]
+    Ocman -->|HTTP/SSE or CLI protocols| Platforms[Local OpenCode, Claude Code,<br/>Codex and Antigravity]
     Platforms --> Native[(Native databases,<br/>transcripts and rollouts)]
     Native -->|owner-local ingestion| Ocman
     Ocman --> Stores[(state.db + state_conv.db<br/>runtime state, encrypted secrets and history)]
@@ -336,13 +336,13 @@ flowchart LR
   observations are shared as advisory files under `claude-external` beside
   state.db; they produce non-blocking session warnings, not admission locks.
   See [Claude Code](../platforms/claude-code.md).
-- **Codex** (opt-in). A separate read-only app-server supplies
+- **Codex.** A separate read-only app-server supplies
   native history and catalogs for ingestion. A machine-wide tmux supervisor
   hosts another app-server for live thread operations; it starts on first use.
   Only rollout token accounting reads native files. Execution uses the user's
   own Codex login. Browsing uses retained history after ingestion, just like
   other platforms. See [Codex](../platforms/codex.md).
-- **Antigravity** (one Settings connection, opt-in).
+- **Antigravity** (one connection per machine).
   A read-only index lists conversations from the native `agy` store. An
   owner-local tmux supervisor runs `agy acp` for sessions Ocman creates in its
   private store; standalone conversations stay read-only. It uses the machine
@@ -971,7 +971,7 @@ flowchart TD
   message or tool event the supervisor refuses fails the turn, which still ends
   with one idle edge; a refused prompt suggestion is only dropped.
   `codex/transport` still
-  registers the opt-in `codex` platform, launches its machine-wide supervisor
+  registers the `codex` platform, launches its machine-wide supervisor
   through `ocruntime.BackendRuntime` and reattaches after dashboard restarts.
   `hostsvc/local` removes a supervisor's runtime directory, with its spool, after
   a confirmed stop; its startup sweep covers crashes. Neither touches one with a
