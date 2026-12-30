@@ -320,6 +320,29 @@ describe('checks', () => {
     expect(checks.mock.calls.map((call) => call[2])).toEqual([false, true, true]);
   });
 
+  it('rereads once when the row changes during a read', async () => {
+    list.mockResolvedValue(reply([pr(1, { checks: { ...failing, total: 1, done: 1 } })]));
+    const reads: ((names: string[]) => void)[] = [];
+    checks.mockImplementation(() => new Promise((resolve) => {
+      reads.push((names) => resolve({ state: 'failure', checks: names.map((name) => ({ name, state: 'failure' })) }));
+    }));
+    show();
+    await userEvent.click(await screen.findByRole('button', { name: /Show checks for/ }));
+    await waitFor(() => expect(reads).toHaveLength(1));
+    for (const failed of [2, 3]) {
+      list.mockResolvedValue(reply([pr(1, { checks: { state: 'failure', failing: failed, total: failed, done: failed } })]));
+      act(() => mocks.updated.forEach((cb) => cb()));
+      await screen.findByRole('button', { name: new RegExp(`^${failed} checks failing`) });
+      await act(async () => reads[failed - 2](['lint']));
+      await waitFor(() => expect(reads).toHaveLength(failed));
+    }
+    // The last read still differs from the row, but it is newer than the row.
+    await act(async () => reads[2](['lint', 'e2e']));
+    expect(await within(await dialog()).findByText('e2e')).toBeInTheDocument();
+    await act(() => new Promise((resolve) => { setTimeout(resolve, 50); }));
+    expect(reads).toHaveLength(3);
+  });
+
   it('falls back to a contradicted saved list when rereading it fails', async () => {
     cachePRChecks(prChecksCacheKey('github.com', 'acme/viewer', 'abc'), { state: 'success', checks: [build] });
     list.mockResolvedValue(reply([pr(1, { checks: failing })]));

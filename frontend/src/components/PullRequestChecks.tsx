@@ -33,12 +33,14 @@ function CheckList({ link, summary }: { link: PRLink; summary?: Summary }) {
   const [outdatedOnOpen] = useState(outdated);
   const checks = useLinkedPRChecks(link, true, outdatedOnOpen);
   const signature = summary && Object.values(summary).join();
-  const opened = useRef(false);
+  const compared = useRef(signature);
   const compare = useEffectEvent(() => {
-    if (opened.current && outdated()) checks.retry?.();
-    opened.current = true;
+    // A read already running may predate this summary, so judge its result.
+    if (checks.loading || compared.current === signature) return;
+    compared.current = signature;
+    if (outdated()) checks.retry?.();
   });
-  useEffect(() => compare(), [signature]);
+  useEffect(() => compare(), [signature, checks.loading]);
   const sorted = checks.checks.toSorted((a, b) => ORDER[a.state] - ORDER[b.state]);
   return <CIChecks checks={{ ...checks, checks: sorted }} prNumber={link.number} />;
 }
