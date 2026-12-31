@@ -159,7 +159,7 @@ func (m *Module) bindingSummary(ctx context.Context, s Segment) *db.Session {
 	case ctx.Err() != nil, errors.Is(err, platforms.ErrNotFound), errors.Is(err, platforms.ErrHistoryUnavailable),
 		errors.Is(err, platforms.ErrUnsupported), errors.Is(err, platforms.ErrPlatformUnreachable), errors.Is(err, platforms.ErrRemoteOffline):
 	default:
-		log.WithError(err).WithFields(log.Fields{"session_id": s.Binding, "platform": s.Platform}).Warn("reading historical session accounting")
+		log.WithContext(ctx).WithError(err).WithFields(log.Fields{"session_id": s.Binding, "platform": s.Platform}).Warn("reading historical session accounting")
 	}
 	return nil
 }

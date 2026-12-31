@@ -719,8 +719,9 @@ flowchart LR
   range. Older-page failures never advance the offset.
 - For composer costs, the hub reads a stored summary for each earlier binding
   from its owner. The summary uses persisted usage without contacting a runtime.
-  Retained local bindings use the shared pricing table. Remote historical costs
-  require an owner that supports stored summaries.
+  Retained local bindings use the shared pricing table. When a connected remote
+  owner lacks the stored summary method, the hub uses that owner’s existing
+  session summary.
 - Scheduled and deferred archives use the original conversation key. Only the
   active execution supplies the inactivity timestamp or completes an idle request.
 - `internal/sessionhandoff` pages history within the target's byte budget,

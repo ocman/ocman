@@ -23,7 +23,9 @@ func (f *summaryFakePlatform) SessionSummary(_ context.Context, id string) (*db.
 	return &f.row, nil
 }
 
-func (f *summaryFakePlatform) StoredSessionSummary(ctx context.Context, id string) (*db.Session, error) {
+type storedSummaryFakePlatform struct{ *summaryFakePlatform }
+
+func (f storedSummaryFakePlatform) StoredSessionSummary(ctx context.Context, id string) (*db.Session, error) {
 	return f.SessionSummary(ctx, id)
 }
 
@@ -35,7 +37,7 @@ func (f *summaryFakePlatform) Session(context.Context, string, int, int) (*platf
 func TestRemoteSessionSummary(t *testing.T) {
 	fp := &summaryFakePlatform{fakePlatform: &fakePlatform{id: "opencode"}, row: db.Session{ID: testSessionID, Title: "Old pinned", Status: db.StatusInterrupted, TotalEstCost: 2}}
 	reg := platforms.NewRegistry()
-	reg.Register(fp)
+	reg.Register(storedSummaryFakePlatform{fp})
 	conn := NewRemoteConn(startRealRemote(t, "tok", "rid", reg), "tok")
 	if err := conn.Connect(t.Context()); err != nil {
 		t.Fatal(err)
@@ -54,6 +56,27 @@ func TestRemoteSessionSummary(t *testing.T) {
 	}
 	if _, err := rp.SessionSummary(t.Context(), "deleted"); err == nil {
 		t.Fatal("missing session returned a row")
+	}
+}
+
+func TestRemoteStoredSessionSummaryFallsBackForOlderOwner(t *testing.T) {
+	owner := &summaryFakePlatform{
+		fakePlatform: &fakePlatform{id: "opencode"},
+		row:          db.Session{ID: testSessionID, TotalCost: 2, TotalEstCost: 3, TotalEffectiveCost: 4},
+	}
+	reg := platforms.NewRegistry()
+	reg.Register(owner)
+	conn := NewRemoteConn(startRealRemote(t, "tok", "rid", reg), "tok")
+	if err := conn.Connect(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	rp := newRemotePlatform(conn, "opencode", func() string { return "Box" })
+	row, err := rp.StoredSessionSummary(t.Context(), testSessionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if row.Platform != string(rp.ID()) || row.TotalCost != 2 || row.TotalEstCost != 3 || row.TotalEffectiveCost != 4 || owner.detailCalls != 0 {
+		t.Fatalf("older owner’s stored summary = %+v, detail calls = %d", row, owner.detailCalls)
 	}
 }
 

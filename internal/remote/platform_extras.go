@@ -60,7 +60,11 @@ func (p *remotePlatform) SessionSummary(ctx context.Context, id string) (*db.Ses
 }
 
 func (p *remotePlatform) StoredSessionSummary(ctx context.Context, id string) (*db.Session, error) {
-	return p.sessionSummaryCall(ctx, "StoredSessionSummary", id)
+	row, err := p.sessionSummaryCall(ctx, "StoredSessionSummary", id)
+	if errors.Is(err, platforms.ErrUnsupported) {
+		return p.SessionSummary(ctx, id)
+	}
+	return row, err
 }
 
 func (p *remotePlatform) SessionMetadata(ctx context.Context, id string) (*db.Session, error) {
