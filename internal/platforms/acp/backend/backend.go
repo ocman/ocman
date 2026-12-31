@@ -56,6 +56,7 @@ type backend struct {
 	// reaperOwned, when set by tests, runs once stopIdle owns a session's op
 	// and before it inspects or closes the child.
 	reaperOwned func(*session)
+	reaping     sync.Mutex // one reaper pass at a time, acquired before any session's op
 }
 
 type session struct {

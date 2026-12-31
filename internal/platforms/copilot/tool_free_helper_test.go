@@ -251,6 +251,39 @@ func TestAHelperThatOutlivedOcmanIsStopped(t *testing.T) {
 	}
 }
 
+func TestAnUnrecordedHelperIsStopped(t *testing.T) {
+	p := helperPlatform(t, platformtest.HelperAnswers)
+	testutil.WriteScript(t, p.CLI, `#!/bin/sh
+[ "$*" = --version ] && { echo 'GitHub Copilot CLI 1.0.129.'; exit 0; }
+echo starting
+: > started
+exec sleep 60
+`)
+	previous, broken := recordHelper, errors.New("disk full")
+	t.Cleanup(func() { recordHelper = previous })
+	recordHelper = func(dir string, _ int) error {
+		for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+			if _, err := os.Stat(filepath.Join(dir, "started")); err == nil {
+				return broken
+			}
+		}
+		return errors.New("no early output")
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := p.RunToolFreeHelper(t.Context(), helperRequest())
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if !errors.Is(err, broken) {
+			t.Fatalf("run = %v", err)
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("the run waits for output that nothing reads")
+	}
+}
+
 func TestOnlyAHelpersOwnSessionIsDeleted(t *testing.T) {
 	p := helperPlatform(t, platformtest.HelperAnswers)
 	for _, id := range []string{"", cliID, "helper_../x"} {

@@ -88,8 +88,8 @@ func (b *backend) openReplay(ctx context.Context, s *session, c *acpexec.Client,
 		stored, err = r.Read(ctx, b.opts.Root, s.id)
 		replayed = stored.ReplayConverter
 	}
-	if err == nil && r.Recheck != nil { // last, to leave the least time
-		err = r.Recheck(b.opts.Root, s.id, c.PID())
+	if err == nil { // send repeats this, but by then the turn has claimed the session
+		err = b.recheck(s, c)
 	}
 	if err == nil {
 		if err := b.settleRetained(s, replayed.Len()); err != nil {
@@ -125,6 +125,18 @@ func (b *backend) openReplay(ctx context.Context, s *session, c *acpexec.Client,
 	}
 	slog.Warn("Opening agent session", "platform", b.opts.Agent.ID, "native_session_id", s.id, "error_type", errorType(err))
 	return refused(fmt.Sprintf("%s could not open this session%s", b.opts.Agent.Name, reason))
+}
+
+// recheck refuses s if another program opened it since c did. Nothing else can
+// open an unsaved session.
+func (b *backend) recheck(s *session, c *acpexec.Client) error {
+	b.mu.Lock()
+	unsaved := s.replay.unsaved
+	b.mu.Unlock()
+	if r := b.opts.Agent.Replay; r != nil && r.Recheck != nil && !unsaved {
+		return r.Recheck(b.opts.Root, s.id, c.PID())
+	}
+	return nil
 }
 
 // settleRetained makes up for retained turns that could not be read back, now

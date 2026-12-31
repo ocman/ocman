@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -99,31 +100,100 @@ func TestAnUnsavedSessionStaysOpenUntilItsFirstPrompt(t *testing.T) {
 	}
 }
 
-func TestUnsavedSessionsAreCappedAfterOtherChildren(t *testing.T) {
-	b, _, _ := readSession(t, nil)
-	now := time.Now()
+// residentSessions replaces the sessions of b with count unsaved ones that have a
+// child, the least recently used one first.
+func residentSessions(t *testing.T, b *backend, now time.Time, count int) (sessions []*session) {
+	t.Helper()
 	b.mu.Lock()
 	delete(b.sessions, fakeID)
 	b.mu.Unlock()
-	var sessions []*session
-	for i := range maxResidentClients + 2 {
+	for i := range count {
 		s := &session{id: uuid.NewString(), dir: b.opts.Dir, status: db.StatusDone, created: now.UnixMilli()}
 		c, err := b.launch(t.Context(), s)
 		if err != nil {
 			t.Fatal(err)
 		}
-		// The most recently used one is saved, so it can be resumed.
-		s.client, s.used, s.replay.unsaved = c, now.Add(time.Duration(i)*time.Second), i != maxResidentClients+1
+		s.client, s.used, s.replay.unsaved = c, now.Add(time.Duration(i)*time.Second), true
 		b.mu.Lock()
 		b.sessions[s.id] = s
 		b.mu.Unlock()
 		sessions = append(sessions, s)
 	}
+	return sessions
+}
+
+func TestUnsavedSessionsAreCappedAfterOtherChildren(t *testing.T) {
+	b, _, _ := readSession(t, nil)
+	now := time.Now()
+	sessions := residentSessions(t, b, now, maxResidentClients+2)
+	b.mu.Lock()
+	sessions[maxResidentClients+1].replay.unsaved = false // so it can be resumed
+	b.mu.Unlock()
 	b.reapClients(now.Add(time.Minute))
 	for i, s := range sessions {
 		if stopped, want := residentClient(b, s) == nil, i == 0 || i == maxResidentClients+1; stopped != want {
 			t.Errorf("session %d stopped = %v", i, stopped)
 		}
+	}
+}
+
+func TestOverlappingReapersStopOneUnsavedSession(t *testing.T) {
+	b, _, _ := readSession(t, nil)
+	now := time.Now()
+	sessions := residentSessions(t, b, now, maxResidentClients+1)
+	owned, release := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	b.reaperOwned = func(*session) {
+		first := false
+		once.Do(func() { first = true })
+		if first {
+			close(owned)
+			<-release
+		}
+	}
+	first, second := make(chan struct{}), make(chan struct{})
+	go func() { defer close(first); b.reapClients(now.Add(time.Minute)) }()
+	<-owned
+	go func() { defer close(second); b.reapClients(now.Add(time.Minute)) }()
+	select {
+	case <-second:
+	case <-time.After(200 * time.Millisecond): // it waits for the first
+	}
+	close(release)
+	<-first
+	<-second
+	for i, s := range sessions {
+		if stopped := residentClient(b, s) == nil; stopped != (i == 0) {
+			t.Errorf("session %d stopped = %v", i, stopped)
+		}
+	}
+}
+
+func TestASessionOpenedElsewhereDuringTheModelChangeIsRefused(t *testing.T) {
+	elsewhere := errors.New("elsewhere")
+	b, opts, _ := readSession(t, func(r *Replay, opts Options) {
+		r.Busy = func(err error) bool { return errors.Is(err, elsewhere) }
+		r.Recheck = func(string, string, int) error {
+			if _, err := os.Stat(filepath.Join(opts.Dir, "models")); err == nil {
+				return elsewhere
+			}
+			return nil
+		}
+	})
+	sendReplay(t, b, `{"Message":"hello"}`, db.StatusDone)
+	ids, _ := shownParts(t, b)
+	call(t, b, http.MethodPost, replayPath+"/send", `{"Message":"again","Model":"replayer/other"}`, http.StatusConflict, nil)
+	// The turn began, so it has to end, as if it had not.
+	waitStatus(t, b, db.StatusDone)
+	if shown, _ := shownParts(t, b); locked(opts) || !slices.Equal(shown, ids) || !slices.Equal(storedPartIDs(storedReplay(t, opts)), ids) {
+		t.Fatalf("the refused turn was sent or holds the session; shown %q", shown)
+	}
+	if err := os.Remove(filepath.Join(opts.Dir, "models")); err != nil {
+		t.Fatal(err)
+	}
+	sendReplay(t, b, `{"Message":"again"}`, db.StatusDone)
+	if shown, _ := shownParts(t, b); !slices.Equal(shown, storedPartIDs(storedReplay(t, opts))) || len(shown) <= len(ids) {
+		t.Fatalf("shown %q", shown)
 	}
 }
 

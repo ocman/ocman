@@ -59,8 +59,8 @@ type Replay struct {
 	// Check optionally refuses a session before a turn opens it, for an agent
 	// whose load does not refuse it. Busy and Missing recognize its errors.
 	Check func(root, id string) error
-	// Recheck optionally repeats Check once the session is open in the process
-	// with this ID, because Check cannot stop another program from opening the
+	// Recheck optionally repeats Check while the session is open in the process
+	// with this ID, up to right before the prompt, because Check cannot stop another program from opening the
 	// session meanwhile. That process and its children do not count.
 	Recheck func(root, id string, pid int) error
 	// End optionally recognizes the first update after the replayed history.

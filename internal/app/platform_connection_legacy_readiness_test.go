@@ -2,11 +2,13 @@ package app
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"testing"
 
 	"github.com/ocman/ocman/internal/platformconnections"
 	"github.com/ocman/ocman/internal/platforms"
+	"github.com/ocman/ocman/internal/platforms/copilot"
 	"github.com/ocman/ocman/internal/platforms/platformtest"
 	"github.com/ocman/ocman/internal/server"
 	"github.com/ocman/ocman/internal/sessioncatalog"
@@ -21,34 +23,44 @@ type legacyInspectionNative struct {
 }
 
 func (p *legacyInspectionNative) HistoryIdentity(context.Context) (platforms.HistoryIdentity, error) {
-	return platforms.HistoryIdentity{Platform: "claudecode", SourceKey: p.source}, nil
+	return platforms.HistoryIdentity{Platform: string(p.ID()), SourceKey: p.source}, nil
 }
 func (*legacyInspectionNative) InspectConnection(context.Context) (platforms.ConnectionInspection, error) {
 	return platforms.ConnectionInspection{Message: "Machine configuration is not an isolated named account"}, nil
 }
 
 func TestSavedMigratedMachineReadinessDoesNotRequireNamedIsolation(t *testing.T) {
-	for _, migrated := range []bool{true, false} {
-		t.Run(map[bool]string{true: "migrated", false: "new-existing"}[migrated], func(t *testing.T) {
+	for name, tc := range map[string]struct {
+		kind            string
+		migrated, ready bool
+	}{
+		"migrated":     {"claudecode", true, true},
+		"new-existing": {"claudecode", false, false},
+		// GitHub Copilot had no users before connections, whose setup to keep.
+		"seeded Copilot": {copilot.ID, true, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			kind, migrated := tc.kind, tc.migrated
 			core := statetest.Open(t, server.ModuleSchemas()...)
 			history, err := statev2.Open(filepath.Join(t.TempDir(), "history.db"))
 			if err != nil {
 				t.Fatal(err)
 			}
 			t.Cleanup(func() { _ = history.Close() })
-			store := platformconnections.New(core)
-			input := platformconnections.Input{Kind: "claudecode", Name: "Machine", Configuration: "existing", Directory: t.TempDir(), Enabled: true}
+			directory := t.TempDir()
+			store := platformconnections.New(core).WithCopilotDirectory(directory)
+			input := platformconnections.Input{Kind: kind, Name: "Machine", Configuration: "existing", Directory: directory, Enabled: true}
 			seed := platformconnections.Seed{ExistingInstallation: migrated}
 			if migrated {
 				seed.Connections = []platformconnections.Input{input}
-				seed.DefaultKind = "claudecode"
+				seed.DefaultKind = kind
 			}
 			if _, err := store.Initialize(t.Context(), seed); err != nil {
 				t.Fatal(err)
 			}
 			var c platformconnections.Connection
 			if migrated {
-				c, err = store.Legacy(t.Context(), "claudecode")
+				c, err = store.Legacy(t.Context(), kind)
 			} else {
 				c, err = store.Create(t.Context(), input)
 			}
@@ -56,7 +68,7 @@ func TestSavedMigratedMachineReadinessDoesNotRequireNamedIsolation(t *testing.T)
 				t.Fatal(err)
 			}
 			created, sent := 0, 0
-			p := &legacyInspectionNative{Fake: &platformtest.Fake{PlatformID: "claudecode", CreateSessionFn: func(platforms.CreateSessionRequest) (*platforms.CreateSessionResponse, error) {
+			p := &legacyInspectionNative{Fake: &platformtest.Fake{PlatformID: kind, CreateSessionFn: func(platforms.CreateSessionRequest) (*platforms.CreateSessionResponse, error) {
 				created++
 				return &platforms.CreateSessionResponse{ID: "native-created"}, nil
 			}, SendMessageFn: func(req platforms.SendMessageRequest) error {
@@ -80,9 +92,9 @@ func TestSavedMigratedMachineReadinessDoesNotRequireNamedIsolation(t *testing.T)
 				t.Fatal(err)
 			}
 			response, err := svc.Create(t.Context(), c.ID, platforms.CreateSessionRequest{Directory: t.TempDir(), Creation: &platforms.CreationIdentity{RequestKey: "start", Origin: "user"}})
-			if !migrated {
-				if err == nil || created != 0 {
-					t.Fatal("new existing account bypassed strict inspection")
+			if !tc.ready {
+				if !errors.Is(err, platformconnections.ErrUnavailable) || created != 0 {
+					t.Fatalf("account bypassed strict inspection: %v", err)
 				}
 				return
 			}

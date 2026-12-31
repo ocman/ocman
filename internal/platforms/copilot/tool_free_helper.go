@@ -128,6 +128,7 @@ func (p *Platform) runHelper(ctx context.Context, dir string, req platforms.Tool
 	// helper with the conversation that nobody can stop.
 	if err := recordHelper(dir, cmd.Process.Pid); err != nil {
 		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		_ = output.Close() // nothing reads it, and Wait would wait for that
 		_ = cmd.Wait()
 		return nil, err
 	}
@@ -184,7 +185,8 @@ func startTime(pid int) (int64, error) {
 	return p.CreateTime()
 }
 
-func recordHelper(dir string, pid int) error {
+// recordHelper is a variable so that a test can make it fail.
+var recordHelper = func(dir string, pid int) error {
 	started, err := startTime(pid)
 	if err != nil {
 		return err

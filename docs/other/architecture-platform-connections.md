@@ -414,7 +414,9 @@ flowchart LR
   never stores part of a turn.
 - Copilot lets two processes open one session and mixes their turns. The supervisor
   refuses a prompt when a running process holds `inuse.<pid>.lock` in the session's
-  directory. It looks before it opens the session and again right before the prompt.
+  directory. It looks before it opens the session, once it is open, and again right
+  before the prompt, after the model is set. Only that last refusal comes after the
+  message claimed a session from the CLI.
   That file is not documented, and nothing stops the CLI from opening the session later.
 - The first message to a session from the CLI claims it, as for Grok.
 - Copilot ends a failed turn as if it finished. The supervisor takes the reason from

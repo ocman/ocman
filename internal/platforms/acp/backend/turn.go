@@ -185,12 +185,14 @@ func (b *backend) send(ctx context.Context, s *session, req platforms.SendMessag
 		}
 	}
 	t.ctx, t.cancel = context.WithCancel(b.ctx)
+	var before db.SessionStatus
 	if err := b.sup.BeginTurn(s.id, func() {
 		b.mu.Lock()
 		if s.unclaimed {
 			s.unclaimed = false
 			b.sessions[s.id] = s
 		}
+		before = s.status
 		s.turn, s.status, s.view = t, db.StatusBusy, nil
 		s.freshUntil = time.Time{}
 		s.updated = time.Now().UnixMilli()
@@ -233,22 +235,7 @@ func (b *backend) send(ctx context.Context, s *session, req platforms.SendMessag
 				b.closeReplay(s, c)
 				_ = c.Close()
 			}
-			t.cancel()
-			t.returnMu.Lock()
-			close(t.returned)
-			t.returnMu.Unlock()
-			if b.ctx.Err() == nil {
-				b.work.Add(1)
-				go func() {
-					defer b.work.Done()
-					b.publishSettlement(s, t, b.retractedView(s, t), db.StatusError, func(status db.SessionStatus) {
-						b.mu.Lock()
-						s.status, s.turn, s.view = status, nil, nil
-						s.receipt = providerprotocol.HistoryConfirmation{}
-						b.mu.Unlock()
-					})
-				}()
-			}
+			b.abandon(s, t, db.StatusError)
 			return err
 		}
 		b.mu.Lock()
@@ -257,12 +244,39 @@ func (b *backend) send(ctx context.Context, s *session, req platforms.SendMessag
 		}
 		b.mu.Unlock()
 	}
+	// Configuring the model takes time, in which another program can open s.
+	if err := b.recheck(s, c); err != nil {
+		b.closeReplay(s, c)
+		b.abandon(s, t, before)
+		return b.busyError(err)
+	}
 	b.work.Add(1) // the send handler holds a worker reference until return
 	go func() {
 		defer b.work.Done()
 		b.run(c, s, t, text, liveImages, blocks)
 	}()
 	return nil
+}
+
+// abandon ends an admitted turn whose prompt is not sent.
+func (b *backend) abandon(s *session, t *turn, status db.SessionStatus) {
+	t.cancel()
+	t.returnMu.Lock()
+	close(t.returned)
+	t.returnMu.Unlock()
+	if b.ctx.Err() != nil {
+		return
+	}
+	b.work.Add(1)
+	go func() {
+		defer b.work.Done()
+		b.publishSettlement(s, t, b.retractedView(s, t), status, func(status db.SessionStatus) {
+			b.mu.Lock()
+			s.status, s.turn, s.view = status, nil, nil
+			s.receipt = providerprotocol.HistoryConfirmation{}
+			b.mu.Unlock()
+		})
+	}()
 }
 
 func (b *backend) acpInput(req platforms.SendMessageRequest) (string, []acp.ContentBlock, []platforms.ImageAttachment, error) {

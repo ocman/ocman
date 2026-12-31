@@ -397,6 +397,10 @@ func (b *backend) scheduleReap(now time.Time, exclude *session) {
 }
 
 func (b *backend) reapClients(now time.Time, exclude ...*session) {
+	// Passes that overlap would each stop a child for the same excess, and an
+	// unsaved session is lost with its child.
+	b.reaping.Lock()
+	defer b.reaping.Unlock()
 	var protected *session
 	if len(exclude) > 0 {
 		protected = exclude[0]
