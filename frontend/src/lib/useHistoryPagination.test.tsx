@@ -7,6 +7,8 @@ import { useHistoryPagination } from './useHistoryPagination';
 const observers: FakeIntersectionObserver[] = [];
 const resizeObservers: FakeResizeObserver[] = [];
 let frames: FrameRequestCallback[] = [];
+const requestFrame = vi.fn((cb: FrameRequestCallback) => frames.push(cb));
+const cancelFrame = vi.fn((id: number) => { frames[id - 1] = () => {}; });
 const flushFrames = () => {
   const pending = frames;
   frames = [];
@@ -42,10 +44,12 @@ beforeEach(() => {
   observers.length = 0;
   resizeObservers.length = 0;
   frames = [];
+  requestFrame.mockClear();
+  cancelFrame.mockClear();
   vi.stubGlobal('IntersectionObserver', FakeIntersectionObserver);
   vi.stubGlobal('ResizeObserver', FakeResizeObserver);
-  vi.stubGlobal('requestAnimationFrame', vi.fn((cb: FrameRequestCallback) => frames.push(cb)));
-  vi.stubGlobal('cancelAnimationFrame', vi.fn((id: number) => { frames[id - 1] = () => {}; }));
+  vi.stubGlobal('requestAnimationFrame', requestFrame);
+  vi.stubGlobal('cancelAnimationFrame', cancelFrame);
 });
 afterEach(() => vi.unstubAllGlobals());
 
@@ -90,7 +94,10 @@ describe('useHistoryPagination', () => {
     rerender(options);
     act(() => { resizeObservers[1].emit(); flushFrames(); });
     expect(options.onLoadMore).toHaveBeenCalledTimes(1);
+    act(() => resizeObservers[1].emit());
+    const queuedId = requestFrame.mock.results.at(-1)?.value as number;
     unmount();
+    expect(cancelFrame).toHaveBeenCalledWith(queuedId);
     act(() => { resizeObservers[1].emit(); flushFrames(); });
     expect(options.onLoadMore).toHaveBeenCalledTimes(1);
     expect(resizeObservers[1].disconnect).toHaveBeenCalled();

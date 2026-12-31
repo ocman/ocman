@@ -198,8 +198,10 @@ it('connects an interactive remote terminal and forwards terminal traffic', asyn
 	expect(onKey(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true }))).toBe(true);
 
 	let frames: Array<FrameRequestCallback> = [];
-	vi.stubGlobal('requestAnimationFrame', vi.fn((cb: FrameRequestCallback) => frames.push(cb)));
-	vi.stubGlobal('cancelAnimationFrame', vi.fn((id: number) => { frames[id - 1] = () => {}; }));
+	const requestFrame = vi.fn((cb: FrameRequestCallback) => frames.push(cb));
+	const cancelFrame = vi.fn((id: number) => { frames[id - 1] = () => {}; });
+	vi.stubGlobal('requestAnimationFrame', requestFrame);
+	vi.stubGlobal('cancelAnimationFrame', cancelFrame);
 
 	act(() => { resize?.(); resize?.(); });
 	expect(mocks.fits[0].fit).toHaveBeenCalledTimes(2);
@@ -211,7 +213,9 @@ it('connects an interactive remote terminal and forwards terminal traffic', asyn
 	expect(mocks.fits[0].fit).toHaveBeenCalledTimes(3);
 
 	act(() => resize?.());
+	const queuedId = requestFrame.mock.results.at(-1)?.value as number;
 	view.unmount();
+	expect(cancelFrame).toHaveBeenCalledWith(queuedId);
 	act(() => { for (const cb of frames) cb(0); });
 	expect(mocks.fits[0].fit).toHaveBeenCalledTimes(3);
 	expect(disconnect).toHaveBeenCalled();

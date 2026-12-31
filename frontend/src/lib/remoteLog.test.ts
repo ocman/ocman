@@ -65,4 +65,16 @@ describe('remoteLog.error', () => {
       expect.anything(),
     );
   });
+
+  it('still reports ResizeObserver loop messages when an Error object is attached', () => {
+    installRemoteLogHandlers();
+    const message = 'ResizeObserver loop completed with undelivered notifications.';
+    window.dispatchEvent(new ErrorEvent('error', { message, error: new Error(message) }));
+    expect(debugLog).toHaveBeenCalledWith(
+      'error',
+      'window.onerror',
+      expect.objectContaining({ message, error: expect.objectContaining({ message }) }),
+      expect.anything(),
+    );
+  });
 });

@@ -23,7 +23,7 @@ Ocman exports diagnostics only to a collector that the user configures. Without 
 
 ### Log
 
-- **Everything that fails reaches one file:** server errors, handler panics, messages from libraries, errors in the browser and the report of a crash. A desktop app has no terminal in which to see them.
+- **Everything that fails reaches one file:** server errors, handler panics, messages from libraries, errors in the browser and the report of a crash. A desktop app has no terminal in which to see them. Benign browser `ResizeObserver` loop notices (`ResizeObserver loop completed with undelivered notifications.` and `ResizeObserver loop limit exceeded`) are dropped by the global window error listener only when the event carries no error object, because the browser delivers the remaining notifications on the next frame and these notices otherwise flood the log; a thrown error with the same message still reaches the file.
 - **Its size is limited while ocman runs.** At 10 MB the file is moved aside, and one older file is kept. Ocman processes that share the file coordinate this, so that they do not lose the older one.
 - **The level can be changed** at startup, to get more detail when a problem can be repeated.
 - **Every request has an ID.** A response that hides its cause shows the ID, the log lines about the request name it, and it goes along to agent tools and remote machines. Plugin pages receive it with a failed call. The server makes the ID, because one from a client could be forged.
