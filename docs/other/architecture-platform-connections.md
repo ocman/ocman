@@ -112,7 +112,9 @@ registering two accounts does not duplicate their histories across both entries.
 
 Activation requests safe composition reload because ingestion sources are fixed
 for a running generation. Active turns and prompts still gate the reload;
-server-held follow-ups remain in the durable queue across activation.
+server-held follow-ups remain in the durable queue across activation. The queue
+service shares delivery suppression with its replacement until each pending
+receipt is stored.
 Activation is idempotent; a failure retains the saved
 identity and receipt rather than allocating another connection on retry.
 The owner reports `starting` for an enabled connection awaiting reload if its

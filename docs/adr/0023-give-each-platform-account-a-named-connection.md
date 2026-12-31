@@ -24,4 +24,4 @@ A named connection is a saved configuration for one platform kind. Its ID, `cnx_
 
 ## Consequences
 
-Removing a connection keeps its history readable, but that history can no longer start work. Activating a saved connection reloads the backend after active turns and prompts settle. Durable follow-up queues survive the reload and need not be empty before a connection can start. Details are in [Named platform connections](../other/architecture-platform-connections.md) and [the spec](../../spec/named-platform-connections/README.md).
+Removing a connection keeps its history readable, but that history can no longer start work. Activating a saved connection reloads the backend after active turns and prompts settle. Durable follow-up queues survive the reload and need not be empty before a connection can start. The process also keeps delivery receipts that still need to reach the database, so a held row cannot send a prompt twice after activation. Details are in [Named platform connections](../other/architecture-platform-connections.md) and [the spec](../../spec/named-platform-connections/README.md).

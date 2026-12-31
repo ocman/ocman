@@ -177,7 +177,7 @@ func (s *Service) drainHead(ctx context.Context, key sessionKey, trustIdle bool,
 		var recErr error
 		if errors.Is(err, platforms.ErrDeliveryUnconfirmed) {
 			// The agent may have it, so only the user may send it again.
-			s.setUnconfirmed(head.ID, reason)
+			s.receipts.setUnconfirmed(head.ID, reason)
 			blocked, recErr = true, s.blockUnconfirmed(ctx, head.ID, reason)
 		} else {
 			blocked, recErr = s.store.RecordQueuedMessageFailure(ctx, head.ID, reason)
@@ -197,7 +197,7 @@ func (s *Service) drainHead(ctx context.Context, key sessionKey, trustIdle bool,
 		return
 	}
 	sent = head.ID
-	s.setDelivered(head.ID, true)
+	s.receipts.setDelivered(head.ID, true)
 	// This send started a turn; block the enqueue fast-path until a real
 	// idle edge or a newer completed assistant message confirms it finished.
 	s.markDrained(key, latest.messageID, latest.createdAt)
@@ -207,21 +207,13 @@ func (s *Service) drainHead(ctx context.Context, key sessionKey, trustIdle bool,
 	return sent
 }
 
-func (s *Service) setUnconfirmed(id, reason string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.unconfirmed[id] = reason
-}
-
 // blockUnconfirmed sets the row aside and forgets it, or keeps it from being
 // sent until that succeeds.
 func (s *Service) blockUnconfirmed(ctx context.Context, id, reason string) error {
 	if err := s.store.BlockQueuedMessage(ctx, id, reason); err != nil {
 		return err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	delete(s.unconfirmed, id)
+	s.receipts.clearUnconfirmed(id)
 	return nil
 }
 
@@ -234,9 +226,7 @@ func (s *Service) unsentHead(ctx context.Context, key sessionKey) (*state.Queued
 		if err != nil || head == nil {
 			return head, err
 		}
-		s.mu.Lock()
-		reason, unconfirmed := s.unconfirmed[head.ID]
-		s.mu.Unlock()
+		reason, unconfirmed := s.receipts.unconfirmedReason(head.ID)
 		if unconfirmed {
 			if err := s.blockUnconfirmed(ctx, head.ID, reason); err != nil {
 				return nil, fmt.Errorf("setting aside unconfirmed message %s: %w", head.ID, err)
@@ -244,7 +234,7 @@ func (s *Service) unsentHead(ctx context.Context, key sessionKey) (*state.Queued
 			s.fireNotify(ctx, key)
 			continue
 		}
-		if !s.isDelivered(head.ID) {
+		if !s.receipts.isDelivered(head.ID) {
 			return head, nil
 		}
 		if err := s.dequeueDelivered(ctx, key, head.ID); err != nil {
@@ -260,10 +250,8 @@ func (s *Service) userHead(ctx context.Context, key sessionKey) (*state.QueuedMe
 		return nil, err
 	}
 	for i := range rows {
-		s.mu.Lock()
-		_, unconfirmed := s.unconfirmed[rows[i].ID]
-		s.mu.Unlock()
-		if !rows[i].Blocked && !state.IsAgentQueued(rows[i].QueuedBy) && !unconfirmed && !s.isDelivered(rows[i].ID) {
+		_, unconfirmed := s.receipts.unconfirmedReason(rows[i].ID)
+		if !rows[i].Blocked && !state.IsAgentQueued(rows[i].QueuedBy) && !unconfirmed && !s.receipts.isDelivered(rows[i].ID) {
 			return &rows[i], nil
 		}
 	}
@@ -274,7 +262,7 @@ func (s *Service) dequeueDelivered(ctx context.Context, key sessionKey, id strin
 	if _, err := s.store.DeleteQueuedMessage(ctx, id); err != nil {
 		return err
 	}
-	s.setDelivered(id, false)
+	s.receipts.setDelivered(id, false)
 	s.fireNotify(ctx, key)
 	return nil
 }

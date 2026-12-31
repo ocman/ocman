@@ -7,10 +7,12 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/platformconnections"
 	"github.com/ocman/ocman/internal/platforms"
+	"github.com/ocman/ocman/internal/queuesvc"
 	"github.com/ocman/ocman/internal/state"
 	"github.com/ocman/ocman/internal/state/statetest"
 )
@@ -165,14 +167,35 @@ func TestRebasedQueueDrainsDuringPlatformReload(t *testing.T) {
 
 func TestConnectionActivationPreservesQueuedMessagesAcrossReload(t *testing.T) {
 	core := statetest.Open(t, ModuleSchemas()...)
-	srv := New(nil, core, "127.0.0.1:0", platforms.NewRegistry(), nil)
-	local := &fakePlatform{PlatformID: "opencode"}
+	receipts := queuesvc.NewDeliveryReceipts()
+	srv := New(nil, core, "127.0.0.1:0", platforms.NewRegistry(), nil).WithQueueDeliveryReceipts(receipts)
+	sent := 0
+	local := &fakePlatform{
+		PlatformID: "opencode",
+		SessionFn: func(id string) (*platforms.SessionDetail, error) {
+			return &platforms.SessionDetail{Session: &db.Session{ID: id, Directory: "/repo", Status: db.StatusDone}}, nil
+		},
+		SendMessageFn: func(platforms.SendMessageRequest) error { sent++; return nil },
+	}
 	srv.registry.Register(local)
-	srv.WithConfigReload(func() {}, nil)
+	reloaded := false
+	srv.WithConfigReload(func() { reloaded = true }, nil)
 	ctx := t.Context()
 	message := state.QueuedMessage{ID: "held", Platform: "opencode", SessionID: "s", Text: "follow-up"}
 	if err := srv.stateDB.EnqueueMessage(ctx, message); err != nil {
 		t.Fatal(err)
+	}
+	delivered := state.QueuedMessage{ID: "sent", Platform: "opencode", SessionID: "delivered", Text: "already sent"}
+	if err := core.EnqueueMessage(ctx, delivered); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := core.SQL().ExecContext(ctx, `CREATE TRIGGER reject_receipt BEFORE DELETE ON queued_message
+		WHEN OLD.id = 'sent' BEGIN SELECT RAISE(FAIL, 'test receipt failure'); END`); err != nil {
+		t.Fatal(err)
+	}
+	srv.queueSvc().Flush(ctx, delivered.Platform, delivered.SessionID)
+	if rows, err := srv.queueSvc().List(ctx, delivered.Platform, delivered.SessionID); err != nil || len(rows) != 1 || sent != 1 {
+		t.Fatalf("receipt failure fixture: rows=%v sends=%d err=%v", rows, sent, err)
 	}
 	if !srv.platformSettingsModule().RequestConnectionReload("cnx_new") {
 		t.Fatal("connection activation refused")
@@ -180,11 +203,31 @@ func TestConnectionActivationPreservesQueuedMessagesAcrossReload(t *testing.T) {
 	if idle, err := srv.configIdle(ctx); err != nil || !idle {
 		t.Fatalf("durable queue blocked activation: idle=%v err=%v", idle, err)
 	}
-	if rows, err := srv.stateDB.ListQueuedMessages(ctx, message.Platform, message.SessionID); err != nil || len(rows) != 1 || rows[0].ID != message.ID {
-		t.Fatalf("queue changed: %v %v", rows, err)
+	for _, active := range []db.Session{
+		{Status: db.StatusBusy},
+		{Status: db.StatusDone, PendingQuestion: true},
+	} {
+		local.SessionList = []db.Session{active}
+		if idle, err := srv.configIdle(ctx); err != nil || idle {
+			t.Fatalf("active turn or prompt did not block activation: idle=%v err=%v", idle, err)
+		}
 	}
-	local.SessionList = []db.Session{{Status: db.StatusBusy}}
-	if idle, err := srv.configIdle(ctx); err != nil || idle {
-		t.Fatalf("active turn did not block activation: idle=%v err=%v", idle, err)
+	local.SessionList = nil
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	srv.platformSettingsModule().Run(ctx)
+	if !reloaded {
+		t.Fatal("connection activation did not request a reload")
+	}
+	next := New(nil, core, "127.0.0.1:0", srv.registry, nil).WithQueueDeliveryReceipts(receipts)
+	if rows, err := next.queueSvc().List(ctx, message.Platform, message.SessionID); err != nil || len(rows) != 1 || rows[0].ID != message.ID {
+		t.Fatalf("queue changed after activation: %v %v", rows, err)
+	}
+	if _, err := core.SQL().ExecContext(ctx, "DROP TRIGGER reject_receipt"); err != nil {
+		t.Fatal(err)
+	}
+	next.queueSvc().Flush(ctx, delivered.Platform, delivered.SessionID)
+	if rows, err := next.queueSvc().List(ctx, delivered.Platform, delivered.SessionID); err != nil || len(rows) != 0 || sent != 1 {
+		t.Fatalf("replacement retried delivery instead of its receipt: rows=%v sends=%d err=%v", rows, sent, err)
 	}
 }

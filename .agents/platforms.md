@@ -19,9 +19,11 @@ See `spec/multi-agent-support/architecture.md`.
 
 Saved platform connections decide which adapters register; without OpenCode its
 database is not required. The deprecated `-platforms` flag only seeds the first
-collection (`startupConnections`) and is ignored afterwards. Saving drains active local turns, prompts and
-queues, then reloads on the same port. Completed `waiting` sessions without
-pending prompts do not block draining.
+collection (`startupConnections`) and is ignored afterwards. Activating a saved
+connection waits for active local turns and prompts, then reloads on the same
+port. Durable follow-ups and unfinished delivery receipts carry across the
+reload. Legacy platform selection changes also wait for queues to drain.
+Completed `waiting` sessions without pending prompts do not block draining.
 
 Make the shared `internal/mcpskills` catalog discoverable when preparing an
 enabled connection or launching its wrapper. Use the connection's native skill

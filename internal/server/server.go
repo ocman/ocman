@@ -39,6 +39,7 @@ import (
 	"github.com/ocman/ocman/internal/promptsuggestmod"
 	"github.com/ocman/ocman/internal/prworkflow"
 	"github.com/ocman/ocman/internal/queuemod"
+	"github.com/ocman/ocman/internal/queuesvc"
 	"github.com/ocman/ocman/internal/remote"
 	"github.com/ocman/ocman/internal/remotesmod"
 	"github.com/ocman/ocman/internal/routines"
@@ -201,10 +202,11 @@ type Server struct {
 	notificationsMod lazy[*notifications.Module]
 	// pushSessionsRead belongs to the last successful pushSnapshot. Only the
 	// notifications module uses both, under its snapshot lock.
-	pushSessionsRead map[string]bool
-	pushCompletions  completionCache
-	queueMod         *queuemod.Module
-	queueModOnce     sync.Once
+	pushSessionsRead      map[string]bool
+	pushCompletions       completionCache
+	queueMod              *queuemod.Module
+	queueModOnce          sync.Once
+	queueDeliveryReceipts *queuesvc.DeliveryReceipts
 
 	// runtime is the local Host's ocruntime.Runtime, injected into
 	// newLocalHost. Defaults to the native tmux runtime; tests override it

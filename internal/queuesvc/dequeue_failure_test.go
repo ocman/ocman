@@ -59,6 +59,11 @@ func TestDequeueFailureNeverResendsDeliveredMessage(t *testing.T) {
 	svc.Flush(ctx, "opencode", "s1")
 	assertSent("idle edge while the delete fails", "first")
 
+	// The backend can reload while the row is still held in the database.
+	svc = New(store, sender, statusStub{ok: true}, notes.fn()).WithDeliveryReceipts(svc.receipts)
+	svc.Flush(ctx, "opencode", "s1")
+	assertSent("flush after backend reload", "first")
+
 	// Once the store recovers, the stale row goes and the queue moves on.
 	store.failing = false
 	before := notes.count()
@@ -70,8 +75,8 @@ func TestDequeueFailureNeverResendsDeliveredMessage(t *testing.T) {
 	if notes.count() != before+2 {
 		t.Fatalf("clients saw %d queue changes, want 2", notes.count()-before)
 	}
-	if len(svc.delivered) != 0 {
-		t.Fatalf("delivered IDs retained: %v", svc.delivered)
+	if len(svc.receipts.delivered) != 0 {
+		t.Fatalf("delivered IDs retained: %v", svc.receipts.delivered)
 	}
 }
 
@@ -170,9 +175,9 @@ func TestBlockFailureNeverResendsAnUnconfirmedMessage(t *testing.T) {
 	}
 	sender := &unconfirmedSender{}
 	svc := New(store, sender, statusStub{ok: true}, (&notifyRec{}).fn())
-	for range 3 {
-		svc.Flush(t.Context(), "opencode", "s1")
-	}
+	svc.Flush(t.Context(), "opencode", "s1")
+	svc = New(store, sender, statusStub{ok: true}, (&notifyRec{}).fn()).WithDeliveryReceipts(svc.receipts)
+	svc.Flush(t.Context(), "opencode", "s1")
 	store.failing = false
 	svc.Flush(t.Context(), "opencode", "s1")
 	if len(sender.sent) != 1 {

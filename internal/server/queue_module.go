@@ -13,6 +13,13 @@ import (
 	"github.com/ocman/ocman/internal/queuesvc"
 )
 
+// WithQueueDeliveryReceipts shares suppression for unfinished queue writes
+// between backend generations on the same owner.
+func (s *Server) WithQueueDeliveryReceipts(receipts *queuesvc.DeliveryReceipts) *Server {
+	s.queueDeliveryReceipts = receipts
+	return s
+}
+
 func (s *Server) queueModule() *queuemod.Module {
 	s.queueModOnce.Do(func() {
 		d := queuemod.Deps{
@@ -36,6 +43,7 @@ func (s *Server) queueModule() *queuemod.Module {
 			d.Store = s.stateDB
 		}
 		s.queueMod = queuemod.NewModule(d)
+		s.queueMod.Service().WithDeliveryReceipts(s.queueDeliveryReceipts)
 		s.queueMod.Service().WithStartGate(func(ctx context.Context, id string) bool { return s.sessionLifecycleModule().QueueBlocked(ctx, id) })
 		s.queueMod.Service().WithDeliveryFence(s.fenceQueueDelivery)
 		s.queueMod.Service().WithSwitchSender(s.sendQueuedSwitch)

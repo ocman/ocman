@@ -34,6 +34,7 @@ import (
 	"github.com/ocman/ocman/internal/pricing"
 	"github.com/ocman/ocman/internal/profiling"
 	"github.com/ocman/ocman/internal/providerprotocol"
+	"github.com/ocman/ocman/internal/queuesvc"
 	"github.com/ocman/ocman/internal/remote"
 	"github.com/ocman/ocman/internal/server"
 	"github.com/ocman/ocman/internal/share"
@@ -213,6 +214,7 @@ func run() {
 	if err != nil {
 		fatal("Failed to configure OpenCode server auth: %v", err)
 	}
+	queueDeliveryReceipts := queuesvc.NewDeliveryReceipts()
 	serve := func(ctx context.Context, listener net.Listener, reload func()) error {
 		ctx, cancel := context.WithCancel(ctx)
 		stateDBPath := state.DefaultDBPath()
@@ -347,6 +349,7 @@ func run() {
 			WithVersion(version).
 			WithStartupIssues(startupIssues...).
 			WithToolPathError(toolPathErr).
+			WithQueueDeliveryReceipts(queueDeliveryReceipts).
 			WithConfigReload(reload, enabledPlatforms)
 		if *guiMode {
 			srv.WithRemoteAccess(ident.InstanceID, "", false, false)

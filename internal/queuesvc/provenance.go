@@ -34,7 +34,7 @@ func (s *Service) RemoveIf(ctx context.Context, platformID, sessionID, id string
 		return err
 	}
 	for _, m := range rows {
-		if m.ID != id || s.isDelivered(id) {
+		if m.ID != id || s.receipts.isDelivered(id) {
 			continue
 		}
 		if !allowed(m.QueuedBy) {
