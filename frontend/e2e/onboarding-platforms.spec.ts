@@ -44,3 +44,31 @@ for (const { name, width, height, layouts } of [
     });
   }
 }
+
+for (const { width, height } of [{ width: 1200, height: 800 }, { width: 390, height: 844 }, { width: 320, height: 480 }]) {
+  test(`first-time setup fills a ${width}x${height} window on every step`, async ({ mockedPage: page }) => {
+    const connection = { id: 'cnx_personal', kind: 'opencode', name: 'OpenCode', configuration: 'existing', directory: '/config/opencode', enabled: true, isDefault: true, status: 'ready' };
+    const platforms = [{ id: 'opencode', label: 'OpenCode', existingDirectory: connection.directory, supportsIsolation: true, isolationNote: 'Separate configuration' }];
+    await page.setViewportSize({ width, height });
+    await page.route('**/api/platform-connections**', route => {
+      if (!new URL(route.request().url()).pathname.endsWith('/onboarding')) return route.fulfill({ json: { supported: true, onboardingComplete: false, platforms, connections: [connection] } });
+      return route.fulfill({ json: { required: true } });
+    });
+    const expectFilled = async (name: string) => {
+      const dialog = page.getByRole('dialog', { name, exact: true });
+      await expect(dialog).toBeVisible();
+      expect(await dialog.boundingBox()).toEqual({ x: 0, y: 0, width, height });
+      expect(await dialog.evaluate(element => [getComputedStyle(element).borderTopWidth, element.scrollWidth <= element.clientWidth])).toEqual(['0px', true]);
+    };
+    await page.goto('/');
+    await expectFilled('Welcome to Ocman');
+    await page.getByRole('button', { name: 'Set up a platform', exact: true }).click();
+    await expect(page.getByText('OpenCode is ready.', { exact: true })).toBeVisible();
+    await expectFilled('Set up platform connections');
+    await page.getByRole('button', { name: /tour/i }).click();
+    await expectFilled('Quick tour');
+    // The tour controls stay reachable on a short window.
+    await page.getByRole('button', { name: 'Next', exact: true }).click();
+    await expect(page.getByText('Quick tour · 2 of 3', { exact: true })).toBeVisible();
+  });
+}

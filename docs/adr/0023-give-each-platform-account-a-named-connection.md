@@ -13,6 +13,7 @@ A named connection is a saved configuration for one platform kind. Its ID, `cnx_
 - **Connections hold no credentials.** The platform's own tool keeps them.
 - **Saved connections decide what runs.** The older `-platforms` flag only seeds the first collection and is ignored afterwards.
 - **First-time setup favors no platform.** The platform choices appear in a random order, set once each time the screen opens. On desktop up to five share a row; more split into even rows, so added platforms do not shrink the choices or leave one alone.
+- **First-time setup fills the window.** It cannot be dismissed before setup is done, so a frame around it that shows the page behind adds nothing.
 
 ## Considered and left out
 

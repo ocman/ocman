@@ -1,9 +1,13 @@
 .onboarding:global(.oc-modal) {
-  width: 90vw;
-  height: 90dvh;
-  max-height: 90dvh;
+  --edge: clamp(12px, 3vw, 32px);
+  position: fixed;
+  inset: 0;
+  width: auto;
+  max-height: none;
   grid-template-columns: minmax(0, 1fr);
-  padding: clamp(12px, 3vw, 32px);
+  padding: max(var(--edge), env(safe-area-inset-top)) max(var(--edge), env(safe-area-inset-right)) max(var(--edge), env(safe-area-inset-bottom)) max(var(--edge), env(safe-area-inset-left));
+  border: 0;
+  box-shadow: none;
 }
 
 .onboarding .onboardingActions {
