@@ -26,7 +26,13 @@ func (f *summaryFakePlatform) SessionSummary(_ context.Context, id string) (*db.
 type storedSummaryFakePlatform struct{ *summaryFakePlatform }
 
 func (f storedSummaryFakePlatform) StoredSessionSummary(ctx context.Context, id string) (*db.Session, error) {
-	return f.SessionSummary(ctx, id)
+	legacy, err := f.SessionSummary(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	stored := *legacy
+	stored.TotalEstCost = 8
+	return &stored, nil
 }
 
 func (f *summaryFakePlatform) Session(context.Context, string, int, int) (*platforms.SessionDetail, error) {
@@ -51,7 +57,7 @@ func TestRemoteSessionSummary(t *testing.T) {
 		t.Fatalf("summary = %+v; detail calls=%d", row, fp.detailCalls)
 	}
 	stored, err := rp.StoredSessionSummary(t.Context(), testSessionID)
-	if err != nil || stored.TotalEstCost != fp.row.TotalEstCost || stored.Platform != string(rp.ID()) || fp.detailCalls != 0 {
+	if err != nil || stored.TotalEstCost != 8 || stored.Platform != string(rp.ID()) || fp.detailCalls != 0 {
 		t.Fatalf("stored summary = %+v, %v; detail calls=%d", stored, err, fp.detailCalls)
 	}
 	if _, err := rp.SessionSummary(t.Context(), "deleted"); err == nil {
