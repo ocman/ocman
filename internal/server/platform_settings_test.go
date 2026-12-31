@@ -162,3 +162,29 @@ func TestRebasedQueueDrainsDuringPlatformReload(t *testing.T) {
 		t.Fatal("unknown platform prepared")
 	}
 }
+
+func TestConnectionActivationPreservesQueuedMessagesAcrossReload(t *testing.T) {
+	core := statetest.Open(t, ModuleSchemas()...)
+	srv := New(nil, core, "127.0.0.1:0", platforms.NewRegistry(), nil)
+	local := &fakePlatform{PlatformID: "opencode"}
+	srv.registry.Register(local)
+	srv.WithConfigReload(func() {}, nil)
+	ctx := t.Context()
+	message := state.QueuedMessage{ID: "held", Platform: "opencode", SessionID: "s", Text: "follow-up"}
+	if err := srv.stateDB.EnqueueMessage(ctx, message); err != nil {
+		t.Fatal(err)
+	}
+	if !srv.platformSettingsModule().RequestConnectionReload("cnx_new") {
+		t.Fatal("connection activation refused")
+	}
+	if idle, err := srv.configIdle(ctx); err != nil || !idle {
+		t.Fatalf("durable queue blocked activation: idle=%v err=%v", idle, err)
+	}
+	if rows, err := srv.stateDB.ListQueuedMessages(ctx, message.Platform, message.SessionID); err != nil || len(rows) != 1 || rows[0].ID != message.ID {
+		t.Fatalf("queue changed: %v %v", rows, err)
+	}
+	local.SessionList = []db.Session{{Status: db.StatusBusy}}
+	if idle, err := srv.configIdle(ctx); err != nil || idle {
+		t.Fatalf("active turn did not block activation: idle=%v err=%v", idle, err)
+	}
+}

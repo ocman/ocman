@@ -111,7 +111,9 @@ They cannot authorize execution. Named aggregate reads are source-scoped, so
 registering two accounts does not duplicate their histories across both entries.
 
 Activation requests safe composition reload because ingestion sources are fixed
-for a running generation. Activation is idempotent; a failure retains the saved
+for a running generation. Active turns and prompts still gate the reload;
+server-held follow-ups remain in the durable queue across activation.
+Activation is idempotent; a failure retains the saved
 identity and receipt rather than allocating another connection on retry.
 The owner reports `starting` for an enabled connection awaiting reload if its
 adapter is missing or still fenced after a disable. Settings polls that owner's

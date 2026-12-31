@@ -33,3 +33,11 @@ func (m *Module) ConnectionReloadPending(id string) bool {
 	_, pending := m.connectionReloads[id]
 	return pending
 }
+
+// DrainQueueBeforeReload keeps the legacy selection change and recovery checks
+// intact. Activating a saved connection can carry durable queues across reload.
+func (m *Module) DrainQueueBeforeReload() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.pending || len(m.connectionReloads) == 0
+}

@@ -48,16 +48,18 @@ func (s *Server) prepareQueuedSend(ctx context.Context, id string, req platforms
 // Reload the complete backend composition only after its local work settles.
 // Reads fail closed: an unavailable status never means it is safe to detach.
 func (s *Server) configIdle(ctx context.Context) (bool, error) {
-	queued, err := s.stateDB.SessionsWithQueuedMessages(ctx)
-	if err != nil {
-		return false, err
-	}
-	for _, q := range queued {
-		if identity.IsPendingReference(q.SessionID) {
-			continue
+	if s.platformSettingsModule().DrainQueueBeforeReload() {
+		queued, err := s.stateDB.SessionsWithQueuedMessages(ctx)
+		if err != nil {
+			return false, err
 		}
-		if !isRemotePlatformID(q.Platform) {
-			return false, nil
+		for _, q := range queued {
+			if identity.IsPendingReference(q.SessionID) {
+				continue
+			}
+			if !isRemotePlatformID(q.Platform) {
+				return false, nil
+			}
 		}
 	}
 	for _, p := range s.registry.Platforms() {
