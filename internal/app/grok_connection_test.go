@@ -1,7 +1,10 @@
 package app
 
 import (
+	"bytes"
 	"context"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/ocman/ocman/internal/platformconnections"
@@ -38,6 +41,12 @@ func TestGrokConnectionUsesTheMachineConfiguration(t *testing.T) {
 	t.Cleanup(p.(interface{ Close() }).Close)
 	if p.ID() != grok.ID || !p.Capabilities().Composer {
 		t.Fatalf("built %s with %+v", p.ID(), p.Capabilities())
+	}
+
+	for name, want := range skillCatalog {
+		if got, err := os.ReadFile(filepath.Join(home, "skills", name, "SKILL.md")); err != nil || !bytes.HasPrefix(got, want) {
+			t.Errorf("skill %s is not in the Grok home: %v", name, err)
+		}
 	}
 
 	previous := inspectGrokConfiguration

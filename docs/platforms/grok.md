@@ -14,6 +14,8 @@ Start Grok sessions in ocman, and browse the ones from your Grok CLI next to you
 
 Ocman uses your own Grok settings and sign-in, so you can add one Grok connection per machine. The one exception is automatic updates: Grok does not update itself when ocman runs sessions, reads history or lists models.
 
+Ocman adds its [bundled skills](../features/mcp.md#bundled-skills), whose names start with `ocman-`, to the `skills` directory of your Grok home (`GROK_HOME` or `~/.grok`). Sessions in the Grok CLI can also see these skills. Ocman updates or removes only unmodified copies that it installed.
+
 ## Why is my conversation read-only?
 
 You can continue Grok sessions that you started in ocman. Sessions you started in the Grok CLI appear in history, but you can only continue them in the CLI.

@@ -284,6 +284,62 @@ func TestUsesTheGrokHomeOfTheCLI(t *testing.T) {
 	}
 }
 
+func TestAddsOcmansSkillsToTheGrokHome(t *testing.T) {
+	cfg := testConfig(t)
+	cfg.Skills = map[string][]byte{"ocman-sessions": []byte("catalog"), "ocman-inbox": []byte("catalog")}
+	skill := func(name string) string { return filepath.Join(cfg.Root, "skills", name, "SKILL.md") }
+	own := map[string]string{skill("mine"): "my skill", skill("ocman-inbox"): "my inbox"}
+	for path, text := range own {
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fakeGrokIn(t, cfg, "signed-in")
+	if got, err := os.ReadFile(skill("ocman-sessions")); err != nil || !strings.HasPrefix(string(got), "catalog") {
+		t.Errorf("catalog skill = %q, %v", got, err)
+	}
+	for path, want := range own {
+		if got, err := os.ReadFile(path); err != nil || string(got) != want {
+			t.Errorf("the user's %s = %q, %v", path, got, err)
+		}
+	}
+
+	// The home is the user's own: only a home that exists gets skills.
+	cfg.Root = filepath.Join(cfg.DataDir, "missing")
+	if _, err := newPlatform(t.Context(), cfg, os.Args[0], acpexec.Options{}); err == nil {
+		t.Error("accepted a missing home")
+	}
+	if _, err := os.Lstat(cfg.Root); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("created the Grok home: %v", err)
+	}
+}
+
+func TestSkillsThatCannotBeInstalledDoNotDisableGrok(t *testing.T) {
+	outside := t.TempDir()
+	for name, prepare := range map[string]func(dir string) error{
+		"read-only": func(dir string) error { return os.Mkdir(dir, 0o500) },
+		"a file":    func(dir string) error { return os.WriteFile(dir, nil, 0o600) },
+		"a symlink": func(dir string) error { return os.Symlink(outside, dir) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			cfg := testConfig(t)
+			cfg.Skills = map[string][]byte{"ocman-sessions": []byte("catalog")}
+			if err := prepare(filepath.Join(cfg.Root, "skills")); err != nil {
+				t.Fatal(err)
+			}
+			if entries, err := fakeGrokIn(t, cfg, "signed-in").HistoryInventory(t.Context()); err != nil || len(entries) != 2 {
+				t.Fatalf("inventory = %+v, %v", entries, err)
+			}
+		})
+	}
+	if entries, err := os.ReadDir(outside); err != nil || len(entries) != 0 {
+		t.Fatalf("wrote through a symlink: %v, %v", entries, err)
+	}
+}
+
 func TestSessionsStartedInTheCLIAreReadOnly(t *testing.T) {
 	p, ctx := fakeGrok(t, "signed-in"), t.Context()
 	if p.ID() != ID || p.DisplayName() != "Grok" || !p.Available(ctx) {

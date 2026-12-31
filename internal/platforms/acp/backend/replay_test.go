@@ -419,6 +419,62 @@ func TestReplayShortensOversizedTools(t *testing.T) {
 	}
 }
 
+// The kept cost must equal a full recount, even when a rune is split over chunks.
+func TestReplayKeepsTheCostOfStreamedText(t *testing.T) {
+	b, _, s := replaySession(t)
+	tr := beginTestTurn(t, b, s, "replay-live")
+	b.mu.Lock()
+	s.view = []messageView{{id: b.userID(s, tr), role: "user", text: "hi", stable: true}}
+	b.mu.Unlock()
+	check := func() {
+		t.Helper()
+		total := 0
+		for _, m := range s.view {
+			for _, p := range m.parts {
+				if want := jsonStringSize(p.text); p.textCost != want {
+					t.Fatalf("cost of %d bytes = %d, want %d", len(p.text), p.textCost, want)
+				}
+			}
+			total += m.cost(s)
+		}
+		if s.cost.live != total {
+			t.Fatalf("live cost = %d, want %d", s.cost.live, total)
+		}
+	}
+	chunks := []string{" ", "plain", "<a href=\"x\">&\\\n\x01", "\u2028é漢🙂", "\xf0\x9f", "\x99", "\x82", "\xe6", "\xbc\xa2", "\xe2\x80", "\xa8", "\xf0\x9f", "cut", "\x80\x80\x80\x80", "\xff"}
+	for range 20 {
+		for _, kind := range []string{"reasoning", "text"} {
+			for range 5 {
+				for _, text := range chunks {
+					if err := b.replayText(s, tr, kind, text, nil); err != nil {
+						t.Fatal(err)
+					}
+					check()
+				}
+			}
+		}
+	}
+	if parts := s.view[len(s.view)-1].parts; len(parts) != 40 {
+		t.Fatalf("%d parts", len(parts))
+	}
+	// A refused chunk leaves the cost as it was.
+	b.mu.Lock()
+	retained := s.cost.retained
+	s.cost.retained = maxSnapshotBytes
+	b.mu.Unlock()
+	if err := b.replayText(s, tr, "text", "refused", nil); !errors.Is(err, errSnapshotBudget) {
+		t.Fatalf("text over the snapshot budget: %v", err)
+	}
+	check()
+	b.mu.Lock()
+	s.cost.retained = retained
+	b.mu.Unlock()
+	if err := b.replayText(s, tr, "text", "accepted", nil); err != nil {
+		t.Fatal(err)
+	}
+	check()
+}
+
 // A view that no longer fits a snapshot fails a turn on text, but only hides a
 // tool, which ingestion still stores.
 func TestReplayHonorsLiveLimits(t *testing.T) {

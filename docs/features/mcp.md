@@ -65,9 +65,10 @@ and writes it on every start to `mcp-token` in the state directory
 - Ocman passes the token to Claude Code through a private `--mcp-config` file
   and to Codex, Antigravity and Grok through ACP session setup. The token stays off
   the command line. History readers receive no MCP credentials.
-- Ocman installs its bundled skills in `$CODEX_HOME/skills` and in the private
+- Ocman installs its bundled skills in `$CODEX_HOME/skills`, in the `skills`
+  directory of your Grok home and in the private
   `antigravity/native/config/skills` directory under Ocman's data directory.
-  Standalone Codex sessions using the same home can also see these skills.
+  Standalone Codex and Grok sessions using the same home can also see these skills.
   Ocman updates or removes only unmodified copies that it installed.
 - The Claude hook plugin's `ocman hook` command reads the token from the file
   named by `--token-file` (default: the state directory's `mcp-token`).
@@ -960,7 +961,7 @@ skill discovery:
 - **Claude Code:** Ocman's plugin, loaded by the managed wrapper.
 - **Codex:** the connection's `CODEX_HOME`.
 - **Antigravity:** Ocman's private execution config directory.
-- **Grok:** not installed. Ocman does not change your Grok home.
+- **Grok:** your Grok home, `GROK_HOME` or `~/.grok`.
 
 The catalog lives in `internal/mcpskills/skills/`. Repository-only agent
 guidance belongs in `.agents/` and isn't shipped to these runtimes.

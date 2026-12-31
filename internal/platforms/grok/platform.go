@@ -16,6 +16,7 @@ import (
 	acpexec "github.com/ocman/ocman/internal/platforms/acp"
 	acpexecution "github.com/ocman/ocman/internal/platforms/acp/execution"
 	"github.com/ocman/ocman/internal/state"
+	log "github.com/sirupsen/logrus"
 )
 
 const ID = "grok"
@@ -51,6 +52,7 @@ var (
 type Config struct {
 	// Root is the Grok home, which must be the one the user's own CLI uses.
 	Root, DataDir, Version string
+	Skills                 map[string][]byte // added to the Grok home
 	State                  *state.DB
 	WaitForMCP             bool // server publishes the final listener outcome via SetMCPAddr
 }
@@ -87,6 +89,9 @@ func newPlatform(ctx context.Context, cfg Config, cli string, history acpexec.Op
 	}
 	if err := os.MkdirAll(stateDir, 0o700); err != nil {
 		return nil, fmt.Errorf("preparing Grok state: %w", err)
+	}
+	if err := acpexec.SyncSkills(root, cfg.Skills); err != nil {
+		log.WithError(err).Warn("installing Grok skills")
 	}
 	p := &Platform{catalog: newModelCatalog(home), HistoryReader: acpexec.NewHistoryReader(acpexec.HistoryConfig{
 		PlatformID: ID,

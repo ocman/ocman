@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	acp "github.com/coder/acp-go-sdk"
 	acpexec "github.com/ocman/ocman/internal/platforms/acp"
@@ -19,6 +20,9 @@ type livePart struct {
 	kind string
 	text string
 	buf  *strings.Builder
+	// textCost is jsonStringSize(text), kept up to date by appendText so that a
+	// chunk does not recount the whole part.
+	textCost int
 	// Tools and stored parts are published whole.
 	whole   *providerprotocol.Event
 	tool    acp.SessionUpdateToolCall
@@ -42,7 +46,21 @@ func (p *livePart) upsert(out []providerprotocol.Event, s *session, messageID st
 }
 
 func (p *livePart) cost(s *session, messageID string) int {
-	return encodedSize([]providerprotocol.Event{p.event(s, messageID, "")}) + jsonStringSize(p.text)
+	return encodedSize([]providerprotocol.Event{p.event(s, messageID, "")}) + p.textCost
+}
+
+func (p *livePart) appendText(text string) {
+	// Recount from the last rune, which the chunk may complete.
+	last := len(p.text)
+	for i := last - 1; i >= 0 && i > last-utf8.UTFMax; i-- {
+		if utf8.RuneStart(p.text[i]) {
+			last = i
+			break
+		}
+	}
+	p.textCost -= jsonStringSize(p.text[last:])
+	p.text = appendStream(&p.buf, p.text, text)
+	p.textCost += jsonStringSize(p.text[last:])
 }
 
 // maxShownOutput bounds a tool's output in the live view when the whole part is
@@ -162,7 +180,7 @@ func (b *backend) replayText(s *session, t *turn, kind, text string, stream *str
 		next, cost = *m.parts[n-1], -m.parts[n-1].cost(s, m.id)
 		m.parts = m.parts[:n-1]
 	}
-	next.text = appendStream(&next.buf, next.text, text)
+	next.appendText(text)
 	var events []providerprotocol.Event
 	switch {
 	case next.id != "":

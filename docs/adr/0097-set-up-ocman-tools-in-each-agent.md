@@ -10,8 +10,8 @@ Ocman connects the agents it manages to its MCP server and gives them its bundle
 - **An entry that is already there is kept working.** Ocman can repair it at startup, but never adds one by itself.
 - **A file with comments is not rewritten,** because the comments would be lost. Ocman shows what to add by hand.
 - **Other agents get the server when ocman starts them,** so their configuration files do not change. The access token stays off the command line.
-- **Skills use each platform's own place for skills.** Ocman never replaces a skill the user put there. Edits to a skill that ocman installed are kept for Codex and Antigravity, but overwritten for OpenCode and Claude Code.
+- **Skills use each platform's own place for skills.** Ocman never replaces a skill the user put there. Edits to a skill that ocman installed are kept for Codex, Antigravity and Grok, but overwritten for OpenCode and Claude Code.
 
 ## Consequences
 
-An agent started outside ocman needs its own setup. Skills in a shared Codex home are also visible to Codex sessions outside ocman. Setup is in [MCP](../features/mcp.md), and access in [Authenticate the local MCP server](0028-authenticate-the-local-mcp-server.md).
+An agent started outside ocman needs its own setup. Skills in a shared Codex home are also visible to Codex sessions outside ocman, and skills in the Grok home to Grok sessions outside ocman. Setup is in [MCP](../features/mcp.md), and access in [Authenticate the local MCP server](0028-authenticate-the-local-mcp-server.md).

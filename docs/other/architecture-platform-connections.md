@@ -287,6 +287,8 @@ flowchart LR
   setting except automatic updates, so the user's own approval rules apply. It
   passes `--no-auto-update` to these processes and to `grok models`, so Grok does
   not update itself there.
+- Building the connection syncs Ocman's bundled skills into the home's `skills`
+  directory, where the CLI also sees them. A failure is logged and Grok still works.
 - They select the saved sign-in, or `XAI_API_KEY`, before opening a session.
 - Only sessions Ocman started accept turns. It records each one under its data
   directory, which also resolves a session Grok does not list yet and keeps its

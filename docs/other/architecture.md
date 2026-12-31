@@ -959,8 +959,8 @@ flowchart TD
   permission, and tool/text update translation used by Codex, Antigravity
   and Grok.
   `platforms/acp` supplies the owner's MCP listener to all their execution
-  clients, and syncs embedded skills into the skill directory of Codex and
-  Antigravity. Antigravity and Grok wait for the listener to bind or report that it is disabled
+  clients, and syncs embedded skills into the skill directory of Codex,
+  Antigravity and Grok. Antigravity and Grok wait for the listener to bind or report that it is disabled
   before checking a surviving supervisor's launch identity. The client reads
   the bearer token for each session setup and sends the draft
   ID on creation or the native ID on resume. History clients omit MCP setup.
