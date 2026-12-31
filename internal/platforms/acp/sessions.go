@@ -118,13 +118,19 @@ var ErrSessionNotListed = errors.New("the ACP agent does not list this session")
 // ListedSession returns the agent's entry for id. cwd is where the session is
 // expected, which keeps the usual answer short.
 func (c *Client) ListedSession(ctx context.Context, id acp.SessionId, cwd string) (acp.SessionInfo, error) {
+	var found *acp.SessionInfo
 	for _, filter := range []*string{&cwd, nil} {
-		list, err := listPages(ctx, c, filter)
+		err := eachPage(ctx, c, filter, func(page []acp.SessionInfo) bool {
+			if i := slices.IndexFunc(page, func(s acp.SessionInfo) bool { return s.SessionId == id }); i >= 0 {
+				found = &page[i]
+			}
+			return found == nil
+		})
 		if err != nil {
 			return acp.SessionInfo{}, err
 		}
-		if i := slices.IndexFunc(list, func(s acp.SessionInfo) bool { return s.SessionId == id }); i >= 0 {
-			return list[i], nil
+		if found != nil {
+			return *found, nil
 		}
 	}
 	return acp.SessionInfo{}, ErrSessionNotListed

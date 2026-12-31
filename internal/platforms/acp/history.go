@@ -50,8 +50,9 @@ type HistoryConfig struct {
 	// Include optionally selects the listed sessions to import; nil takes all.
 	Include func(acp.SessionInfo) bool
 	// ListedOnly marks an agent whose session/load creates a session it does not
-	// have. The list is checked before each load, so that reading a deleted
-	// session cannot bring it back empty. Not for use with Unlisted.
+	// have. A session absent from the list just before a load is not loaded, so
+	// that reading a deleted one does not bring it back empty. One deleted
+	// between the check and the load still can. Not for use with Unlisted.
 	ListedOnly bool
 	// Unlisted optionally returns sessions the agent may leave out of its list,
 	// for example before their first prompt. The agent's own entry wins, and a
@@ -284,47 +285,61 @@ func (r *HistoryReader) AgentSessions(ctx context.Context) ([]db.Session, error)
 		return nil, unavailableError(fmt.Errorf("%w: %w", ErrHistoryStart, err))
 	}
 	defer func() { _ = c.Close() }()
-	list, err := listPages(ctx, c, nil)
+	list, err := listPages(ctx, c)
 	if err != nil {
 		return nil, unavailableError(err)
 	}
 	rows := make([]db.Session, 0, len(list))
-	for _, info := range list {
+	for _, info := range r.included(list) {
 		rows = append(rows, sessionFromInfo(r.cfg.PlatformID, info))
 	}
 	return rows, nil
 }
 
-// listPages follows every page of the agent's session list, of one directory if
-// cwd is set.
-func listPages(ctx context.Context, c *Client, cwd *string) ([]acp.SessionInfo, error) {
+// listPages follows every page of the agent's session list.
+func listPages(ctx context.Context, c *Client) ([]acp.SessionInfo, error) {
 	var all []acp.SessionInfo
+	err := eachPage(ctx, c, nil, func(page []acp.SessionInfo) bool {
+		all = append(all, page...)
+		return true
+	})
+	return all, err
+}
+
+// eachPage passes the pages of the agent's session list to yield until it
+// returns false. The list is of one directory if cwd is set.
+func eachPage(ctx context.Context, c *Client, cwd *string, yield func([]acp.SessionInfo) bool) error {
 	var cursor *string
 	for page := 0; page < maxListPages; page++ {
 		resp, err := c.ListSessions(ctx, acp.ListSessionsRequest{Cwd: cwd, Cursor: cursor})
 		if err != nil {
-			return nil, err
+			return err
 		}
-		all = append(all, resp.Sessions...)
-		if resp.NextCursor == nil || *resp.NextCursor == "" {
-			return all, nil
+		if !yield(resp.Sessions) || resp.NextCursor == nil || *resp.NextCursor == "" {
+			return nil
 		}
 		cursor = resp.NextCursor
 	}
-	return nil, errListTooLong
+	return errListTooLong
+}
+
+// included drops the listed sessions that HistoryConfig.Include leaves out.
+func (r *HistoryReader) included(list []acp.SessionInfo) []acp.SessionInfo {
+	if r.cfg.Include == nil {
+		return list
+	}
+	return slices.DeleteFunc(list, func(info acp.SessionInfo) bool { return !r.cfg.Include(info) })
 }
 
 func (r *HistoryReader) listSessionsLocked(ctx context.Context, c *Client) ([]acp.SessionInfo, error) {
-	all, err := listPages(ctx, c, nil)
+	all, err := listPages(ctx, c)
 	if err != nil {
 		if !errors.Is(err, errListTooLong) {
 			r.dropClient(c)
 		}
 		return nil, err
 	}
-	if r.cfg.Include != nil {
-		all = slices.DeleteFunc(all, func(info acp.SessionInfo) bool { return !r.cfg.Include(info) })
-	}
+	all = r.included(all)
 	sessions := make(map[string]acp.SessionInfo, len(all))
 	for _, info := range all {
 		sessions[string(info.SessionId)] = info

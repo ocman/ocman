@@ -377,3 +377,17 @@ func TestHistoryReaderNeverLoadsAnUnlistedSessionThatLoadingWouldCreate(t *testi
 		t.Fatal("a deleted session is still remembered")
 	}
 }
+
+func TestListedSessionStopsAtTheFirstMatch(t *testing.T) {
+	c, err := Start(t.Context(), testOptions(t, "history-list-breaks"), Handlers{Update: func(context.Context, acp.SessionNotification) error { return nil }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = c.Close() })
+	if info, err := c.ListedSession(t.Context(), "ses-1", "/workspace"); err != nil || info.SessionId != "ses-1" {
+		t.Fatalf("listed session = %+v, %v", info, err)
+	}
+	if _, err := c.ListedSession(t.Context(), "ses-2", "/workspace"); err == nil || errors.Is(err, ErrSessionNotListed) {
+		t.Fatalf("an incomplete list = %v, want its error", err)
+	}
+}

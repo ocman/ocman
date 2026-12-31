@@ -133,6 +133,8 @@ func TestACPAgentProcess(t *testing.T) {
 					Sessions:   []acp.SessionInfo{{SessionId: "ses-1", Cwd: "/workspace", Title: &title1, UpdatedAt: &updated1}},
 					NextCursor: &next,
 				})
+			} else if mode == "history-list-breaks" {
+				rpcError(-32603, "could not list the second page")
 			} else {
 				reply(acp.ListSessionsResponse{
 					Sessions: []acp.SessionInfo{{SessionId: "ses-2", Cwd: "/workspace", Title: &title2, UpdatedAt: &updated2}},
