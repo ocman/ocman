@@ -168,6 +168,13 @@ func TestTheFirstMessageContinuesACLISession(t *testing.T) {
 	if managed, err := p.Managed(cliID); err != nil || managed || p.Current() != nil {
 		t.Fatalf("reading claimed the session: %v, %v", managed, err)
 	}
+	automatic := platforms.SendMessageRequest{SessionID: cliID, Message: "two", Automatic: true}
+	if err := p.SendMessage(t.Context(), automatic); !errors.Is(err, platforms.ErrUserMustContinue) {
+		t.Fatalf("automatic send = %v", err)
+	}
+	if managed, err := p.Managed(cliID); err != nil || managed {
+		t.Fatalf("an automatic message claimed the session: %v, %v", managed, err)
+	}
 	send(t, p, cliID, "two", "")
 	eventually(t, "the answer", func() bool {
 		life := status(t, p, cliID)
@@ -239,5 +246,28 @@ func TestASessionDeletedInKiroIsNotRecreated(t *testing.T) {
 	}
 	if managed, err := p.Managed(cliID); err != nil || managed || store.has("recreated") {
 		t.Fatalf("managed = %v, %v; recreated %q", managed, err, store.read("recreated"))
+	}
+}
+
+// A restarted supervisor knows no messages, and asking Kiro means opening the
+// session.
+func TestLatestMessageIsKeptFromTheImport(t *testing.T) {
+	store, cfg := newStore(t), testConfig(t)
+	store.set(newID+".cwd", "/work")
+	store.add(newID+".turns", "one")
+	p := fakeKiro(t, cfg)
+	bindSession(t, p, `{"directory":"/work","created":7}`)
+	snapshot, err := p.HistorySnapshot(t.Context(), newID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.HistoryCommitted(t.Context(), newID, snapshot); err != nil {
+		t.Fatal(err)
+	}
+	latest := snapshot.Messages[len(snapshot.Messages)-1]
+	life := status(t, fakeKiro(t, cfg), newID)
+	if life.Status != db.StatusDone || life.External || life.LatestMessageID != latest.ID ||
+		life.LatestMessageCreated != latest.TimeCreated || life.LatestMessageRole != "assistant" {
+		t.Fatalf("lifecycle = %+v, want %s", life, latest.ID)
 	}
 }
