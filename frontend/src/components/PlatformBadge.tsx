@@ -16,6 +16,7 @@ const META: Record<string, { label: string; short: string; icon: string }> = {
   codex: { label: 'Codex', short: 'CX', icon: '/platform-codex.svg' },
   antigravity: { label: 'Antigravity', short: 'AG', icon: antigravityLogo },
   grok: { label: 'Grok', short: 'GK', icon: '/platform-grok.svg' },
+  junie: { label: 'Junie', short: 'JN', icon: '/platform-junie.svg' },
 };
 /* eslint-enable no-restricted-syntax */
 

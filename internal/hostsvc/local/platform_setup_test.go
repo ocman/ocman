@@ -108,6 +108,35 @@ func TestGrokSetupRequiresTheCLIAndTmux(t *testing.T) {
 	}
 }
 
+func TestJunieSetupRequiresTheCLIAndTmux(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PATH", dir)
+	h := New(Deps{PlatformEnabled: func(id string) bool { return id == "junie" }})
+	if setup, err := h.CheckPlatformSetup(t.Context(), "junie"); err != nil || setup.Ready || setup.Installable {
+		t.Fatalf("setup=%+v err=%v", setup, err)
+	}
+	writeSetupBin(t, dir, "junie", "exit 1")
+	if setup, err := h.CheckPlatformSetup(t.Context(), "junie"); err != nil || setup.Ready || len(setup.Checks) != 2 {
+		t.Fatalf("setup without tmux=%+v err=%v", setup, err)
+	}
+	writeSetupBin(t, dir, "tmux", "exit 0")
+	if setup, err := h.CheckPlatformSetup(t.Context(), "junie"); err != nil || !setup.Ready {
+		t.Fatalf("setup=%+v err=%v", setup, err)
+	}
+	if _, err := h.InstallPlatformSetup(t.Context(), "junie"); err == nil {
+		t.Fatal("offered to install junie")
+	}
+	found := false
+	for _, check := range h.Doctor(t.Context()) {
+		if check.ID == "junie" {
+			found = !check.Required
+		}
+	}
+	if !found {
+		t.Fatal("Doctor omitted junie or made it block the dashboard")
+	}
+}
+
 func TestPlatformSetupInstall(t *testing.T) {
 	dir := setupBins(t, "v22.0.0")
 	args := filepath.Join(dir, "args")

@@ -23,6 +23,7 @@ var catalog = []Option{
 	{ID: "codex", Setup: true, install: true},
 	{ID: "antigravity", Setup: true},
 	{ID: "grok", Setup: true},
+	{ID: "junie", Setup: true},
 }
 
 // Options returns the selectable platforms with their display names.

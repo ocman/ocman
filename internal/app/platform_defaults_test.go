@@ -23,7 +23,7 @@ func TestPlatformsFlagIsDeprecated(t *testing.T) {
 	if err != nil {
 		t.Fatalf("help: %v\n%s", err, out)
 	}
-	if !strings.Contains(string(out), "deprecated: comma-separated platforms (opencode, claudecode, codex, antigravity, grok)") {
+	if !strings.Contains(string(out), "deprecated: comma-separated platforms (opencode, claudecode, codex, antigravity, grok, junie)") {
 		t.Fatalf("-platforms help must list the known platforms as deprecated:\n%s", out)
 	}
 }

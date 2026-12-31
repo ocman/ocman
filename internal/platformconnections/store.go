@@ -55,6 +55,8 @@ type Store struct {
 	// grokDirectory is the owner's native Grok home. Its connection uses the
 	// user's own configuration and sign-in, whatever they are.
 	grokDirectory string
+	// junieDirectory is the same for the owner's native Junie home.
+	junieDirectory string
 }
 
 func New(db *state.DB) *Store { return &Store{db: db.SQL(), read: db.ReadOnlySQL()} }
@@ -70,6 +72,13 @@ func (s *Store) WithAntigravityDirectory(directory string) *Store {
 // Without it, every Grok configuration fails closed.
 func (s *Store) WithGrokDirectory(directory string) *Store {
 	s.grokDirectory = directory
+	return s
+}
+
+// WithJunieDirectory accepts Junie connections for the owner's native Junie
+// home. Without it, every Junie configuration fails closed.
+func (s *Store) WithJunieDirectory(directory string) *Store {
+	s.junieDirectory = directory
 	return s
 }
 
@@ -148,7 +157,7 @@ func (s *Store) Legacy(ctx context.Context, kind string) (Connection, error) {
 
 func (s *Store) validate(input Input, allowUnbound bool) (Input, error) {
 	switch input.Kind {
-	case identity.OpenCode, "claudecode", "codex", "antigravity", "grok":
+	case identity.OpenCode, "claudecode", "codex", "antigravity", "grok", "junie":
 	default:
 		return input, fmt.Errorf("%w: unknown kind", ErrInvalid)
 	}
@@ -174,6 +183,14 @@ func (s *Store) validate(input Input, allowUnbound bool) (Input, error) {
 		}
 		if !filepath.IsAbs(s.grokDirectory) || filepath.Clean(input.Directory) != filepath.Clean(s.grokDirectory) {
 			return input, fmt.Errorf("%w: Grok must use the owner's native Grok home", ErrInvalid)
+		}
+	}
+	if input.Kind == "junie" {
+		if input.Configuration != "existing" {
+			return input, fmt.Errorf("%w: Junie uses the machine's own configuration and sign-in and cannot use a separate account", ErrInvalid)
+		}
+		if !filepath.IsAbs(s.junieDirectory) || filepath.Clean(input.Directory) != filepath.Clean(s.junieDirectory) {
+			return input, fmt.Errorf("%w: Junie must use the owner's native Junie home", ErrInvalid)
 		}
 	}
 	if allowUnbound && input.Directory == "" {

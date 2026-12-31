@@ -17,7 +17,7 @@ func TestProviderCommandReachesItsPlatform(t *testing.T) {
 		Run("dev", skillCatalog)
 		return
 	}
-	for _, id := range []string{"antigravity", "grok"} {
+	for _, id := range []string{"antigravity", "grok", "junie"} {
 		cmd := exec.Command(os.Args[0], "-test.run=^TestProviderCommandReachesItsPlatform$")
 		cmd.Env = testutil.IsolatedEnv("OCMAN_TEST_PROVIDER=" + id)
 		out, err := cmd.CombinedOutput()

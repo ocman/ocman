@@ -15,6 +15,7 @@ import (
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/platforms/antigravity"
 	"github.com/ocman/ocman/internal/platforms/grok"
+	"github.com/ocman/ocman/internal/platforms/junie"
 	"github.com/ocman/ocman/internal/platformsettings"
 	"github.com/ocman/ocman/internal/state"
 	log "github.com/sirupsen/logrus"
@@ -65,6 +66,11 @@ func connectionConfigurations() map[string]hostsvc.ConnectionConfiguration {
 	if dir := grok.DefaultHome(); filepath.IsAbs(dir) {
 		configs[grok.ID] = hostsvc.ConnectionConfiguration{Label: platforms.DisplayName(grok.ID), ExistingDirectory: filepath.Clean(dir),
 			IsolationNote: "Uses the machine's own Grok configuration and sign-in. Separate accounts are not supported."}
+	}
+	// So does Junie.
+	if dir := junie.DefaultHome(); filepath.IsAbs(dir) {
+		configs[junie.ID] = hostsvc.ConnectionConfiguration{Label: platforms.DisplayName(junie.ID), ExistingDirectory: filepath.Clean(dir),
+			IsolationNote: "Uses the machine's own Junie configuration and sign-in. Separate accounts are not supported."}
 	}
 	return configs
 }
@@ -121,7 +127,8 @@ func startupConnections(ctx context.Context, db *state.DB, existed bool, selecti
 
 func connectionStore(db *state.DB, configs map[string]hostsvc.ConnectionConfiguration) *platformconnections.Store {
 	return platformconnections.New(db).WithAntigravityDirectory(configs[antigravity.ID].ExistingDirectory).
-		WithGrokDirectory(configs[grok.ID].ExistingDirectory)
+		WithGrokDirectory(configs[grok.ID].ExistingDirectory).
+		WithJunieDirectory(configs[junie.ID].ExistingDirectory)
 }
 
 func initializeConnections(ctx context.Context, db *state.DB, existed bool, enabled map[string]bool, configs map[string]hostsvc.ConnectionConfiguration) (*platformconnections.Store, error) {

@@ -27,6 +27,12 @@ func grokCLICheck() hostsvc.DoctorCheck {
 	return binCheck("grok", "Grok CLI", true, grokInstallHint)
 }
 
+const junieInstallHint = "Install the Junie CLI from https://junie.jetbrains.com/docs/junie-cli.html and ensure junie is on Ocman's PATH. On the owning machine, run junie and sign in."
+
+func junieCLICheck() hostsvc.DoctorCheck {
+	return binCheck("junie", "Junie CLI", true, junieInstallHint)
+}
+
 var setupInstallMu sync.Mutex
 
 func (h *Host) CheckPlatformSetup(ctx context.Context, id string) (hostsvc.PlatformSetup, error) {
@@ -43,6 +49,15 @@ func (h *Host) CheckPlatformSetup(ctx context.Context, id string) (hostsvc.Platf
 		return hostsvc.PlatformSetup{Ready: grok.OK && tmux.OK, Checks: []hostsvc.DoctorCheck{grok, tmux}, Notes: []string{
 			"Grok uses the existing configuration and sign-in on the machine running Ocman. Run grok login first. This check only verifies that grok and tmux are on PATH.",
 			"Sessions started in the Grok CLI are imported. Your first message continues one in Ocman, unless another Grok has it open.",
+		}}, nil
+	}
+	if id == "junie" {
+		junie := junieCLICheck()
+		tmux := binCheck("tmux", "tmux", true, "Install tmux on the machine running Ocman.")
+		return hostsvc.PlatformSetup{Ready: junie.OK && tmux.OK, Checks: []hostsvc.DoctorCheck{junie, tmux}, Notes: []string{
+			"Junie uses the existing configuration and sign-in on the machine running Ocman. Run junie and sign in first. This check only verifies that junie and tmux are on PATH.",
+			"Ocman trusts every project you open with Junie, so a project's own hooks and MCP servers can run.",
+			"Sessions started in the Junie CLI are imported. Your first message continues one in Ocman, unless another Junie has it open.",
 		}}, nil
 	}
 	if id != "codex" {
@@ -87,6 +102,9 @@ func (h *Host) InstallPlatformSetup(ctx context.Context, id string) (hostsvc.Pla
 	}
 	if id == "grok" {
 		return hostsvc.PlatformSetup{}, fmt.Errorf("%s", grokInstallHint)
+	}
+	if id == "junie" {
+		return hostsvc.PlatformSetup{}, fmt.Errorf("%s", junieInstallHint)
 	}
 	if !setupInstallMu.TryLock() {
 		return hostsvc.PlatformSetup{}, fmt.Errorf("an adapter installation is already running")
