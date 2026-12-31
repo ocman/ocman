@@ -85,8 +85,11 @@ func (b *backend) openReplay(ctx context.Context, s *session, c *acpexec.Client,
 	}
 	if err == nil && r.Read != nil {
 		var stored Stored
-		stored, err = r.Read(b.opts.Root, s.id)
+		stored, err = r.Read(ctx, b.opts.Root, s.id)
 		replayed = stored.ReplayConverter
+	}
+	if err == nil && r.Recheck != nil { // last, to leave the least time
+		err = r.Recheck(b.opts.Root, s.id, c.PID())
 	}
 	if err == nil {
 		if err := b.settleRetained(s, replayed.Len()); err != nil {
@@ -100,6 +103,7 @@ func (b *backend) openReplay(ctx context.Context, s *session, c *acpexec.Client,
 		return nil
 	}
 	if busy := b.busyError(err); !errors.Is(busy, err) {
+		b.closeReplay(s, c)
 		return busy
 	}
 	// A replay that is still arriving must not reach the next load.
@@ -338,9 +342,9 @@ func (b *backend) settleReplay(c *acpexec.Client, s *session, t *turn, sent, fai
 // readBack releases the session after a turn and returns what the agent stored.
 func (b *backend) readBack(s *session, c *acpexec.Client) (Stored, error) {
 	r := b.opts.Agent.Replay
+	ctx, cancel := context.WithTimeout(b.ctx, replaySettleTimeout)
+	defer cancel()
 	if r.Read == nil {
-		ctx, cancel := context.WithTimeout(b.ctx, replaySettleTimeout)
-		defer cancel()
 		replayed, err := b.load(ctx, s, c, []acp.McpServer{})
 		b.closeReplay(s, c)
 		return Stored{ReplayConverter: replayed}, err
@@ -351,7 +355,7 @@ func (b *backend) readBack(s *session, c *acpexec.Client) (Stored, error) {
 	if unsaved {
 		// A prompt that the agent answered itself, such as a command, can
 		// leave the session without a record.
-		if _, err := r.Read(b.opts.Root, s.id); errors.Is(err, fs.ErrNotExist) {
+		if _, err := r.Read(ctx, b.opts.Root, s.id); errors.Is(err, fs.ErrNotExist) {
 			return Stored{ReplayConverter: acpexec.NewReplayConverter(s.id, time.Now().UnixMilli())}, nil
 		}
 		b.mu.Lock()
@@ -359,7 +363,7 @@ func (b *backend) readBack(s *session, c *acpexec.Client) (Stored, error) {
 		b.mu.Unlock()
 	}
 	b.closeReplay(s, c) // first, so the record is complete
-	return r.Read(b.opts.Root, s.id)
+	return r.Read(ctx, b.opts.Root, s.id)
 }
 
 // lastText is the text that ends the live view, or empty.

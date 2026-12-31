@@ -139,6 +139,9 @@ func (a *fakeAgent) handle(ctx context.Context, method string, raw json.RawMessa
 			return nil, &acp.RequestError{Code: codeSessionNotFound, Message: "Resource not found: Session not found"}
 		}
 		a.open(string(req.SessionId))
+		if _, err := os.Stat(filepath.Join(a.home, "intruder")); err == nil { // another Copilot opens it too
+			_ = os.WriteFile(filepath.Join(a.dir, "inuse.1.lock"), nil, 0o600)
+		}
 		// The replay leaves out times, images and reasoning, so nothing may use it.
 		a.update(ctx, `{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"replayed"}}`)
 		return map[string]any{"configOptions": a.options()}, nil

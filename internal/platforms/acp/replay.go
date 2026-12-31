@@ -22,6 +22,7 @@ type ReplayConverter struct {
 	originID  string
 	originAt  int64
 	ended     bool
+	literal   bool
 }
 
 type replayMessage struct {
@@ -56,6 +57,10 @@ func NewReplayConverter(sessionID string, baseTime int64) *ReplayConverter {
 func (c *ReplayConverter) SetOrigin(messageID string, created int64) {
 	c.originID, c.originAt = messageID, created
 }
+
+// KeepPrompts leaves the text of user messages as it is, for a source that never
+// wraps a prompt in a <USER_REQUEST> envelope. A user can type one.
+func (c *ReplayConverter) KeepPrompts() { c.literal = true }
 
 // End marks the history as complete. Later updates are the agent's live state,
 // so only the session's title and time are still read from them.
@@ -242,7 +247,7 @@ func (c *ReplayConverter) Build() ([]db.Message, []db.Part, string, int64) {
 			switch p.kind {
 			case "text":
 				text := p.text.String()
-				if m.role == "user" {
+				if m.role == "user" && !c.literal {
 					text = unwrapUserRequest(text)
 				}
 				if text == "" {

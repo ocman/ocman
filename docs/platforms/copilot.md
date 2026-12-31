@@ -14,6 +14,8 @@ Start GitHub Copilot sessions in ocman, and browse the ones from your Copilot CL
 
 Ocman uses your own Copilot settings and sign-in, so you can add one Copilot connection per machine. The one exception is automatic updates: Copilot does not update itself when ocman runs it. Run `copilot update` to update it.
 
+If you change `COPILOT_HOME`, set it in ocman's environment too and restart ocman. A connection keeps the home it was added with, so remove it in **Settings → Platform connections** and add it again.
+
 Ocman adds its [bundled skills](../features/mcp.md#bundled-skills), whose names start with `ocman-`, to the `skills` directory of your Copilot home (`COPILOT_HOME` or `~/.copilot`). Sessions in the Copilot CLI can also see these skills. Ocman updates or removes only unmodified copies that it installed.
 
 ## Continue a session from the Copilot CLI
@@ -26,13 +28,13 @@ You can go back to the CLI after any turn. Ocman imports what you do there once 
 
 ## Why is my message refused?
 
-If a session is open in the Copilot CLI, ocman does not send your message. Copilot itself would let both write to the session and mix the two conversations. Close the session in the CLI and try again.
+If a session is open in the Copilot CLI, ocman does not send your message. Copilot itself would let both write to the session and mix the two conversations. Close the session in the CLI and try again. Don't open a session in the CLI while a turn is running in ocman.
 
-A new session that never got a message is lost when ocman's Copilot process stops, or after 12 hours. Start a new one.
+A new session that never got a message is lost when ocman's Copilot process stops, or after 12 hours. If you leave many new sessions without a message, ocman gives up the oldest one earlier. Start a new one.
 
 ## Side questions
 
-[Side questions](../features/side-questions.md) need GitHub Copilot CLI 1.0.115 or newer. Ocman asks them in a separate Copilot session without tools or hooks, and has Copilot delete that session afterwards. You may briefly see it in the Copilot CLI. The MCP servers from your settings start for a moment, but the answer can't use them.
+[Side questions](../features/side-questions.md) need GitHub Copilot CLI 1.0.115 or newer. With an older one ocman still offers `/btw`, but refuses the question. Ocman asks them in a separate Copilot session without tools or hooks, and has Copilot delete that session afterwards. You may briefly see it in the Copilot CLI. The MCP servers from your settings start for a moment, but the answer can't use them.
 
 ## What is not shown?
 

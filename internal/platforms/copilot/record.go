@@ -2,6 +2,7 @@ package copilot
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -39,18 +40,22 @@ type recordEvent struct {
 	Data       json.RawMessage `json:"data"`
 }
 
-func readRecord(root, id string) (*record, error) {
+func readRecord(ctx context.Context, root, id string) (*record, error) {
 	f, err := os.Open(filepath.Join(sessionDir(root, id), eventsFile))
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
-	events, assets, err := readEvents(f)
+	events, assets, err := readEvents(ctx, f)
 	if err != nil {
 		return nil, err
 	}
 	r := &record{conv: acpexec.NewReplayConverter(id, 0), models: map[string]string{}}
+	r.conv.KeepPrompts()
 	for _, e := range events {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		r.apply(id, e, assets)
 	}
 	return r, nil
@@ -58,10 +63,13 @@ func readRecord(root, id string) (*record, error) {
 
 // readEvents returns the conversation's events without the ones that a rewind
 // removed, and the stored images by ID.
-func readEvents(in io.Reader) ([]recordEvent, map[string]string, error) {
+func readEvents(ctx context.Context, in io.Reader) ([]recordEvent, map[string]string, error) {
 	var events []recordEvent
 	assets := map[string]string{}
 	for lines := bufio.NewReader(in); ; {
+		if err := ctx.Err(); err != nil {
+			return nil, nil, err
+		}
 		line, err := lines.ReadBytes('\n')
 		if errors.Is(err, io.EOF) { // the rest of the line is still being written
 			return events, assets, nil

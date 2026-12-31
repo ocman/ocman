@@ -408,13 +408,14 @@ flowchart LR
   injected by a skill, and turns removed by a rewind are left out.
 - Copilot records a session only from its first prompt, and forgets one that is
   closed before. The supervisor therefore keeps a new session open until then, for
-  at most 12 hours. After that it opens a session for a turn and closes it again.
+  at most 12 hours, and gives up the oldest beyond eight processes. After that it opens a session for a turn and closes it again.
 - Live messages carry the IDs that the importer stores, because both come from the
   same record. The importer waits while a session of Ocman's own is open, so it
   never stores part of a turn.
 - Copilot lets two processes open one session and mixes their turns. The supervisor
   refuses a prompt when a running process holds `inuse.<pid>.lock` in the session's
-  directory. That file is not documented.
+  directory. It looks before it opens the session and again right before the prompt.
+  That file is not documented, and nothing stops the CLI from opening the session later.
 - The first message to a session from the CLI claims it, as for Grok.
 - Copilot ends a failed turn as if it finished. The supervisor takes the reason from
   the record.

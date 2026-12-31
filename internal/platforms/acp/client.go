@@ -133,6 +133,9 @@ func (c *Client) initialize(ctx context.Context, version string) error {
 // The returned data must be treated as read-only.
 func (c *Client) Info() acp.InitializeResponse { return c.info }
 
+// PID is the process ID of the agent.
+func (c *Client) PID() int { return c.proc.cmd.Process.Pid }
+
 // Done closes on transport disconnect, not on completion of a prompt.
 func (c *Client) Done() <-chan struct{} { return c.conn.Done() }
 

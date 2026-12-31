@@ -1,6 +1,7 @@
 package copilot
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -156,11 +157,11 @@ func TestOnlyTheLastTurnsFailureIsReported(t *testing.T) {
 	} {
 		_ = os.RemoveAll(sessionDir(root, cliID))
 		writeSession(t, root, cliID, "", lines...)
-		if stored, err := readStored(root, cliID); err != nil || stored.Failure != want {
+		if stored, err := readStored(t.Context(), root, cliID); err != nil || stored.Failure != want {
 			t.Errorf("failure = %q, %v; want %q", stored.Failure, err, want)
 		}
 	}
-	if _, err := readStored(root, "none"); !errors.Is(err, os.ErrNotExist) {
+	if _, err := readStored(t.Context(), root, "none"); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("a missing record = %v", err)
 	}
 }
@@ -196,6 +197,36 @@ func TestAnUnreadableHomeIsNotAnEmptyHistory(t *testing.T) {
 	r.root = filepath.Join(r.root, "missing")
 	if _, err := r.HistoryInventory(ctx); !errors.Is(err, platforms.ErrHistoryUnavailable) {
 		t.Errorf("missing home = %v", err)
+	}
+	if rows, err := r.AgentSessions(ctx); !errors.Is(err, platforms.ErrHistoryUnavailable) {
+		t.Errorf("sessions of a missing home = %+v, %v", rows, err)
+	}
+}
+
+func TestKeepsAPromptThatLooksLikeAnEnvelope(t *testing.T) {
+	r := reader(t)
+	const prompt = "<USER_REQUEST>\ntemplate\n</USER_REQUEST>\nand more"
+	writeSession(t, r.root, cliID, "cwd: /work\n", event("user.message", "u", time.Unix(1, 0), map[string]string{"content": prompt}))
+	snapshot, err := r.HistorySnapshot(t.Context(), cliID)
+	if err != nil || len(snapshot.Parts) != 1 {
+		t.Fatalf("snapshot = %+v, %v", snapshot, err)
+	}
+	var part struct{ Text string }
+	if err := json.Unmarshal(snapshot.Parts[0].Data, &part); err != nil || part.Text != prompt {
+		t.Fatalf("prompt = %q, %v", part.Text, err)
+	}
+}
+
+func TestStopsReadingWhenCancelled(t *testing.T) {
+	r := reader(t)
+	writeSession(t, r.root, cliID, "cwd: /work\n", cliTurn("one", 1)...)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := r.HistorySnapshot(ctx, cliID); !errors.Is(err, context.Canceled) {
+		t.Errorf("snapshot = %v", err)
+	}
+	if _, err := readStored(ctx, r.root, cliID); !errors.Is(err, context.Canceled) {
+		t.Errorf("record = %v", err)
 	}
 }
 
@@ -440,6 +471,12 @@ func TestCheckoutInventoryHasTheSessionsOfTheCLI(t *testing.T) {
 	// Ocman's own record comes first and hides Copilot's.
 	bindSession(t, p, `{"directory":"/own","created":7}`)
 	want[cliID] = "/own"
+	check()
+	// Ocman's PATH can lack the CLI that a terminal runs.
+	t.Setenv("PATH", t.TempDir())
+	if p.CLI = "copilot"; p.Available(ctx) {
+		t.Fatal("the CLI is still there")
+	}
 	check()
 
 	if err := os.WriteFile(filepath.Join(sessionDir(p.Root, moved), workspaceFile), []byte("{"), 0o600); err != nil {

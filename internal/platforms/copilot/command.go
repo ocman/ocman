@@ -39,6 +39,7 @@ func agent() acpbackend.Agent {
 		Replay: &acpbackend.Replay{
 			Missing: func(err error) bool { return errorCode(err) == codeSessionNotFound },
 			Check:   checkOpen,
+			Recheck: recheckOpen,
 			Busy:    openElsewhere,
 			Read:    readStored,
 			Unsaved: true,

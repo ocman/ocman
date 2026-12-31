@@ -40,6 +40,10 @@ func TestCopilotKindMigrationPreservesConnections(t *testing.T) {
 	if err := core.SQL().QueryRowContext(t.Context(), `SELECT specific,default_login FROM platform_connection_setup WHERE id='stp_1'`).Scan(&specific, &login); err != nil || specific != 1 || login != 1 {
 		t.Fatalf("migration changed setup policy: %d %d %v", specific, login, err)
 	}
+	var bound string
+	if err := core.SQL().QueryRowContext(t.Context(), `SELECT connection_id FROM platform_connection_session WHERE session_id='ocm_1'`).Scan(&bound); err != nil || bound != "first" {
+		t.Fatalf("migration changed the session's connection: %q %v", bound, err)
+	}
 	rows, err := core.SQL().QueryContext(t.Context(), `PRAGMA foreign_key_check`)
 	if err != nil {
 		t.Fatal(err)

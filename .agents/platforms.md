@@ -55,7 +55,8 @@ fake before enabling it.
   its first event. The process always saves a session in the user's Copilot home.
   Its working directory is named after the helper ID; that marks the session, and
   `historyReader.version` drops it. Only `/session delete` over ACP also clears
-  Copilot's search index, so never delete just the directory.
+  Copilot's search index, so never delete just the directory. `process.json` in the
+  working directory lets a restarted ocman stop a helper that survived a crash.
 - `owned.Adapter` records helper usage through `statev2.RecordHelperUsage`,
   attributed to the conversation. It adds tokens and cost, never a session, a
   request, latency or an outcome.
@@ -234,7 +235,8 @@ its own process.
 `Agent.Replay` has optional hooks for agents that differ from Grok. `Read` replaces
 the ACP replay with the agent's own record, for a replay that leaves content out;
 live updates must then number messages as that record does, which `Update` can
-arrange. `Check` refuses a session open elsewhere when the agent would not.
+arrange. `Check` refuses a session open elsewhere when the agent would not, and `Recheck`
+repeats that right before the prompt.
 `Unsaved` keeps a new session open until its first prompt is recorded, because
 closing it would lose it.
 

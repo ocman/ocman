@@ -59,6 +59,10 @@ type Replay struct {
 	// Check optionally refuses a session before a turn opens it, for an agent
 	// whose load does not refuse it. Busy and Missing recognize its errors.
 	Check func(root, id string) error
+	// Recheck optionally repeats Check once the session is open in the process
+	// with this ID, because Check cannot stop another program from opening the
+	// session meanwhile. That process and its children do not count.
+	Recheck func(root, id string, pid int) error
 	// End optionally recognizes the first update after the replayed history.
 	End func(acp.SessionNotification) bool
 	// ListedOnly marks an agent whose session/load creates a session it does
@@ -68,7 +72,7 @@ type Replay struct {
 	// whose replay leaves content out. It then replaces what session/load
 	// replays, and must number messages as the live updates do. It returns
 	// fs.ErrNotExist for a session without a record.
-	Read func(root, id string) (Stored, error)
+	Read func(ctx context.Context, root, id string) (Stored, error)
 	// Unsaved marks an agent that records a session only from its first prompt.
 	// A new session then stays open until it has a record. It needs Read.
 	Unsaved bool

@@ -381,15 +381,10 @@ const (
 	clientIdleTimeout  = 10 * time.Minute
 	maxResidentClients = 8
 	// unsavedKeep is how long an unsaved session without a prompt keeps its
-	// child, because stopping that would lose the session.
+	// child, because stopping that loses the session. Beyond maxResidentClients
+	// the oldest are lost earlier, after every other idle child.
 	unsavedKeep = 12 * time.Hour
 )
-
-// protectedLocked reports whether s must keep its idle child.
-func (b *backend) protectedLocked(s *session) bool {
-	now := time.Now()
-	return now.Before(s.freshUntil) || s.replay.unsaved && now.Before(time.UnixMilli(s.created).Add(unsavedKeep))
-}
 
 func (b *backend) scheduleReap(now time.Time, exclude *session) {
 	if !b.enter() {
@@ -408,21 +403,26 @@ func (b *backend) reapClients(now time.Time, exclude ...*session) {
 	}
 	b.mu.Lock()
 	resident := 0
-	var idle []*session
+	var idle, unsaved []*session
 	for _, s := range b.sessions {
 		if s.client == nil {
 			continue
 		}
 		resident++
-		if b.busyLocked(s) || s == protected || b.protectedLocked(s) {
+		switch {
+		case b.busyLocked(s) || s == protected || time.Now().Before(s.freshUntil):
 			if now.After(s.used) {
 				s.used = now
 			}
-		} else {
+		case s.replay.unsaved && now.Before(time.UnixMilli(s.created).Add(unsavedKeep)):
+			unsaved = append(unsaved, s)
+		default:
 			idle = append(idle, s)
 		}
 	}
-	slices.SortFunc(idle, func(x, y *session) int { return x.used.Compare(y.used) })
+	leastRecent := func(x, y *session) int { return x.used.Compare(y.used) }
+	slices.SortFunc(idle, leastRecent)
+	slices.SortFunc(unsaved, leastRecent)
 	b.mu.Unlock()
 	excess := resident - maxResidentClients
 	for _, s := range idle {
@@ -430,6 +430,11 @@ func (b *backend) reapClients(now time.Time, exclude ...*session) {
 			continue
 		}
 		if b.stopIdle(s) {
+			excess--
+		}
+	}
+	for _, s := range unsaved {
+		if excess > 0 && b.stopIdle(s) {
 			excess--
 		}
 	}
@@ -508,7 +513,7 @@ func (b *backend) stopIdle(s *session) bool {
 	}
 	b.mu.Lock()
 	c := s.client
-	if b.busyLocked(s) || b.protectedLocked(s) {
+	if b.busyLocked(s) || time.Now().Before(s.freshUntil) {
 		c = nil
 	}
 	if c != nil {

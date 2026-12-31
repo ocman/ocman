@@ -556,7 +556,7 @@ See [Kiro](../platforms/kiro.md).
 Install [GitHub Copilot CLI](https://docs.github.com/copilot/how-tos/copilot-cli) 1.0.81 or newer and
 tmux, run `copilot login`, and add a GitHub Copilot connection in **Settings → Platform
 connections**. Ocman uses the Copilot home the CLI uses, `COPILOT_HOME` or `~/.copilot`, with
-your own settings. Set `COPILOT_HOME` in Ocman's environment too if you changed it. You can
+your own settings. Set `COPILOT_HOME` in Ocman's environment too if you changed it, and add the connection again. You can
 continue sessions from the CLI in Ocman once they are closed in the CLI.
 See [GitHub Copilot](../platforms/copilot.md).
 

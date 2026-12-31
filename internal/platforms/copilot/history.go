@@ -38,15 +38,25 @@ func (r *historyReader) HistoryIdentity(context.Context) (platforms.HistoryIdent
 	return platforms.HistoryIdentity{Platform: ID, SourceKey: r.home, Name: platforms.DisplayName(ID)}, nil
 }
 
+// sessionDirs lists what is in the sessions directory, which Copilot creates with
+// the first session. A missing home is an error, not a home without sessions.
+func (r *historyReader) sessionDirs() ([]os.DirEntry, error) {
+	dirs, err := os.ReadDir(sessionsDir(r.root))
+	if errors.Is(err, fs.ErrNotExist) {
+		_, err = os.Stat(r.root)
+	}
+	if err != nil {
+		return nil, unavailable(err)
+	}
+	return dirs, nil
+}
+
 // HistoryInventory lists the sessions with a record, and the ones Ocman started
 // that wait for their first prompt.
 func (r *historyReader) HistoryInventory(ctx context.Context) ([]db.HistoryEntry, error) {
-	if _, err := os.Stat(r.root); err != nil { // a missing home is not an empty one
-		return nil, unavailable(err)
-	}
-	dirs, err := os.ReadDir(sessionsDir(r.root))
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return nil, unavailable(err)
+	dirs, err := r.sessionDirs()
+	if err != nil {
+		return nil, err
 	}
 	managed, err := r.managed()
 	if err != nil {
@@ -98,7 +108,7 @@ func (r *historyReader) version(id string) (string, error) {
 	return fmt.Sprintf("copilot:%d:%d:%d:%d", events.Size(), events.ModTime().UnixNano(), workspace.Size(), workspace.ModTime().UnixNano()), nil
 }
 
-func (r *historyReader) HistorySnapshot(_ context.Context, id string) (*db.HistorySnapshot, error) {
+func (r *historyReader) HistorySnapshot(ctx context.Context, id string) (*db.HistorySnapshot, error) {
 	if !acpbackend.ValidID(id) {
 		return nil, platforms.ErrNotFound
 	}
@@ -118,7 +128,7 @@ func (r *historyReader) HistorySnapshot(_ context.Context, id string) (*db.Histo
 	if err != nil {
 		return nil, unavailable(err)
 	}
-	rec, err := readRecord(r.root, id)
+	rec, err := readRecord(ctx, r.root, id)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, platforms.ErrNotFound
 	}
@@ -188,11 +198,11 @@ func (r *historyReader) session(id string, rec *record) (*db.Session, error) {
 }
 
 // SessionIdentityMetadata describes a session with a record.
-func (r *historyReader) SessionIdentityMetadata(_ context.Context, id string) (*db.Session, error) {
+func (r *historyReader) SessionIdentityMetadata(ctx context.Context, id string) (*db.Session, error) {
 	if !acpbackend.ValidID(id) {
 		return nil, platforms.ErrNotFound
 	}
-	rec, err := readRecord(r.root, id)
+	rec, err := readRecord(ctx, r.root, id)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, platforms.ErrNotFound
 	}
@@ -209,9 +219,9 @@ func (r *historyReader) SessionIdentityMetadata(_ context.Context, id string) (*
 // AgentSessions lists where the sessions in the Copilot home run. One without a
 // record only counts while a Copilot has it open, since it can't be resumed.
 func (r *historyReader) AgentSessions(ctx context.Context) ([]db.Session, error) {
-	dirs, err := os.ReadDir(sessionsDir(r.root))
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return nil, unavailable(err)
+	dirs, err := r.sessionDirs()
+	if err != nil {
+		return nil, err
 	}
 	var rows []db.Session
 	for _, dir := range dirs {
@@ -234,7 +244,7 @@ func (r *historyReader) AgentSessions(ctx context.Context) ([]db.Session, error)
 		case err != nil && !held(r.root, id):
 			continue
 		case err == nil && !filepath.IsAbs(w.CWD): // only the record tells
-			rec, err := readRecord(r.root, id)
+			rec, err := readRecord(ctx, r.root, id)
 			if err != nil {
 				return nil, unavailable(err)
 			}
@@ -262,8 +272,8 @@ func (r *historyReader) managed() (map[string]db.Session, error) {
 }
 
 // readStored gives the supervisor the record of a finished turn.
-func readStored(root, id string) (acpbackend.Stored, error) {
-	rec, err := readRecord(root, id)
+func readStored(ctx context.Context, root, id string) (acpbackend.Stored, error) {
+	rec, err := readRecord(ctx, root, id)
 	if err != nil {
 		return acpbackend.Stored{}, err
 	}

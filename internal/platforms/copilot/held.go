@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+
+	"github.com/shirou/gopsutil/v4/process"
 )
 
 var errOpenElsewhere = errors.New("the session is open in another Copilot process")
@@ -21,15 +23,47 @@ func checkOpen(root, id string) error {
 	return nil
 }
 
-// held reports whether a running Copilot has the session open. Copilot itself
+// recheckOpen does the same while Ocman's own Copilot, process pid, has it open.
+func recheckOpen(root, id string, pid int) error {
+	for _, holder := range holders(root, id) {
+		if !descends(holder, pid) {
+			return errOpenElsewhere
+		}
+	}
+	return nil
+}
+
+// descends reports whether process pid is ancestor or was started by it, since
+// the copilot command can be a launcher.
+func descends(pid, ancestor int) bool {
+	for range 10 {
+		if pid == ancestor {
+			return true
+		}
+		p, err := process.NewProcess(int32(pid))
+		if err != nil {
+			return false
+		}
+		parent, err := p.Ppid()
+		if err != nil || parent <= 1 {
+			return false
+		}
+		pid = int(parent)
+	}
+	return false
+}
+
+func held(root, id string) bool { return len(holders(root, id)) != 0 }
+
+// holders returns the running Copilots that have the session open. Copilot itself
 // lets several processes open a session and mixes their turns. It marks an open
 // one with inuse.<pid>.lock and holds a file lock on inuse.<pid>.hold. Neither is
 // documented; without them no session counts as open.
-func held(root, id string) bool {
+func holders(root, id string) (pids []int) {
 	dir := sessionDir(root, id)
 	files, err := os.ReadDir(dir)
 	if err != nil {
-		return false
+		return nil
 	}
 	for _, file := range files {
 		rest, ok := strings.CutPrefix(file.Name(), "inuse.")
@@ -43,10 +77,10 @@ func held(root, id string) bool {
 			continue
 		}
 		if holdsLock(filepath.Join(dir, "inuse."+name+".hold")) {
-			return true
+			pids = append(pids, pid)
 		}
 	}
-	return false
+	return pids
 }
 
 // holdsLock tells a live owner from an unrelated process that got its old ID.

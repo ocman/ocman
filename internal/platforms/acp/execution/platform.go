@@ -33,6 +33,8 @@ type Platform struct {
 	History
 	*Runtime
 	gate sessionGate
+	// listsWithCLI means that AgentSessions runs the CLI.
+	listsWithCLI bool
 }
 
 // NewPlatform runs an agent whose history also goes through ACP. It supplies
@@ -42,7 +44,12 @@ func NewPlatform(ctx context.Context, cfg Config, history acpexec.HistoryConfig)
 	if !history.ListedOnly {
 		history.Unlisted = func() ([]acp.SessionInfo, error) { return startedSessions(string(cfg.ID), cfg.StateDir, cfg.Root) }
 	}
-	return NewPlatformWithHistory(ctx, cfg, acpexec.NewHistoryReader(history))
+	p, err := NewPlatformWithHistory(ctx, cfg, acpexec.NewHistoryReader(history))
+	if err != nil {
+		return nil, err
+	}
+	p.listsWithCLI = true
+	return p, nil
 }
 
 // NewPlatformWithHistory runs an agent that has its own history reader. It
@@ -232,15 +239,15 @@ func startedSessions(id, stateDir, root string) ([]acp.SessionInfo, error) {
 
 // WorktreeRuntimeSessions is a safety inventory: the sessions Ocman recorded,
 // running ones first, then every other session the agent lists, because one that
-// is open in the CLI cannot be imported. It starts an agent process to ask, which
-// opens no session, but no supervisor. An uninstalled agent runs nothing, so
-// only an agent that is there and cannot answer is an error.
+// is open in the CLI cannot be imported. It starts no supervisor. Asking can start
+// an agent process, which opens no session. An agent whose CLI is needed for that
+// but not installed is skipped; any other that cannot answer is an error.
 func (p *Platform) WorktreeRuntimeSessions(ctx context.Context) ([]db.Session, error) {
 	rows, err := p.ManagedSessions(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if p.Available(ctx) {
+	if !p.listsWithCLI || p.Available(ctx) {
 		listed, err := p.AgentSessions(ctx)
 		if err != nil {
 			return nil, err

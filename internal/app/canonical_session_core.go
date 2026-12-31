@@ -58,7 +58,7 @@ func composeConnectionSessionCore(ctx context.Context, core *state.DB, history *
 			if err != nil {
 				return nil, err
 			}
-			if c.LegacyKind == c.Kind {
+			if keepsLegacyReadiness(c) {
 				p.(*owned.Adapter).WithLegacyReadiness()
 			}
 		}

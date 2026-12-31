@@ -34,6 +34,14 @@ var inspectJunieConfiguration = junie.InspectConfiguration
 
 var inspectKiroConfiguration = kiro.InspectConfiguration
 
+// keepsLegacyReadiness reports whether a connection made from the old platform
+// selection is ready once its CLI is found, as before connections existed.
+// Kiro and GitHub Copilot are newer than that, and always need their version and
+// tmux. Kiro's availability also covers only history.
+func keepsLegacyReadiness(c platformconnections.Connection) bool {
+	return c.LegacyKind != "" && c.LegacyKind == c.Kind && c.Kind != kiro.ID && c.Kind != copilot.ID
+}
+
 func registerRetainedConnections(ctx context.Context, core *state.DB, history *statev2.DB, registry *platforms.Registry, router *platformconnections.Router, store *platformconnections.Store, owner string) error {
 	rows, err := store.RetainedConnections(ctx)
 	if err != nil {
@@ -102,9 +110,7 @@ func connectionLifecycle(factory connectionFactory, router *platformconnections.
 			var inspection platforms.ConnectionInspection
 			var err error
 			if p := adapters[c.ID]; p != nil {
-				// Kiro has no earlier contract to retain, and its availability
-				// covers only history.
-				if c.LegacyKind != "" && c.LegacyKind == c.Kind && c.Kind != kiro.ID {
+				if keepsLegacyReadiness(c) {
 					// Migration retains the machine configuration's original readiness
 					// contract. Named-account isolation is not retroactive policy.
 					inspection.Ready = p.Available(ctx)

@@ -56,6 +56,23 @@ func TestCopilotConnectionUsesTheMachineConfiguration(t *testing.T) {
 		inspected = true
 		return platforms.ConnectionInspection{}, nil
 	}
+	// Also a connection made from the platforms flag needs the version and tmux.
+	bin := t.TempDir()
+	testutil.WriteScript(t, filepath.Join(bin, "copilot"), "#!/bin/sh\necho 1.0.80\n")
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+"/bin")
+	seeded := c
+	seeded.LegacyKind = copilot.ID
+	running := connectionLifecycle(f, platformconnections.NewRouter(store), []platforms.ID{platforms.ID(c.ID)}, []platforms.Integration{p})
+	if check, err := running.Inspect(t.Context(), seeded); err != nil || check.Status != "dependencies-missing" || len(check.Checks) != 2 {
+		t.Fatalf("seeded connection = %+v, %v", check, err)
+	}
+	if seeded.Kind = "codex"; keepsLegacyReadiness(seeded) {
+		t.Fatal("a connection of another kind counts as seeded")
+	}
+	if seeded.LegacyKind = "codex"; !keepsLegacyReadiness(seeded) {
+		t.Fatal("older platforms lost their readiness")
+	}
+
 	c.Enabled = false // an enabled connection that failed to build is not probed
 	lifecycle := connectionLifecycle(f, platformconnections.NewRouter(store), nil, nil)
 	if _, err := lifecycle.Inspect(t.Context(), c); err != nil || !inspected {

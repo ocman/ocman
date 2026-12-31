@@ -1,6 +1,7 @@
 package acpbackend
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io/fs"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	acp "github.com/coder/acp-go-sdk"
+	"github.com/google/uuid"
 	"github.com/ocman/ocman/internal/db"
 	acpexec "github.com/ocman/ocman/internal/platforms/acp"
 )
@@ -24,7 +26,7 @@ func readSession(t *testing.T, change func(*Replay, Options)) (*backend, Options
 	opts := replayOptions(t)
 	r := *opts.Agent.Replay
 	r.Unsaved = true
-	r.Read = func(root, id string) (Stored, error) {
+	r.Read = func(ctx context.Context, root, id string) (Stored, error) {
 		if root != opts.Root || id != fakeID {
 			t.Errorf("read %s in %s", id, root)
 		}
@@ -70,7 +72,7 @@ func TestAnUnsavedSessionStaysOpenUntilItsFirstPrompt(t *testing.T) {
 	s.freshUntil = time.Time{}
 	b.mu.Unlock()
 	b.reapClients(time.Now().Add(clientIdleTimeout + time.Second))
-	if b.stopIdle(s) || residentClient(b, s) == nil {
+	if residentClient(b, s) == nil {
 		t.Fatal("the reaper stopped an unsaved session")
 	}
 	// A refused model must not lose the session either.
@@ -94,6 +96,62 @@ func TestAnUnsavedSessionStaysOpenUntilItsFirstPrompt(t *testing.T) {
 	b.reapClients(time.Now().Add(clientIdleTimeout + time.Second))
 	if residentClient(b, s) != nil {
 		t.Fatal("a saved session kept its child")
+	}
+}
+
+func TestUnsavedSessionsAreCappedAfterOtherChildren(t *testing.T) {
+	b, _, _ := readSession(t, nil)
+	now := time.Now()
+	b.mu.Lock()
+	delete(b.sessions, fakeID)
+	b.mu.Unlock()
+	var sessions []*session
+	for i := range maxResidentClients + 2 {
+		s := &session{id: uuid.NewString(), dir: b.opts.Dir, status: db.StatusDone, created: now.UnixMilli()}
+		c, err := b.launch(t.Context(), s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// The most recently used one is saved, so it can be resumed.
+		s.client, s.used, s.replay.unsaved = c, now.Add(time.Duration(i)*time.Second), i != maxResidentClients+1
+		b.mu.Lock()
+		b.sessions[s.id] = s
+		b.mu.Unlock()
+		sessions = append(sessions, s)
+	}
+	b.reapClients(now.Add(time.Minute))
+	for i, s := range sessions {
+		if stopped, want := residentClient(b, s) == nil, i == 0 || i == maxResidentClients+1; stopped != want {
+			t.Errorf("session %d stopped = %v", i, stopped)
+		}
+	}
+}
+
+func TestASessionOpenedElsewhereDuringTheLoadIsRefused(t *testing.T) {
+	elsewhere, open := errors.New("elsewhere"), false
+	b, opts, s := readSession(t, func(r *Replay, opts Options) {
+		r.Busy = func(err error) bool { return errors.Is(err, elsewhere) }
+		r.Recheck = func(root, id string, pid int) error {
+			if root != opts.Root || id != fakeID || pid <= 0 || !locked(opts) {
+				t.Errorf("rechecked %s in %s for process %d", id, root, pid)
+			}
+			if open {
+				return elsewhere
+			}
+			return nil
+		}
+	})
+	sendReplay(t, b, `{"Message":"hello"}`, db.StatusDone)
+	before := len(storedPartIDs(storedReplay(t, opts)))
+	open = true
+	call(t, b, http.MethodPost, replayPath+"/send", `{"Message":"again"}`, http.StatusConflict, nil)
+	if locked(opts) || len(storedPartIDs(storedReplay(t, opts))) != before {
+		t.Fatal("the refused turn was sent or holds the session")
+	}
+	open = false
+	sendReplay(t, b, `{"Message":"again"}`, db.StatusDone)
+	if residentClient(b, s) == nil {
+		t.Fatal("the turn has no child")
 	}
 }
 
@@ -123,8 +181,8 @@ func TestAPromptWithoutARecordKeepsAnUnsavedSession(t *testing.T) {
 func TestAFailureInTheRecordFailsTheTurn(t *testing.T) {
 	b, _, _ := readSession(t, func(r *Replay, _ Options) {
 		read := r.Read
-		r.Read = func(root, id string) (Stored, error) {
-			stored, err := read(root, id)
+		r.Read = func(ctx context.Context, root, id string) (Stored, error) {
+			stored, err := read(ctx, root, id)
 			stored.Failure = "quota reached"
 			return stored, err
 		}
@@ -140,11 +198,11 @@ func TestAnUnreadableRecordRefusesTheTurn(t *testing.T) {
 	broken := false
 	b, opts, _ := readSession(t, func(r *Replay, _ Options) {
 		read := r.Read
-		r.Read = func(root, id string) (Stored, error) {
+		r.Read = func(ctx context.Context, root, id string) (Stored, error) {
 			if broken {
 				return Stored{}, errors.New("broken")
 			}
-			return read(root, id)
+			return read(ctx, root, id)
 		}
 	})
 	sendReplay(t, b, `{"Message":"hello"}`, db.StatusDone)

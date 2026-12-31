@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -203,6 +205,49 @@ func TestAHelperNeedsACopilotThatCanRemoveEveryTool(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(p.StateDir, "helpers")); !os.IsNotExist(err) {
 		t.Errorf("a refused helper left files: %v", err)
+	}
+}
+
+// An Ocman that crashed leaves the process running, with the conversation in it.
+func TestAHelperThatOutlivedOcmanIsStopped(t *testing.T) {
+	p := helperPlatform(t, platformtest.HelperHangs)
+	id := platforms.NewHelperID()
+	dir := p.helperDir(id)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(p.CLI, helperArgs...)
+	cmd.Dir, cmd.Env, cmd.SysProcAttr = dir, childEnv(p.Root), &syscall.SysProcAttr{Setpgid: true}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() { defer close(done); _ = cmd.Wait() }()
+	t.Cleanup(func() { _ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL); <-done })
+	eventually(t, "the helper", func() bool {
+		ids := helperSessions(p)
+		return len(ids) == 1 && held(p.Root, ids[0])
+	})
+	// Another process has the recorded ID by now.
+	started, err := startTime(cmd.Process.Pid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stale, _ := json.Marshal(helperProcess{PID: cmd.Process.Pid, Started: started - time.Minute.Milliseconds()})
+	if err := os.WriteFile(filepath.Join(dir, helperProcessFile), stale, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.CleanToolFreeHelper(t.Context(), id); !errors.Is(err, platforms.ErrHelperNotCleaned) {
+		t.Fatalf("an unknown process = %v", err)
+	}
+	if err := recordHelper(dir, cmd.Process.Pid); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.CleanToolFreeHelper(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	if left := helperSessions(p); len(left) != 0 {
+		t.Fatalf("sessions left: %v", left)
 	}
 }
 

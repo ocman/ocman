@@ -433,6 +433,20 @@ func TestTheFirstMessageContinuesACLISession(t *testing.T) {
 	release()
 	checkManaged(t, p, false)
 
+	// One that opens it while Ocman does counts too.
+	intruder := filepath.Join(p.Root, "intruder")
+	appendTo(intruder, "")
+	err = p.SendMessage(ctx, platforms.SendMessageRequest{SessionID: cliID, Message: "refused"})
+	if !errors.Is(err, platforms.ErrBusy) || len(calls(t, p, "session/prompt")) != 0 || len(calls(t, p, "session/close")) != 1 {
+		t.Fatalf("send to a session opened meanwhile = %v", err)
+	}
+	for _, path := range []string{intruder, filepath.Join(sessionDir(p.Root, cliID), "inuse.1.lock"), filepath.Join(p.Root, "calls")} {
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	checkManaged(t, p, false)
+
 	life := send(t, p, platforms.SendMessageRequest{SessionID: cliID, Message: "two"}, db.StatusDone)
 	if life.LatestMessageID != cliID+":acp:3" || life.External {
 		t.Fatalf("claimed turn = %+v", life)
