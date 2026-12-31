@@ -155,6 +155,10 @@ Native reader connections have no execution handlers or execution mutation helpe
 Ownership conflicts fail closed, including conflicts with older Ocman supervisors.
 When Codex is enabled, host Doctor checks the CLI, Node.js and installed adapter;
 Settings supplies the pinned install command without installing on toggle.
+At startup, `hostsvc/local/adapter_upgrade.go` upgrades an older pnpm-installed
+adapter to the pinned version; it never does a first install. The supervisor
+reloads a replaced adapter only when idle and never refuses work for it. When
+changing the pin, check `adapterMinCodex` too.
 `codexprovider.Converter` is the only Codex-to-v1 converter. ACP chunks retain
 native item IDs, seed native reply grouping and reconcile the final native turn
 before idle. Permission/question resolutions must be published before returning

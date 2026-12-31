@@ -97,6 +97,7 @@ must meet them before enabling this transport:
 3. Retain native history readers, accounting and unsupported controls. Keep
    browsing independent of execution process startup.
 4. Add explicit opt-in configuration, adapter availability checks and a tested
-   capability matrix. Pin supported adapter versions rather than auto-updating.
+   capability matrix. Pin supported adapter versions. Upgrade only to the
+   pin, never to the latest release.
 5. Test restart, disconnect, pending permissions, native-history reconciliation
    and background tasks before replacing any native execution operation.

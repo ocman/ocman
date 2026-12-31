@@ -1,0 +1,95 @@
+package codexprovider
+
+import (
+	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+
+	"github.com/ocman/ocman/internal/platforms"
+	acpexec "github.com/ocman/ocman/internal/platforms/acp"
+	"github.com/ocman/ocman/internal/platforms/codex/acptest"
+	"github.com/ocman/ocman/internal/platforms/codex/appserver/codextest"
+	"github.com/ocman/ocman/internal/testutil"
+)
+
+// adapterHarness runs the fake adapter through a launcher script, which
+// upgrade replaces the way pnpm does.
+func adapterHarness(t *testing.T) (h *harness, state, launcher string, upgrade func()) {
+	t.Helper()
+	root := t.TempDir()
+	launcher, state = filepath.Join(root, "codex-acp"), filepath.Join(root, "state.json")
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	install := func() { testutil.WriteScript(t, launcher+".new", "#!/bin/sh\nexec '"+exe+"' \"$@\"\n") }
+	upgrade = func() {
+		install()
+		if err := os.Rename(launcher+".new", launcher); err != nil {
+			t.Fatal(err)
+		}
+	}
+	upgrade()
+	t.Setenv("FAKE_CODEX", "1")
+	t.Setenv("FAKE_CODEX_ACP_STATE", state)
+	h = newHarness(t, func(s *codextest.Server) {
+		scripted(s)
+		acptest.ConfigureNative(s, state)
+	}, Options{ACPCommand: acpexec.Command{Executable: launcher}, Home: t.TempDir()})
+	return h, state, launcher, upgrade
+}
+
+func adapterClient(h *harness) *acpexec.Client {
+	h.b.acp.mu.Lock()
+	defer h.b.acp.mu.Unlock()
+	return h.b.acp.client
+}
+
+func TestACPLoadsUpgradedAdapterWhenIdle(t *testing.T) {
+	h, state, launcher, upgrade := adapterHarness(t)
+	createACP(t, h)
+	sendACP(t, h, platforms.SendMessageRequest{Message: "before upgrade"})
+	h.next("session.idle", nil)
+	old := adapterClient(h)
+
+	// pnpm removes the launcher before it writes the new one.
+	if err := os.Rename(launcher, launcher+".old"); err != nil {
+		t.Fatal(err)
+	}
+	sendACP(t, h, platforms.SendMessageRequest{Message: "during upgrade"})
+	h.next("session.idle", nil)
+	if adapterClient(h) != old {
+		t.Fatal("a missing launcher replaced a working adapter")
+	}
+
+	upgrade()
+	sendACP(t, h, platforms.SendMessageRequest{Message: "after upgrade"})
+	h.next("session.idle", nil)
+	s := acptest.ReadState(state)
+	if adapterClient(h) == old || !slices.Contains(s.Calls, "session/resume") || len(s.Turns) != 3 || s.Turns[2].Status != "completed" {
+		t.Fatalf("conversation did not continue on the new adapter: turns=%+v calls=%v", s.Turns, s.Calls)
+	}
+}
+
+func TestACPAdapterUpgradeNeverRefusesWork(t *testing.T) {
+	t.Setenv("FAKE_CODEX_APPROVAL", "1")
+	h, _, _, upgrade := adapterHarness(t)
+	createACP(t, h)
+	old := adapterClient(h)
+	upgrade()
+	// The thread has no turn yet, so only the old adapter knows it.
+	sendACP(t, h, platforms.SendMessageRequest{Message: "start turn"})
+	permission := h.next("permission.asked", nil)
+	if code := h.call("POST", "/sessions", platforms.CreateSessionRequest{Directory: "/repo"}, nil); code != http.StatusOK {
+		t.Fatalf("create while another session works = %d", code)
+	}
+	if adapterClient(h) != old {
+		t.Fatal("replaced the adapter during a turn")
+	}
+	if code := h.call("POST", "/permissions/"+permission["id"].(string)+"/reply", platforms.RespondPermissionRequest{Reply: "once"}, nil); code != http.StatusNoContent {
+		t.Fatalf("reply after upgrade = %d", code)
+	}
+	h.next("session.idle", nil)
+}

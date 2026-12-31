@@ -28,6 +28,7 @@ func (h *Host) Doctor(ctx context.Context) []hostsvc.DoctorCheck {
 		checks = append(checks,
 			binCheck("codex", "Codex CLI", true, "Install Codex CLI, then run codex login: https://developers.openai.com/codex/cli"),
 			binCheck("codex-acp", "Codex ACP adapter", true, "With Node.js 22+ installed, run pnpm add -g "+adapterPackage+". If pnpm has no global bin directory, run pnpm setup and reopen your terminal. Ensure PNPM_HOME is on Ocman's PATH, then re-check."))
+		checks = append(checks, adapterVersionChecks(ctx)...)
 	}
 	if antigravity {
 		// agy gates Antigravity execution, and the connection check reports readiness.

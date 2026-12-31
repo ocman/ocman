@@ -85,6 +85,29 @@ func (a *acpExecution) checkUpgradeIdle(ctx context.Context) error {
 	return nil
 }
 
+func (a *acpExecution) adapterExecutable() string {
+	if a.b.opts.ACPCommand.Executable != "" {
+		return a.b.opts.ACPCommand.Executable
+	}
+	return "codex-acp"
+}
+
+// adapterReplaceable reports whether a newer adapter can take over now. The
+// running one keeps working after an upgrade, so unlike a Codex CLI update
+// this never refuses work: it waits until nothing would be lost. A thread
+// without a turn exists only in the running adapter.
+func (a *acpExecution) adapterReplaceable(ctx context.Context) bool {
+	a.mu.Lock()
+	for id := range a.loaded {
+		if a.fresh[id] {
+			a.mu.Unlock()
+			return false
+		}
+	}
+	a.mu.Unlock()
+	return a.checkUpgradeIdle(ctx) == nil
+}
+
 func codexUpgradeTurnError(err error, launch codexInstall, cli string) error {
 	if err == nil || !strings.Contains(err.Error(), "code-mode host") || launch.path == "" {
 		return err

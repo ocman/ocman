@@ -42,6 +42,7 @@ Optional:
 | Tool | Unlocks | Hint |
 |------|---------|------|
 | OpenCode database | OpenCode history import and live actions | Run OpenCode once to create its database, then restart ocman. |
+| Current Codex adapter | Newer Codex usage details | Shown when ocman could not [upgrade the adapter](../platforms/codex.md#adapter-upgrades). |
 
 A missing or empty OpenCode database does not prevent using the dashboard,
 even when OpenCode is the only selected platform. OpenCode actions stay

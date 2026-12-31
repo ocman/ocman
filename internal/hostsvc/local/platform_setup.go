@@ -12,6 +12,8 @@ import (
 	"github.com/ocman/ocman/internal/hostsvc"
 )
 
+const adapterInstallTimeout = 2 * time.Minute
+
 const antigravityInstallHint = "Install the Antigravity CLI from https://antigravity.google/cli and ensure agy is on Ocman's PATH. On the owning machine, run agy and sign in before starting a session."
 
 func antigravityCLICheck() hostsvc.DoctorCheck {
@@ -116,6 +118,7 @@ func requireAdapterCodex(ctx context.Context, codex *hostsvc.DoctorCheck, adapte
 var codexSetupNotes = []string{
 	"Codex requires the Codex CLI " + adapterMinCodex + " or newer, Node.js 22 or newer and the Codex ACP adapter on the machine running Ocman.",
 	"Install runs the command below as Ocman's user on that machine. It does not install Node.js, pnpm or the Codex CLI.",
+	"After that, Ocman upgrades an adapter installed with pnpm by itself when it starts.",
 	"If pnpm has no global bin directory, run pnpm setup and reopen your terminal. Ensure PNPM_HOME is on Ocman's PATH. Restart Ocman if its PATH changed.",
 	"Sign in separately with codex login. This check verifies dependencies, not your login.",
 }
@@ -141,7 +144,7 @@ func (h *Host) InstallPlatformSetup(ctx context.Context, id string) (hostsvc.Pla
 	if !status.Installable {
 		return status, fmt.Errorf("install Codex CLI %s+, Node.js 22+ and pnpm before installing the adapter", adapterMinCodex)
 	}
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	ctx, cancel := context.WithTimeout(ctx, adapterInstallTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, status.Checks[3].Detail, "add", "-g", adapterPackage)
 	cmd.WaitDelay = time.Second

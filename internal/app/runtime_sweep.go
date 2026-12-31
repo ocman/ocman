@@ -31,3 +31,9 @@ func sweepRuntimeLeftovers(ctx context.Context, connections *platformconnections
 		log.WithError(err).Warn("removing leftover Claude MCP configs")
 	}
 }
+
+// upgradeCodexAdapter brings an outdated Codex adapter up to date in the
+// background, so that an ocman update also updates the adapter it expects.
+func upgradeCodexAdapter(ctx context.Context, connections *platformconnections.Store) {
+	local.New(local.Deps{ConnectionStore: connections}).UpgradeCodexAdapter(ctx)
+}

@@ -28,10 +28,8 @@ reads, stores or refreshes your Codex credentials.
    pnpm add -g @agentclientprotocol/codex-acp@2.18.0
    ```
 
-   Run the same command to upgrade an older adapter. A running adapter keeps its
-   version until it restarts, for example after a reboot or a Codex CLI update.
-   Older adapters keep working, but
-   do not report a monthly spend limit or extra usage limits.
+   Ocman upgrades an older adapter by itself. See
+   [Adapter upgrades](#adapter-upgrades).
 
    `codex-acp` must be on Ocman's PATH. Execution uses ACP automatically; there
    is no separate ACP toggle and no silent native execution fallback. Ocman
@@ -50,8 +48,8 @@ reads, stores or refreshes your Codex credentials.
    **Save** to apply the selection. Login is separate and is not verified by
    the dependency check. If pnpm has no global bin directory,
    run `pnpm setup`, reopen your terminal and ensure `PNPM_HOME` is on Ocman's
-   PATH. Restart Ocman if its PATH changed, then click **Check again**. Nothing
-   is installed without clicking **Install**.
+   PATH. Restart Ocman if its PATH changed, then click **Check again**. The
+   adapter is never installed for the first time without clicking **Install**.
 3. Add a Codex connection. If the welcome screen is shown, choose **Set up a
    platform**; otherwise use **Settings → Platform connections**.
 
@@ -61,6 +59,20 @@ reads, stores or refreshes your Codex credentials.
    the models `codex` reports (`model/list`), tagged with their platform; a
    reference names the platform as a prefix, for example
    `codex:openai/gpt-5.5`. The list is cached for ten minutes.
+
+### Adapter upgrades
+
+Each ocman version expects one adapter version. When ocman starts, also after an
+update, each machine with an enabled Codex connection compares its adapter with
+that version. If the adapter is older, ocman runs the install command above in
+the background. A newer adapter is left alone.
+
+Ocman upgrades only an adapter that pnpm installed globally, and only with Codex
+0.166.0 or newer. If it cannot upgrade, the old adapter stays in use and the
+**Setup** warning at the top of the page shows the reason and what to do. A
+remote machine writes the reason to its own ocman log. Ocman tries again at the
+next start. Older adapters keep working, but may not report a monthly spend
+limit or extra usage limits.
 
 ## How it works
 
@@ -97,6 +109,9 @@ account metadata and token accounting.
   If the adapter is still working, let it finish or stop the work before
   retrying. An update that removes a helper during a turn can still interrupt
   it. Review any changes before retrying; Ocman does not replay the turn.
+- **Adapter updates.** After an adapter upgrade, Ocman starts the new adapter
+  on the next execution request once no Codex session is working. Until then,
+  sessions keep running on the old one.
 - **Composer.** Send, image attachments, abort, rename, model and reasoning
   effort. A message sent while a turn runs is added to that turn (Codex's
   ACP steering extension) rather than starting another; Ctrl/Cmd+Enter holds it for the

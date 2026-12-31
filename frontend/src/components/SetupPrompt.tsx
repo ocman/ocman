@@ -20,6 +20,7 @@ const UNLOCKS: Record<string, string> = {
   'opencode-db': 'OpenCode history import and live actions',
   tmux: 'launching managed sessions, worktree sessions and browser terminals',
   'mcp-listener': 'the dedicated MCP endpoint',
+  'codex-acp-version': 'newer Codex usage details',
 };
 
 function useDoctor() {

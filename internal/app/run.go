@@ -312,6 +312,7 @@ func run() {
 		}
 		var sweep sync.WaitGroup
 		sweep.Go(func() { sweepRuntimeLeftovers(ctx, connections, filepath.Dir(stateDBPath)) })
+		sweep.Go(func() { upgradeCodexAdapter(ctx, connections) })
 		defer sweep.Wait() // cancelled first; reads state.db
 		connectionRouter := platformconnections.NewRouter(connections)
 		preparation, err := composeConnectionSessionCore(ctx, stateDB, historyDB, registry, integrations, ident.InstanceID, keys, connections, connectionRouter)

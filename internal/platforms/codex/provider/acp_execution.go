@@ -36,6 +36,7 @@ type acpExecution struct {
 	mu           sync.Mutex
 	client       *acpexec.Client
 	install      codexInstall // installation used by client
+	adapter      codexInstall // adapter used by client
 	leases       int          // in-flight execution operations, protected by mu
 	loaded       map[string]bool
 	loading      map[string]bool // verified roots whose resume notifications precede the response
@@ -114,14 +115,19 @@ func (a *acpExecution) acquire(ctx context.Context, control bool) (*acpexec.Clie
 
 func (a *acpExecution) connectionLocked(ctx context.Context, control bool) (*acpexec.Client, error) {
 	a.mu.Lock()
-	c, generation, launch := a.client, a.generation, a.install
+	c, generation, launch, adapterLaunch := a.client, a.generation, a.install, a.adapter
 	a.mu.Unlock()
 	installed, installErr := inspectCodexInstall(a.b.opts.CLI)
+	adapter, adapterErr := inspectCodexInstall(a.adapterExecutable())
 	if c != nil {
 		select {
 		case <-c.Done():
 		default:
-			if control || (installErr == nil && launch.same(installed)) {
+			if control {
+				return c, nil
+			}
+			if installErr == nil && launch.same(installed) &&
+				(adapterErr != nil || adapterLaunch.same(adapter) || !a.adapterReplaceable(ctx)) {
 				return c, nil
 			}
 			if installErr != nil {
@@ -140,14 +146,12 @@ func (a *acpExecution) connectionLocked(ctx context.Context, control bool) (*acp
 	if installErr != nil {
 		return nil, unavailableCodexInstall(installErr)
 	}
-	return a.start(ctx, installed)
+	return a.start(ctx, installed, adapter)
 }
 
-func (a *acpExecution) start(ctx context.Context, installed codexInstall) (*acpexec.Client, error) {
+func (a *acpExecution) start(ctx context.Context, installed, adapter codexInstall) (*acpexec.Client, error) {
 	command := a.b.opts.ACPCommand
-	if command.Executable == "" {
-		command.Executable = "codex-acp"
-	}
+	command.Executable = a.adapterExecutable()
 	env := a.b.opts.Env
 	if env == nil {
 		env = os.Environ()
@@ -218,7 +222,7 @@ func (a *acpExecution) start(ctx context.Context, installed codexInstall) (*acpe
 	}
 	a.mu.Lock()
 	a.client, a.loaded = c, map[string]bool{}
-	a.install = installed
+	a.install, a.adapter = installed, adapter
 	a.loading = map[string]bool{}
 	a.children = map[string]acpChild{}
 	a.proofQueues = map[string]*rootProofQueue{}
