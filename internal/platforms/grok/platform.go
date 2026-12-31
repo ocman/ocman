@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -22,10 +23,10 @@ import (
 const ID = "grok"
 
 // supervisorIdentity replaces older supervisors; see acpexecution.Config.
-const supervisorIdentity = "1"
+const supervisorIdentity = "2" // 2 claims sessions
 
 // Platform reads history over ACP, because Grok's own files are undocumented.
-// Only sessions Ocman started accept turns.
+// Ocman runs the sessions it started. A message continues any other.
 type Platform struct {
 	*acpexec.HistoryReader
 	*acpexecution.Runtime
@@ -107,7 +108,8 @@ func newPlatform(ctx context.Context, cfg Config, cli string, history acpexec.Op
 	p.Runtime, err = acpexecution.New(ctx, acpexecution.Config{
 		ID: ID, Name: platforms.DisplayName(ID), Identity: supervisorIdentity, CLI: cli, Root: root,
 		StateDir: stateDir, DataDir: cfg.DataDir, Catalog: p.catalog, State: cfg.State, WaitForMCP: cfg.WaitForMCP,
-		Args: func(cli string) []string { return providerCommand().Args(cli, home, stateDir) },
+		ClaimDirectory: p.claimDirectory,
+		Args:           func(cli string) []string { return providerCommand().Args(cli, home, stateDir) },
 	})
 	if err != nil {
 		return nil, err
@@ -148,7 +150,23 @@ func (p *Platform) SessionLifecycle(ctx context.Context, id string) (*platforms.
 	if err != nil {
 		return nil, err
 	}
-	return &platforms.SessionLifecycle{ReadOnly: !managed, Status: db.StatusDone}, nil
+	writable, err := p.Writable(id)
+	if err != nil {
+		return nil, err
+	}
+	return &platforms.SessionLifecycle{ReadOnly: !writable, External: !managed, Status: db.StatusDone}, nil
+}
+
+// claimDirectory is where the CLI started the session, from Grok's own list.
+func (p *Platform) claimDirectory(ctx context.Context, id string) (string, error) {
+	row, err := p.HistoryReader.SessionIdentityMetadata(ctx, id)
+	if errors.Is(err, platforms.ErrNotFound) {
+		return "", &platforms.UpstreamError{Status: http.StatusNotFound, Message: "this session no longer exists in Grok"}
+	}
+	if err != nil {
+		return "", err
+	}
+	return row.Directory, nil
 }
 
 func (p *Platform) HistoryCommitted(ctx context.Context, id string, snapshot *db.HistorySnapshot) error {

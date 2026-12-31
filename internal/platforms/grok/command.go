@@ -29,7 +29,7 @@ func agent() acpbackend.Agent {
 		Env:     func(o acpbackend.Options) []string { return childEnv(o.Root) },
 		Prepare: signIn,
 		Failure: failure,
-		Replay:  &acpbackend.Replay{Origin: origin, Busy: heldElsewhere},
+		Replay:  &acpbackend.Replay{Origin: origin, Busy: heldElsewhere, Missing: notFound},
 	}
 }
 

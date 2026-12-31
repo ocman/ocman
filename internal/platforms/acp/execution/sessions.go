@@ -97,7 +97,7 @@ func (r *Runtime) ReplyOutcomes(ctx context.Context, id string) bool {
 	return false
 }
 
-// Managed reports whether Ocman started the session, which makes it writable.
+// Managed reports whether Ocman started or claimed the session.
 func (r *Runtime) Managed(id string) (bool, error) {
 	if r == nil {
 		return false, nil
@@ -105,8 +105,20 @@ func (r *Runtime) Managed(id string) (bool, error) {
 	return acpbackend.ManagedSession(r.StateDir, r.Root, id)
 }
 
+// Writable reports whether the session accepts a turn: it is managed, or the
+// next message can claim it. Nothing is claimed before that message, so reads
+// and settings leave the session to the program that started it.
+func (r *Runtime) Writable(id string) (bool, error) {
+	managed, err := r.Managed(id)
+	return err == nil && (managed || r.claimable(id)), err
+}
+
+func (r *Runtime) claimable(id string) bool {
+	return r != nil && r.claimDirectory != nil && acpbackend.ValidID(id)
+}
+
 // ManagedSessions lists running supervisors' sessions, which carry the current
-// state, followed by every session Ocman started. It starts nothing.
+// state, followed by every managed session. It starts nothing.
 func (r *Runtime) ManagedSessions(ctx context.Context) ([]db.Session, error) {
 	bound, err := acpbackend.ManagedSessions(string(r.id), r.StateDir, r.Root)
 	if err != nil {
@@ -129,12 +141,15 @@ func (r *Runtime) ConfirmHistory(ctx context.Context, id string, snapshot *db.Hi
 	return a.ConfirmHistory(ctx, id, acpbackend.HistoryConfirmation(snapshot))
 }
 
+// SendMessage starts a turn. The first message to a session that was started
+// elsewhere claims it: the supervisor records the session as managed once the
+// agent has opened it.
 func (r *Runtime) SendMessage(ctx context.Context, req platforms.SendMessageRequest) error {
 	managed, err := r.Managed(req.SessionID)
 	if err != nil {
 		return err
 	}
-	if !managed {
+	if !managed && !r.claimable(req.SessionID) {
 		return platforms.ErrUnsupported
 	}
 	model, err := r.catalog.ResolveModel(ctx, r.CLI, req.Model, req.Reasoning)
@@ -142,7 +157,36 @@ func (r *Runtime) SendMessage(ctx context.Context, req platforms.SendMessageRequ
 		return err
 	}
 	req.Model, req.Reasoning = model, ""
-	return r.execute(ctx, func(a *provider.Adapter) error { return a.SendMessage(ctx, req) })
+	if r.claimDirectory != nil {
+		// Announced whatever the outcome, because a lost response can hide a
+		// claim, and after every send, because that one can come too early.
+		defer r.announceClaim()
+	}
+	if managed {
+		return r.execute(ctx, func(a *provider.Adapter) error { return a.SendMessage(ctx, req) })
+	}
+	directory, err := r.claimDirectory(ctx, req.SessionID)
+	if err != nil {
+		return err
+	}
+	return r.execute(ctx, func(a *provider.Adapter) error { return a.ClaimSession(ctx, directory, req) })
+}
+
+// nextClaim is closed after the next send, which can claim a session.
+func (r *Runtime) nextClaim() <-chan struct{} {
+	if r == nil {
+		return nil
+	}
+	r.claimMu.Lock()
+	defer r.claimMu.Unlock()
+	return r.claims
+}
+
+func (r *Runtime) announceClaim() {
+	r.claimMu.Lock()
+	defer r.claimMu.Unlock()
+	close(r.claims)
+	r.claims = make(chan struct{})
 }
 
 func (r *Runtime) CreateSession(ctx context.Context, req platforms.CreateSessionRequest) (*platforms.CreateSessionResponse, error) {
@@ -187,20 +231,20 @@ func (r *Runtime) Abort(ctx context.Context, req platforms.AbortRequest) error {
 }
 
 func (r *Runtime) SupportsSessionPermissionRules(nativeID string) bool {
-	managed, err := r.Managed(nativeID)
+	writable, err := r.Writable(nativeID)
 	r.logBindingError(nativeID, err)
-	return err == nil && managed
+	return err == nil && writable
 }
 
 func (r *Runtime) PermissionRules(ctx context.Context, id string) ([]platforms.PermissionRule, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	managed, err := r.Managed(id)
+	writable, err := r.Writable(id)
 	if err != nil {
 		return nil, err
 	}
-	if !managed {
+	if !writable {
 		return nil, platforms.ErrUnsupported
 	}
 	return r.rules.ForSession(id), nil
@@ -209,11 +253,11 @@ func (r *Runtime) SetPermissionRules(ctx context.Context, req platforms.SetPermi
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	managed, err := r.Managed(req.SessionID)
+	writable, err := r.Writable(req.SessionID)
 	if err != nil {
 		return err
 	}
-	if !managed || req.NativeMode != nil {
+	if !writable || req.NativeMode != nil {
 		return platforms.ErrUnsupported
 	}
 	return r.rules.SetForSession(req.SessionID, req.Rules)
@@ -239,7 +283,7 @@ func (*Runtime) MoveSession(context.Context, platforms.MoveSessionRequest) error
 }
 
 // EnrichStoredSessions overlays the current supervisor's state only for
-// sessions Ocman created. A running supervisor cannot make an imported row
+// writable sessions. A running supervisor cannot make a read-only row
 // writable. This read never starts or reattaches an agent.
 func (r *Runtime) EnrichStoredSessions(ctx context.Context, rows []db.Session, parents map[string]string) error {
 	a := r.Current()
@@ -250,7 +294,7 @@ func (r *Runtime) EnrichStoredSessions(ctx context.Context, rows []db.Session, p
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		own, err := r.Managed(row.ID)
+		own, err := r.Writable(row.ID)
 		// One unreadable binding must not hide the other sessions.
 		r.logBindingError(row.ID, err)
 		if err != nil {
@@ -308,17 +352,25 @@ func (r *Runtime) noteBindingError(id string, err error) bool {
 const eventEnsureTimeout = 30 * time.Second
 
 // ProxyEvents streams a managed session from its supervisor, attaching or
-// relaunching it as a send would. A session started elsewhere is read-only:
-// its stream stays open without platform events, so the owner's history
-// notifications still reach viewers, and it never launches a supervisor.
+// relaunching it as a send would. For a session started elsewhere the stream
+// stays open without platform events, so the owner's history notifications
+// still reach viewers, and it launches no supervisor. Once a message claims the
+// session, the same stream carries its events.
 func (r *Runtime) ProxyEvents(ctx context.Context, id string, w io.Writer, flush func()) error {
-	managed, err := r.Managed(id)
-	if err != nil {
-		return err
-	}
-	if !managed {
-		<-ctx.Done()
-		return ctx.Err()
+	for {
+		claimed := r.nextClaim() // taken first, so no claim is missed
+		managed, err := r.Managed(id)
+		if err != nil {
+			return err
+		}
+		if managed {
+			break
+		}
+		select {
+		case <-claimed:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
 	}
 	a, err := r.EventAdapter(ctx)
 	if err != nil {
@@ -363,15 +415,15 @@ func (r *Runtime) EventAdapter(ctx context.Context) (*provider.Adapter, error) {
 	return a, err
 }
 
-// SessionAccess matches EnrichStoredSessions: only managed sessions accept
+// SessionAccess matches EnrichStoredSessions: only writable sessions accept
 // turns, and only while a supervisor is attached or can be launched.
 func (r *Runtime) SessionAccess(_ context.Context, id string) (platforms.SessionAccess, error) {
-	managed, err := r.Managed(id)
+	writable, err := r.Writable(id)
 	r.logBindingError(id, err)
 	switch {
 	case err != nil:
 		return platforms.SessionUnavailable, err
-	case !managed:
+	case !writable:
 		return platforms.SessionReadOnly, nil
 	case r.Current() != nil || r.RuntimeAvailable():
 		return platforms.SessionWritable, nil

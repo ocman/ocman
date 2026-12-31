@@ -25,7 +25,7 @@ func (b *backend) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	// validation, cursor leases and actual pruning.
 	if r.Method == http.MethodPost {
 		if rest, ok := strings.CutPrefix(r.URL.Path, "/sessions/"); ok {
-			if id, ok := strings.CutSuffix(rest, "/ack"); ok && validID(id) {
+			if id, ok := strings.CutSuffix(rest, "/ack"); ok && ValidID(id) {
 				if s := b.get(id); s != nil {
 					s.ack.Lock()
 					defer s.ack.Unlock()

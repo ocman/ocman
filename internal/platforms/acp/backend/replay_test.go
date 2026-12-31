@@ -241,7 +241,7 @@ func TestReplayKeepsStreamedAnswerWhenItCannotBeReadBack(t *testing.T) {
 				if locked(opts) {
 					t.Fatal("a failed read left the session open")
 				}
-				call(t, b, http.MethodPost, replayPath+"/send", `{"Message":"again"}`, 500, nil)
+				call(t, b, http.MethodPost, replayPath+"/send", `{"Message":"again"}`, 422, nil)
 				if err := os.Remove(fails); err != nil {
 					t.Fatal(err)
 				}

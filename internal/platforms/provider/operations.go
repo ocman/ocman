@@ -17,6 +17,16 @@ func (a *Adapter) SendMessage(ctx context.Context, req platforms.SendMessageRequ
 	return a.call(ctx, a.Capabilities().Composer, "POST", sessionPath(req.SessionID, "/send"), req, nil)
 }
 
+// ClaimSession sends the first prompt to a session that was started outside
+// Ocman in directory. The backend owns the session once the agent opened it.
+func (a *Adapter) ClaimSession(ctx context.Context, directory string, req platforms.SendMessageRequest) error {
+	if req.Delivery != "" {
+		return platforms.ErrUnsupported
+	}
+	return a.call(ctx, a.Capabilities().Composer, "POST", sessionPath(req.SessionID, "/claim"),
+		providerprotocol.ClaimRequest{Directory: directory, Message: req}, nil)
+}
+
 // Hook forwards a CLI hook event for a session started outside ocman.
 func (a *Adapter) Hook(ctx context.Context, event providerprotocol.HookEvent) error {
 	return a.call(ctx, a.hello.Capabilities.Hooks, "POST", "/hooks", event, nil)

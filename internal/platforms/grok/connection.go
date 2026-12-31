@@ -9,7 +9,7 @@ import (
 	"github.com/ocman/ocman/internal/platforms"
 )
 
-const connectionMessage = "Uses the Grok configuration and sign-in of the machine running Ocman. Run grok login there before starting a session. Sessions started in the Grok CLI are read-only here."
+const connectionMessage = "Uses the Grok configuration and sign-in of the machine running Ocman. Run grok login there before starting a session. You can continue sessions from the Grok CLI here once no other Grok has them open."
 
 // runVersion is a seam so tests never launch a real grok.
 var runVersion = func(ctx context.Context, cli string) ([]byte, error) {

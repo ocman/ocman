@@ -50,6 +50,14 @@ func TestGrokAgentProcess(t *testing.T) {
 			_ = f.Close()
 		}
 	}
+	// The prompts of managedID, one per line, as every process stores them.
+	turns := func() []string {
+		data, err := os.ReadFile(filepath.Join(state, "turns"))
+		if state == "" || err != nil {
+			return nil
+		}
+		return strings.Split(strings.TrimSpace(string(data)), "\n")
+	}
 	raw := func(line string) { _, _ = out.WriteString(line + "\n"); _ = out.Flush() }
 	scanner := bufio.NewScanner(os.Stdin)
 	for scanner.Scan() {
@@ -59,6 +67,7 @@ func TestGrokAgentProcess(t *testing.T) {
 			Params struct {
 				SessionID string `json:"sessionId"`
 				MethodID  string `json:"methodId"`
+				Prompt    []struct{ Text string }
 			} `json:"params"`
 		}
 		if json.Unmarshal(scanner.Bytes(), &m) != nil {
@@ -78,6 +87,11 @@ func TestGrokAgentProcess(t *testing.T) {
 			reply(`{}`)
 		case "session/list":
 			count("lists")
+			if prompts := turns(); prompts != nil {
+				cwd, _ := os.ReadFile(filepath.Join(state, "cwd"))
+				reply(fmt.Sprintf(`{"sessions":[{"sessionId":%q,"cwd":%q,"title":"Started in the CLI","updatedAt":"2026-12-30T22:50:%02dZ"}]}`, managedID, cwd, len(prompts)))
+				continue
+			}
 			if is("listed") {
 				reply(`{"sessions":[{"sessionId":"` + managedID + `","cwd":"/work","title":"Prompted","updatedAt":"2026-12-30T22:50:00Z"}]}`)
 				continue
@@ -95,6 +109,9 @@ func TestGrokAgentProcess(t *testing.T) {
 			reply(`{"sessionId":"` + managedID + `"}`)
 		case "session/prompt":
 			prompted = true
+			if prompts := turns(); prompts != nil {
+				addTurn(state, m.Params.Prompt[0].Text)
+			}
 			update(`{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"done"}}`, `{"agentTimestampMs":4000}`)
 			reply(`{"stopReason":"end_turn"}`)
 		case "session/load":
@@ -112,7 +129,17 @@ func TestGrokAgentProcess(t *testing.T) {
 					fail(`{"code":-32603,"message":"Path not found.","data":{"detail":"No such file or directory (os error 2)","code":"FS_NOT_FOUND"}}`)
 					continue
 				}
-				if prompted || is("listed") {
+				if is("held") {
+					fail(`{"code":-32600,"message":"Invalid request","data":{"code":"held_by_other_process","heldBy":"other_window"}}`)
+					continue
+				}
+				if prompts := turns(); prompts != nil {
+					for i, text := range prompts {
+						at := fmt.Sprintf(`{"agentTimestampMs":%d}`, 1000*(i+1))
+						update(fmt.Sprintf(`{"sessionUpdate":"user_message_chunk","content":{"type":"text","text":%q},"_meta":{"messageId":"prompt-%d"}}`, text, i), at)
+						update(`{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"done"}}`, at)
+					}
+				} else if prompted || is("listed") {
 					update(`{"sessionUpdate":"user_message_chunk","content":{"type":"text","text":"hi"},"_meta":{"messageId":"prompt-1"}}`, `{"agentTimestampMs":3000}`)
 					update(`{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"done"}}`, `{"agentTimestampMs":4000}`)
 				}
@@ -130,6 +157,18 @@ func TestGrokAgentProcess(t *testing.T) {
 		}
 	}
 	os.Exit(0)
+}
+
+// addTurn stores a turn of managedID in the fake's state.
+func addTurn(state, prompt string) {
+	f, err := os.OpenFile(filepath.Join(state, "turns"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		panic(err)
+	}
+	defer f.Close()
+	if _, err := f.WriteString(prompt + "\n"); err != nil {
+		panic(err)
+	}
 }
 
 func testConfig(t *testing.T) Config {
@@ -340,7 +379,8 @@ func TestSkillsThatCannotBeInstalledDoNotDisableGrok(t *testing.T) {
 	}
 }
 
-func TestSessionsStartedInTheCLIAreReadOnly(t *testing.T) {
+// Ocman records sessions by their UUID, so it cannot continue any other.
+func TestSessionsWithoutAUUIDAreReadOnly(t *testing.T) {
 	p, ctx := fakeGrok(t, "signed-in"), t.Context()
 	if p.ID() != ID || p.DisplayName() != "Grok" || !p.Available(ctx) {
 		t.Fatal("unexpected platform description")

@@ -290,9 +290,14 @@ flowchart LR
 - Building the connection syncs Ocman's bundled skills into the home's `skills`
   directory, where the CLI also sees them. A failure is logged and Grok still works.
 - They select the saved sign-in, or `XAI_API_KEY`, before opening a session.
-- Only sessions Ocman started accept turns. It records each one under its data
-  directory, which also resolves a session Grok does not list yet and keeps its
-  worktree from being removed.
+- Ocman records each session it starts under its data directory, which also
+  resolves a session Grok does not list yet and includes it in worktree cleanup
+  checks.
+- The first message to a session from the CLI claims it. The supervisor checks the
+  session's own directory from Grok's list, loads the session there and only then
+  records it, so a session that cannot be opened leaves no record. Until the claim,
+  worktree removal and PR watches treat the session as external. An open conversation stream carries no
+  platform events before the claim and switches to the supervisor's afterwards.
 - Grok lets one process hold a session. The supervisor loads a session before a
   turn, reads it back afterwards and closes it. Live messages carry the IDs that
   the importer stores.

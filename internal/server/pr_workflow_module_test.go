@@ -114,7 +114,11 @@ func TestPRWatchAdmission(t *testing.T) {
 	if s.prWatchReady(t.Context(), target) {
 		t.Fatal("read-only admitted")
 	}
-	life.ReadOnly = false
+	life.ReadOnly, life.External = false, true
+	if s.prWatchReady(t.Context(), target) {
+		t.Fatal("a watch would continue a session the user did not")
+	}
+	life.External = false
 	if err := s.stateDB.ArchiveSession(t.Context(), "fake", "s1", 0); err != nil {
 		t.Fatal(err)
 	}

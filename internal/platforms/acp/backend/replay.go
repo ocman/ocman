@@ -65,6 +65,9 @@ func (b *backend) openReplay(ctx context.Context, s *session, c *acpexec.Client,
 	replayed, err := b.load(ctx, s, c, nil)
 	if err == nil {
 		t.first = replayed.Len()
+		if s.unclaimed {
+			s.created = startedAt(replayed)
+		}
 		return nil
 	}
 	if busy := b.busyError(err); !errors.Is(busy, err) {
@@ -73,7 +76,27 @@ func (b *backend) openReplay(ctx context.Context, s *session, c *acpexec.Client,
 	// A replay that is still arriving must not reach the next load.
 	b.closeReplay(s, c)
 	_ = c.Close()
-	return fmt.Errorf("opening %s session: %w", b.opts.Agent.Name, err)
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if missing := b.opts.Agent.Replay.Missing; missing != nil && missing(err) {
+		return refused("this session no longer exists in " + b.opts.Agent.Name)
+	}
+	// Only the code: the agent's text is not meant for the user.
+	reason := ""
+	if rpc := (*acp.RequestError)(nil); errors.As(err, &rpc) {
+		reason = fmt.Sprintf(" (error %d)", rpc.Code)
+	}
+	slog.Warn("Opening agent session", "platform", b.opts.Agent.ID, "native_session_id", s.id, "error_type", errorType(err))
+	return refused(fmt.Sprintf("%s could not open this session%s", b.opts.Agent.Name, reason))
+}
+
+// startedAt is the time of a session's first message, or now without one.
+func startedAt(replayed *acpexec.ReplayConverter) int64 {
+	if messages, _, _, _ := replayed.Build(); len(messages) != 0 {
+		return messages[0].TimeCreated
+	}
+	return time.Now().UnixMilli()
 }
 
 // load opens s in c and collects its replayed messages. Nil servers connect

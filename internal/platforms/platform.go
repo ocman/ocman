@@ -385,6 +385,10 @@ type SessionLifecycle struct {
 	// ReadOnly marks a session ocman can observe but not drive (a Claude
 	// session started in a terminal): sends and queued follow-ups are refused.
 	ReadOnly bool `json:"readOnly,omitempty"`
+	// External marks a session another program started and ocman has not
+	// continued yet. The user's next message can, but nothing automatic may
+	// send to it or remove its checkout: its real status is unknown.
+	External bool `json:"external,omitempty"`
 }
 
 // LifecycleReader is optional: adapters that can read a session's

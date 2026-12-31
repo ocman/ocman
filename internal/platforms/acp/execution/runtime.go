@@ -42,6 +42,10 @@ type Config struct {
 	Catalog    acpbackend.Catalog
 	State      *state.DB
 	WaitForMCP bool // server publishes the final listener outcome via SetMCPAddr
+	// ClaimDirectory optionally returns the working directory of a session that
+	// was started outside Ocman. The user's first message then continues such a
+	// session; without it, those sessions are read-only.
+	ClaimDirectory func(ctx context.Context, id string) (string, error)
 }
 
 // Runtime owns the supervisor. A nil Runtime is a platform without execution:
@@ -62,6 +66,10 @@ type Runtime struct {
 	// ensureSem serializes Ensure; unlike a mutex, waiting honors the
 	// caller's context while a recovery drains an old supervisor.
 	ensureSem chan struct{}
+
+	claimDirectory func(context.Context, string) (string, error)
+	claimMu        sync.Mutex
+	claims         chan struct{} // closed and replaced after each send, which can claim
 
 	// bindingWarned holds sessions whose unreadable binding was logged,
 	// until it reads again, so list refreshes don't repeat the warning.
@@ -86,6 +94,7 @@ func New(ctx context.Context, cfg Config) (*Runtime, error) {
 	r := &Runtime{
 		ctx: ctx, stop: cancel, State: cfg.State, Root: cfg.Root, CLI: cfg.CLI, StateDir: cfg.StateDir,
 		id: cfg.ID, name: cfg.Name, catalog: cfg.Catalog,
+		claimDirectory: cfg.ClaimDirectory, claims: make(chan struct{}),
 		rules: rules, ensureSem: make(chan struct{}, 1), mcp: new(provider.MCPGate),
 		Slot: provider.SupervisorSlot{ExpectedID: cfg.ID, Rules: rules, LogPrefix: cfg.Name},
 	}

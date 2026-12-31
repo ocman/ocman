@@ -94,7 +94,7 @@ func TestPermissionDecisionsFailClosed(t *testing.T) {
 				t.Fatalf("native raw input escaped into trusted metadata: %+v", metadata)
 			}
 			patterns := prompts[0]["patterns"].([]any)
-			if len(patterns) != 1 || !validID(patterns[0].(string)) {
+			if len(patterns) != 1 || !ValidID(patterns[0].(string)) {
 				t.Fatalf("unknown tool has a reusable permission pattern: %+v", patterns)
 			}
 

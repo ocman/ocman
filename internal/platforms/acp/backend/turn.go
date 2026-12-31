@@ -136,6 +136,11 @@ func (b *backend) send(ctx context.Context, s *session, req platforms.SendMessag
 	if !fits {
 		return providersupervisor.WithStatus(http.StatusConflict, fmt.Errorf("this prompt would exceed the snapshot limit while earlier %s turns await native history; retry once history catches up", b.opts.Agent.Name))
 	}
+	if b.opts.Agent.Replay != nil {
+		if err := checkDirectory(s.dir); err != nil {
+			return err
+		}
+	}
 	c, err := b.ensureClient(ctx, s)
 	if err != nil {
 		return err
@@ -168,6 +173,11 @@ func (b *backend) send(ctx context.Context, s *session, req platforms.SendMessag
 		b.mu.Unlock()
 		if !anchored {
 			return providersupervisor.WithStatus(http.StatusConflict, fmt.Errorf("native %s history is temporarily unreadable; retry shortly", b.opts.Agent.Name))
+		}
+	}
+	if s.unclaimed {
+		if err := b.record(s); err != nil {
+			return err
 		}
 	}
 	t.ctx, t.cancel = context.WithCancel(b.ctx)

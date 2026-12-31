@@ -38,10 +38,10 @@ func bindingDirectory(stateDir, nativeRoot string) (string, error) {
 	return filepath.Join(stateDir, fmt.Sprintf("managed-%x", sha256.Sum256([]byte(root)))), nil
 }
 
-// ManagedSession reports whether Ocman allocated id in this native root. It
-// doesn't prove exclusivity against standalone native clients.
+// ManagedSession reports whether Ocman allocated id in this native root, or
+// continued it after it was started elsewhere. It doesn't prove exclusivity against standalone native clients.
 func ManagedSession(stateDir, nativeRoot, id string) (bool, error) {
-	if !validID(id) {
+	if !ValidID(id) {
 		return false, nil
 	}
 	dir, err := bindingDirectory(stateDir, nativeRoot)
@@ -58,8 +58,7 @@ func ManagedSession(stateDir, nativeRoot, id string) (bool, error) {
 	return err == nil, err
 }
 
-// ManagedSessions lists the sessions Ocman allocated in this native root, with
-// or without a saved conversation or a running supervisor.
+// ManagedSessions lists the sessions ManagedSession accepts, with or without a saved conversation or a running supervisor.
 func ManagedSessions(platformID, stateDir, nativeRoot string) ([]db.Session, error) {
 	dir, err := bindingDirectory(stateDir, nativeRoot)
 	if err != nil {
@@ -75,7 +74,7 @@ func ManagedSessions(platformID, stateDir, nativeRoot string) ([]db.Session, err
 	var rows []db.Session
 	for _, file := range files {
 		id, ok := strings.CutSuffix(file.Name(), ".json")
-		if !ok || !validID(id) {
+		if !ok || !ValidID(id) {
 			continue
 		}
 		info, err := readBinding(dir, id)
@@ -115,7 +114,7 @@ func (b *backend) restore() error {
 	}
 	for _, file := range files {
 		id, ok := strings.CutSuffix(file.Name(), ".json")
-		if !ok || !validID(id) {
+		if !ok || !ValidID(id) {
 			continue
 		}
 		info, err := readBinding(b.bindings, id)
@@ -189,7 +188,7 @@ func (b *backend) create(ctx context.Context, req platforms.CreateSessionRequest
 		return nil, b.busyError(err)
 	}
 	id := string(response.SessionId)
-	if !validID(id) {
+	if !ValidID(id) {
 		return nil, fmt.Errorf("invalid native conversation ID returned by %s", b.opts.Agent.Name)
 	}
 	now := time.Now()
@@ -296,6 +295,13 @@ func (b *backend) route(ctx context.Context, r *http.Request) (any, error) {
 	}
 	if parts[0] != "sessions" {
 		return nil, platforms.ErrUnsupported
+	}
+	if r.Method == http.MethodPost && parts[2] == "claim" {
+		var req providerprotocol.ClaimRequest
+		if err := providersupervisor.Decode(r, &req); err != nil {
+			return nil, err
+		}
+		return nil, b.claim(ctx, parts[1], req)
 	}
 	s := b.get(parts[1])
 	if s == nil {

@@ -265,6 +265,7 @@ func TestQueuedSendReasonsAreSafeToShow(t *testing.T) {
 	invalid := sessionsvc.ValidateSendContent(platforms.SendMessageRequest{})
 	for want, err := range map[string]error{
 		"btw-1 is gone":                   &asides.Refusal{Message: "btw-1 is gone"},
+		"close it there":                  &platforms.BusyError{Message: "close it there"},
 		"":                                &platforms.UpstreamError{Status: 500, Message: "token abc"},
 		"The agent could not be reached.": fmt.Errorf("dial 10.0.0.1: %w", platforms.ErrPlatformUnreachable),
 		sessionsvc.ErrNoPlatformAvailable.Error(): sessionsvc.ErrNoPlatformAvailable,

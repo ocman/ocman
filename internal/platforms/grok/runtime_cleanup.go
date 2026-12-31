@@ -12,7 +12,7 @@ import (
 	"github.com/ocman/ocman/internal/platforms/provider"
 )
 
-// managedSession is Ocman's record of a session it started, or nil.
+// managedSession is Ocman's record of a session it started or claimed, or nil.
 func (p *Platform) managedSession(id string) (*db.Session, error) {
 	if managed, err := p.Managed(id); err != nil || !managed {
 		return nil, err
@@ -29,7 +29,7 @@ func (p *Platform) managedSession(id string) (*db.Session, error) {
 	return nil, nil
 }
 
-// startedSessions describes the sessions Ocman started as Grok's list would,
+// startedSessions describes the sessions Ocman recorded as Grok's list would,
 // which leaves a session out until its first prompt.
 func startedSessions(stateDir, root string) ([]acp.SessionInfo, error) {
 	rows, err := acpbackend.ManagedSessions(ID, stateDir, root)
@@ -44,7 +44,7 @@ func startedSessions(stateDir, root string) ([]acp.SessionInfo, error) {
 	return infos, nil
 }
 
-// WorktreeRuntimeSessions is a safety inventory of the sessions Ocman started,
+// WorktreeRuntimeSessions is a safety inventory of the sessions Ocman recorded,
 // running ones first. It starts neither the CLI nor a supervisor.
 func (p *Platform) WorktreeRuntimeSessions(ctx context.Context) ([]db.Session, error) {
 	rows, err := p.ManagedSessions(ctx)

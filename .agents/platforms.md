@@ -187,7 +187,16 @@ See `docs/platforms/antigravity.md`.
 `platforms/acp` history reader, never Grok's files, whose layout is undocumented
 and differs from its docs. It runs turns with the shared `platforms/acp/backend`
 and `platforms/acp/execution`. Both use the user's own home, settings and
-sign-in: never override them. Only sessions ocman started accept turns.
+sign-in: never override them.
+
+The first message claims a session from the CLI (`acpexecution.Config.ClaimDirectory`,
+`POST /sessions/{id}/claim`); Antigravity has no such hook, so its CLI sessions stay
+read-only. `Runtime.Managed` means recorded as ocman's own, `Runtime.Writable` also
+covers sessions a message can claim. Reads, rules and streams must not claim. The
+backend writes the record only after the agent loaded the session in its own
+directory, so a session that cannot be opened leaves none. Until then
+`SessionLifecycle.External` stops PR watches and worktree removal, because only the
+user may claim a session and its real status is unknown.
 
 Grok refuses a session open in another process (`held_by_other_process`). An
 import defers that session, and a send is refused as busy. `Agent.Replay` makes

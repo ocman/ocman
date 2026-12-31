@@ -529,8 +529,8 @@ refreshes as the CLI adds turns. Start a new conversation in Ocman to continue.
 Install the [Grok CLI](https://docs.grok.com/build/overview) and tmux, run
 `grok login`, and add a Grok connection in **Settings → Platform connections**. Ocman uses the
 Grok home the CLI uses, `GROK_HOME` or `~/.grok`, with your own settings. Set
-`GROK_HOME` in Ocman's environment too if you changed it. Sessions
-you start in Ocman can be continued there; sessions from the CLI are read-only.
+`GROK_HOME` in Ocman's environment too if you changed it. You can
+continue sessions from the CLI in Ocman once they are closed in the CLI.
 See [Grok](../platforms/grok.md).
 
 ## Remote machines (optional) {#multi-remote-support-optional}

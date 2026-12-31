@@ -44,6 +44,8 @@ type Replay struct {
 	Origin func(acp.SessionNotification) (messageID string, created int64)
 	// Busy recognizes the refusal for a session open in another process.
 	Busy func(error) bool
+	// Missing recognizes the refusal for a session that no longer exists.
+	Missing func(error) bool
 }
 
 // Catalog lists the agent's models without starting a session.

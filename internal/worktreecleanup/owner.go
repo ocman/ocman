@@ -160,7 +160,7 @@ func (m *Module) verifySessionWork(ctx context.Context, s session) error {
 	switch {
 	case life == nil:
 		return refuseSession(s.ID, git.GuardUnverified, "session lifecycle is unknown")
-	case life.ReadOnly:
+	case life.ReadOnly || life.External:
 		return refuseSession(s.ID, git.GuardSessionExternal, "session is externally managed")
 	case life.Status == db.StatusWaiting:
 		return refuseSession(s.ID, git.GuardSessionWaiting, "session is waiting on the user")

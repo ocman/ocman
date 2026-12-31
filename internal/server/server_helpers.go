@@ -243,6 +243,7 @@ const RefusedHeader = "X-Ocman-Refused"
 func queuedSendReason(err error) string {
 	var invalid *sessionsvc.ValidationError
 	var refusal *asides.Refusal
+	var busy *platforms.BusyError
 	switch {
 	case errors.As(err, &invalid):
 		return invalid.Error()
@@ -250,6 +251,8 @@ func queuedSendReason(err error) string {
 		return refusal.Message
 	case errors.Is(err, queuesvc.ErrEmptyMessage), errors.Is(err, queuesvc.ErrModelPlatform), errors.Is(err, sessionsvc.ErrNoPlatformAvailable):
 		return err.Error()
+	case errors.As(err, &busy):
+		return busy.Message
 	case errors.Is(err, platforms.ErrMessageTooLarge):
 		return platforms.ErrMessageTooLarge.Error()
 	case errors.Is(err, platforms.ErrDeliveryUnconfirmed):

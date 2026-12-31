@@ -48,6 +48,7 @@ type backend struct {
 	closing  bool
 	work     sync.WaitGroup
 	sessions map[string]*session
+	claiming map[string]bool // sessions with a running claim, guarded by mu
 	prompts  *providersupervisor.PromptStore
 	// reaperOwned, when set by tests, runs once stopIdle owns a session's op
 	// and before it inspects or closes the child.
@@ -73,6 +74,7 @@ type session struct {
 	view         []messageView
 	latest       messageView
 	fresh        bool // true only for a native allocation in this process
+	unclaimed    bool // started outside Ocman and not recorded yet, guarded by op
 	retained     []settledTurn
 	receipt      providerprotocol.HistoryConfirmation
 	cost         snapshotCost // guarded by backend.mu
@@ -155,7 +157,7 @@ func open(ctx context.Context, opts Options) (*backend, *os.File, error) {
 		return nil, nil, fmt.Errorf("locking %s supervisor bindings: %w", opts.Agent.Name, err)
 	}
 	b := &backend{ctx: ctx, opts: opts, history: index, timings: defaultHistoryTimings, index: index, bindings: bindings,
-		sessions: map[string]*session{}}
+		sessions: map[string]*session{}, claiming: map[string]bool{}}
 	b.prompts = &providersupervisor.PromptStore{
 		SupFunc:      func() *providersupervisor.Supervisor { return b.sup },
 		PlatformName: opts.Agent.ID,
@@ -269,7 +271,8 @@ func (b *backend) launch(ctx context.Context, s *session) (*acpexec.Client, erro
 	return client, nil
 }
 
-func validID(id string) bool {
+// ValidID reports whether id can name a session Ocman records.
+func ValidID(id string) bool {
 	parsed, err := uuid.Parse(id)
 	return err == nil && parsed.String() == id
 }

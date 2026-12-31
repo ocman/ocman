@@ -349,8 +349,9 @@ flowchart LR
   user's current `agy` sign-in and cannot pin or isolate an account.
 - **Grok** (one connection per machine).
   `grok agent stdio` lists and replays the user's sessions over ACP with their
-  own settings and sign-in. An owner-local tmux supervisor runs the sessions
-  Ocman starts in the same Grok home; other sessions stay read-only.
+  own settings and sign-in. An owner-local tmux supervisor runs sessions in the
+  same Grok home: those Ocman starts, and those from the CLI once a message
+  continues them.
 - **Provider usage.** `/api/provider-usage` asks enabled platform adapters for their
   account and quota windows. Codex reads its installed app-server; Claude reads
   its own CLI account and observed rate-limit events. OpenCode V2 reads its own

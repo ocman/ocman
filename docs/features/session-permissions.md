@@ -36,7 +36,7 @@ any other mode replaces them for that session. YOLO applies
 without an extra confirmation.
 The pick is saved with the draft. Change it later from the same button in the
 session, when it supports permission rules. A platform can support the lock for
-some sessions but not others: for example, Antigravity and Grok support it for sessions
+some sessions but not others: for example, Antigravity supports it for sessions
 managed by Ocman, not for imported conversations. The session detail tells the
 browser whether to show the lock and fetch rules for that session.
 

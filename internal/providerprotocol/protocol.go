@@ -60,6 +60,12 @@ type StopNativeWorkRequest struct {
 
 const CodeSessionOwnedElsewhere = "session_owned_elsewhere"
 
+// ClaimRequest continues a session started outside Ocman with its next prompt.
+type ClaimRequest struct {
+	Directory string                       `json:"directory"` // the session's own working directory
+	Message   platforms.SendMessageRequest `json:"message"`
+}
+
 type HistoryConfirmation struct {
 	Entries map[string]string `json:"entries"` // message presence and semantic part digests, keyed by native IDs
 }

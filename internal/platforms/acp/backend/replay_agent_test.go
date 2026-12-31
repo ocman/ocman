@@ -74,11 +74,21 @@ func TestFakeReplayAgent(t *testing.T) {
 			}
 			return map[string]string{"sessionId": fakeID}, nil
 		case "session/load":
+			if _, err := os.Stat("missing"); err == nil {
+				return nil, acp.NewInternalError(map[string]string{"code": "FS_NOT_FOUND"})
+			}
 			if err := hold(); err != nil {
 				return nil, err
 			}
+			if _, err := os.Stat("load-waits"); err == nil {
+				appendLine("waiting", pid)
+				select {}
+			}
 			var req acp.LoadSessionRequest
 			_ = json.Unmarshal(raw, &req)
+			if cwd, err := os.Getwd(); err != nil || req.Cwd != cwd {
+				return nil, acp.NewInvalidParams(nil)
+			}
 			servers, _ := json.Marshal(req.McpServers)
 			appendLine("load-servers", string(servers))
 			data, _ := os.ReadFile("stored.jsonl")
@@ -195,6 +205,12 @@ func (anyModel) ResolveModel(_ context.Context, _, model, _ string) (string, err
 }
 
 func replayAgent() Agent {
+	refused := func(code string) func(error) bool {
+		return func(err error) bool {
+			var rpc *acp.RequestError
+			return errors.As(err, &rpc) && strings.Contains(string(rpc.Data), code)
+		}
+	}
 	return Agent{ID: "replayer", Name: "Replayer", LivePrefix: "replay-live-", Catalog: anyModel{},
 		Command: func(o Options) acpexec.Command {
 			return acpexec.Command{Executable: o.CLI, Args: []string{"-test.run", "^TestFakeReplayAgent$"}}
@@ -204,10 +220,7 @@ func replayAgent() Agent {
 			_, err := c.Authenticate(ctx, acp.AuthenticateRequest{MethodId: "cached_token"})
 			return err
 		},
-		Replay: &Replay{Origin: replayOrigin, Busy: func(err error) bool {
-			var rpc *acp.RequestError
-			return errors.As(err, &rpc) && strings.Contains(string(rpc.Data), "held_by_other_process")
-		}},
+		Replay: &Replay{Origin: replayOrigin, Busy: refused("held_by_other_process"), Missing: refused("FS_NOT_FOUND")},
 	}
 }
 
@@ -222,7 +235,11 @@ func replayOrigin(p acp.SessionNotification) (string, int64) {
 
 func replayOptions(t *testing.T) Options {
 	t.Helper()
-	dir := t.TempDir()
+	// The agent reports its directory without symlinks.
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	home := filepath.Join(dir, "home")
 	if err := os.Mkdir(home, 0700); err != nil {
 		t.Fatal(err)
