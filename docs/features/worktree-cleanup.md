@@ -87,6 +87,8 @@ Cleanup retains a checkout when any check fails or cannot be completed:
   didn't answer is asked again after a minute or two.
 - GitHub Copilot has a session open in the checkout, also one that Ocman knows as
   finished. Copilot's own files tell, so this is checked right before the removal.
+  It covers the Copilot home that Ocman uses on the worktree's machine, not a
+  Copilot that runs with another home.
 - Tracked edits or untracked files exist. Ignored files don't count: they are
   deleted with the checkout, including ones such as `.env` or a local database.
 - Git reports a locked worktree, detached HEAD, submodules or an unfinished Git
@@ -105,7 +107,7 @@ untracked external workloads in archived worktrees.
 
 A session you run outside Ocman counts from the moment Ocman imports it. An
 external agent process that sat idle for the whole seven days isn't detected,
-except for GitHub Copilot.
+except for GitHub Copilot sessions in the home that Ocman uses.
 
 The fence covers one worktree. While a removal holds it, messages, terminals and
 archive, pin or queue changes wait only when they concern that worktree or a

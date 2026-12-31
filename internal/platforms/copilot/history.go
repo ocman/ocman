@@ -70,7 +70,7 @@ func (r *historyReader) HistoryInventory(ctx context.Context) ([]db.HistoryEntry
 		if !dir.IsDir() || !acpbackend.ValidID(dir.Name()) {
 			continue
 		}
-		version, err := r.version(dir.Name())
+		version, err := r.version(ctx, dir.Name())
 		if _, own := managed[dir.Name()]; errors.Is(err, fs.ErrNotExist) && own {
 			version, err = unprompted, nil
 		}
@@ -90,12 +90,12 @@ const unprompted = "copilot:new"
 
 // version changes with the record, and with the title and directory that
 // Copilot keeps next to it. A helper's session counts as one without a record.
-func (r *historyReader) version(id string) (string, error) {
+func (r *historyReader) version(ctx context.Context, id string) (string, error) {
 	events, err := os.Stat(filepath.Join(sessionDir(r.root, id), eventsFile))
 	if err != nil {
 		return "", err
 	}
-	if helper, err := isHelper(r.root, id); err == nil && helper {
+	if helper, err := isHelper(ctx, r.root, id); err == nil && helper {
 		return "", fs.ErrNotExist
 	}
 	workspace, err := os.Stat(filepath.Join(sessionDir(r.root, id), workspaceFile))
@@ -118,7 +118,7 @@ func (r *historyReader) HistorySnapshot(ctx context.Context, id string) (*db.His
 	}
 	own, isOwn := managed[id]
 	// Taken before reading, so content written meanwhile is read again.
-	version, err := r.version(id)
+	version, err := r.version(ctx, id)
 	if errors.Is(err, fs.ErrNotExist) {
 		if _, dirErr := os.Stat(sessionDir(r.root, id)); isOwn && dirErr == nil {
 			return &db.HistorySnapshot{Session: own, Partial: true, ProjectDirectory: own.Directory, Version: unprompted}, nil
@@ -202,7 +202,7 @@ func (r *historyReader) SessionIdentityMetadata(ctx context.Context, id string) 
 	if !acpbackend.ValidID(id) {
 		return nil, platforms.ErrNotFound
 	}
-	if helper, err := isHelper(r.root, id); err == nil && helper {
+	if helper, err := isHelper(ctx, r.root, id); err == nil && helper {
 		return nil, platforms.ErrNotFound
 	}
 	rec, err := readRecord(ctx, r.root, id)
@@ -240,9 +240,6 @@ func (r *historyReader) AgentSessions(ctx context.Context) ([]db.Session, error)
 		if err != nil {
 			return nil, unavailable(err)
 		}
-		if w.isHelper() {
-			continue
-		}
 		row := db.Session{ID: id, Platform: ID, Title: w.Name, Directory: w.CWD}
 		_, err = os.Stat(filepath.Join(sessionDir(r.root, id), eventsFile))
 		switch {
@@ -257,7 +254,7 @@ func (r *historyReader) AgentSessions(ctx context.Context) ([]db.Session, error)
 			}
 			row.Directory = rec.cwd
 		}
-		if filepath.IsAbs(row.Directory) {
+		if filepath.IsAbs(row.Directory) && helperName(row.Directory) == "" {
 			row.Directory = filepath.Clean(row.Directory)
 			rows = append(rows, row)
 		}
@@ -289,10 +286,17 @@ func (r *historyReader) openCheckouts(ctx context.Context) ([]string, error) {
 			return nil, err
 		}
 		id := dir.Name()
-		if !dir.IsDir() || !acpbackend.ValidID(id) || !held(r.root, id) {
+		if !dir.IsDir() || !acpbackend.ValidID(id) {
 			continue
 		}
-		_, err := os.Stat(filepath.Join(sessionDir(r.root, id), eventsFile))
+		pids, err := holders(r.root, id)
+		if err != nil {
+			return nil, unavailable(err)
+		}
+		if len(pids) == 0 {
+			continue
+		}
+		_, err = os.Stat(filepath.Join(sessionDir(r.root, id), eventsFile))
 		own, isOwn := managed[id]
 		if isOwn && errors.Is(err, fs.ErrNotExist) {
 			continue

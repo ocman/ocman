@@ -196,6 +196,39 @@ func TestRefusedClaimLeavesNoRecord(t *testing.T) {
 	}
 }
 
+// Another program can open the session while the claim is being written down.
+func TestAClaimIsUndoneWhenTheSessionOpensElsewhereMeanwhile(t *testing.T) {
+	elsewhere, open := errors.New("elsewhere"), false
+	opts := replayOptions(t)
+	cliTurn(t, opts, "one")
+	replay := *opts.Agent.Replay
+	replay.Busy = func(err error) bool { return errors.Is(err, elsewhere) }
+	replay.Recheck = func(string, string, int) error {
+		if open {
+			return elsewhere
+		}
+		return nil
+	}
+	opts.Agent.Replay = &replay
+	b, stop := testBackend(t, opts)
+	defer stop()
+	sync := syncDirectory
+	t.Cleanup(func() { syncDirectory = sync })
+	syncDirectory = func(path string) error {
+		open = true
+		return sync(path)
+	}
+	stored := len(storedPartIDs(storedReplay(t, opts)))
+	call(t, b, http.MethodPost, replayPath+"/claim", claimBody(t, opts.Dir, "two"), http.StatusConflict, nil)
+	checkUnclaimed(t, b, opts)
+	if !open || locked(opts) || len(storedPartIDs(storedReplay(t, opts))) != stored {
+		t.Fatal("the refused claim was sent or holds the session")
+	}
+	open, syncDirectory = false, sync
+	call(t, b, http.MethodPost, replayPath+"/claim", claimBody(t, opts.Dir, "two"), 204, nil)
+	waitStatus(t, b, db.StatusDone)
+}
+
 func TestInterruptedClaimLeavesNoRecord(t *testing.T) {
 	b, opts := cliSession(t)
 	waits := filepath.Join(opts.Dir, "load-waits")

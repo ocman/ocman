@@ -416,7 +416,7 @@ flowchart LR
   refuses a prompt when a running process holds `inuse.<pid>.lock` in the session's
   directory. It looks before it opens the session, once it is open, and again right
   before the prompt, after the model is set. The first message to a session from the CLI
-  claims it only after that last check.
+  claims it, and that last check follows the written claim, which a refusal removes.
   That file is not documented, and nothing stops the CLI from opening the session later.
 - The first message to a session from the CLI claims it, as for Grok.
 - Copilot ends a failed turn as if it finished. The supervisor takes the reason from

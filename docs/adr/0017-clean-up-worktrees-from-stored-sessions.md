@@ -7,7 +7,7 @@ Ocman creates a worktree for most sessions, and archiving a session leaves its w
 Ocman removes a managed worktree seven days after its sessions were archived and went quiet. It decides from its own databases.
 
 - **The database is the authority.** The machine that owns the worktree reads all its sessions from the session catalog, the conversation history and the last recorded live state. Sessions of a removed platform count like any other: archived ones can be cleaned up, unarchived ones protect their checkout.
-- **Platforms can only add a veto.** Connected platforms are asked for sessions in the checkout that ocman doesn't know. Listing them is slow, so one list serves many removals and can be up to 20 minutes old. No answer within 20 seconds is not a veto, but that platform is asked again within minutes instead of being left out for the life of the list. GitHub Copilot's files also show which sessions are open now. Reading them is quick, so that is checked right before each removal.
+- **Platforms can only add a veto.** Connected platforms are asked for sessions in the checkout that ocman doesn't know. Listing them is slow, so one list serves many removals and can be up to 20 minutes old. No answer within 20 seconds is not a veto, but that platform is asked again within minutes instead of being left out for the life of the list. GitHub Copilot's files also show which sessions are open now, in the Copilot home that ocman uses on that machine. Reading them is quick, so that is checked right before each removal.
 - **Archiving says the conversation is over.** A session waiting for its next message doesn't hold its checkout. An unanswered permission or question, a queued message or background work does.
 - **Ignored files are disposable.** Tracked edits and untracked files keep a checkout. Ignored files are deleted with it, including `.env` files and local databases.
 - **Branches and history always stay.** The next message to the session recreates the checkout from its branch. That makes a removal recoverable, except for ignored files.
@@ -26,7 +26,7 @@ Ocman removes a managed worktree seven days after its sessions were archived and
 
 ## Consequences
 
-Cleanup is only as current as ocman's import. An agent started outside ocman that sits idle in an archived worktree for the full seven days is not noticed, unless it is GitHub Copilot.
+Cleanup is only as current as ocman's import. An agent started outside ocman that sits idle in an archived worktree for the full seven days is not noticed, unless it is GitHub Copilot with the home that ocman uses.
 
 Activity times decide when the seven days start again. The database read and the platform adapters, which hubs still use for remote machines, must derive the same times. Otherwise every session's wait restarts.
 

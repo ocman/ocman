@@ -49,17 +49,9 @@ func (p *Platform) helperDir(id string) string { return filepath.Join(p.StateDir
 
 // isHelper reports whether a session directory belongs to a helper. It fits the
 // helpers of every Ocman that shares this Copilot home.
-func isHelper(root, id string) (bool, error) {
-	name, err := helperOf(root, id)
-	return name != "", err
-}
-
-func helperOf(root, id string) (string, error) {
-	w, err := readWorkspace(root, id)
-	if err != nil {
-		return "", err
-	}
-	return helperName(w.CWD), nil
+func isHelper(ctx context.Context, root, id string) (bool, error) {
+	cwd, err := workingDirectory(ctx, root, id)
+	return helperName(cwd) != "", err
 }
 
 // helperName is the ID of the helper that runs in cwd, or empty.
@@ -70,8 +62,6 @@ func helperName(cwd string) string {
 	}
 	return name
 }
-
-func (w workspace) isHelper() bool { return helperName(w.CWD) != "" }
 
 // RunToolFreeHelper answers one question with a separate Copilot process.
 func (p *Platform) RunToolFreeHelper(ctx context.Context, req platforms.ToolFreeHelperRequest) (_ *platforms.ToolFreeHelperResult, err error) {
@@ -376,6 +366,7 @@ func (p *Platform) deleteHelperSessions(ctx context.Context, dir, id string) err
 		return err
 	}
 	session := string(saved) // empty when the run stopped before Copilot named it
+	var unknown []error
 	for _, d := range dirs {
 		if !d.IsDir() || !acpbackend.ValidID(d.Name()) {
 			continue
@@ -383,7 +374,7 @@ func (p *Platform) deleteHelperSessions(ctx context.Context, dir, id string) err
 		if d.Name() != session {
 			cwd, err := workingDirectory(ctx, p.Root, d.Name())
 			if err != nil && session == "" {
-				return fmt.Errorf("cannot tell whose session %s is: %w", d.Name(), err)
+				unknown = append(unknown, fmt.Errorf("cannot tell whose session %s is: %w", d.Name(), err))
 			}
 			if err != nil || helperName(cwd) != id {
 				continue
@@ -408,7 +399,7 @@ func (p *Platform) deleteHelperSessions(ctx context.Context, dir, id string) err
 			return errors.New("copilot kept the session")
 		}
 	}
-	return nil
+	return errors.Join(unknown...) // one of these can be the helper's too
 }
 
 func gone(root, id string) bool {

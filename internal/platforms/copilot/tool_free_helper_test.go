@@ -126,7 +126,7 @@ func TestToolFreeHelperConformance(t *testing.T) {
 			},
 			Running: func() (out []string) {
 				for _, id := range helperSessions(p) {
-					if helper, _ := isHelper(p.Root, id); helper && held(p.Root, id) {
+					if helper, _ := isHelper(t.Context(), p.Root, id); helper && held(p.Root, id) {
 						if _, err := os.Stat(filepath.Join(p.Root, "helper-prompts")); err == nil {
 							out = append(out, id)
 						}
@@ -286,14 +286,25 @@ exec sleep 60
 
 func TestAHelpersSessionIsInNoInventory(t *testing.T) {
 	p, ctx := helperPlatform(t, platformtest.HelperAnswers), t.Context()
-	session := uuid.NewString()
-	writeSession(t, p.Root, session, "cwd: "+p.helperDir(platforms.NewHelperID())+"\nname: private question\n", cliTurn("quoted", 1)...)
+	session, recorded, dir := uuid.NewString(), uuid.NewString(), p.helperDir(platforms.NewHelperID())
+	writeSession(t, p.Root, session, "cwd: "+dir+"\nname: private question\n", cliTurn("quoted", 1)...)
 	defer hold(sessionDir(p.Root, session))()
+	// Only the record of this one tells where it ran.
+	writeSession(t, p.Root, recorded, "", append(cliTurn("quoted", 1),
+		event("session.start", "s", time.Unix(1, 0), map[string]any{"context": map[string]string{"cwd": dir}}))...)
 	if rows, err := p.WorktreeRuntimeSessions(ctx); err != nil || len(rows) != 1 || rows[0].ID != cliID {
 		t.Fatalf("inventory = %+v, %v", rows, err)
 	}
-	if row, err := p.SessionIdentityMetadata(ctx, session); !errors.Is(err, platforms.ErrNotFound) {
-		t.Fatalf("metadata = %+v, %v", row, err)
+	if entries, err := p.HistoryInventory(ctx); err != nil || len(entries) != 1 || entries[0].ID != cliID {
+		t.Fatalf("history = %+v, %v", entries, err)
+	}
+	for _, id := range []string{session, recorded} {
+		if row, err := p.SessionIdentityMetadata(ctx, id); !errors.Is(err, platforms.ErrNotFound) {
+			t.Errorf("metadata = %+v, %v", row, err)
+		}
+		if got, err := p.HistorySnapshot(ctx, id); !errors.Is(err, platforms.ErrNotFound) {
+			t.Errorf("snapshot = %+v, %v", got, err)
+		}
 	}
 }
 
@@ -341,6 +352,30 @@ func TestAHelpersSessionIsFoundWithoutItsWorkspaceFile(t *testing.T) {
 				t.Fatalf("the helper's directory: %v", err)
 			}
 		})
+	}
+}
+
+// Nothing noted which session the helper had, and an earlier one is unreadable.
+func TestAnUnreadableSessionDoesNotKeepAHelpersSession(t *testing.T) {
+	p, id := helperPlatform(t, platformtest.HelperAnswers), platforms.NewHelperID()
+	unreadable, session := "00000000-0000-4000-8000-000000000000", "ffffffff-ffff-4fff-8fff-ffffffffffff"
+	if err := os.MkdirAll(p.helperDir(id), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeSession(t, p.Root, unreadable, "{", cliTurn("other", 1)...)
+	writeSession(t, p.Root, session, "cwd: "+p.helperDir(id)+"\n", cliTurn("quoted", 1)...)
+	err := p.CleanToolFreeHelper(t.Context(), id)
+	if !errors.Is(err, platforms.ErrHelperNotCleaned) || !strings.Contains(err.Error(), unreadable) {
+		t.Fatalf("clean = %v; the unreadable session can be the helper's too", err)
+	}
+	if !gone(p.Root, session) || gone(p.Root, unreadable) || gone(p.Root, cliID) {
+		t.Fatalf("the helper's session gone = %v", gone(p.Root, session))
+	}
+	if err := os.WriteFile(filepath.Join(sessionDir(p.Root, unreadable), workspaceFile), []byte("cwd: /work\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.CleanToolFreeHelper(t.Context(), id); err != nil || gone(p.Root, unreadable) {
+		t.Fatalf("clean once it is readable = %v", err)
 	}
 }
 

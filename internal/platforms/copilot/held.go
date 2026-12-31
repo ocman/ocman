@@ -2,6 +2,7 @@ package copilot
 
 import (
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -25,7 +26,8 @@ func checkOpen(root, id string) error {
 
 // recheckOpen does the same while Ocman's own Copilot, process pid, has it open.
 func recheckOpen(root, id string, pid int) error {
-	for _, holder := range holders(root, id) {
+	pids, _ := holders(root, id)
+	for _, holder := range pids {
 		if !descends(holder, pid) {
 			return errOpenElsewhere
 		}
@@ -53,17 +55,24 @@ func descends(pid, ancestor int) bool {
 	return false
 }
 
-func held(root, id string) bool { return len(holders(root, id)) != 0 }
+// held takes a session whose directory can't be listed for one that isn't open.
+func held(root, id string) bool {
+	pids, _ := holders(root, id)
+	return len(pids) != 0
+}
 
 // holders returns the running Copilots that have the session open. Copilot itself
 // lets several processes open a session and mixes their turns. It marks an open
 // one with inuse.<pid>.lock and holds a file lock on inuse.<pid>.hold. Neither is
 // documented; without them no session counts as open.
-func holders(root, id string) (pids []int) {
+func holders(root, id string) (pids []int, err error) {
 	dir := sessionDir(root, id)
 	files, err := os.ReadDir(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	for _, file := range files {
 		rest, ok := strings.CutPrefix(file.Name(), "inuse.")
@@ -80,7 +89,7 @@ func holders(root, id string) (pids []int) {
 			pids = append(pids, pid)
 		}
 	}
-	return pids
+	return pids, nil
 }
 
 // holdsLock tells a live owner from an unrelated process that got its old ID.

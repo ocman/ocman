@@ -408,6 +408,18 @@ func TestOpenCheckoutsAreTheOnesInUseNow(t *testing.T) {
 	}
 	release()
 	check()
+	// Nothing tells whether a Copilot has this one open.
+	broken := sessionDir(p.Root, uuid.NewString())
+	if err := os.Mkdir(broken, 0o300); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(broken, 0o700) })
+	if _, err := os.ReadDir(broken); err == nil {
+		t.Skip("this user can list every directory")
+	}
+	if got, err := p.OpenCheckouts(ctx); !errors.Is(err, platforms.ErrHistoryUnavailable) {
+		t.Fatalf("a session that cannot be listed = %q, %v", got, err)
+	}
 }
 
 func TestTheSupervisorKeepsTheHomeTheReaderUses(t *testing.T) {

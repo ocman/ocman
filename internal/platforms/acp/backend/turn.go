@@ -198,6 +198,10 @@ func (b *backend) send(ctx context.Context, s *session, req platforms.SendMessag
 		if err := b.record(s); err != nil {
 			return err
 		}
+		// Writing it down takes time too, and the claim can still be undone.
+		if err := b.recheck(s, c); err != nil {
+			return errors.Join(b.busyError(err), b.unrecord(s))
+		}
 	}
 	t.ctx, t.cancel = context.WithCancel(b.ctx)
 	var before db.SessionStatus
