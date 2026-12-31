@@ -105,6 +105,11 @@ func TestFakeReplayAgent(t *testing.T) {
 					update(ctx, map[string]any{"isReplay": true, "agentTimestampMs": 1000 + i}, string(line))
 				}
 			}
+			// An agent without message storage for failures shows the last one again.
+			if _, err := os.Stat("load-late"); err == nil {
+				update(ctx, nil, `{"sessionUpdate":"available_commands_update","availableCommands":[]}`)
+				update(ctx, nil, chunk("agent_message_chunk", "earlier failure"))
+			}
 			return map[string]any{}, nil
 		case "session/close":
 			if !open {
@@ -143,6 +148,11 @@ func TestFakeReplayAgent(t *testing.T) {
 				}
 			}
 			switch text {
+			case "stopped", "stopped silently":
+				if text == "stopped" {
+					update(ctx, nil, chunk("agent_message_chunk", "the model refused"))
+				}
+				return map[string]string{"stopReason": "cancelled"}, nil
 			case "limit forgotten":
 				_ = os.Remove("stored.jsonl")
 				fallthrough

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	acp "github.com/coder/acp-go-sdk"
+	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/platforms"
 )
 
@@ -317,5 +318,31 @@ func TestAgentSessionsNeedsNeitherSignInNorTheReader(t *testing.T) {
 	reader.cfg.Options.Command.Executable = "/nonexistent/agent"
 	if _, err := reader.AgentSessions(t.Context()); !errors.Is(err, platforms.ErrHistoryUnavailable) {
 		t.Fatalf("missing agent = %v", err)
+	}
+}
+
+func TestHistoryReaderChecksASessionBeforeLoadingIt(t *testing.T) {
+	held, gone := errors.New("held"), errors.New("gone")
+	var refuse error
+	reader := NewHistoryReader(HistoryConfig{PlatformID: "test", Options: testOptions(t, "history"),
+		Check:   func(string) error { return refuse },
+		Busy:    func(err error) bool { return errors.Is(err, held) },
+		Missing: func(err error) bool { return errors.Is(err, gone) },
+		// Everything after the first update counts as live state.
+		End: func(p acp.SessionNotification) bool { return p.Update.UserMessageChunk == nil },
+	})
+	t.Cleanup(func() { _ = reader.Close() })
+	refuse = held
+	if _, err := reader.HistorySnapshot(t.Context(), "ses-1"); !errors.Is(err, db.ErrHistoryChanged) {
+		t.Fatalf("held session = %v", err)
+	}
+	refuse = nil
+	snap, err := reader.HistorySnapshot(t.Context(), "ses-1")
+	if err != nil || len(snap.Messages) != 1 || snap.Session.Title != "Investigate Model Picker" {
+		t.Fatalf("snapshot = %+v, %v", snap, err)
+	}
+	refuse = gone
+	if _, err := reader.HistorySnapshot(t.Context(), "ses-1"); !errors.Is(err, platforms.ErrNotFound) {
+		t.Fatalf("missing session = %v", err)
 	}
 }

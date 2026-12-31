@@ -21,6 +21,7 @@ type ReplayConverter struct {
 	tools     map[acp.ToolCallId]*replayPart
 	originID  string
 	originAt  int64
+	ended     bool
 }
 
 type replayMessage struct {
@@ -56,8 +57,15 @@ func (c *ReplayConverter) SetOrigin(messageID string, created int64) {
 	c.originID, c.originAt = messageID, created
 }
 
+// End marks the history as complete. Later updates are the agent's live state,
+// so only the session's title and time are still read from them.
+func (c *ReplayConverter) End() { c.ended = true }
+
 // Apply folds one ACP SessionUpdate into the converter.
 func (c *ReplayConverter) Apply(u acp.SessionUpdate) {
+	if c.ended && u.SessionInfoUpdate == nil {
+		return
+	}
 	switch {
 	case u.UserMessageChunk != nil:
 		content := u.UserMessageChunk.Content

@@ -108,6 +108,9 @@ func (b *backend) replayUpdate(s *session, t *turn, u acp.SessionUpdate) error {
 		return nil
 	default:
 	}
+	if !t.prompted { // still about the load before the turn
+		return nil
+	}
 	switch {
 	case u.ToolCall != nil:
 		return b.replayTool(s, t, u.ToolCall.ToolCallId, func(tool *acp.SessionUpdateToolCall) { *tool = *u.ToolCall })

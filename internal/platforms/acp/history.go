@@ -54,6 +54,11 @@ type HistoryConfig struct {
 	// Origin optionally reads the message ID and time (Unix milliseconds) an
 	// agent reports outside the standard fields. Zero values mean unknown.
 	Origin func(acp.SessionNotification) (messageID string, created int64)
+	// Check optionally refuses a session before it is loaded, for an agent
+	// whose load does not refuse it. Busy and Missing recognize its errors.
+	Check func(id string) error
+	// End optionally recognizes the first update after the replayed history.
+	End func(acp.SessionNotification) bool
 }
 
 // HistoryStamp replaces a listed session's UpdatedAt. Both fields must stay the
@@ -169,13 +174,18 @@ func (r *HistoryReader) HistorySnapshot(ctx context.Context, id string) (*db.His
 	// Stamp before loading, so content written meanwhile is read again.
 	stamp := r.stamp(info)
 	conv := NewReplayConverter(id, stamp.UpdatedAt)
-	r.setLoader(acp.SessionId(id), conv)
-	_, err = c.LoadSession(ctx, acp.LoadSessionRequest{
-		SessionId:  acp.SessionId(id),
-		Cwd:        info.Cwd,
-		McpServers: []acp.McpServer{},
-	})
-	r.setLoader("", nil)
+	if r.cfg.Check != nil {
+		err = r.cfg.Check(id)
+	}
+	if err == nil {
+		r.setLoader(acp.SessionId(id), conv)
+		_, err = c.LoadSession(ctx, acp.LoadSessionRequest{
+			SessionId:  acp.SessionId(id),
+			Cwd:        info.Cwd,
+			McpServers: []acp.McpServer{},
+		})
+		r.setLoader("", nil)
+	}
 	if err != nil {
 		if r.cfg.Busy != nil && r.cfg.Busy(err) {
 			return nil, fmt.Errorf("%w: ACP session is open in another process", db.ErrHistoryChanged)
@@ -338,6 +348,9 @@ func (r *HistoryReader) handleUpdate(_ context.Context, p acp.SessionNotificatio
 	if r.loader != nil && p.SessionId == r.loadingID {
 		if r.cfg.Origin != nil {
 			r.loader.SetOrigin(r.cfg.Origin(p))
+		}
+		if r.cfg.End != nil && r.cfg.End(p) {
+			r.loader.End()
 		}
 		r.loader.Apply(p.Update)
 	}

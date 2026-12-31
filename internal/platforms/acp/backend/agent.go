@@ -28,6 +28,12 @@ type Agent struct {
 	// user sees in the conversation. It is empty when there is nothing to show.
 	// Errors can quote the prompt, so it must not pass them on unread.
 	Failure func(error) string
+	// Configure optionally selects a resolved model in an open session. By
+	// default it sets the "model" option.
+	Configure func(ctx context.Context, c *acpexec.Client, sessionID, model string) error
+	// CancelledIsFailure marks an agent that also answers a failed prompt as
+	// cancelled. Such an answer the user did not ask for is a StoppedError.
+	CancelledIsFailure bool
 	// OpenHistory opens the native history under root, which outlives turns.
 	// Unused with Replay.
 	OpenHistory func(root string) (History, error)
@@ -46,7 +52,20 @@ type Replay struct {
 	Busy func(error) bool
 	// Missing recognizes the refusal for a session that no longer exists.
 	Missing func(error) bool
+	// Check optionally refuses a session before a turn opens it, for an agent
+	// whose load does not refuse it. Busy and Missing recognize its errors.
+	Check func(root, id string) error
+	// End optionally recognizes the first update after the replayed history.
+	End func(acp.SessionNotification) bool
 }
+
+// StoppedError reports a turn that the agent ended without finishing it.
+type StoppedError struct {
+	// Message is the last text the agent showed, which can quote the prompt.
+	Message string
+}
+
+func (*StoppedError) Error() string { return "the agent stopped the turn" }
 
 // Catalog lists the agent's models without starting a session.
 type Catalog interface {

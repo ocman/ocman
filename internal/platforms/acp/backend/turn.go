@@ -34,6 +34,7 @@ type turn struct {
 	messages     int         // assistant messages started, guarded by backend.mu
 	reasoned     string      // last native message that replaced live reasoning, guarded by backend.mu
 	recheck      *time.Timer // pending confirmLater, guarded by backend.mu
+	prompted     bool        // the prompt was sent, guarded by content; used only with Agent.Replay
 	first        int         // stored index of the user message, with Agent.Replay
 }
 
@@ -213,7 +214,7 @@ func (b *backend) send(ctx context.Context, s *session, req platforms.SendMessag
 	}
 	b.mu.Unlock()
 	if needModel {
-		if err := configureModel(ctx, c, s.id, t.model); err != nil {
+		if err := b.configure(ctx, c, s.id, t.model); err != nil {
 			// Discard the child whose model state is now uncertain so a later
 			// model-less send never reuses an unacknowledged override.
 			b.mu.Lock()
@@ -299,7 +300,13 @@ func (b *backend) run(c *acpexec.Client, s *session, t *turn, text string, liveI
 	err := b.publishUser(s, t, text, liveImages...)
 	sent := err == nil && t.ctx.Err() == nil
 	if sent {
+		t.content.Lock()
+		t.prompted = true
+		t.content.Unlock()
 		response, err = c.Prompt(b.ctx, acp.PromptRequest{SessionId: acp.SessionId(s.id), Prompt: prompt})
+	}
+	if b.opts.Agent.CancelledIsFailure && err == nil && t.ctx.Err() == nil && response.StopReason == acp.StopReasonCancelled {
+		err, response.StopReason = &StoppedError{Message: b.lastText(s)}, ""
 	}
 	interrupted := t.ctx.Err() != nil || response.StopReason == acp.StopReasonCancelled
 	t.content.Lock()

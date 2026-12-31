@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sync"
 	"time"
 
@@ -271,8 +272,14 @@ func (b *backend) launch(ctx context.Context, s *session) (*acpexec.Client, erro
 	return client, nil
 }
 
-// ValidID reports whether id can name a session Ocman records.
+var sessionToken = regexp.MustCompile(`^session-[a-z0-9]+(-[a-z0-9]+)*$`)
+
+// ValidID reports whether id can name a session Ocman records: a UUID, or the
+// "session-" token some agents use instead. Both are safe as a file name.
 func ValidID(id string) bool {
+	if len(id) <= 128 && sessionToken.MatchString(id) {
+		return true
+	}
 	parsed, err := uuid.Parse(id)
 	return err == nil && parsed.String() == id
 }

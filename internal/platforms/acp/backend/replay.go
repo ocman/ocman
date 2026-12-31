@@ -65,7 +65,14 @@ func (b *backend) busyError(err error) error {
 // openReplay opens s in c for a turn and records where its messages start.
 func (b *backend) openReplay(ctx context.Context, s *session, c *acpexec.Client, t *turn) error {
 	t.baseline = baseline{known: true}
-	replayed, err := b.load(ctx, s, c, nil)
+	var replayed *acpexec.ReplayConverter
+	var err error
+	if check := b.opts.Agent.Replay.Check; check != nil {
+		err = check(b.opts.Root, s.id)
+	}
+	if err == nil {
+		replayed, err = b.load(ctx, s, c, nil)
+	}
 	if err == nil {
 		if err := b.settleRetained(s, replayed.Len()); err != nil {
 			b.closeReplay(s, c)
@@ -204,6 +211,9 @@ func (b *backend) loadReplayed(s *session, p acp.SessionNotification) bool {
 	if origin := b.opts.Agent.Replay.Origin; origin != nil {
 		s.replay.loader.SetOrigin(origin(p))
 	}
+	if end := b.opts.Agent.Replay.End; end != nil && end(p) {
+		s.replay.loader.End()
+	}
 	s.replay.loader.Apply(p.Update)
 	return true
 }
@@ -300,6 +310,18 @@ func (b *backend) settleReplay(c *acpexec.Client, s *session, t *turn, sent, fai
 		}
 	}
 	return events, live
+}
+
+// lastText is the text that ends the live view, or empty.
+func (b *backend) lastText(s *session) string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if n := len(s.view); n != 0 && s.view[n-1].role == "assistant" {
+		if parts := s.view[n-1].parts; len(parts) != 0 && parts[len(parts)-1].kind == "text" {
+			return parts[len(parts)-1].text
+		}
+	}
+	return ""
 }
 
 // storedViews returns the replayed messages from index first on, as ingestion

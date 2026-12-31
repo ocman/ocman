@@ -480,6 +480,7 @@ func TestReplayKeepsTheCostOfStreamedText(t *testing.T) {
 func TestReplayHonorsLiveLimits(t *testing.T) {
 	b, _, s := replaySession(t)
 	tr := beginTestTurn(t, b, s, "replay-live")
+	tr.prompted = true
 	b.mu.Lock()
 	s.view = []messageView{{id: b.userID(s, tr), role: "user", text: "hi", stable: true}}
 	b.mu.Unlock()

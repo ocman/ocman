@@ -222,3 +222,15 @@ func TestRunRejectsInvalidStartup(t *testing.T) {
 		t.Fatalf("invalid ID: managed=%v, error=%v", owned, err)
 	}
 }
+
+func TestValidID(t *testing.T) {
+	for id, want := range map[string]bool{
+		fakeID: true, "session-261231-123524-1itc": true,
+		"": false, "session-": false, "session--1": false, "session-1-": false, "session-A": false, "session-1/../x": false,
+		"session-1\n": false, "other-1": false, strings.ToUpper(fakeID): false, "session-" + strings.Repeat("a", 121): false,
+	} {
+		if got := ValidID(id); got != want {
+			t.Errorf("ValidID(%q) = %v", id, got)
+		}
+	}
+}
