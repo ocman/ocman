@@ -23,6 +23,9 @@ test('desktop split panes become a single pane on phone without changing desktop
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto(`/session/${MOCK_SESSION.id}`);
   const tabs = page.getByRole('tablist', { name: 'Changes views' });
+  await expect(tabs).toBeVisible();
+  await expect(tabs.getByRole('tab', { selected: true })).toHaveCount(0);
+  await tabs.getByRole('tab', { name: 'Session changes', exact: true }).click();
   await tabs.getByRole('tab', { name: 'Session info', exact: true }).click();
   await expect(tabs.getByRole('tab', { selected: true })).toHaveCount(2);
   await page.setViewportSize({ width: 390, height: 844 });

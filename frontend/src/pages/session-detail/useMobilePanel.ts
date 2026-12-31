@@ -54,11 +54,11 @@ export function useMobilePanel(id: string | undefined): UseMobilePanelResult {
     // can't live inside one.
     const opening = mobilePanel !== 'details';
     if (opening) {
-      // The right panel may be collapsed (no open panes) from a
-      // desktop session; a full-screen overlay with only the icon
-      // strip reads as broken, so seed one pane. Deliberately
-      // persisted: the desktop later reopens with that pane, which
-      // beats snapshot/restore bookkeeping for a rare case.
+      // The right panel starts collapsed (no open panes) and may
+      // have been collapsed on desktop; a full-screen overlay with
+      // only the icon strip reads as broken, so seed one pane.
+      // Deliberately persisted: a wider window later reopens with
+      // that pane, which beats snapshot/restore bookkeeping.
       const ui = useUiStore.getState();
       if (ui.changesSidebarOpenTabs.length === 0) ui.toggleChangesSidebarTab('info');
     }

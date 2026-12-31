@@ -280,7 +280,7 @@ export const useUiStore = create<UiStore>()(
       ],
       setPromptSections: (sections) => set({ promptSections: sections }),
 
-      changesSidebarOpenTabs: ['session'],
+      changesSidebarOpenTabs: [],
       changesSidebarTabOrder: ['info', 'session', 'working-tree', 'bookmarks', 'upstream', 'artifacts'],
       setChangesSidebarTabOrder: (order) => set({ changesSidebarTabOrder: order }),
       changesSidebarTabSizes: {},

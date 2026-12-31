@@ -22,6 +22,8 @@ test('a bookmark jumps away from the followed tail after opening the session fro
   await page.getByTestId('session-sidebar').getByRole('button', { name: /Fix the login bug/ }).click();
   await expect(page).toHaveURL(new RegExp(`/session/${MOCK_SESSION.id}(\\?|$)`));
   await page.getByRole('tab', { name: 'Bookmarks', exact: true }).click();
+  // The panel starts closed and animates open; measure at its full width.
+  await expect(page.getByRole('complementary', { name: 'Changes', exact: true })).toHaveCSS('width', '480px');
   const row = page.getByRole('button', { name: /Saved starting point/ });
   const preview = row.getByText(/^Saved starting point/);
   const renderedLines = () => preview.evaluate((el) =>

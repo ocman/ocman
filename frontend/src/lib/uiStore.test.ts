@@ -86,6 +86,22 @@ describe('uiStore sidebar width clamping', () => {
 
 });
 
+describe('uiStore changesSidebar defaults', () => {
+  it('starts with every right-panel pane closed when nothing is stored', () => {
+    expect(initial.changesSidebarOpenTabs).toEqual([]);
+  });
+
+  it('keeps the panes an existing browser has open', async () => {
+    localStorage.setItem('ocman:ui', JSON.stringify({ version: 9, state: { changesSidebarOpenTabs: ['session'] } }));
+    try {
+      await useUiStore.persist.rehydrate();
+      expect(useUiStore.getState().changesSidebarOpenTabs).toEqual(['session']);
+    } finally {
+      useUiStore.setState({ changesSidebarOpenTabs: initial.changesSidebarOpenTabs });
+    }
+  });
+});
+
 // The right-panel open-tabs reducer is the heart of the show/split/
 // hide UX: clicking a strip icon either toggles a tab in or out, and
 // closing the last open tab collapses the whole panel. These tests

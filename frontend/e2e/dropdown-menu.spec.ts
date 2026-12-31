@@ -42,7 +42,7 @@ for (const width of [390, 1280]) test(`conversation scrolls behind the action ba
   } }));
   await page.goto(`/session/${sessionId}`);
   // The lazy details panel narrows the thread when it loads; measure after it.
-  if (width > 640) await expect(page.getByRole('tab', { name: 'Session changes', selected: true })).toBeVisible();
+  if (width > 640) await expect(page.getByRole('tab', { name: 'Session changes', selected: false })).toBeVisible();
 
   const bar = page.getByRole('group', { name: 'Conversation actions' });
   const viewport = page.getByTestId('conversation-viewport');
