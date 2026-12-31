@@ -1,4 +1,4 @@
-import { useContext, useEffect, useLayoutEffect, useRef } from 'react';
+import { useContext, useLayoutEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
 import { ModalReturnFocusContext } from './ModalReturnFocusContext';
 import './Modal.css';
@@ -65,7 +65,9 @@ export function Modal({
     };
   }, [fitVisualViewport]);
 
-  useEffect(() => {
+  // Attach in the commit that shows the dialog: a passive effect runs later and
+  // drops an Escape pressed in between.
+  useLayoutEffect(() => {
     function onKey(event: KeyboardEvent) {
       const focusedDialog = document.activeElement?.closest('[role="dialog"]');
       if (focusedDialog && focusedDialog !== dialogRef.current) return;
