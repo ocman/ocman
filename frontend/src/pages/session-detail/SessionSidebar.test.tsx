@@ -60,7 +60,8 @@ function renderSidebar(
       sidebarWidth={300}
       showArchivedRecent={showArchivedRecent}
       setShowArchivedRecent={setShowArchivedRecent}
-      loadingRecentSessions={false}
+      recentSessionsLoad="ready"
+      onRetrySessions={vi.fn()}
       recentSessions={group.sessions}
       sidebarProjectGroups={groups}
       archivingSessionIds={new Set()}
@@ -122,6 +123,44 @@ describe('SessionSidebar', () => {
 
     view.update({ recentSessions: [session()] });
     expect(screen.queryByRole('region', { name: 'No sessions yet' })).not.toBeInTheDocument();
+  });
+
+  it('offers Retry instead of a skeleton or the empty state when the first load fails', () => {
+    const onRetrySessions = vi.fn();
+    const view = renderSidebar({ directory: '/repo', sessions: [] }, {});
+    view.update({ recentSessionsLoad: 'loading' });
+    expect(screen.getByLabelText('Loading sessions')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+    view.update({ recentSessionsLoad: 'failed', onRetrySessions });
+    const failure = screen.getByRole('alert', { name: 'Could not load sessions' });
+    expect(screen.queryByLabelText('Loading sessions')).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'No sessions yet' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /new session/i })).toBeEnabled();
+    fireEvent.click(within(failure).getByRole('button', { name: 'Retry' }));
+    expect(onRetrySessions).toHaveBeenCalledOnce();
+
+    view.update({ recentSessionsLoad: 'retrying' });
+    expect(within(failure).getByRole('button', { name: 'Retry' })).toBeDisabled();
+    expect(failure).toHaveTextContent('Trying again');
+
+    view.update({ recentSessionsLoad: 'ready', recentSessions: [session()] });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByText('Fix thing')).toBeInTheDocument();
+  });
+
+  it('keeps drafts and rows usable while the first load has failed', () => {
+    rememberConversationDraft({ draftId: 'draft', directory: '/repo', remoteId: 'local', platform: 'opencode', title: 'My draft' });
+    try {
+      const view = renderSidebar({ directory: '/repo', sessions: [] }, {});
+      view.update({ recentSessionsLoad: 'failed' });
+      expect(screen.getByRole('alert', { name: 'Could not load sessions' })).toBeInTheDocument();
+      fireEvent.click(screen.getByTestId('conversation-draft'));
+      expect(screen.getByTestId('sidebar-location')).toHaveTextContent('/session/new');
+      // A session event can add a row before any list read succeeds.
+      view.update({ recentSessions: [session()] });
+      expect(screen.getByText('Fix thing')).toBeInTheDocument();
+    } finally { useNewConversationDrafts.setState({ drafts: [] }); }
   });
 
   it('keeps the new session action available without a shortcut binding', () => {

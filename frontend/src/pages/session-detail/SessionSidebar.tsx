@@ -6,6 +6,8 @@ import { SidebarDrawers } from './SidebarDrawers';
 import { Resizer } from '../../components/Resizer';
 import { SIDEBAR_DEFAULT_WIDTH, SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, useUiStore } from '../../lib/uiStore';
 import { SkeletonLines } from '../../components/Skeleton';
+import { PageState } from '../../components/PageState';
+import type { RecentSessionsLoad } from './useSidebarSessions';
 import { SidebarEmptyState } from './SidebarEmptyState';
 import { setVisibleSidebarSessions } from '../../lib/sidebarHelpers';
 import { nestSessions } from '../../lib/nestSessions';
@@ -61,7 +63,8 @@ export interface SessionSidebarProps {
   sidebarWidth: number;
   showArchivedRecent: boolean;
   setShowArchivedRecent: (updater: (current: boolean) => boolean) => void;
-  loadingRecentSessions: boolean;
+  recentSessionsLoad: RecentSessionsLoad;
+  onRetrySessions: () => void;
   recentSessions: Session[];
   sidebarProjectGroups: SidebarProjectGroup[];
   archivingSessionIds: Set<string>;
@@ -88,7 +91,8 @@ export const SessionSidebar = memo(function SessionSidebar({
   sidebarWidth,
   showArchivedRecent,
   setShowArchivedRecent,
-  loadingRecentSessions,
+  recentSessionsLoad,
+  onRetrySessions,
   recentSessions: allRecentSessions,
   sidebarProjectGroups: allProjectGroups,
   archivingSessionIds,
@@ -108,6 +112,8 @@ export const SessionSidebar = memo(function SessionSidebar({
 }: SessionSidebarProps) {
   countRender('SessionSidebar');
   const phone = useIsPhone();
+  const sessionsReady = recentSessionsLoad === 'ready';
+  const retryingSessions = recentSessionsLoad === 'retrying';
   const setSidebarWidth = useUiStore((s) => s.setSidebarWidth);
   const [searchQuery, setSearchQuery] = useState('');
   const navigate = useNavigate();
@@ -133,7 +139,7 @@ export const SessionSidebar = memo(function SessionSidebar({
   // Reveal the selection on navigation or initial load. Live activity must
   // not repeatedly pull the user away from a manually scrolled position.
   useEffect(() => {
-    if (!activeId || loadingRecentSessions) return;
+    if (!activeId || !sessionsReady) return;
     const container = sidebarListRef.current;
     if (!container) return;
     const raf = requestAnimationFrame(() => {
@@ -148,7 +154,7 @@ export const SessionSidebar = memo(function SessionSidebar({
       }
     });
     return () => cancelAnimationFrame(raf);
-  }, [activeId, activePlatform, loadingRecentSessions]);
+  }, [activeId, activePlatform, sessionsReady]);
   // Keep refs so row callbacks stay stable across 300ms sidebar updates and
   // session switches, preserving React.memo on SidebarSessionRow. Assigning them
   // during render would stop the React Compiler from compiling this component.
@@ -206,7 +212,7 @@ export const SessionSidebar = memo(function SessionSidebar({
     filters: listFilters, hidden: hiddenSessions, drawerKeys: runningDrawers.keys, activeId, activePlatform,
   }), [recentSessions, query, siblingGitInfos, listFilters, hiddenSessions, runningDrawers.keys, activeId, activePlatform]);
   const { pinned: filteredPinnedSessions, flat: flatUnpinned } = useMemo(() => sidebarMainSections(mainListOptions), [mainListOptions]);
-  let showEmptyState = !loadingRecentSessions && !hasDrafts && filteredPinnedSessions.length === 0 && flatUnpinned.length === 0;
+  let showEmptyState = sessionsReady && !hasDrafts && filteredPinnedSessions.length === 0 && flatUnpinned.length === 0;
   // Search and project scope can hide rows, but shouldn't turn matching nothing into a first-use state.
   if (showEmptyState && (query || projectFilter)) {
     const allSessions = [...stableDrafts.recent, ...stableDrafts.groups.flatMap((group) => group.sessions)];
@@ -290,7 +296,11 @@ export const SessionSidebar = memo(function SessionSidebar({
         <TmuxClientPopover pickerRef={pickerRef} pos={pickerPos} clients={tmux.clients} onSelect={onClientSelect} />
       )}
       <div className="session-sidebar-list" ref={sidebarListRef}>
-        {loadingRecentSessions ? (
+        {(recentSessionsLoad === 'failed' || retryingSessions) && (
+          <PageState error compact title="Could not load sessions" onRetry={onRetrySessions} retrying={retryingSessions}
+            description={retryingSessions ? 'Trying again…' : 'Check your connection, then try again.'} />
+        )}
+        {recentSessionsLoad === 'loading' ? (
           <SkeletonLines rows={10} label="Loading sessions" />
         ) : showEmptyState ? (
           <SidebarEmptyState hasSessions={stableDrafts.recent.length > 0 || runningDrawers.drawers.length > 0} onNewSession={onNewSession} />
@@ -298,7 +308,7 @@ export const SessionSidebar = memo(function SessionSidebar({
           renderFlatView()
         )}
       </div>
-      {!loadingRecentSessions && <SidebarDrawers drawers={runningDrawers.drawers} expanded={runningDrawers.expanded}
+      {recentSessionsLoad !== 'loading' && <SidebarDrawers drawers={runningDrawers.drawers} expanded={runningDrawers.expanded}
         onToggle={runningDrawers.toggle} renderRow={renderRow} />}
       <SidebarMachines visible={visible} />
     </div></SidebarSessionPreviewGroup>

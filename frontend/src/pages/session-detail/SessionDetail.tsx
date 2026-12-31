@@ -337,7 +337,8 @@ export function SessionDetail({ id }: SessionDetailProps) {
     recentSessions,
     recentSessionsRef,
     loadRecentSessions,
-    loadingRecentSessions,
+    recentSessionsLoad,
+    retryRecentSessions,
     archivingSessionIds,
     archiveError,
     showArchivedRecent,
@@ -817,7 +818,8 @@ export function SessionDetail({ id }: SessionDetailProps) {
           sidebarWidth={sidebarWidth}
           showArchivedRecent={showArchivedRecent}
           setShowArchivedRecent={setShowArchivedRecent}
-          loadingRecentSessions={loadingRecentSessions}
+          recentSessionsLoad={recentSessionsLoad}
+          onRetrySessions={retryRecentSessions}
           recentSessions={recentSessions}
           sidebarProjectGroups={sidebarProjectGroups}
           archivingSessionIds={archivingSessionIds}

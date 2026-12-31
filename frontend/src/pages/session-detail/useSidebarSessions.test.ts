@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // jsdom's localStorage lacks working methods in this setup; plant a
 // minimal in-memory stub before uiStore's persist middleware loads.
@@ -868,5 +868,130 @@ describe('useSidebarSessions archive navigation', () => {
       visibleSidebarSessions.current = null;
       vi.useRealTimers();
     }
+  });
+});
+
+describe('useSidebarSessions first load failure', () => {
+  const row = { id: 'listed', platform: 'opencode', status: 'done', timeUpdated: Date.now() } as Session;
+  const offline = () => new APIError('offline', 502);
+  let getSessions: ReturnType<typeof vi.fn<typeof api.sessions>>;
+  let views: { unmount: () => void }[];
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.spyOn(remoteLog, 'error').mockImplementation(() => {});
+    localStorage.setItem('ocman:sidebar-filter:archived', 'false');
+    queryClient.setQueryData(SIDEBAR_SESSIONS_KEY, []);
+    getSessions = vi.fn<typeof api.sessions>();
+    useApiStore.setState({ getSessions });
+    views = [];
+  });
+  afterEach(() => {
+    views.forEach((view) => view.unmount());
+    vi.mocked(remoteLog.error).mockRestore();
+    localStorage.setItem('ocman:sidebar-filter:archived', 'false');
+    vi.useRealTimers();
+  });
+
+  const mount = (sessionId: string | undefined = 'new') => {
+    const abortSignalRef = { current: new AbortController() };
+    const options = { id: sessionId, sessionId, abortSignalRef, navigate: vi.fn() };
+    const view = renderHook(({ enabled }) => useSidebarSessions({ ...options, enabled }), { initialProps: { enabled: true } });
+    views.push(view);
+    return { ...view, abortSignalRef };
+  };
+  const settle = (ms = 0) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+
+  it('reports a stalled first load once it times out', async () => {
+    getSessions.mockReturnValue(new Promise(() => {}));
+    const { result } = mount();
+    await settle(14_000);
+    expect(result.current.recentSessionsLoad).toBe('loading');
+    await settle(1_000);
+    expect(result.current.recentSessionsLoad).toBe('failed');
+  });
+
+  it.each<[string, (view: ReturnType<typeof mount>) => void]>([
+    ['the archived toggle', (view) => view.result.current.setShowArchivedRecent(true)],
+    ['a stream reconnect', () => sseConnect?.()],
+    ['the poll', () => vi.advanceTimersByTime(3 * 60_000)],
+  ])('reports a first load that fails after %s', async (_name, trigger) => {
+    getSessions.mockRejectedValue(offline());
+    const view = mount('');
+    expect(getSessions).not.toHaveBeenCalled();
+    act(() => trigger(view));
+    await settle();
+    expect(getSessions).toHaveBeenCalled();
+    expect(view.result.current.recentSessionsLoad).toBe('failed');
+  });
+
+  it('shows progress while retrying and recovers', async () => {
+    let finish!: (rows: Session[]) => void;
+    getSessions.mockRejectedValueOnce(offline()).mockRejectedValueOnce(offline())
+      .mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    const { result } = mount();
+    await settle();
+    act(() => result.current.retryRecentSessions());
+    expect(result.current.recentSessionsLoad).toBe('retrying');
+    await settle();
+    expect(result.current.recentSessionsLoad).toBe('failed');
+    act(() => result.current.retryRecentSessions());
+    expect(result.current.recentSessionsLoad).toBe('retrying');
+    await act(async () => finish([row]));
+    expect(result.current.recentSessionsLoad).toBe('ready');
+    expect(result.current.recentSessions.map((s) => s.id)).toEqual(['listed']);
+  });
+
+  it('recovers on retry when only the open session cannot be read', async () => {
+    useApiStore.setState({ getSession: vi.fn().mockRejectedValue(new APIError('gone', 404)) });
+    getSessions.mockRejectedValueOnce(offline()).mockResolvedValue([row]);
+    const { result } = mount('deleted');
+    await settle();
+    act(() => result.current.retryRecentSessions());
+    await settle();
+    expect(result.current.recentSessionsLoad).toBe('ready');
+  });
+
+  it('clears the failure when a background read succeeds', async () => {
+    getSessions.mockRejectedValueOnce(offline()).mockResolvedValue([]);
+    const { result } = mount();
+    await settle();
+    expect(result.current.recentSessionsLoad).toBe('failed');
+    act(() => sseConnect?.());
+    await settle();
+    expect(result.current.recentSessionsLoad).toBe('ready');
+  });
+
+  it('does not report an aborted read as a failure', async () => {
+    getSessions.mockImplementation((_params, signal) => new Promise((_resolve, reject) => {
+      signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+    }));
+    const { result, abortSignalRef } = mount();
+    await settle();
+    act(() => abortSignalRef.current.abort());
+    await settle(20_000);
+    expect(result.current.recentSessionsLoad).toBe('loading');
+  });
+
+  it('offers retry again when a retry is dropped because the sidebar closed', async () => {
+    let finish!: (rows: Session[]) => void;
+    getSessions.mockRejectedValueOnce(offline()).mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    const { result, rerender } = mount();
+    await settle();
+    act(() => result.current.retryRecentSessions());
+    rerender({ enabled: false });
+    await act(async () => finish([row]));
+    expect(result.current.recentSessionsLoad).toBe('failed');
+  });
+
+  it.each([['listed rows', [row]], ['an empty list', []]])('keeps %s when a later read fails', async (_name, rows) => {
+    getSessions.mockResolvedValueOnce(rows).mockRejectedValue(offline());
+    const { result } = mount();
+    await settle();
+    act(() => sseConnect?.());
+    await settle();
+    expect(getSessions).toHaveBeenCalledTimes(2);
+    expect(result.current.recentSessionsLoad).toBe('ready');
+    expect(result.current.recentSessions).toHaveLength(rows.length);
   });
 });

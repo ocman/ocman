@@ -32,6 +32,12 @@ const SIDEBAR_REFRESH_MS = 3 * 60 * 1000;
  */
 const SIDEBAR_PAGE = { limit: 500, sticky: 1 } as const;
 
+/**
+ * Progress of the first list read. `failed` and `retrying` last until a read
+ * succeeds; once `ready`, later failures keep the rows that are already shown.
+ */
+export type RecentSessionsLoad = 'loading' | 'failed' | 'retrying' | 'ready';
+
 export interface UseSidebarSessionsOptions {
   enabled?: boolean;
   /** The active session id from the URL. */
@@ -49,7 +55,8 @@ export interface UseSidebarSessionsResult {
   recentSessions: Session[];
   /** Stable ref-mirror so palette commands can read it without re-registering. */
   recentSessionsRef: MutableRefObject<Session[]>;
-  loadingRecentSessions: boolean;
+  recentSessionsLoad: RecentSessionsLoad;
+  retryRecentSessions: () => void;
   archivingSessionIds: Set<string>;
   archiveError: string | null;
   showArchivedRecent: boolean;
@@ -99,7 +106,7 @@ export function useSidebarSessions({
     sidebarRecentHoursRef.current = sidebarRecentHours;
   }, [sidebarRecentHours]);
 
-  const [loadingRecentSessions, setLoadingRecentSessions] = useState(() => getSidebarSessions().length === 0);
+  const [recentSessionsLoad, setRecentSessionsLoad] = useState<RecentSessionsLoad>(() => getSidebarSessions().length === 0 ? 'loading' : 'ready');
   const [archivingSessionIds, setArchivingSessionIds] = useState<Set<string>>(new Set());
   const recentSessions = useMemo(() => cachedSessions.filter(session => !archivingSessionIds.has(session.id)), [cachedSessions, archivingSessionIds]);
   const [archiveError, setArchiveError] = useState<string | null>(null);
@@ -131,6 +138,7 @@ export function useSidebarSessions({
       if (force && !recentRequest.current.force) return recentRequest.current.promise.catch(() => {}).then(() => load(signal, true));
       return recentRequest.current.promise;
     }
+    setRecentSessionsLoad((state) => state === 'failed' ? 'retrying' : state);
     const promise = withDeadline(15_000, async (signal) => {
       const archiveRevision = archiveRevisionRef.current;
       const requestStart = getSidebarSessions();
@@ -190,7 +198,7 @@ export function useSidebarSessions({
         if (force) flushSync(() => setSidebarSessions(reconciled));
         else setSidebarSessions(reconciled);
         applied = true;
-        setLoadingRecentSessions(false);
+        setRecentSessionsLoad('ready');
       } catch (e) {
         if (e instanceof DOMException && e.name === 'AbortError') return;
         throw e;
@@ -201,9 +209,23 @@ export function useSidebarSessions({
     }, signal);
     const request = { key, signal, force, promise };
     recentRequest.current = request;
-    void promise.finally(() => { if (recentRequest.current === request) recentRequest.current = null; }).catch(() => {});
+    // Every read ends here, whatever started it. A read that was replaced leaves
+    // the outcome to its successor, and an aborted or dropped one is no failure.
+    const settle = (failed: boolean) => {
+      if (recentRequest.current !== request) return;
+      recentRequest.current = null;
+      setRecentSessionsLoad((state) => state === 'retrying' || (failed && state === 'loading') ? 'failed' : state);
+    };
+    void promise.then(() => settle(false), () => settle(!signal?.aborted));
     return promise;
   }, [getSessions, getSession, id]);
+
+  // Not forced: a forced read also fails when only the open session is missing.
+  // The button is on screen, so the closed-sidebar and hidden-page checks pass.
+  const retryRecentSessions = useCallback(() => {
+    void loadRecentSessions(abortSignalRef.current?.signal)
+      .catch((err) => remoteLog.error('Failed to refresh recent sessions', err));
+  }, [loadRecentSessions, abortSignalRef]);
 
   const reconcileRecentSessions = useCallback(async (signal?: AbortSignal) => {
     const pending = recentRequest.current;
@@ -219,7 +241,7 @@ export function useSidebarSessions({
     if (!sessionId || !enabled) return;
     const current = getSidebarSessions();
     if (current.length > 0 && current.some((row) => row.id === id)) {
-      setLoadingRecentSessions(false);
+      setRecentSessionsLoad((state) => state === 'loading' ? 'ready' : state);
       return;
     }
     void reconcileRecentSessions(abortSignalRef.current?.signal)
@@ -237,7 +259,8 @@ export function useSidebarSessions({
       showArchivedRecentMounted.current = false;
       return;
     }
-    void loadRecentSessions(abortSignalRef.current?.signal);
+    void loadRecentSessions(abortSignalRef.current?.signal)
+      .catch((err) => remoteLog.error('Failed to refresh recent sessions', err));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [showArchivedRecent, loadRecentSessions]);
 
@@ -320,7 +343,8 @@ export function useSidebarSessions({
   return {
     recentSessions,
     recentSessionsRef,
-    loadingRecentSessions,
+    recentSessionsLoad,
+    retryRecentSessions,
     archivingSessionIds,
     archiveError,
     showArchivedRecent,
