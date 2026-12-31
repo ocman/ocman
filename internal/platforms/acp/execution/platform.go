@@ -18,23 +18,37 @@ import (
 	"github.com/ocman/ocman/internal/platforms/provider"
 )
 
-// Platform is an agent whose history and turns both go through ACP. Ocman runs
-// the sessions it started. A message continues any other.
+// History reads the sessions an agent stored.
+type History interface {
+	platforms.HistoryReader
+	SessionIdentityMetadata(ctx context.Context, id string) (*db.Session, error)
+	// AgentSessions lists every stored session and where it runs.
+	AgentSessions(ctx context.Context) ([]db.Session, error)
+	Close() error
+}
+
+// Platform is an agent whose turns go through ACP. Ocman runs the sessions it
+// started. A message continues any other.
 type Platform struct {
-	*acpexec.HistoryReader
+	History
 	*Runtime
 	gate sessionGate
 }
 
-// NewPlatform composes the history reader and the runtime of one agent. It
-// supplies cfg.ClaimDirectory and, unless the agent lists every session it has,
-// history.Unlisted.
+// NewPlatform runs an agent whose history also goes through ACP. It supplies
+// history.Unlisted, unless the agent lists every session it has.
 func NewPlatform(ctx context.Context, cfg Config, history acpexec.HistoryConfig) (*Platform, error) {
 	history.PlatformID, history.Name = string(cfg.ID), cfg.Name
 	if !history.ListedOnly {
 		history.Unlisted = func() ([]acp.SessionInfo, error) { return startedSessions(string(cfg.ID), cfg.StateDir, cfg.Root) }
 	}
-	p := &Platform{HistoryReader: acpexec.NewHistoryReader(history)}
+	return NewPlatformWithHistory(ctx, cfg, acpexec.NewHistoryReader(history))
+}
+
+// NewPlatformWithHistory runs an agent that has its own history reader. It
+// supplies cfg.ClaimDirectory.
+func NewPlatformWithHistory(ctx context.Context, cfg Config, history History) (*Platform, error) {
+	p := &Platform{History: history}
 	cfg.ClaimDirectory = p.claimDirectoryOf
 	var err error
 	if p.Runtime, err = New(ctx, cfg); err != nil {
@@ -55,7 +69,7 @@ func (p *Platform) Available(context.Context) bool {
 // Close detaches from the supervisor and stops the history process.
 func (p *Platform) Close() {
 	p.Runtime.Close()
-	_ = p.HistoryReader.Close()
+	_ = p.History.Close()
 }
 
 // SessionIdentityMetadata prefers Ocman's own record: agents may not list a
@@ -65,7 +79,7 @@ func (p *Platform) SessionIdentityMetadata(ctx context.Context, id string) (*db.
 	if row != nil || err != nil {
 		return row, err
 	}
-	return p.HistoryReader.SessionIdentityMetadata(ctx, id)
+	return p.History.SessionIdentityMetadata(ctx, id)
 }
 
 func (p *Platform) SessionLifecycle(ctx context.Context, id string) (*platforms.SessionLifecycle, error) {
@@ -135,7 +149,7 @@ func (p *Platform) saveLatestMessage(ctx context.Context, id string, messages []
 
 // claimDirectoryOf is where the CLI started the session, from the agent's own list.
 func (p *Platform) claimDirectoryOf(ctx context.Context, id string) (string, error) {
-	row, err := p.HistoryReader.SessionIdentityMetadata(ctx, id)
+	row, err := p.History.SessionIdentityMetadata(ctx, id)
 	if errors.Is(err, platforms.ErrNotFound) {
 		return "", &platforms.UpstreamError{Status: http.StatusNotFound, Message: "this session no longer exists in " + p.name}
 	}
@@ -172,7 +186,7 @@ func (p *Platform) HistorySnapshot(ctx context.Context, id string) (*db.HistoryS
 		return nil, err
 	}
 	defer release()
-	return p.HistoryReader.HistorySnapshot(ctx, id)
+	return p.History.HistorySnapshot(ctx, id)
 }
 
 func (p *Platform) SendMessage(ctx context.Context, req platforms.SendMessageRequest) error {
