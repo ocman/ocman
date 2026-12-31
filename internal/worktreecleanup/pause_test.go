@@ -4,7 +4,10 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"testing/synctest"
 	"time"
+
+	log "github.com/sirupsen/logrus"
 
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/git"
@@ -142,5 +145,80 @@ func TestSweepSkipsRemovedCheckoutsWithoutTheLease(t *testing.T) {
 	f.sweep(t, 0)
 	if lists != 1 {
 		t.Errorf("listed the project %d times, want 1", lists)
+	}
+}
+
+func TestNativeListRetriesAFailedPlatformSoonBeforeTheLease(t *testing.T) {
+	f := newFixture(t)
+	f.admitOnRemove()
+	other := &platformtest.Fake{PlatformID: "other", SessionIdentitiesFn: func(context.Context) ([]db.Session, error) {
+		return []db.Session{{ID: "unknown", Directory: testPath}}, nil
+	}}
+	f.m.d.Entries = func() []platforms.RegistryEntry {
+		return []platforms.RegistryEntry{{Key: "fake", Platform: f.p}, {Key: "other", Platform: other}}
+	}
+	reads := 0
+	failure := errors.New("not running")
+	f.p.SessionIdentitiesFn = func(context.Context) ([]db.Session, error) {
+		reads++
+		if !leaseFree(t, f) {
+			t.Error("retried a platform while session work was paused")
+		}
+		return nil, failure
+	}
+	// The other platform's veto counts although this one failed.
+	f.sweep(t, 0)
+	if reads != 1 {
+		t.Fatalf("listed %d times in one sweep, want 1", reads)
+	}
+	f.now = f.now.Add(nativeRefresh / nativeRetry)
+	failure = nil
+	f.sweep(t, 0)
+	if reads != 2 {
+		t.Fatalf("a failed platform was asked %d times, want a retry", reads)
+	}
+	// Now that every platform answered, the list keeps its normal age.
+	f.now = f.now.Add(nativeRefresh / nativeRetry)
+	f.sweep(t, 0)
+	if reads != 2 {
+		t.Errorf("a complete list was read again early: %d reads", reads)
+	}
+}
+
+func TestHungPlatformsShareOneListingBudget(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		hang := &platformtest.Fake{SessionIdentitiesFn: func(ctx context.Context) ([]db.Session, error) {
+			<-ctx.Done()
+			return nil, ctx.Err()
+		}}
+		healthy := &platformtest.Fake{SessionIdentitiesFn: func(context.Context) ([]db.Session, error) {
+			return []db.Session{{ID: "s1", Directory: testPath}}, nil
+		}}
+		start := time.Now()
+		var native NativeSessions
+		rows, err := native.read(t.Context(), []platforms.RegistryEntry{
+			{Key: "a", Platform: hang}, {Key: "b", Platform: hang}, {Key: "c", Platform: healthy},
+		}, start, nativeRefresh)
+		if err != nil || len(rows) != 1 {
+			t.Fatalf("rows %v, error %v; want the healthy platform's session", rows, err)
+		}
+		if took := time.Since(start); took > nativeTimeout {
+			t.Errorf("listing took %v, want at most %v", took, nativeTimeout)
+		}
+	})
+}
+
+func TestBusyOwnerLogsTheActualReason(t *testing.T) {
+	f := newFixture(t)
+	reason := errors.New("task store unavailable")
+	f.m.d.Idle = func(context.Context) error { return reason }
+	hook := cleanupLogHook(t)
+	log.SetLevel(log.DebugLevel)
+	f.sweep(t, 0)
+	if got := cleanupLogEntry(t, hook, "worktree cleanup checkout").Data["reason_code"]; got != "owner_busy" {
+		t.Errorf("reason code %v", got)
+	}
+	if got, _ := cleanupLogEntry(t, hook, "worktree cleanup detail").Data["error"].(error); !errors.Is(got, reason) {
+		t.Errorf("logged %v, want the failed query", got)
 	}
 }

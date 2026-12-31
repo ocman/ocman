@@ -239,8 +239,6 @@ const maxRemovalAttempts = 25
 
 var errRemovalLimit = cleanupError("removal_limit", errors.New("this sweep reached its removal limit"))
 
-var errOwnerBusy = errors.New("owner has pending application tasks")
-
 func (m *Module) Sweep(ctx context.Context) error {
 	_, err := m.sweep(ctx)
 	return err
@@ -273,7 +271,8 @@ func (m *Module) sweep(ctx context.Context) (deferred bool, err error) {
 	if err != nil {
 		return deferred, fmt.Errorf("reading archived sessions: %w", err)
 	}
-	attempts, busy, listed := maxRemovalAttempts, false, map[projectKey]map[string]bool{}
+	attempts, listed := maxRemovalAttempts, map[projectKey]map[string]bool{}
+	var busy error
 	for _, target := range targets {
 		if ctx.Err() != nil {
 			return deferred, ctx.Err()
@@ -290,12 +289,12 @@ func (m *Module) sweep(ctx context.Context) (deferred bool, err error) {
 		} else if err == nil || errors.Is(err, errUnobserved) {
 			// Checked before the lease, so waiting for a task pauses no session
 			// work and uses no attempt.
-			if target.owner == state.LocalRemoteID && !busy {
-				busy = m.d.Idle != nil && m.d.Idle(ctx) != nil
-				deferred = deferred || busy
+			if target.owner == state.LocalRemoteID && busy == nil && m.d.Idle != nil {
+				busy = m.d.Idle(ctx)
+				deferred = deferred || busy != nil
 			}
-			if target.owner == state.LocalRemoteID && busy {
-				err = cleanupError("owner_busy", errOwnerBusy)
+			if target.owner == state.LocalRemoteID && busy != nil {
+				err = cleanupError("owner_busy", busy)
 			} else {
 				removed, err = m.clean(ctx, target.host, target.maintenance, target.owner, target.path, target.rows, &attempts)
 			}

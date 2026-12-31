@@ -83,7 +83,8 @@ Cleanup retains a checkout when any check fails or cannot be completed:
 - A connected platform reports a session in the checkout that Ocman has not
   imported, or an Antigravity conversation has it as an additional workspace.
   A platform that is gone or can't answer doesn't block cleanup. This list can be
-  up to 20 minutes old.
+  up to 20 minutes old. Listing gets 20 seconds in total, and a platform that
+  didn't answer is asked again after a minute or two.
 - Tracked edits or untracked files exist. Ignored files don't count: they are
   deleted with the checkout, including ones such as `.env` or a local database.
 - Git reports a locked worktree, detached HEAD, submodules or an unfinished Git
@@ -167,7 +168,9 @@ the owner repeats the checks against its own databases.
 Slow reads happen before the mutation fence, because session work waits for it.
 Connected platforms list their sessions once per ten minutes at most, and Git
 lists each project's worktrees once per sweep, so checkouts that are already gone
-never take the fence. Under it, the owner reads only its own database, repeats the
+never take the fence. This holds for the machine that owns the worktrees. When a hub
+cleans up a remote machine, the hub holds its own fence during the request, which
+can include the owner listing its sessions. Under it, the owner reads only its own database, repeats the
 Git checks and removes the files.
 
 Each sweep reads the archive history once and groups sessions by checkout, so
