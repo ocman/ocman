@@ -152,6 +152,13 @@ func TestKiroConnectionRefusesAHomeTheCLINoLongerUses(t *testing.T) {
 	if p, err := f.build(t.Context(), c); err == nil || p != nil {
 		t.Fatalf("built with the home behind a changed link: %v", p)
 	}
+	// The CLI still uses the saved home, so only the link must be ignored.
+	t.Setenv("KIRO_HOME", first)
+	p, err := f.build(t.Context(), c)
+	if err != nil {
+		t.Fatalf("the saved home without its link: %v", err)
+	}
+	p.(interface{ Close() }).Close()
 	if entries, err := os.ReadDir(second); err != nil || len(entries) != 0 {
 		t.Fatalf("wrote to the other home: %v, %v", entries, err)
 	}

@@ -92,6 +92,7 @@ func (f connectionFactory) buildNamed(ctx context.Context, c platformconnections
 		}
 		return p, nil
 	case kiro.ID:
+		// Everything uses the physical home that was checked, not a path to it.
 		saved, err := platformconnections.New(f.state).NativeDirectory(ctx, c.ID)
 		if err != nil {
 			return nil, err
@@ -99,7 +100,7 @@ func (f connectionFactory) buildNamed(ctx context.Context, c platformconnections
 		if err := kiro.CheckHome(saved); err != nil {
 			return nil, err
 		}
-		p, err := kiro.NewManaged(ctx, kiro.Config{Root: c.Directory, DataDir: f.dataDir, State: f.state, Version: version, Skills: skillCatalog, WaitForMCP: true})
+		p, err := kiro.NewManaged(ctx, kiro.Config{Root: saved, DataDir: f.dataDir, State: f.state, Version: version, Skills: skillCatalog, WaitForMCP: true})
 		if err != nil {
 			return nil, err
 		}
