@@ -180,6 +180,7 @@ func (b *backend) replyInteraction(r *http.Request, kind, id, action string) err
 
 func (b *backend) permission(ctx context.Context, s *session, req acp.RequestPermissionRequest) (acp.RequestPermissionResponse, error) {
 	cancelled := acp.RequestPermissionResponse{Outcome: acp.NewRequestPermissionOutcomeCancelled()}
+	b.completeToolCall(s, &req.ToolCall)
 	p := &interaction{kind: "permission", props: acpexec.PermissionProperties(req, acpexec.PermissionPropsOptions{AllowEditLocations: true})}
 	p.resolve = func(decision string, _ [][]string) (any, error) {
 		response, ok := acpexec.SelectPermissionOption(req.Options, decision != "reject")
@@ -193,4 +194,29 @@ func (b *backend) permission(ctx context.Context, s *session, req acp.RequestPer
 		return cancelled, err
 	}
 	return response.(acp.RequestPermissionResponse), err
+}
+
+// completeToolCall adds what the agent already reported about a call that needs
+// permission. ACP describes the call in a request as an update, which can leave
+// out anything unchanged, such as the command. What the request says wins.
+func (b *backend) completeToolCall(s *session, call *acp.ToolCallUpdate) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for _, m := range s.view {
+		for _, p := range m.parts {
+			if p.kind != "tool" || call.ToolCallId == "" || p.tool.ToolCallId != call.ToolCallId {
+				continue
+			}
+			if _, ok := call.Kind.Value(); !ok && p.tool.Kind != "" {
+				call.Kind = acp.PatchSet(p.tool.Kind)
+			}
+			if _, ok := call.RawInput.Value(); !ok && p.tool.RawInput != nil {
+				call.RawInput = acp.PatchSet(p.tool.RawInput)
+			}
+			if _, ok := call.Locations.Value(); !ok && p.tool.Locations != nil {
+				call.Locations = acp.PatchSet(p.tool.Locations)
+			}
+			return
+		}
+	}
 }

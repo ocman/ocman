@@ -217,6 +217,20 @@ func TestReplayAbortAndRejectedPermissionInterrupt(t *testing.T) {
 	}
 }
 
+// A request describes a change to the call the agent already reported, so it can
+// leave out the command.
+func TestReplayPermissionUsesTheReportedToolCall(t *testing.T) {
+	b, _, _ := replaySession(t)
+	call(t, b, http.MethodPost, replayPath+"/send", `{"Message":"permission for a known call"}`, 204, nil)
+	asked := waitPrompt(t, b, false)
+	metadata, _ := asked["metadata"].(map[string]any)
+	if patterns := asked.StringsField("patterns"); asked["permission"] != "bash" || !slices.Equal(patterns, []string{"cp a b"}) || metadata["command"] != "cp a b" {
+		t.Fatalf("asked %+v", asked)
+	}
+	call(t, b, http.MethodPost, "/permissions/"+asked["id"].(string)+"/reply", `{"Reply":"reject"}`, 204, nil)
+	waitStatus(t, b, db.StatusInterrupted)
+}
+
 func TestReplayKeepsStreamedAnswerWhenItCannotBeReadBack(t *testing.T) {
 	for name, prompt := range map[string]string{"load fails": "hello", "agent exits": "crash"} {
 		t.Run(name, func(t *testing.T) {

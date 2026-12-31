@@ -202,6 +202,13 @@ func TestFakeReplayAgent(t *testing.T) {
 				_ = os.Remove("stored.jsonl")
 			case "crash":
 				os.Exit(1)
+			case "permission for a known call":
+				update(ctx, live, `{"sessionUpdate":"tool_call","toolCallId":"call-3","title":"Copy","kind":"execute","rawInput":{"command":"cp a b"}}`)
+				if _, err := acp.SendRequest[acp.RequestPermissionResponse](c, ctx, "session/request_permission", json.RawMessage(`{"sessionId":"`+fakeID+
+					`","toolCall":{"toolCallId":"call-3","title":"cp a b"},"options":[{"optionId":"allow-once","name":"Yes","kind":"allow_once"},{"optionId":"reject-once","name":"No","kind":"reject_once"}]}`)); err != nil {
+					return nil, acp.NewInternalError(nil)
+				}
+				return map[string]string{"stopReason": "cancelled"}, nil
 			case "permission":
 				answer, err := acp.SendRequest[acp.RequestPermissionResponse](c, ctx, "session/request_permission", json.RawMessage(`{"sessionId":"`+fakeID+
 					`","toolCall":{"toolCallId":"call-2","kind":"execute","title":"Execute cp","rawInput":{"command":"cp a b"}},"options":[{"optionId":"always-allow","name":"Always","kind":"allow_always"},{"optionId":"allow-once","name":"Yes","kind":"allow_once"},{"optionId":"reject-once","name":"No","kind":"reject_once"}]}`))
