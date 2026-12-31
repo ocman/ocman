@@ -141,7 +141,7 @@ func TestRunsASessionWithPermissionsAndStop(t *testing.T) {
 		t.Fatal(err)
 	}
 	finished(db.StatusDone, 3)
-	if got := store.lines("replies"); len(got) != 1 || got[0] != "once" {
+	if got := store.lines("replies"); len(got) != 1 || got[0] != "accept" {
 		t.Fatalf("answered %q", got)
 	}
 

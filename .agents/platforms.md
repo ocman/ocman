@@ -270,10 +270,12 @@ session loaded around each turn and closed afterwards. It differs in what Kiro d
 - `--agent-engine=v3` is pinned. V2 has its own store and cannot list sessions.
 - Kiro accepts an unknown model without an error.
 
-The fake agent replays shapes recorded from Kiro CLI 3.14.0 without an account.
-Live updates, permission requests and the JSON of `--list-models` follow Kiro's
-documentation or are assumed; check them against a signed-in CLI before relying on
-more of them. Tests never run `kiro-cli`. See `docs/platforms/kiro.md`.
+A permission request names only the call and a title; the shared backend adds the
+command from the call Kiro reported before it.
+
+The fake agent replays shapes recorded from Kiro CLI 3.14.0, including a signed-in
+turn with a shell command. Images, reasoning and file edits have not been checked
+against the real CLI. Tests never run `kiro-cli`. See `docs/platforms/kiro.md`.
 
 ## OpenCode v2
 

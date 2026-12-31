@@ -63,8 +63,8 @@ func (s fakeStore) lines(name string) []string {
 }
 
 // TestKiroAgentProcess answers in the shapes recorded from Kiro CLI 3.14.0,
-// where they could be observed without an account: everything except the updates
-// of a running turn and permission requests, which follow Kiro's documentation.
+// including a signed-in turn with a shell command. The errors and the cloud
+// session follow what Kiro reported signed out, or its documentation.
 // It is a disposable stdio peer, never a real installed agent.
 func TestKiroAgentProcess(t *testing.T) {
 	if os.Getenv("OCMAN_KIRO_TEST_PROCESS") != "1" {
@@ -171,7 +171,8 @@ func TestKiroAgentProcess(t *testing.T) {
 				update(id, "agent_message_chunk", text("working"), "live", 1)
 				continue
 			case "ask":
-				raw(`{"jsonrpc":"2.0","id":900,"method":"session/request_permission","params":{"sessionId":"` + id + `","toolCall":{"toolCallId":"t1","title":"Run touch x","kind":"execute","status":"pending","rawInput":{"command":"touch x"}},"options":[{"optionId":"once","name":"Yes","kind":"allow_once"},{"optionId":"always","name":"Always","kind":"allow_always"},{"optionId":"no","name":"No","kind":"reject_once"}],"_meta":{"kiro":{"consent":{"capability":"shell","resource":"touch x"}}}}}`)
+				raw(`{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"` + id + `","update":{"sessionUpdate":"tool_call","toolCallId":"t1","title":"Create x","kind":"execute","status":"pending","rawInput":{"command":"touch x","description":"Create x","run_in_background":false},"_meta":{"kiro":{"toolOrigin":"default"}}}}}`)
+				raw(`{"jsonrpc":"2.0","id":900,"method":"session/request_permission","params":{"sessionId":"` + id + `","toolCall":{"toolCallId":"t1","status":"pending","title":"touch x"},"options":[{"optionId":"accept","name":"Allow","kind":"allow_once"},{"optionId":"always-accept","name":"Always allow","kind":"allow_always"},{"optionId":"reject","name":"Deny","kind":"reject_once"},{"optionId":"always-reject","name":"Always deny","kind":"reject_always"}],"_meta":{"kiro":{"toolId":"run_command","command":"touch x","consent":{"capability":"shell","resource":"touch x","askType":"implicit"}}}}}`)
 				continue
 			}
 			update(id, "agent_message_chunk", text("part one, "), "live-a", 1)
