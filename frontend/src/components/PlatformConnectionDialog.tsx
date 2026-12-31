@@ -8,6 +8,8 @@ import { InlineAlert } from './InlineAlert';
 import { Modal } from './Modal';
 import { ModalHeader } from './ModalHeader';
 import { ModalFooter } from './ModalFooter';
+import { PlatformLogo } from './PlatformBadge';
+import { SearchSelect } from './SearchSelect';
 import styles from './PlatformConnections.module.css';
 
 type Props = {
@@ -163,12 +165,22 @@ function ConnectionFields({ input, platform, platforms, editing, duplicate, busy
   const pinned = editing || !!input.reservationId;
   const folder = pinned ? input.directory : platform?.existingDirectory;
   return <>
-    <label className={styles.field}>Platform
-      <SelectField required data-autofocus={!input.kind || undefined} value={input.kind} disabled={editing || busy} onChange={event => update({ kind: event.target.value, configuration: 'existing', directory: '' })}>
-        <option value="" disabled>Choose a platform</option>
-        {platforms.map(value => <option key={value.id} value={value.id}>{value.label}</option>)}
-      </SelectField>
-    </label>
+    <div className={styles.field}>
+      <span>Platform</span>
+      <SearchSelect
+        ariaLabel="Platform"
+        placeholder="Choose a platform"
+        searchLabel="Search platforms"
+        floating
+        autoFocus={!input.kind}
+        value={input.kind}
+        disabled={editing || busy}
+        options={platforms.map(({ id, label }) => ({ value: id, label, icon: <PlatformLogo platform={id} /> }))}
+        onChange={kind => {
+          if (kind !== input.kind) update({ kind, configuration: 'existing', directory: '' });
+        }}
+      />
+    </div>
     <label className={styles.field}>Name
       <TextField data-autofocus={input.kind ? true : undefined} value={input.name} placeholder={platform ? `${platform.label} Work` : 'Work account'} maxLength={80} required disabled={busy}
         onChange={event => update({ name: event.target.value })} aria-invalid={duplicate || undefined} aria-describedby="connection-name-help" />

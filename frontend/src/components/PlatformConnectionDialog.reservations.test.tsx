@@ -21,7 +21,8 @@ function mount(onCheck = vi.fn().mockResolvedValue(checked), onSave = vi.fn().mo
 
 async function checkInitial(user: ReturnType<typeof userEvent.setup>) {
   await user.type(screen.getByRole('textbox', { name: 'Name' }), 'Work');
-  await user.selectOptions(screen.getByRole('combobox', { name: 'Platform' }), 'codex');
+  await user.click(screen.getByRole('combobox', { name: 'Platform' }));
+  await user.click(screen.getByRole('option', { name: 'Codex' }));
   await user.click(screen.getByRole('button', { name: 'Check setup' }));
   expect(await screen.findByText(checked.directory)).toBeVisible();
 }
@@ -29,7 +30,8 @@ async function checkInitial(user: ReturnType<typeof userEvent.setup>) {
 describe('platform setup receipts', () => {
   it('requires a specific folder and drops the previous reservation when the folder changes', async () => {
     const { user, onCheck } = mount();
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Platform' }), 'codex');
+    await user.click(screen.getByRole('combobox', { name: 'Platform' }));
+    await user.click(screen.getByRole('option', { name: 'Codex' }));
     await user.selectOptions(screen.getByRole('combobox', { name: 'Configuration' }), 'specific');
     const submit = () => screen.getByRole('button', { name: 'Check setup' });
     expect(submit()).toBeDisabled();
@@ -57,7 +59,10 @@ describe('platform setup receipts', () => {
     const { user, onSave } = mount(onCheck);
     await checkInitial(user);
     await user.click(screen.getByRole('button', { name: 'Back' }));
-    if (field === 'kind') await user.selectOptions(screen.getByRole('combobox', { name: 'Platform' }), 'claudecode');
+    if (field === 'kind') {
+      await user.click(screen.getByRole('combobox', { name: 'Platform' }));
+      await user.click(screen.getByRole('option', { name: 'Claude Code' }));
+    }
     if (field === 'configuration') await user.selectOptions(screen.getByRole('combobox', { name: 'Configuration' }), 'isolated');
     await user.click(screen.getByRole('button', { name: 'Check setup' }));
     expect(onCheck.mock.calls[1][0]).not.toHaveProperty('reservationId');

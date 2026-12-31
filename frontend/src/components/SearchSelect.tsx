@@ -22,6 +22,7 @@ interface SearchSelectProps extends Pick<AriaAttributes, 'aria-invalid' | 'aria-
   placeholder: string;
   searchLabel: string;
   disabled?: boolean;
+  autoFocus?: boolean;
   /** Keep the menu in the layout when an ancestor clips overflow. */
   inline?: boolean;
   /** Fit the menu to the viewport when the field is inside a scrolling popover. */
@@ -67,6 +68,7 @@ export function SearchSelect({
   placeholder,
   searchLabel,
   disabled,
+  autoFocus,
   inline = false,
   floating = false,
   className,
@@ -200,6 +202,7 @@ export function SearchSelect({
         aria-expanded={open}
         aria-controls={id}
         disabled={disabled}
+        data-autofocus={autoFocus || undefined}
         onClick={() => {
           setQuery('');
           setOpen((current) => !current);

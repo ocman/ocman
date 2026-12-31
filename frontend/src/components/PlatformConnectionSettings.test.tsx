@@ -275,7 +275,8 @@ describe('owner connection settings', () => {
     const user = userEvent.setup();
     await user.click(await screen.findByRole('button', { name: 'Add connection' }));
     await user.type(screen.getByRole('textbox', { name: 'Name' }), 'Work');
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Platform' }), 'codex');
+    await user.click(screen.getByRole('combobox', { name: 'Platform' }));
+    await user.click(screen.getByRole('option', { name: 'Codex' }));
     await user.click(screen.getByRole('button', { name: 'Check setup' }));
     const dialog = within(screen.getByRole('dialog', { name: 'Add connection' }));
     expect(await dialog.findByText(/Your reservation is kept/)).toBeVisible();

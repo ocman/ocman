@@ -12,6 +12,7 @@ A named connection is a saved configuration for one platform kind. Its ID, `cnx_
 - **Accounts are isolated by configuration.** Claude connections pin their own configuration directory and drop inherited Anthropic variables. OpenCode connections have their own database and directories.
 - **Connections hold no credentials.** The platform's own tool keeps them.
 - **Saved connections decide what runs.** The older `-platforms` flag only seeds the first collection and is ignored afterwards.
+- **Add connection uses the shared platform picker.** Platform logos accompany the names in the menu and in the selected value so the tools are easy to scan.
 - **First-time setup favors no platform.** The platform choices appear in a random order, set once each time the screen opens. On desktop up to five share a row; more split into even rows, so added platforms do not shrink the choices or leave one alone.
 - **First-time setup fills the window.** It cannot be dismissed before setup is done, so a frame around it that shows the page behind adds nothing.
 

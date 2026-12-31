@@ -102,7 +102,8 @@ for (const width of [1280, 390]) {
     await page.goto('/settings?tab=platforms');
     await page.getByRole('button', { name: 'Add connection', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Add connection', exact: true });
-    await dialog.getByRole('combobox', { name: 'Platform' }).selectOption('codex');
+    await dialog.getByRole('combobox', { name: 'Platform' }).click();
+    await dialog.getByRole('option', { name: 'Codex' }).click();
     await dialog.getByRole('textbox', { name: 'Name', exact: true }).fill('Codex Work');
     await dialog.getByRole('combobox', { name: 'Configuration', exact: true }).selectOption('isolated');
     await dialog.getByRole('button', { name: 'Check setup', exact: true }).click();
