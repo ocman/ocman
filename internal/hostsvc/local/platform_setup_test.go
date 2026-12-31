@@ -250,3 +250,17 @@ func TestPlatformSetupNeedsRunnableCodexToInstall(t *testing.T) {
 		t.Fatalf("ran pnpm: %v", err)
 	}
 }
+
+func TestPlatformSetupSkipsAdapterProbeWithoutCodexVersion(t *testing.T) {
+	dir := setupBins(t, "v22.0.0")
+	marker := filepath.Join(dir, "probed")
+	writeSetupBin(t, dir, "codex", "echo nightly")
+	writeSetupBin(t, dir, "codex-acp", "echo > '"+marker+"'")
+	status, err := New(Deps{}).CheckPlatformSetup(t.Context(), "codex")
+	if err != nil || !status.Ready || status.Installable {
+		t.Fatalf("status = %+v, %v", status, err)
+	}
+	if _, err := os.Stat(marker); !os.IsNotExist(err) {
+		t.Fatalf("ran the adapter for a version that changes nothing: %v", err)
+	}
+}

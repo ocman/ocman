@@ -95,8 +95,10 @@ func requireAdapterCodex(ctx context.Context, codex *hostsvc.DoctorCheck, adapte
 		return true
 	}
 	if adapter.OK {
-		installed := commandVersion(ctx, adapter.Detail)
-		if version == "" || installed == "" || olderVersion(installed, adapterVersion) {
+		if version == "" {
+			return false
+		}
+		if installed := commandVersion(ctx, adapter.Detail); installed == "" || olderVersion(installed, adapterVersion) {
 			return false
 		}
 	}
