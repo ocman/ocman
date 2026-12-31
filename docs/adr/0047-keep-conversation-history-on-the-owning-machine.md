@@ -12,6 +12,7 @@ Each machine imports the history of its own platforms into one ocman database, `
 - **History can outlive its source.** When a platform deletes a conversation, ocman keeps its copy. Only an explicit purge removes it.
 - **A missing session must be confirmed.** A failed or partial read of a source never counts as a deletion.
 - **Raw input is temporary.** The original data used to repeat an import is kept for 30 days and captured at most every five minutes per session. Normal reading never needs it.
+- **Routine retention logs at debug level.** Successful raw history cleanup, tool detail archival and change outbox pruning log at debug level when they remove or archive data. Retention failures log at warning level.
 - **The hub does not copy history.** A remote's conversations stay in the remote's database.
 
 ## Considered and left out

@@ -70,7 +70,7 @@ func (m *Module) sweepTools(ctx context.Context) time.Duration {
 		return retentionInterval
 	}
 	if result.Tools > 0 {
-		log.WithFields(log.Fields{"tools": result.Tools, "bytes": result.Bytes, "pending": result.Pending}).Info("archived conversation tool details")
+		log.WithFields(log.Fields{"tools": result.Tools, "bytes": result.Bytes, "pending": result.Pending}).Debug("archived conversation tool details")
 	}
 	return toolSweepDelay(result)
 }
@@ -95,7 +95,7 @@ func (m *Module) pruneChangeOutbox(ctx context.Context) {
 		return
 	}
 	if deleted > 0 {
-		log.WithField("rows", deleted).Info("change outbox prune slice processed")
+		log.WithField("rows", deleted).Debug("change outbox prune slice processed")
 	}
 }
 
@@ -115,6 +115,6 @@ func (m *Module) sweepRawHistory(ctx context.Context) {
 		return
 	}
 	if result.Messages != 0 || result.Snapshots != 0 {
-		entry.Info("raw conversation history sweep slice processed")
+		entry.Debug("raw conversation history sweep slice processed")
 	}
 }
