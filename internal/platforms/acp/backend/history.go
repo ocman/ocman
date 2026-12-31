@@ -348,6 +348,9 @@ func (b *backend) confirmHistory(ctx context.Context, s *session, req providerpr
 	if s.turn != nil {
 		s.receipt = req
 	}
+	if b.opts.Agent.Replay != nil && (s.turn != nil || len(s.retained) != 0) {
+		s.replay.receipt = req
+	}
 	b.mu.Unlock()
 	if err := b.reconcile(ctx, s, req); err != nil {
 		return err
@@ -373,7 +376,7 @@ func (b *backend) reconcile(ctx context.Context, s *session, req providerprotoco
 		var natives [][]messageView
 		for i, turn := range turns {
 			if turn.view[0].stable {
-				if released, err := b.reconcileReplay(s, turn, req); !released || err != nil {
+				if released, err := b.reconcileReplay(s, turn); !released || err != nil {
 					return err
 				}
 				continue
@@ -427,7 +430,8 @@ func (b *backend) release(s *session, turn settledTurn, native []messageView) (b
 }
 
 // drop retracts the live messages of a head turn that native history never
-// placed, or that could not be read. It removes no native message. The next
+// placed, or that could not be read. It removes no native message, because live
+// IDs differ from native ones; stable IDs don't, see reconcileReplay. The next
 // turn starts somewhere after the dropped turn's baseline, since the agent may
 // still have recorded part of the dropped turn.
 func (b *backend) drop(s *session, turn settledTurn, snapshot *db.HistorySnapshot) (bool, error) {
@@ -448,7 +452,8 @@ func (b *backend) drop(s *session, turn settledTurn, snapshot *db.HistorySnapsho
 // messages with native ones, and hands next to the turn that follows it.
 func (b *backend) popHead(s *session, turn settledTurn, native []messageView, next baseline, latest messageView) (bool, error) {
 	head := func() bool {
-		return len(s.retained) != 0 && s.retained[0].prefix == turn.prefix
+		// settled changes when settleRetained replaced the view meanwhile.
+		return len(s.retained) != 0 && s.retained[0].prefix == turn.prefix && s.retained[0].settled.Equal(turn.settled)
 	}
 	apply := func() {
 		s.retained = slices.Delete(s.retained, 0, 1)

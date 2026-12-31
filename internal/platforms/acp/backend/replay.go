@@ -32,6 +32,9 @@ const replaySettleTimeout = 5 * time.Second
 type replayState struct {
 	open   bool // the session is open in session.client
 	loader *acpexec.ReplayConverter
+	// receipt is the last one that arrived while turns awaited ingestion. A
+	// release without a receipt needs it to tell what ingestion stored.
+	receipt providerprotocol.HistoryConfirmation
 }
 
 // noHistory stands in for a native history, which replaying agents don't need.
@@ -64,6 +67,10 @@ func (b *backend) openReplay(ctx context.Context, s *session, c *acpexec.Client,
 	t.baseline = baseline{known: true}
 	replayed, err := b.load(ctx, s, c, nil)
 	if err == nil {
+		if err := b.settleRetained(s, replayed.Len()); err != nil {
+			b.closeReplay(s, c)
+			return err
+		}
 		t.first = replayed.Len()
 		if s.unclaimed {
 			s.created = startedAt(replayed)
@@ -89,6 +96,74 @@ func (b *backend) openReplay(ctx context.Context, s *session, c *acpexec.Client,
 	}
 	slog.Warn("Opening agent session", "platform", b.opts.Agent.ID, "native_session_id", s.id, "error_type", errorType(err))
 	return refused(fmt.Sprintf("%s could not open this session%s", b.opts.Agent.Name, reason))
+}
+
+// settleRetained makes up for retained turns that could not be read back, now
+// that a load showed that the agent stored count messages. It retracts what the
+// agent did not store, because the next turn gets the same IDs. The rest waits
+// for ingestion like any turn that was read back.
+func (b *backend) settleRetained(s *session, count int) error {
+	stored := make(map[string]bool, count)
+	for i := range count {
+		stored[acpexec.MessageID(s.id, i)] = true
+	}
+	var missing []messageView
+	b.mu.Lock()
+	for _, turn := range s.retained {
+		if !turn.view[0].native {
+			_, lost := splitStored(turn.view, stored)
+			missing = append(missing, lost...)
+		}
+	}
+	b.mu.Unlock()
+	settle := func() {
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		var turns []settledTurn
+		for _, turn := range s.retained {
+			if !turn.view[0].native {
+				kept, _ := splitStored(turn.view, stored)
+				if len(kept) == 0 {
+					continue
+				}
+				kept[0].native = true
+				turn.view, turn.settled = kept, time.Now()
+			}
+			turns = append(turns, turn)
+		}
+		s.retained, s.replay.receipt = turns, providerprotocol.HistoryConfirmation{}
+		s.cost.turn = nil // recount
+		if slices.ContainsFunc(missing, func(m messageView) bool { return m.id == s.latest.id }) {
+			s.latest = messageView{}
+			if n := len(turns); n != 0 {
+				s.latest = turns[n-1].view[len(turns[n-1].view)-1]
+			}
+		}
+	}
+	events := removals(s, missing)
+	if len(events) == 0 {
+		settle()
+		return nil
+	}
+	published := 0
+	_, err := b.sup.PublishIf(nil, func(providerprotocol.Event) {
+		if published++; published == len(events) {
+			settle()
+		}
+	}, events...)
+	return err
+}
+
+// splitStored separates the messages of view whose IDs are in stored.
+func splitStored(view []messageView, stored map[string]bool) (kept, missing []messageView) {
+	for _, m := range view {
+		if stored[m.id] {
+			kept = append(kept, m)
+		} else {
+			missing = append(missing, m)
+		}
+	}
+	return kept, missing
 }
 
 // startedAt is the time of a session's first message, or now without one.
@@ -280,16 +355,30 @@ func storedEvents(s *session, live, stored []messageView) []providerprotocol.Eve
 }
 
 // reconcileReplay releases the head of the retained chain once ingestion stored
-// its messages. A turn nobody confirms is let go after retainTimeout, and
-// retracted if it could not be read back either.
-func (b *backend) reconcileReplay(s *session, turn settledTurn, req providerprotocol.HistoryConfirmation) (bool, error) {
-	confirmed := matchesReceipt(turn.view, req)
+// its messages. A turn nobody confirms is let go after retainTimeout. If it
+// could not be read back either, the messages that ingestion lacks are
+// retracted. No later turn uses their IDs: settleRetained runs before it starts.
+func (b *backend) reconcileReplay(s *session, turn settledTurn) (bool, error) {
+	b.mu.Lock()
+	receipt := s.replay.receipt
+	b.mu.Unlock()
+	confirmed := matchesReceipt(turn.view, receipt)
 	if !confirmed && time.Since(turn.settled) < retainTimeout {
 		return false, nil
 	}
 	if !confirmed && !turn.view[0].native {
-		slog.Warn("Retracting an unconfirmed turn", "platform", b.opts.Agent.ID, "native_session_id", s.id, "messages", len(turn.view))
-		return b.drop(s, turn, nil)
+		stored := map[string]bool{}
+		for _, m := range turn.view {
+			stored[m.id] = receipt.Entries["m:"+m.id] == "present"
+		}
+		kept, missing := splitStored(turn.view, stored)
+		slog.Warn("Retracting unconfirmed messages", "platform", b.opts.Agent.ID, "native_session_id", s.id, "messages", len(missing))
+		var latest messageView
+		if len(kept) != 0 {
+			latest = kept[len(kept)-1]
+		}
+		turn.view = missing
+		return b.popHead(s, turn, nil, turn.baseline, latest)
 	}
 	turn.view = slices.Clone(turn.view)
 	turn.view[0].native = true // stored under the same IDs, so nothing is replaced

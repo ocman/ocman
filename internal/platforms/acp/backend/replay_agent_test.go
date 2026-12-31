@@ -156,6 +156,13 @@ func TestFakeReplayAgent(t *testing.T) {
 			for _, part := range []string{"first ", "second"} {
 				update(ctx, live, chunk("agent_message_chunk", part))
 			}
+			switch text {
+			case "crash forgotten":
+				_ = os.Remove("stored.jsonl")
+				fallthrough
+			case "crash unanswered":
+				os.Exit(1)
+			}
 			store(chunk("agent_thought_chunk", "Let me see."), chunk("agent_message_chunk", "first second"))
 			switch text {
 			case "tools":
