@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useRef, useState, type CSSProperties } from 'react';
 import type { ConnectionCheck, ConnectionInput, ConnectionPlatform, PlatformConnection } from '../lib/platformConnections';
 import { connectionAvailabilityLabel, connectionStartingHint } from '../lib/platformConnections';
 import { useConfirm } from '../lib/useConfirm';
@@ -35,6 +35,35 @@ function emptyDescription(platforms: ConnectionPlatform[]) {
   const reuse = 'Already signed in on this machine? Reuse that configuration, or create a separate one for another account.';
   if (platforms.length === 0) return reuse;
   return `Connect ${new Intl.ListFormat('en', { type: 'disjunction' }).format(platforms.map(value => value.label))}. ${reuse}`;
+}
+
+function shuffledIds(platforms: ConnectionPlatform[]) {
+  const ids = platforms.map(platform => platform.id);
+  for (let last = ids.length - 1; last > 0; last--) {
+    const pick = Math.floor(Math.random() * (last + 1));
+    [ids[last], ids[pick]] = [ids[pick], ids[last]];
+  }
+  return ids;
+}
+
+const MAX_COLUMNS = 5;
+
+/** One row while it fits, then the fewest rows of near-equal length, so no choice is left alone. */
+function choiceColumns(count: number) {
+  return Math.ceil(count / Math.max(1, Math.ceil(count / MAX_COLUMNS)));
+}
+
+/** Random order, so no platform is favored. Fixed while mounted, so refetches do not move the choices. */
+function FirstPlatformChoices({ platforms, disabled, onChoose }: { platforms: ConnectionPlatform[]; disabled: boolean; onChoose: (platform: ConnectionPlatform) => void }) {
+  const [order] = useState(() => shuffledIds(platforms));
+  const position = (platform: ConnectionPlatform) => {
+    const index = order.indexOf(platform.id);
+    return index < 0 ? order.length : index;
+  };
+  const choices = [...platforms].sort((a, b) => position(a) - position(b));
+  return <div className={styles.platforms} style={{ '--columns': choiceColumns(choices.length) } as CSSProperties}>{choices.map(platform => <Button key={platform.id} variant="ghost" disabled={disabled} onClick={() => onChoose(platform)}>
+    <PlatformLogo platform={platform.id} />{platform.label}
+  </Button>)}</div>;
 }
 
 /** Shared by Settings and first-run onboarding; runtime and owner calls stay outside the view. */
@@ -84,9 +113,7 @@ export function PlatformConnections({ connections, platforms, machineName, error
       <span className={styles.progress}>{machineName}</span>
       <h1>Add your first connection</h1>
       <p>Connect a coding tool you use on this machine. Ocman checks your sign-in before you save the connection.</p>
-      <div className={styles.platforms}>{platforms.map(platform => <Button key={platform.id} variant="ghost" disabled={!writable} onClick={() => setEditor({ platform })}>
-        <PlatformLogo platform={platform.id} />{platform.label}
-      </Button>)}</div>
+      <FirstPlatformChoices platforms={platforms} disabled={!writable} onChoose={platform => setEditor({ platform })} />
       <Button variant="accent" size="large" disabled={!writable || platforms.length === 0} onClick={() => setEditor({})}>Add connection <i className="bi bi-arrow-right" aria-hidden="true" /></Button>
     </div> : connections.length === 0 ? <PageState compact icon="bi-plug" title="No platform connections"
       description={emptyDescription(platforms)}>

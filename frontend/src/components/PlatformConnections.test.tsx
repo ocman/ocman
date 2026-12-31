@@ -52,6 +52,22 @@ describe('PlatformConnections', () => {
     expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue('Work');
   });
 
+  it('shuffles the first-connection choices once per visit', () => {
+    const random = vi.spyOn(Math, 'random').mockReturnValue(0);
+    const choices = () => screen.getAllByRole('button').map(button => button.textContent).filter(text => platforms.some(platform => platform.label === text));
+    const view = (values: ConnectionPlatform[]) => <MemoryRouter><ConfirmProvider><PlatformConnections connections={[]} platforms={values} machineName="This machine" onboarding onRetry={vi.fn()} onSave={vi.fn()} onCheck={vi.fn()} onRemove={vi.fn()} onDefault={vi.fn()} onEnabledChange={vi.fn()} /></ConfirmProvider></MemoryRouter>;
+    try {
+      const { rerender, unmount } = render(view(platforms.slice(0, 2)));
+      expect(choices()).toEqual(['Claude Code', 'OpenCode']);
+      random.mockReturnValue(0.99);
+      rerender(view([...platforms]));
+      expect(choices()).toEqual(['Claude Code', 'OpenCode', 'Codex']);
+      unmount();
+      render(view(platforms));
+      expect(choices()).toEqual(['OpenCode', 'Claude Code', 'Codex']);
+    } finally { random.mockRestore(); }
+  });
+
   it('uses the same add dialog in onboarding', async () => {
     const onContinue = vi.fn();
     const { user } = mount({ connections: [], onboarding: true, onContinue });
