@@ -131,11 +131,18 @@ func TestUpgradeFailureKeepsAdapterAndWarns(t *testing.T) {
 			"not installed with pnpm", "the way you installed it"},
 		"old Codex": {func(t *testing.T, dir string) { writeSetupBin(t, dir, "codex", "echo codex-cli 0.165.9") },
 			"Codex CLI 0.166.0 or newer", "Update the Codex CLI"},
+		"no Codex": {func(t *testing.T, dir string) { _ = os.Remove(filepath.Join(dir, "codex")) },
+			"version of the Codex CLI could not be read", "restart Ocman"},
+		"unreadable Codex": {func(t *testing.T, dir string) { writeSetupBin(t, dir, "codex", "echo nightly") },
+			"version of the Codex CLI could not be read", "restart Ocman"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := adapterBins(t, "2.5.0")
 			tc.prepare(t, dir)
 			upgradeCodexAdapter()
+			if strings.Contains(name, "Codex") && strings.Contains(pnpmCalls(t, dir), "add -g") {
+				t.Fatal("replaced the adapter without a supported Codex CLI")
+			}
 			if _, version, _ := installedAdapter(t.Context()); version != "2.5.0" {
 				t.Fatalf("adapter version = %q", version)
 			}
@@ -183,5 +190,38 @@ func TestUpgradeNeedsEnabledCodexConnection(t *testing.T) {
 				t.Fatalf("adapter version = %q", version)
 			}
 		})
+	}
+}
+
+func TestDoctorReportsRunningUpgrade(t *testing.T) {
+	dir := adapterBins(t, "2.5.0")
+	started, finish := filepath.Join(dir, "started"), filepath.Join(dir, "finish")
+	writePnpm(t, dir, "2.5.0", "echo > '"+started+"'; while [ ! -e '"+finish+"' ]; do /bin/sleep 0.02; done; echo 'registry unreachable'; exit 1")
+	done := make(chan struct{})
+	go func() { defer close(done); upgradeCodexAdapter() }()
+	release := func() { _ = os.WriteFile(finish, nil, 0o600); <-done }
+	defer release()
+	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if _, err := os.Stat(started); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("pnpm did not start")
+		}
+	}
+	find := func() *hostsvc.DoctorCheck {
+		for _, c := range New(Deps{PlatformEnabled: func(id string) bool { return id == "codex" }}).Doctor(t.Context()) {
+			if c.ID == "codex-acp-version" {
+				return &c
+			}
+		}
+		return nil
+	}
+	if c := find(); c == nil || !c.OK || !c.Pending {
+		t.Fatalf("while upgrading: %+v", c)
+	}
+	release()
+	if c := find(); c == nil || c.OK || c.Pending || !strings.Contains(c.Detail, "registry unreachable") {
+		t.Fatalf("after the upgrade failed: %+v", c)
 	}
 }

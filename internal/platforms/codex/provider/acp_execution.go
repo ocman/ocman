@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	acp "github.com/coder/acp-go-sdk"
@@ -37,7 +38,9 @@ type acpExecution struct {
 	client       *acpexec.Client
 	install      codexInstall // installation used by client
 	adapter      codexInstall // adapter used by client
-	leases       int          // in-flight execution operations, protected by mu
+	refused      codexInstall // newer adapter that failed to start, guarded by startMu
+	refusedAt    time.Time
+	leases       int // in-flight execution operations, protected by mu
 	loaded       map[string]bool
 	loading      map[string]bool // verified roots whose resume notifications precede the response
 	fresh        map[string]bool
@@ -126,9 +129,11 @@ func (a *acpExecution) connectionLocked(ctx context.Context, control bool) (*acp
 			if control {
 				return c, nil
 			}
-			if installErr == nil && launch.same(installed) &&
-				(adapterErr != nil || adapterLaunch.same(adapter) || !a.adapterReplaceable(ctx)) {
-				return c, nil
+			if installErr == nil && launch.same(installed) {
+				if adapterErr != nil || adapterLaunch.same(adapter) {
+					return c, nil
+				}
+				return a.replaceAdapter(ctx, c, generation, installed, adapter), nil
 			}
 			if installErr != nil {
 				return nil, unavailableCodexInstall(installErr)
@@ -137,11 +142,7 @@ func (a *acpExecution) connectionLocked(ctx context.Context, control bool) (*acp
 				return nil, err
 			}
 		}
-		_ = c.Close()
-		a.retireChildrenLocked(generation)
-		a.mu.Lock()
-		a.client = nil
-		a.mu.Unlock()
+		a.retire(c, generation)
 	}
 	if installErr != nil {
 		return nil, unavailableCodexInstall(installErr)
@@ -149,7 +150,38 @@ func (a *acpExecution) connectionLocked(ctx context.Context, control bool) (*acp
 	return a.start(ctx, installed, adapter)
 }
 
+// retire stops a client. The caller holds startMu.
+func (a *acpExecution) retire(c *acpexec.Client, generation uint64) {
+	_ = c.Close()
+	a.retireChildrenLocked(generation)
+	a.mu.Lock()
+	a.client = nil
+	a.mu.Unlock()
+}
+
 func (a *acpExecution) start(ctx context.Context, installed, adapter codexInstall) (*acpexec.Client, error) {
+	var generation atomic.Uint64
+	generation.Store(a.nextGeneration())
+	c, err := a.dial(ctx, &generation)
+	if err != nil {
+		return nil, err
+	}
+	a.publish(c, generation.Load(), installed, adapter)
+	return c, nil
+}
+
+// nextGeneration makes callbacks of every earlier client stale.
+func (a *acpExecution) nextGeneration() uint64 {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.generation++
+	a.commands = map[string]advertisedCommands{}
+	return a.generation
+}
+
+// dial starts an adapter without making it the client. Its callbacks count
+// only while generation is the current one; 0 is never current.
+func (a *acpExecution) dial(ctx context.Context, generation *atomic.Uint64) (*acpexec.Client, error) {
 	command := a.b.opts.ACPCommand
 	command.Executable = a.adapterExecutable()
 	env := a.b.opts.Env
@@ -163,12 +195,12 @@ func (a *acpExecution) start(ctx context.Context, installed, adapter codexInstal
 	if a.b.opts.Home != "" {
 		env = append(env, "CODEX_HOME="+a.b.opts.Home)
 	}
-	a.mu.Lock()
-	a.generation++
-	a.commands = map[string]advertisedCommands{}
-	generation := a.generation
-	a.mu.Unlock()
-	current := func() bool { a.mu.Lock(); defer a.mu.Unlock(); return a.generation == generation }
+	current := func() bool {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		g := generation.Load()
+		return g != 0 && a.generation == g
+	}
 	c, err := acpexec.Start(ctx, acpexec.Options{Command: command, Dir: a.b.opts.Dir, Env: env,
 		Version: a.b.opts.Version, MCP: a.b.opts.MCP, Stderr: os.Stderr}, acpexec.Handlers{
 		Update: func(ctx context.Context, p acp.SessionNotification) error {
@@ -220,6 +252,11 @@ func (a *acpExecution) start(ctx context.Context, installed, adapter codexInstal
 		_ = c.Close()
 		return nil, errors.New("codex ACP adapter does not support session resume")
 	}
+	return c, nil
+}
+
+// publish makes a dialed adapter the client.
+func (a *acpExecution) publish(c *acpexec.Client, generation uint64, installed, adapter codexInstall) {
 	a.mu.Lock()
 	a.client, a.loaded = c, map[string]bool{}
 	a.install, a.adapter = installed, adapter
@@ -235,7 +272,6 @@ func (a *acpExecution) start(ctx context.Context, installed, adapter codexInstal
 		<-c.Done()
 		a.retireChildren(generation)
 	}()
-	return c, nil
 }
 
 func (a *acpExecution) close() {

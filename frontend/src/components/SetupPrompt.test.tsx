@@ -71,6 +71,16 @@ describe('SetupPrompt', () => {
     expect(mocks.getDoctor).toHaveBeenCalledTimes(2);
   });
 
+  it('reads a pending check again until it settles', async () => {
+    mocks.getDoctor.mockResolvedValueOnce(report(check('codex-acp-version', { pending: true })))
+      .mockResolvedValue(report(check('codex-acp-version', { ok: false, detail: 'The automatic upgrade failed' })));
+    renderPrompt();
+    expect(await screen.findByText('Platform setup')).toBeVisible();
+    expect(screen.queryByTestId('setup-status-trigger')).toBeNull();
+    expect(await screen.findByTestId('setup-status-trigger', {}, { timeout: 5000 })).toBeVisible();
+    expect(mocks.getDoctor).toHaveBeenCalledTimes(2);
+  });
+
   it('shows a header chip that opens unlocks, hint and PATH note', async () => {
     mocks.getDoctor.mockResolvedValue(report(
       check('tmux', { ok: false, label: 'tmux', hint: 'brew install tmux' }),

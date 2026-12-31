@@ -110,8 +110,8 @@ account metadata and token accounting.
   retrying. An update that removes a helper during a turn can still interrupt
   it. Review any changes before retrying; Ocman does not replay the turn.
 - **Adapter updates.** After an adapter upgrade, Ocman starts the new adapter
-  on the next execution request once no Codex session is working. Until then,
-  sessions keep running on the old one.
+  on the next execution request once no Codex session is working. Until then, or
+  if the new adapter does not start, sessions keep running on the old one.
 - **Composer.** Send, image attachments, abort, rename, model and reasoning
   effort. A message sent while a turn runs is added to that turn (Codex's
   ACP steering extension) rather than starting another; Ctrl/Cmd+Enter holds it for the

@@ -431,6 +431,8 @@ export interface DoctorCheck {
   ok: boolean;
   detail: string;
   hint: string;
+  // The result may still change by itself, so read it again.
+  pending?: boolean;
 }
 
 export interface DoctorReport {

@@ -9,8 +9,13 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
+	"time"
+
+	log "github.com/sirupsen/logrus"
 
 	"github.com/ocman/ocman/internal/platforms"
+	acpexec "github.com/ocman/ocman/internal/platforms/acp"
 	"github.com/ocman/ocman/internal/providersupervisor"
 )
 
@@ -106,6 +111,43 @@ func (a *acpExecution) adapterReplaceable(ctx context.Context) bool {
 	}
 	a.mu.Unlock()
 	return a.checkUpgradeIdle(ctx) == nil
+}
+
+const (
+	adapterStartTimeout = 15 * time.Second
+	adapterRetryAfter   = 5 * time.Minute // for an unchanged adapter that failed to start
+)
+
+// replaceAdapter moves to a newer adapter and returns the client to use. The
+// old client is stopped only once the new one works and nothing runs on the
+// old one; otherwise it stays in use. The caller holds startMu.
+func (a *acpExecution) replaceAdapter(ctx context.Context, old *acpexec.Client, oldGeneration uint64, installed, adapter codexInstall) *acpexec.Client {
+	if a.refused.same(adapter) && time.Since(a.refusedAt) < adapterRetryAfter {
+		return old
+	}
+	if !a.adapterReplaceable(ctx) {
+		return old
+	}
+	startCtx, cancel := context.WithTimeout(ctx, adapterStartTimeout)
+	defer cancel()
+	var generation atomic.Uint64
+	next, err := a.dial(startCtx, &generation)
+	if err != nil {
+		if ctx.Err() == nil {
+			a.refused, a.refusedAt = adapter, time.Now()
+			log.WithError(err).Warn("codex: the upgraded ACP adapter does not start; keeping the running one")
+		}
+		return old
+	}
+	// Codex can continue a goal by itself while the new adapter starts.
+	if !a.adapterReplaceable(ctx) {
+		_ = next.Close()
+		return old
+	}
+	a.retire(old, oldGeneration)
+	generation.Store(a.nextGeneration())
+	a.publish(next, generation.Load(), installed, adapter)
+	return next
 }
 
 func codexUpgradeTurnError(err error, launch codexInstall, cli string) error {

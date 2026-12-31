@@ -62,7 +62,7 @@ const ts: Record<keyof typeof goDtos.dtos, Record<string, boolean>> = {
   }),
 
   // REST responses.
-  DoctorCheck: flags<DoctorCheck>()({ id: false, label: false, required: false, ok: false, detail: false, hint: false }),
+  DoctorCheck: flags<DoctorCheck>()({ id: false, label: false, required: false, ok: false, detail: false, hint: false, pending: true }),
   TermWindow: flags<TermWindow>()({ name: false, title: false }),
   FileChange: flags<FileChange>()({ path: false, displayPath: false, additions: false, deletions: false, editCount: false, firstEditAt: false, lastEditAt: false, patch: true, before: true, after: true, edits: false }),
   SessionChanges: flags<SessionChanges>()({ sessionId: false, supported: false, totalAdditions: false, totalDeletions: false, filesChanged: false, files: false }),

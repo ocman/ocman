@@ -1,6 +1,7 @@
 package codexprovider
 
 import (
+	"context"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -92,4 +93,69 @@ func TestACPAdapterUpgradeNeverRefusesWork(t *testing.T) {
 		t.Fatalf("reply after upgrade = %d", code)
 	}
 	h.next("session.idle", nil)
+}
+
+func TestACPKeepsWorkingAdapterWhenNewOneFails(t *testing.T) {
+	for name, script := range map[string]string{
+		"exits":     "exit 1",
+		"no resume": `read -r line; echo '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{}}}'; cat >/dev/null`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, state, launcher, upgrade := adapterHarness(t)
+			createACP(t, h)
+			sendACP(t, h, platforms.SendMessageRequest{Message: "before upgrade"})
+			h.next("session.idle", nil)
+			old := adapterClient(h)
+			starts := launcher + ".starts"
+			testutil.WriteScript(t, launcher+".new", "#!/bin/sh\necho start >> '"+starts+"'\n"+script+"\n")
+			if err := os.Rename(launcher+".new", launcher); err != nil {
+				t.Fatal(err)
+			}
+			for _, message := range []string{"first", "second"} {
+				sendACP(t, h, platforms.SendMessageRequest{Message: message})
+				h.next("session.idle", nil)
+			}
+			if adapterClient(h) != old {
+				t.Fatal("dropped the working adapter")
+			}
+			// A broken adapter must not slow down every message.
+			if got, err := os.ReadFile(starts); err != nil || string(got) != "start\n" {
+				t.Fatalf("starts = %q, %v", got, err)
+			}
+			upgrade()
+			sendACP(t, h, platforms.SendMessageRequest{Message: "repaired"})
+			h.next("session.idle", nil)
+			if s := acptest.ReadState(state); adapterClient(h) == old || len(s.Turns) != 4 {
+				t.Fatalf("repaired adapter not loaded: %+v", s.Turns)
+			}
+		})
+	}
+}
+
+func TestACPKeepsAdapterWhenRequestEndsDuringHandoff(t *testing.T) {
+	h, _, _, upgrade := adapterHarness(t)
+	createACP(t, h)
+	sendACP(t, h, platforms.SendMessageRequest{Message: "before upgrade"})
+	h.next("session.idle", nil)
+	old := adapterClient(h)
+	upgrade()
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, release, err := h.b.acp.acquire(ctx, false); err == nil {
+		release()
+	}
+	if adapterClient(h) != old {
+		t.Fatal("a cancelled request dropped the working adapter")
+	}
+	select {
+	case <-old.Done():
+		t.Fatal("the working adapter was stopped")
+	default:
+	}
+	// The next request still upgrades.
+	sendACP(t, h, platforms.SendMessageRequest{Message: "after upgrade"})
+	h.next("session.idle", nil)
+	if adapterClient(h) == old {
+		t.Fatal("adapter was not upgraded")
+	}
 }

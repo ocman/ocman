@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -26,6 +27,8 @@ type adapterIssue struct{ detail, hint string }
 var (
 	adapterIssueMu sync.Mutex
 	adapterProblem *adapterIssue
+	// adapterUpgrading is set while the outcome is still open.
+	adapterUpgrading atomic.Bool
 )
 
 func setAdapterProblem(p *adapterIssue) {
@@ -49,6 +52,8 @@ func upgradeCodexAdapter() {
 		return
 	}
 	defer setupInstallMu.Unlock()
+	adapterUpgrading.Store(true)
+	defer adapterUpgrading.Store(false)
 	path, installed, outdated := installedAdapter(context.Background())
 	if !outdated {
 		setAdapterProblem(nil)
@@ -80,7 +85,12 @@ func replaceAdapter(path, installed string) *adapterIssue {
 	byHand := "Ocman keeps using the installed adapter. To upgrade it yourself, run pnpm add -g " + adapterPackage + ", then re-check."
 
 	codex := codexExecutable()
-	if version := commandVersion(context.Background(), codex); olderVersion(version, adapterMinCodex) {
+	version := commandVersion(context.Background(), codex)
+	if version == "" {
+		return &adapterIssue{stale + "It needs Codex CLI " + adapterMinCodex + " or newer, but the version of the Codex CLI could not be read.",
+			"Ocman keeps using the installed adapter. Check that " + codex + " --version works on Ocman's PATH and reports a release, then restart Ocman."}
+	}
+	if olderVersion(version, adapterMinCodex) {
 		return &adapterIssue{stale + "It needs Codex CLI " + adapterMinCodex + " or newer, but " + version + " is installed.",
 			"Ocman keeps using the installed adapter. Update the Codex CLI, then restart Ocman."}
 	}
@@ -189,6 +199,10 @@ func sameDir(a, b string) bool {
 // adapterVersionChecks reports a failed automatic upgrade until the adapter
 // is current, so that a manual upgrade clears it on the next check.
 func adapterVersionChecks(ctx context.Context) []hostsvc.DoctorCheck {
+	const id, label = "codex-acp-version", "Codex ACP adapter version"
+	if adapterUpgrading.Load() {
+		return []hostsvc.DoctorCheck{{ID: id, Label: label, OK: true, Pending: true, Detail: "Checking for an upgrade to " + adapterVersion}}
+	}
 	adapterIssueMu.Lock()
 	problem := adapterProblem
 	adapterIssueMu.Unlock()
@@ -199,5 +213,5 @@ func adapterVersionChecks(ctx context.Context) []hostsvc.DoctorCheck {
 		setAdapterProblem(nil)
 		return nil
 	}
-	return []hostsvc.DoctorCheck{{ID: "codex-acp-version", Label: "Codex ACP adapter version", Detail: problem.detail, Hint: problem.hint}}
+	return []hostsvc.DoctorCheck{{ID: id, Label: label, Detail: problem.detail, Hint: problem.hint}}
 }

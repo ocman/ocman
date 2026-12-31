@@ -170,6 +170,10 @@
         "omitempty": false
       },
       {
+        "name": "pending",
+        "omitempty": true
+      },
+      {
         "name": "required",
         "omitempty": false
       }

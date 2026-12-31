@@ -357,4 +357,6 @@ type DoctorCheck struct {
 	OK       bool   `json:"ok"`
 	Detail   string `json:"detail"`
 	Hint     string `json:"hint"`
+	// Pending is set while the result may still change by itself.
+	Pending bool `json:"pending,omitempty"`
 }
