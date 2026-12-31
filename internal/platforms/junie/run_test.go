@@ -236,3 +236,26 @@ func TestTheFirstMessageContinuesACLISession(t *testing.T) {
 		t.Fatalf("send to a deleted session = %v", err)
 	}
 }
+
+// Junie refuses a prompt until it has found its models, also without a choice.
+func TestATurnWaitsForTheModels(t *testing.T) {
+	p, cfg := runningPlatform(t)
+	if _, err := p.CreateSession(t.Context(), platforms.CreateSessionRequest{Directory: t.TempDir()}); err != nil {
+		t.Fatal(err)
+	}
+	if err := send(t, p, "one"); err != nil {
+		t.Fatal(err)
+	}
+	waitStatus(t, p, db.StatusDone)
+	if got := lines(t, cfg.Root, "config"); len(got) != 0 {
+		t.Fatalf("configured %q without a choice", got)
+	}
+	// Without any model, Junie itself answers.
+	if err := os.WriteFile(filepath.Join(cfg.Root, "no-models"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := send(t, p, "two"); err != nil {
+		t.Fatal(err)
+	}
+	waitStatus(t, p, db.StatusError)
+}

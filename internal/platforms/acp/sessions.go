@@ -28,7 +28,11 @@ func (c *Client) NewSession(ctx context.Context, p acp.NewSessionRequest) (acp.N
 	if p.McpServers == nil {
 		p.McpServers = c.mcp.Servers("")
 	}
-	return c.conn.NewSession(ctx, p)
+	response, err := c.conn.NewSession(ctx, p)
+	if err == nil {
+		c.openedConfigOptions(response.SessionId, response.ConfigOptions)
+	}
+	return response, err
 }
 
 // LoadSession replays agent history through Update. This does not replace the
@@ -44,9 +48,14 @@ func (c *Client) LoadSession(ctx context.Context, p acp.LoadSessionRequest) (acp
 	if p.McpServers == nil {
 		p.McpServers = c.mcp.Servers(string(p.SessionId))
 	}
-	return sessionCall(ctx, c, p.SessionId, false, func() (acp.LoadSessionResponse, error) {
+	c.forgetConfigOptions(p.SessionId)
+	response, err := sessionCall(ctx, c, p.SessionId, false, func() (acp.LoadSessionResponse, error) {
 		return c.conn.LoadSession(ctx, p)
 	})
+	if err == nil {
+		c.openedConfigOptions(p.SessionId, response.ConfigOptions)
+	}
+	return response, err
 }
 
 // sessionCall runs one operation on sessionID. An update for the session that
@@ -106,6 +115,7 @@ func (c *Client) CloseSession(ctx context.Context, p acp.CloseSessionRequest) (a
 	if c.info.AgentCapabilities.SessionCapabilities.Close == nil {
 		return acp.CloseSessionResponse{}, platforms.ErrUnsupported
 	}
+	defer c.forgetConfigOptions(p.SessionId)
 	return sessionCall(ctx, c, p.SessionId, false, func() (acp.CloseSessionResponse, error) {
 		return c.conn.CloseSession(ctx, p)
 	})
@@ -116,6 +126,7 @@ func (c *Client) DeleteSession(ctx context.Context, p acp.DeleteSessionRequest) 
 	if c.info.AgentCapabilities.SessionCapabilities.Delete == nil {
 		return acp.DeleteSessionResponse{}, platforms.ErrUnsupported
 	}
+	defer c.forgetConfigOptions(p.SessionId)
 	return sessionCall(ctx, c, p.SessionId, false, func() (acp.DeleteSessionResponse, error) {
 		return c.conn.DeleteSession(ctx, p)
 	})

@@ -61,6 +61,25 @@ func TestCatalogListsTheModelsOfANewSession(t *testing.T) {
 	}
 }
 
+// An empty list must not be cached, because the models can still appear.
+func TestCatalogRetriesAfterAnEmptyList(t *testing.T) {
+	cfg := testConfig(t)
+	p := fakeJunie(t, cfg)
+	flag := filepath.Join(cfg.Root, "no-models")
+	if err := os.WriteFile(flag, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := p.catalog.DirectoryCatalog(t.Context(), p.CLI); err != nil || len(got.Models.Models) != 0 {
+		t.Fatalf("list without models = %+v, %v", got, err)
+	}
+	if err := os.Remove(flag); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := p.catalog.DirectoryCatalog(t.Context(), p.CLI); err != nil || len(got.Models.Models) != 2 {
+		t.Fatalf("list = %+v, %v", got, err)
+	}
+}
+
 func TestCatalogReportsACLIThatCannotStart(t *testing.T) {
 	c := newModelCatalog(t.TempDir(), filepath.Join(t.TempDir(), "models"), "")
 	if _, err := c.DirectoryCatalog(t.Context(), "/missing"); err == nil {

@@ -26,6 +26,7 @@ func agent() acpbackend.Agent {
 		Env:                func(o acpbackend.Options) []string { return childEnv(o.Root) },
 		Failure:            failure,
 		Configure:          configure,
+		Ready:              awaitModel,
 		CancelledIsFailure: true,
 		Replay: &acpbackend.Replay{Origin: origin, Check: checkOpen, Busy: openElsewhere, Missing: notFound,
 			End: historyEnd},

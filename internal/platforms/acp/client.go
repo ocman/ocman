@@ -37,6 +37,7 @@ type Client struct {
 	mu        sync.Mutex
 	updateErr error // transport-wide recording failure
 	sessions  map[acp.SessionId]*sessionState
+	options   map[acp.SessionId]*configOptions
 
 	beforeFailureCancel func() // test seam: runs before a failure cancellation is sent
 }
@@ -80,7 +81,14 @@ func Start(ctx context.Context, opts Options, handlers Handlers) (*Client, error
 	if err != nil {
 		return nil, err
 	}
-	c := &Client{proc: p, mcp: opts.MCP, sessions: map[acp.SessionId]*sessionState{}}
+	c := &Client{proc: p, mcp: opts.MCP, sessions: map[acp.SessionId]*sessionState{}, options: map[acp.SessionId]*configOptions{}}
+	update := handlers.Update
+	handlers.Update = func(ctx context.Context, p acp.SessionNotification) error {
+		if u := p.Update.ConfigOptionUpdate; u != nil {
+			c.setConfigOptions(p.SessionId, u.ConfigOptions)
+		}
+		return update(ctx, p)
+	}
 	c.conn = newWire(callbacks{handlers: handlers, failed: c.failUpdate, sessionFailed: c.failSessionUpdate}, p.stdin, p,
 		sdkLogger(filepath.Base(opts.Command.Executable), p.endedByOcman))
 	if err := c.initialize(ctx, opts.Version); err != nil {

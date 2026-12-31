@@ -165,6 +165,9 @@ func (b *backend) send(ctx context.Context, s *session, req platforms.SendMessag
 	} else {
 		t.baseline = b.historyBaseline(ctx, s)
 	}
+	if ready := b.opts.Agent.Ready; ready != nil {
+		ready(ctx, c, s.id, t.model)
+	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}

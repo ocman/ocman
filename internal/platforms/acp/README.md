@@ -21,6 +21,9 @@ must be supplied on the owning machine through the child environment.
   preserve native session IDs and require absolute working directories. Load,
   resume, list and close are capability-gated. Load replays history; resume does
   not. There is no implicit substitution.
+- `ConfigOptions` returns the options an agent last published for a session that
+  was created or loaded, and a channel that closes at the next change. Use it for
+  an agent that publishes its models only after it opened the session.
 - `HistoryReader` provides a reusable `platforms.HistoryReader` for ACP agents
   that support `session/list` and `session/load` (releasing sessions via
   `session/close` and reaping idle reader processes). It is driven only by

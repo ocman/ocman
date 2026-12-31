@@ -31,6 +31,10 @@ type Agent struct {
 	// Configure optionally selects a resolved model in an open session. By
 	// default it sets the "model" option.
 	Configure func(ctx context.Context, c *acpexec.Client, sessionID, model string) error
+	// Ready optionally waits, for a bounded time, until a session that was just
+	// opened for a turn accepts the resolved model, or a prompt if it is empty.
+	// It reports nothing: the agent refuses the turn itself if it is not ready.
+	Ready func(ctx context.Context, c *acpexec.Client, sessionID, model string)
 	// CancelledIsFailure marks an agent that also answers a failed prompt as
 	// cancelled. Such an answer the user did not ask for is a StoppedError.
 	CancelledIsFailure bool

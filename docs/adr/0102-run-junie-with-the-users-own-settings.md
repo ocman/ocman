@@ -12,7 +12,7 @@ A machine has at most one Junie connection. It works as described in [Run Grok w
 - **Ocman never opens a session that no longer exists.** Junie would create an empty one in the user's home.
 - **The time of a message comes from its ID.** Junie reports no times, but the ID of a prompt contains one. An answer is placed directly after its prompt.
 - **A turn that Junie stopped by itself has failed.** Junie answers it like a turn the user stopped. Ocman shows Junie's last message as the reason, because Junie does not store it. Other errors show a general message with the error code.
-- **The model list comes from a new session, which ocman deletes at once.** It uses no quota. Selecting a model also selects its reasoning level.
+- **The model list comes from a new session, which ocman then deletes.** It uses no quota. Junie opens a session before it has found its models, and adds models from local servers such as Ollama a few seconds later, so ocman waits until the list stops changing. For the same reason a turn waits up to five seconds for its model, because Junie refuses to select a model or run a prompt before that. Selecting a model also selects its reasoning level.
 - **Ocman never starts a sign-in.** Junie's only ACP sign-in opens a browser. A signed-out Junie tells the user to sign in with the CLI.
 
 ## Considered and left out

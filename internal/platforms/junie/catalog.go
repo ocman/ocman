@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -18,6 +19,15 @@ const (
 	catalogTimeout = 30 * time.Second
 	modelPrefix    = ID + "/"
 	effortSuffix   = "@effort="
+)
+
+// Junie opens a session before it has found its models, and publishes them in
+// steps: first those it knows, then those of local servers, which it gives two
+// seconds to answer. Until then it refuses to select a model or run a prompt.
+// These are variables so tests can shorten them.
+var (
+	modelWait   = 5 * time.Second // for a model, within the 10 seconds a send can take
+	modelSettle = 3 * time.Second // without a change before the list is complete
 )
 
 // modelCatalog caches the models a new Junie session offers until a connection
@@ -97,6 +107,56 @@ func configure(ctx context.Context, c *acpexec.Client, sessionID, ref string) er
 	return nil
 }
 
+// awaitModel waits until the session offers the resolved model, or any model if
+// ref is empty.
+func awaitModel(ctx context.Context, c *acpexec.Client, sessionID, ref string) {
+	model, _ := splitEffort(strings.TrimPrefix(ref, modelPrefix))
+	awaitModels(ctx, c, acp.SessionId(sessionID), func(models []platforms.SessionModel) bool {
+		return len(models) != 0 && (model == "" ||
+			slices.ContainsFunc(models, func(m platforms.SessionModel) bool { return m.Model == model }))
+	})
+}
+
+// awaitModels returns the models of a session once enough accepts them, or
+// those published so far after modelWait.
+func awaitModels(ctx context.Context, c *acpexec.Client, id acp.SessionId, enough func([]platforms.SessionModel) bool) []platforms.SessionModel {
+	timeout := time.NewTimer(modelWait)
+	defer timeout.Stop()
+	for {
+		options, changed := c.ConfigOptions(id)
+		models := parseModels(options)
+		if enough(models) {
+			return models
+		}
+		select {
+		case <-changed:
+			continue
+		case <-timeout.C:
+		case <-c.Done():
+		case <-ctx.Done():
+		}
+		return models
+	}
+}
+
+// settledModels returns the models of a session once they stop changing.
+func settledModels(ctx context.Context, c *acpexec.Client, id acp.SessionId) []platforms.SessionModel {
+	models := awaitModels(ctx, c, id, func(m []platforms.SessionModel) bool { return len(m) != 0 })
+	for len(models) != 0 {
+		options, changed := c.ConfigOptions(id)
+		models = parseModels(options)
+		select {
+		case <-changed:
+			continue
+		case <-time.After(modelSettle):
+		case <-c.Done():
+		case <-ctx.Done():
+		}
+		break
+	}
+	return models
+}
+
 func (c *modelCatalog) list(ctx context.Context, cli string) ([]platforms.SessionModel, error) {
 	ctx, cancel := context.WithTimeout(ctx, catalogTimeout)
 	defer cancel()
@@ -140,10 +200,11 @@ func (c *modelCatalog) read(ctx context.Context, cli string) ([]platforms.Sessio
 	if err != nil {
 		return nil, err
 	}
+	models := settledModels(ctx, client, session.SessionId)
 	if _, err := client.DeleteSession(ctx, acp.DeleteSessionRequest{SessionId: session.SessionId}); err != nil {
 		return nil, fmt.Errorf("deleting the session used to list them: %w", err)
 	}
-	return parseModels(session.ConfigOptions), nil
+	return models, nil
 }
 
 func parseModels(options []acp.SessionConfigOption) []platforms.SessionModel {

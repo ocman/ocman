@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -19,6 +20,7 @@ const managedID = "session-261231-123524-1itc"
 
 func TestMain(m *testing.M) {
 	restore := testutil.IsolateHost()
+	modelWait, modelSettle = time.Second, 3*fakeModelDelay
 	code := m.Run()
 	restore()
 	os.Exit(code)
@@ -28,7 +30,10 @@ func TestMain(m *testing.M) {
 // Junie, it keeps sessions and the registry of open ones in JUNIE_HOME.
 type fakeAgent struct {
 	home    string
+	mu      sync.Mutex // guards out and offered
 	out     *bufio.Writer
+	offered string          // the model options published so far
+	stop    chan struct{}   // ends the discovery of the open session
 	pending json.RawMessage // the ID of a prompt that waits for an answer
 	session string          // the session of that prompt
 }
@@ -73,6 +78,8 @@ func TestJunieAgentProcess(t *testing.T) {
 
 // raw sends one message, which must be a single line.
 func (a *fakeAgent) raw(message string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
 	_, _ = a.out.WriteString(strings.ReplaceAll(message, "\n", "") + "\n")
 	_ = a.out.Flush()
 }
@@ -133,13 +140,58 @@ func fakeTurns(home, id string) []string {
 	return strings.Split(strings.TrimSpace(string(data)), "\n")
 }
 
-const fakeOptions = `{"configOptions":[
- {"type":"select","id":"mode","name":"Mode","currentValue":"default","options":[{"value":"default","name":"Default"}]},
- {"type":"select","id":"model","name":"Model","category":"model","currentValue":"v1:6:custom:custom:pro","options":[
-  {"group":"custom","name":"Custom","options":[
-   {"value":"v1:6:custom:custom:pro","name":"Pro","description":"","_meta":{"jetbrains":{"air":{"version":1,"reasoningEfforts":{"values":["low","high"],"recommended":"high"}}}}},
-   {"value":"v1:6:custom:custom:team/mini","name":"Mini","description":""}]}]},
- {"type":"select","id":"effort","name":"Effort","currentValue":"high","options":[{"value":"low","name":"Low"},{"value":"high","name":"High"}]}]`
+const (
+	fakeModelDelay = 100 * time.Millisecond
+	fakePro        = `{"value":"v1:6:custom:custom:pro","name":"Pro","description":"","_meta":{"jetbrains":{"air":{"version":1,"reasoningEfforts":{"values":["low","high"],"recommended":"high"}}}}}`
+	fakeMini       = `{"value":"v1:6:custom:custom:team/mini","name":"Mini","description":""}`
+)
+
+// options lists the given models, or has no model option without any.
+func (a *fakeAgent) options(models ...string) string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.offered = strings.Join(models, ",")
+	options := `"configOptions":[{"type":"select","id":"mode","name":"Mode","currentValue":"default","options":[{"value":"default","name":"Default"}]}`
+	if len(models) != 0 {
+		options += `,{"type":"select","id":"model","name":"Model","category":"model","currentValue":"v1:6:custom:custom:pro","options":[{"group":"custom","name":"Custom","options":[` + a.offered + `]}]},
+ {"type":"select","id":"effort","name":"Effort","currentValue":"high","options":[{"value":"low","name":"Low"},{"value":"high","name":"High"}]}`
+	}
+	return options + "]"
+}
+
+func (a *fakeAgent) offers(model string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return strings.Contains(a.offered, `"`+model)
+}
+
+// discover publishes the models in two steps after a session opened, as Junie
+// does while it looks for the account's models and for local ones.
+func (a *fakeAgent) discover(id string) {
+	a.endDiscovery()
+	if a.is("no-models") {
+		return
+	}
+	stop := make(chan struct{})
+	a.stop = stop
+	go func() {
+		for _, models := range [][]string{{fakePro}, {fakePro, fakeMini}} {
+			select {
+			case <-stop:
+				return
+			case <-time.After(fakeModelDelay):
+			}
+			a.update(id, `{"sessionUpdate":"config_option_update",`+a.options(models...)+`}`)
+		}
+	}()
+}
+
+func (a *fakeAgent) endDiscovery() {
+	if a.stop != nil {
+		close(a.stop)
+		a.stop = nil
+	}
+}
 
 func (a *fakeAgent) serve(m fakeRequest) {
 	id := m.Params.SessionID
@@ -171,7 +223,8 @@ func (a *fakeAgent) serve(m fakeRequest) {
 		}
 		a.open(id, m.Params.Cwd)
 		a.note("created", id)
-		a.reply(m.ID, fakeOptions+`,"sessionId":"`+id+`"}`)
+		a.reply(m.ID, `{`+a.options()+`,"sessionId":"`+id+`"}`)
+		a.discover(id)
 	case "session/load":
 		a.open(id, m.Params.Cwd)
 		for _, server := range m.Params.McpServers {
@@ -182,14 +235,15 @@ func (a *fakeAgent) serve(m fakeRequest) {
 			a.update(id, fmt.Sprintf(turn, fmt.Sprintf("prompt-261231-1235%02d-x%d", i, i), text))
 			a.say(id, fmt.Sprintf("answer-%d", i), "done")
 		}
-		a.reply(m.ID, fakeOptions+`}`)
+		a.reply(m.ID, `{`+a.options()+`}`)
+		a.discover(id)
 		a.update(id, `{"sessionUpdate":"available_commands_update","availableCommands":[]}`)
 		if a.is("failed") {
 			a.say(id, "error", "The last prompt failed")
 		}
 	case "session/set_config_option":
-		if m.Params.Value == "unknown" {
-			a.fail(m.ID, -32602, "Unknown model")
+		if m.Params.ConfigID == "model" && !a.offers(m.Params.Value) {
+			a.fail(m.ID, -32602, "Unsupported or unavailable Junie model config value")
 			return
 		}
 		a.note("config", m.Params.ConfigID+"="+m.Params.Value)
@@ -200,9 +254,11 @@ func (a *fakeAgent) serve(m fakeRequest) {
 		a.say(a.session, "interrupted", "Task was interrupted")
 		a.reply(a.pending, `{"stopReason":"cancelled"}`)
 	case "session/close":
+		a.endDiscovery()
 		_ = os.Remove(a.entry(id))
 		a.reply(m.ID, `{}`)
 	case "session/delete":
+		a.endDiscovery()
 		_ = os.Remove(a.entry(id))
 		_ = os.RemoveAll(a.path("sessions", id))
 		a.reply(m.ID, `{}`)
@@ -216,6 +272,10 @@ func (a *fakeAgent) serve(m fakeRequest) {
 
 func (a *fakeAgent) prompt(m fakeRequest) {
 	id, text := m.Params.SessionID, m.Params.Prompt[0].Text
+	if !a.offers("") {
+		a.fail(m.ID, -32002, "No models are currently available for submission")
+		return
+	}
 	a.pending, a.session = m.ID, id
 	if text == "fail" { // answered as cancelled, and the reason is not stored
 		a.note("failed", "")
