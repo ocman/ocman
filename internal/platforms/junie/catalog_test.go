@@ -85,17 +85,32 @@ func TestCatalogRetriesAfterAnEmptyList(t *testing.T) {
 func TestCancelledListDeletesItsSession(t *testing.T) {
 	cfg := testConfig(t)
 	p := fakeJunie(t, cfg)
+	settle := modelSettle
+	modelSettle = time.Minute // only the cancellation can end the listing
+	defer func() { modelSettle = settle }()
+	partial := filepath.Join(cfg.Root, "first-models-only")
+	if err := os.WriteFile(partial, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
+	listed := make(chan error, 1)
 	go func() {
-		for len(lines(t, cfg.Root, "created")) == 0 {
-			time.Sleep(time.Millisecond)
-		}
-		time.Sleep(fakeModelDelay * 3 / 2) // the first of the two steps
-		cancel()
+		_, err := p.catalog.DirectoryCatalog(ctx, p.CLI)
+		listed <- err
 	}()
-	if _, err := p.catalog.DirectoryCatalog(ctx, p.CLI); !errors.Is(err, context.Canceled) {
+	eventually(t, "the first models", func() bool {
+		_, err := os.Stat(filepath.Join(cfg.Root, "published"))
+		return err == nil
+	})
+	time.Sleep(fakeModelDelay) // lets the client read them; nothing else is coming
+	cancel()
+	if err := <-listed; !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancelled list = %v", err)
+	}
+	modelSettle = settle
+	if err := os.Remove(partial); err != nil {
+		t.Fatal(err)
 	}
 	if left, err := os.ReadDir(filepath.Join(cfg.Root, "sessions")); err != nil || len(left) != 0 {
 		t.Fatalf("left sessions %v, %v", left, err)

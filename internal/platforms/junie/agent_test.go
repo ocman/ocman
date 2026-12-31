@@ -182,6 +182,10 @@ func (a *fakeAgent) discover(id string) {
 			case <-time.After(fakeModelDelay):
 			}
 			a.update(id, `{"sessionUpdate":"config_option_update",`+a.options(models...)+`}`)
+			a.note("published", id)
+			if a.is("first-models-only") {
+				return
+			}
 		}
 	}()
 }
