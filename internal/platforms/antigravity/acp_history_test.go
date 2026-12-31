@@ -416,7 +416,7 @@ func TestCommittedACPStoreDoesNotFallBackToPartialNativeWrites(t *testing.T) {
 
 	// Removing the ACP reader must also fail closed for standalone, while still
 	// returning managed rows as a deferred inventory so managed polling continues.
-	seedConversation(t, p2.runtime.root, managedID, "Managed")
+	seedConversation(t, p2.runtime.Root, managedID, "Managed")
 	newACPHistoryReader = nil
 	p3, err := NewManaged(t.Context(), Config{Root: store, DataDir: root, State: storage, Version: "test"})
 	if err != nil {

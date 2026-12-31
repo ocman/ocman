@@ -39,7 +39,7 @@ func setWorkspaces(t *testing.T, root, id, workspaces string) {
 // failed launch, and its own sessions must still protect theirs.
 func TestAntigravityInventoryAdmitsRollbackOfAnUnusedCheckout(t *testing.T) {
 	p, external := newTestPlatform(t)
-	p.runtime.slot.Wait()
+	p.runtime.Slot.Wait()
 	seedConversation(t, external, standaloneID, "Standalone")
 	setWorkspaces(t, external, standaloneID, `["file:///workspace","file:///second"]`)
 	catalog, err := sessioncatalog.New(statetest.Open(t, sessioncatalog.Schema))
@@ -85,15 +85,15 @@ func TestWorktreeRuntimeSessions(t *testing.T) {
 	}
 	t.Run("never used", func(t *testing.T) {
 		p, _ := newTestPlatform(t)
-		p.runtime.slot.Wait()
+		p.runtime.Slot.Wait()
 		if got := inventory(t, p); len(got) != 0 {
 			t.Fatalf("inventory = %v", got)
 		}
 	})
 	t.Run("both stores", func(t *testing.T) {
 		p, external := newTestPlatform(t)
-		p.runtime.slot.Wait()
-		seedConversation(t, p.runtime.root, managedID, "Private")
+		p.runtime.Slot.Wait()
+		seedConversation(t, p.runtime.Root, managedID, "Private")
 		seedConversation(t, external, managedID, "Copy")
 		setWorkspaces(t, external, managedID, `["file:///copy"]`)
 		seedConversation(t, external, standaloneID, "Standalone")
@@ -112,8 +112,8 @@ func TestWorktreeRuntimeSessions(t *testing.T) {
 	})
 	t.Run("session without a saved conversation", func(t *testing.T) {
 		p, _ := newTestPlatform(t)
-		p.runtime.slot.Wait()
-		seedConversation(t, p.runtime.root, standaloneID, "Other")
+		p.runtime.Slot.Wait()
+		seedConversation(t, p.runtime.Root, standaloneID, "Other")
 		bindTestConversation(t, p)
 		if got := inventory(t, p); got[managedID] != "/workspace" {
 			t.Fatalf("inventory = %v", got)
@@ -121,8 +121,8 @@ func TestWorktreeRuntimeSessions(t *testing.T) {
 	})
 	t.Run("running session", func(t *testing.T) {
 		p, _ := newTestPlatform(t)
-		p.runtime.slot.Wait()
-		seedConversation(t, p.runtime.root, managedID, "Private")
+		p.runtime.Slot.Wait()
+		seedConversation(t, p.runtime.Root, managedID, "Private")
 		listen, err := net.Listen("unix", filepath.Join(testutil.ShortTempDir(t, "agc-"), "s"))
 		if err != nil {
 			t.Fatal(err)
@@ -140,7 +140,7 @@ func TestWorktreeRuntimeSessions(t *testing.T) {
 		})}
 		go func() { _ = server.Serve(listen) }()
 		t.Cleanup(func() { _ = server.Close() })
-		if _, err := p.runtime.attach(t.Context(), "unix://"+listen.Addr().String(), false, true); err != nil {
+		if _, err := p.runtime.Attach(t.Context(), "unix://"+listen.Addr().String(), false, true); err != nil {
 			t.Fatal(err)
 		}
 		if got := inventory(t, p); got["fresh"] != "/fresh" || got[managedID] != "/workspace" {
@@ -152,8 +152,8 @@ func TestWorktreeRuntimeSessions(t *testing.T) {
 // An unknown inventory is an error, never an empty one.
 func TestWorktreeRuntimeSessionsFailClosed(t *testing.T) {
 	for name, damage := range map[string]func(t *testing.T, p *Platform, external string){
-		"history-only platform": func(_ *testing.T, p *Platform, _ string) { p.closeRuntime(); p.runtime = nil },
-		"closed supervisor":     func(_ *testing.T, p *Platform, _ string) { p.closeRuntime() },
+		"history-only platform": func(_ *testing.T, p *Platform, _ string) { p.Runtime.Close(); p.runtime = nil },
+		"closed supervisor":     func(_ *testing.T, p *Platform, _ string) { p.Runtime.Close() },
 		"missing private store": func(t *testing.T, p *Platform, _ string) { bindTestConversation(t, p) },
 		"unreadable summary": func(t *testing.T, _ *Platform, external string) {
 			seedConversation(t, external, standaloneID, "Standalone")
@@ -173,9 +173,9 @@ func TestWorktreeRuntimeSessionsFailClosed(t *testing.T) {
 			}
 		},
 		"unreadable binding": func(t *testing.T, p *Platform, _ string) {
-			seedConversation(t, p.runtime.root, managedID, "Private")
+			seedConversation(t, p.runtime.Root, managedID, "Private")
 			bindTestConversation(t, p)
-			matches, err := filepath.Glob(filepath.Join(p.runtime.stateDir, "managed-*", managedID+".json"))
+			matches, err := filepath.Glob(filepath.Join(p.runtime.StateDir, "managed-*", managedID+".json"))
 			if err != nil || len(matches) != 1 {
 				t.Fatalf("binding: %v %v", matches, err)
 			}
@@ -186,7 +186,7 @@ func TestWorktreeRuntimeSessionsFailClosed(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			p, external := newTestPlatform(t)
-			p.runtime.slot.Wait()
+			p.runtime.Slot.Wait()
 			damage(t, p, external)
 			if rows, err := p.WorktreeRuntimeSessions(t.Context()); err == nil {
 				t.Fatalf("inventory = %+v", rows)

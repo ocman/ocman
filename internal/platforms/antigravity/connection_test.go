@@ -93,7 +93,7 @@ func TestManagedConnectionInspectsTheSupervisorCLI(t *testing.T) {
 	agy := filepath.Join(t.TempDir(), "supervisor-agy")
 	probe := fakeConnectionTools(t, agy, "2.0.0\n", nil, true)
 	p, _ := newTestPlatform(t)
-	p.runtime.cli = agy
+	p.runtime.CLI = agy
 	var _ platforms.ConnectionInspector = p
 	got, err := p.inspectConnection(t.Context(), probe)
 	if err != nil || !got.Ready || got.NativeVersion != "2.0.0" {
@@ -141,7 +141,7 @@ func TestExplicitRecheckRefreshesModelCatalog(t *testing.T) {
 	list := filepath.Join(t.TempDir(), "models")
 	agy := filepath.Join(t.TempDir(), "fake-agy")
 	testutil.WriteScript(t, agy, "#!/bin/sh\n[ \"$1\" = models ] && cat '"+list+"'\nexit 0\n")
-	p.runtime.cli = agy
+	p.runtime.CLI = agy
 	models := func() string {
 		t.Helper()
 		cat, err := p.LiveDirectoryCatalog(t.Context(), platforms.DirectoryCatalogRequest{})

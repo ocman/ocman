@@ -6,7 +6,6 @@ import (
 
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/platforms"
-	acpbackend "github.com/ocman/ocman/internal/platforms/acp/backend"
 	"github.com/ocman/ocman/internal/platforms/provider"
 )
 
@@ -21,15 +20,10 @@ func (p *Platform) WorktreeRuntimeSessions(ctx context.Context) ([]db.Session, e
 	if r == nil {
 		return nil, platforms.ErrHistoryUnavailable
 	}
-	bound, err := acpbackend.ManagedSessions(ID, r.stateDir, r.root)
+	rows, err := r.ManagedSessions(ctx)
 	if err != nil {
 		return nil, err
 	}
-	live, err := provider.SupervisorSessions(ctx, ID, &r.slot, r.manager.State, r.manager.Runtime)
-	if err != nil {
-		return nil, err
-	}
-	rows := slices.Concat(live, bound) // live rows carry the current state
 	fresh, err := r.privateStoreFresh(ctx)
 	if err != nil {
 		return nil, err

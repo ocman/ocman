@@ -41,7 +41,7 @@ func (p *Platform) inspectConnection(ctx context.Context, probe connectionProbe)
 	if p.runtime == nil {
 		return platforms.ConnectionInspection{Message: "Antigravity execution is unavailable for read-only history."}, nil
 	}
-	return probe.inspect(ctx, p.runtime.cli)
+	return probe.inspect(ctx, p.runtime.CLI)
 }
 
 func (probe connectionProbe) inspect(ctx context.Context, cli string) (platforms.ConnectionInspection, error) {

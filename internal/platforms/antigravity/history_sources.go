@@ -37,21 +37,21 @@ func (p *Platform) HistoryIdentity(ctx context.Context) (platforms.HistoryIdenti
 // after restart or when the store has never held an execution binding. Keep
 // the marker in owner state so it is available before ingestion binds its store.
 func (r *runtime) privateStoreFresh(ctx context.Context) (bool, error) {
-	key := fmt.Sprintf("antigravity-private-seen/%x", sha256.Sum256([]byte(r.root)))
+	key := fmt.Sprintf("antigravity-private-seen/%x", sha256.Sum256([]byte(r.Root)))
 	checkErr := func(err error) error {
 		return fmt.Errorf("%w: inspecting private Antigravity history: %w", platforms.ErrHistoryUnavailable, err)
 	}
-	fresh, err := uninitialized(r.root)
+	fresh, err := uninitialized(r.Root)
 	if err != nil {
 		return false, checkErr(err)
 	}
-	_, seen, err := r.state.GetSetting(ctx, key)
+	_, seen, err := r.State.GetSetting(ctx, key)
 	if err != nil {
 		return false, checkErr(err)
 	}
 	if !fresh {
 		if !seen {
-			if err := r.state.SetSetting(ctx, key, "1"); err != nil {
+			if err := r.State.SetSetting(ctx, key, "1"); err != nil {
 				return false, checkErr(err)
 			}
 		}
@@ -80,7 +80,7 @@ func uninitialized(root string) (bool, error) {
 
 // hasBindings reports whether Ocman has allocated a session in its store.
 func (r *runtime) hasBindings() (bool, error) {
-	entries, err := os.ReadDir(filepath.Join(r.stateDir, fmt.Sprintf("managed-%x", sha256.Sum256([]byte(r.root)))))
+	entries, err := os.ReadDir(filepath.Join(r.StateDir, fmt.Sprintf("managed-%x", sha256.Sum256([]byte(r.Root)))))
 	if errors.Is(err, os.ErrNotExist) {
 		return false, nil
 	}
@@ -175,10 +175,10 @@ func (r *runtime) hasBookkeeping(ctx context.Context, key string) (bool, error) 
 		val, err := store.Get(ctx, key)
 		return val != "", err
 	}
-	if r == nil || r.state == nil {
+	if r == nil || r.State == nil {
 		return false, nil
 	}
-	val, ok, err := r.state.GetSetting(ctx, key)
+	val, ok, err := r.State.GetSetting(ctx, key)
 	return ok && val != "", err
 }
 
@@ -186,10 +186,10 @@ func (r *runtime) setBookkeeping(ctx context.Context, key, val string) error {
 	if store := r.boundHistoryState(); store != nil {
 		return store.Set(ctx, key, val)
 	}
-	if r == nil || r.state == nil {
+	if r == nil || r.State == nil {
 		return nil
 	}
-	return r.state.SetSetting(ctx, key, val)
+	return r.State.SetSetting(ctx, key, val)
 }
 
 func (r *runtime) hasACPSeen(ctx context.Context, resolved string) bool {
@@ -284,7 +284,7 @@ func (p *Platform) historyIndex(ctx context.Context, id string, managed bool) (*
 }
 
 func (p *Platform) SessionIdentityMetadata(ctx context.Context, id string) (*db.Session, error) {
-	managed, err := p.managed(id)
+	managed, err := p.Managed(id)
 	if err != nil {
 		return nil, err
 	}
@@ -296,7 +296,7 @@ func (p *Platform) SessionIdentityMetadata(ctx context.Context, id string) (*db.
 }
 
 func (p *Platform) HistorySnapshot(ctx context.Context, id string) (*db.HistorySnapshot, error) {
-	managed, err := p.managed(id)
+	managed, err := p.Managed(id)
 	if err != nil {
 		return nil, err
 	}

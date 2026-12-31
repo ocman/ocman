@@ -17,8 +17,8 @@ func TestPrivateHistoryWithoutExecutionBinding(t *testing.T) {
 	p, external := newTestPlatform(t)
 	ctx := t.Context()
 	const privateOnlyID = "90b0d0e0-9c64-4e16-b9f0-d4273f6b6af4"
-	seedConversation(t, p.runtime.root, privateOnlyID, "Private only")
-	seedConversation(t, p.runtime.root, managedID, "Private copy")
+	seedConversation(t, p.runtime.Root, privateOnlyID, "Private only")
+	seedConversation(t, p.runtime.Root, managedID, "Private copy")
 	seedConversation(t, external, managedID, "Standalone copy")
 	seedConversation(t, external, standaloneID, "Standalone only")
 	want := map[string]string{privateOnlyID: "Private only", managedID: "Private copy", standaloneID: "Standalone only"}
@@ -47,9 +47,9 @@ func TestPrivateHistoryWithoutExecutionBinding(t *testing.T) {
 
 func TestHistoryReadDoesNotUseStandaloneCopyIfPrivateIndexIsMissing(t *testing.T) {
 	p, external := newTestPlatform(t)
-	seedConversation(t, p.runtime.root, managedID, "Private")
+	seedConversation(t, p.runtime.Root, managedID, "Private")
 	seedConversation(t, external, managedID, "Standalone copy")
-	removeSummary(t, p.runtime.root)
+	removeSummary(t, p.runtime.Root)
 	if snap, err := p.HistorySnapshot(t.Context(), managedID); snap != nil || !errors.Is(err, platforms.ErrHistoryUnavailable) {
 		t.Fatalf("snapshot without private index: %+v, %v", snap, err)
 	}
@@ -62,16 +62,16 @@ func TestVanishedPrivateStoreDoesNotUseStandaloneCopy(t *testing.T) {
 			ctx := t.Context()
 			// The duplicate itself has no binding in either case.
 			seedConversation(t, external, standaloneID, "Standalone copy")
-			seedConversation(t, p.runtime.root, standaloneID, "Private")
+			seedConversation(t, p.runtime.Root, standaloneID, "Private")
 			if bound {
 				bindTestConversation(t, p)
 			} else if snap, err := p.HistorySnapshot(ctx, standaloneID); err != nil || snap.Session.Title != "Private" {
 				t.Fatalf("initial private snapshot: %+v, %v", snap, err)
 			}
-			if err := os.Rename(p.runtime.root, p.runtime.root+"-offline"); err != nil {
+			if err := os.Rename(p.runtime.Root, p.runtime.Root+"-offline"); err != nil {
 				t.Fatal(err)
 			}
-			reopened, err := NewManaged(ctx, Config{Root: external, DataDir: filepath.Dir(p.runtime.stateDir), State: p.runtime.state})
+			reopened, err := NewManaged(ctx, Config{Root: external, DataDir: filepath.Dir(p.runtime.StateDir), State: p.runtime.State})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -99,8 +99,8 @@ func TestHistoryInventoryFailsClosedWithoutSummaryIndex(t *testing.T) {
 			removeSummary(t, external)
 		}},
 		{"managed transcripts", func(t *testing.T, p *Platform, _ string) {
-			seedConversation(t, p.runtime.root, managedID, "Managed")
-			removeSummary(t, p.runtime.root)
+			seedConversation(t, p.runtime.Root, managedID, "Managed")
+			removeSummary(t, p.runtime.Root)
 		}},
 		{"managed binding", func(t *testing.T, p *Platform, _ string) {
 			bindTestConversation(t, p)
@@ -120,7 +120,7 @@ func TestHistoryInventoryFailsClosedWithoutSummaryIndex(t *testing.T) {
 // session exists. They are not evidence of recorded history.
 func TestSupervisorFilesDoNotHideFreshHistory(t *testing.T) {
 	p, external := newTestPlatform(t)
-	dir := filepath.Join(p.runtime.stateDir, fmt.Sprintf("managed-%x", sha256.Sum256([]byte(p.runtime.root))))
+	dir := filepath.Join(p.runtime.StateDir, fmt.Sprintf("managed-%x", sha256.Sum256([]byte(p.runtime.Root))))
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -154,7 +154,7 @@ func TestCloseRemovesPrivateSummaryCopies(t *testing.T) {
 	}
 	p, external := newTestPlatform(t)
 	seedConversation(t, external, standaloneID, "Standalone")
-	seedConversation(t, p.runtime.root, managedID, "Managed")
+	seedConversation(t, p.runtime.Root, managedID, "Managed")
 	if rows, err := p.HistoryInventory(t.Context()); err != nil || len(rows) != 2 {
 		t.Fatalf("inventory: %+v %v", rows, err)
 	}
@@ -218,7 +218,7 @@ func TestMovingStandaloneStoreKeepsManagedIdentity(t *testing.T) {
 		return p
 	}
 	before := open(filepath.Join(root, "old"))
-	seedConversation(t, before.runtime.root, managedID, "Managed")
+	seedConversation(t, before.runtime.Root, managedID, "Managed")
 	bindTestConversation(t, before)
 	identity, err := before.HistoryIdentity(t.Context())
 	if err != nil {

@@ -28,7 +28,7 @@ func TestSamePortRestartWaitsForMCP(t *testing.T) {
 		t.Fatal(err)
 	}
 	first.SetMCPAddr(addr)
-	first.runtime.slot.Wait()
+	first.runtime.Slot.Wait()
 	endpoint, requests := registerEventSupervisor(t, first)
 	first.Close()
 
@@ -43,8 +43,8 @@ func TestSamePortRestartWaitsForMCP(t *testing.T) {
 	case <-time.After(200 * time.Millisecond):
 	}
 	restarted.SetMCPAddr(addr)
-	restarted.runtime.slot.Wait()
-	adapter, got, draining, _ := restarted.runtime.slot.State()
+	restarted.runtime.Slot.Wait()
+	adapter, got, draining, _ := restarted.runtime.Slot.State()
 	if adapter == nil || got != endpoint || draining {
 		t.Fatalf("expected reattachment to %s, got %q draining=%t", endpoint, got, draining)
 	}
@@ -99,7 +99,7 @@ func TestManagedTools(t *testing.T) {
 	if !ok {
 		t.Fatal("managed platform cannot receive the bound MCP listener")
 	}
-	rt := p.runtime.manager.Runtime
+	rt := p.runtime.Manager.Runtime
 	before := rt.Identity()
 	// The setting reaches the supervisor without an MCP listener.
 	if args := rt.Args(); !slices.Contains(args, "--prompt-suggestions-file") || slices.Contains(args, "--mcp-addr") {
@@ -107,7 +107,7 @@ func TestManagedTools(t *testing.T) {
 	}
 	sink.SetMCPAddr("127.0.0.1:42")
 	args := strings.Join(rt.Args(), " ")
-	if before == rt.Identity() || !strings.Contains(args, "--prompt-suggestions-file "+promptsuggest.Path(filepath.Dir(p.runtime.stateDir))+" --mcp-addr 127.0.0.1:42 --mcp-token-file "+mcpauth.TokenPath(filepath.Dir(p.runtime.stateDir))) {
+	if before == rt.Identity() || !strings.Contains(args, "--prompt-suggestions-file "+promptsuggest.Path(filepath.Dir(p.runtime.StateDir))+" --mcp-addr 127.0.0.1:42 --mcp-token-file "+mcpauth.TokenPath(filepath.Dir(p.runtime.StateDir))) {
 		t.Fatalf("unexpected launch: %s", args)
 	}
 }

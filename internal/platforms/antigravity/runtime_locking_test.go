@@ -84,10 +84,10 @@ func serveTestSupervisorAt(t *testing.T, p *Platform, listen net.Listener, hello
 // would, and releases it at cleanup.
 func holdEnsure(t *testing.T, p *Platform) {
 	t.Helper()
-	if err := p.runtime.lockEnsure(t.Context()); err != nil {
+	if err := p.runtime.LockEnsure(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(p.runtime.unlockEnsure)
+	t.Cleanup(p.runtime.UnlockEnsure)
 }
 
 func within(t *testing.T, name string, fn func() error) error {
@@ -107,7 +107,7 @@ func TestDrainingSupervisorRejectsNewTurnsAsBusy(t *testing.T) {
 	p, _ := newTestPlatform(t)
 	bindTestConversation(t, p)
 	ctx := t.Context()
-	if _, err := p.runtime.attach(ctx, serveTestSupervisor(t, p, nil), true, false); err != nil {
+	if _, err := p.runtime.Attach(ctx, serveTestSupervisor(t, p, nil), true, false); err != nil {
 		t.Fatal(err)
 	}
 	holdEnsure(t, p)
@@ -131,7 +131,7 @@ func TestInterruptedDrainRetriesReplacementOnSend(t *testing.T) {
 	launches := installLaunchRecorder(t)
 	p, _ := newTestPlatform(t)
 	bindTestConversation(t, p)
-	p.runtime.slot.Wait() // startup recovery found no supervisor
+	p.runtime.Slot.Wait() // startup recovery found no supervisor
 	ctx := t.Context()
 	drained, release := make(chan struct{}, 8), make(chan struct{})
 	staleSent := make(chan struct{}, 1)
@@ -144,12 +144,12 @@ func TestInterruptedDrainRetriesReplacementOnSend(t *testing.T) {
 			return false
 		}
 	})
-	identity := sha256.Sum256([]byte(p.runtime.manager.Runtime.Identity()))
+	identity := sha256.Sum256([]byte(p.runtime.Manager.Runtime.Identity()))
 	staleIdentity := "000000"
 	if fmt.Sprintf("%x", identity[:3]) == staleIdentity {
 		staleIdentity = "ffffff"
 	}
-	if err := p.runtime.manager.State.UpsertManagedProvider(ctx, ID, p.runtime.root, state.ManagedInstance{
+	if err := p.runtime.Manager.State.UpsertManagedProvider(ctx, ID, p.runtime.Root, state.ManagedInstance{
 		RuntimeID: "antigravity-test-" + staleIdentity + "-old", Endpoint: stale, Kind: ocruntime.KindProviderTmux,
 	}); err != nil {
 		t.Fatal(err)
@@ -166,7 +166,7 @@ func TestInterruptedDrainRetriesReplacementOnSend(t *testing.T) {
 	if err := <-ensured; !errors.Is(err, context.Canceled) {
 		t.Fatalf("interrupted drain: %v", err)
 	}
-	if p.serving() != nil || p.current() == nil {
+	if p.Serving() != nil || p.Current() == nil {
 		t.Fatal("interrupted drain did not leave the stale supervisor draining")
 	}
 
@@ -203,8 +203,8 @@ func TestInterruptedDrainRetriesReplacementOnSend(t *testing.T) {
 		t.Fatal("send reached the draining supervisor")
 	default:
 	}
-	_, attached, _, _ := p.runtime.slot.State()
-	if endpoint == "" || endpoint == stale || attached != endpoint || p.serving() == nil {
+	_, attached, _, _ := p.runtime.Slot.State()
+	if endpoint == "" || endpoint == stale || attached != endpoint || p.Serving() == nil {
 		t.Fatalf("replacement %q not attached as serving (attached %q, stale %q)", endpoint, attached, stale)
 	}
 }
@@ -256,12 +256,12 @@ func TestAttachDoesNotHoldStateLockWhileDialing(t *testing.T) {
 	})
 	attached := make(chan error, 1)
 	go func() {
-		_, err := p.runtime.attach(t.Context(), endpoint, false, true)
+		_, err := p.runtime.Attach(t.Context(), endpoint, false, true)
 		attached <- err
 	}()
 	<-entered
 	err := within(t, "current", func() error {
-		if p.current() != nil {
+		if p.Current() != nil {
 			return errors.New("adapter attached before hello completed")
 		}
 		return nil
@@ -270,7 +270,7 @@ func TestAttachDoesNotHoldStateLockWhileDialing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := <-attached; err != nil || p.current() == nil {
+	if err := <-attached; err != nil || p.Current() == nil {
 		t.Fatalf("attach: %v", err)
 	}
 }
@@ -278,7 +278,7 @@ func TestAttachDoesNotHoldStateLockWhileDialing(t *testing.T) {
 func TestEnrichStoredSessionsLogsUnreadableBindings(t *testing.T) {
 	p, _ := newTestPlatform(t)
 	bindTestConversation(t, p)
-	matches, err := filepath.Glob(filepath.Join(p.runtime.stateDir, "managed-*", managedID+".json"))
+	matches, err := filepath.Glob(filepath.Join(p.runtime.StateDir, "managed-*", managedID+".json"))
 	if err != nil || len(matches) != 1 {
 		t.Fatalf("binding: %v %v", matches, err)
 	}

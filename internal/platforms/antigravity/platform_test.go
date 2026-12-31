@@ -84,7 +84,7 @@ func seedConversation(t *testing.T, root, id, title string) {
 
 func bindTestConversation(t *testing.T, p *Platform) {
 	t.Helper()
-	dir := filepath.Join(p.runtime.stateDir, fmt.Sprintf("managed-%x", sha256.Sum256([]byte(p.runtime.root))))
+	dir := filepath.Join(p.runtime.StateDir, fmt.Sprintf("managed-%x", sha256.Sum256([]byte(p.runtime.Root))))
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -113,7 +113,7 @@ func TestLiveDirectoryCatalog(t *testing.T) {
 	}
 	cli := filepath.Join(t.TempDir(), "fake-agy")
 	testutil.WriteScript(t, cli, "#!/bin/sh\n[ \"$1\" = models ] || exit 2\nprintf 'gemini-4-neon-high  Gemini 4 Neon (High)\\n'\n")
-	p.runtime.cli = cli
+	p.runtime.CLI = cli
 
 	cat, err := p.LiveDirectoryCatalog(t.Context(), platforms.DirectoryCatalogRequest{Directory: "/workspace"})
 	if err != nil || cat == nil || !cat.LiveConnection || cat.Models == nil || !cat.Models.HasProviders || len(cat.Models.Models) != 2 {
@@ -123,7 +123,7 @@ func TestLiveDirectoryCatalog(t *testing.T) {
 		!slices.Equal(cat.Models.Models[0].Reasoning, []string{"high"}) || !cat.Models.Models[1].Hidden {
 		t.Fatalf("model = %+v", cat.Models.Models[0])
 	}
-	if p.current() != nil {
+	if p.Current() != nil {
 		t.Fatal("LiveDirectoryCatalog launched a supervisor")
 	}
 }
@@ -131,13 +131,13 @@ func TestLiveDirectoryCatalog(t *testing.T) {
 func TestPreUpgradeSupervisorIdentityIsNotCurrent(t *testing.T) {
 	p, _ := newTestPlatform(t)
 	hashOf := func(version string) string {
-		sum := sha256.Sum256([]byte(p.runtime.cli + "\x00" + p.runtime.root + "\x00" + version))
+		sum := sha256.Sum256([]byte(p.runtime.CLI + "\x00" + p.runtime.Root + "\x00" + version))
 		return fmt.Sprintf("ocman-antigravity-%x-root", sum[:3])
 	}
-	if p.runtime.manager.Runtime.Current(&ocruntime.Instance{ID: hashOf("2")}) {
+	if p.runtime.Manager.Runtime.Current(&ocruntime.Instance{ID: hashOf("2")}) {
 		t.Fatal("pre-upgrade supervisor identity was treated as current")
 	}
-	if !p.runtime.manager.Runtime.Current(&ocruntime.Instance{ID: hashOf(supervisorIdentity + "\x00")}) {
+	if !p.runtime.Manager.Runtime.Current(&ocruntime.Instance{ID: hashOf(supervisorIdentity + "\x00")}) {
 		t.Fatal("current supervisor identity was rejected")
 	}
 }
@@ -157,7 +157,7 @@ func TestManagedHistoryKeepsStandaloneSessionsReadOnly(t *testing.T) {
 	}
 	seedConversation(t, external, standaloneID, "Standalone")
 	seedConversation(t, external, managedID, "External copy")
-	seedConversation(t, p.runtime.root, managedID, "Managed")
+	seedConversation(t, p.runtime.Root, managedID, "Managed")
 	bindTestConversation(t, p)
 	entries, err := p.HistoryInventory(ctx)
 	if err != nil || len(entries) != 2 || entries[0].ID != managedID || entries[1].ID != standaloneID {
@@ -193,7 +193,7 @@ func TestManagedHistoryKeepsStandaloneSessionsReadOnly(t *testing.T) {
 		t.Fatalf("rules: %+v, %v", got, err)
 	}
 	after, err := p.HistoryIdentity(ctx)
-	if err != nil || before != after || p.current() != nil {
+	if err != nil || before != after || p.Current() != nil {
 		t.Fatalf("history changed identity or launched execution: %+v, %v", after, err)
 	}
 }
@@ -322,8 +322,8 @@ func TestAttachedSupervisorKeepsLiveOperationsScoped(t *testing.T) {
 	go func() { _ = server.Serve(listen) }()
 	t.Cleanup(func() { _ = server.Close() })
 	endpoint := "unix://" + listen.Addr().String()
-	identity := sha256.Sum256([]byte(p.runtime.manager.Runtime.Identity()))
-	if err := p.runtime.manager.State.UpsertManagedProvider(ctx, ID, p.runtime.root, state.ManagedInstance{
+	identity := sha256.Sum256([]byte(p.runtime.Manager.Runtime.Identity()))
+	if err := p.runtime.Manager.State.UpsertManagedProvider(ctx, ID, p.runtime.Root, state.ManagedInstance{
 		RuntimeID: fmt.Sprintf("antigravity-test-%x-existing", identity[:3]), Endpoint: endpoint, Kind: ocruntime.KindProviderTmux,
 	}); err != nil {
 		t.Fatal(err)
@@ -344,7 +344,7 @@ func TestAttachedSupervisorKeepsLiveOperationsScoped(t *testing.T) {
 	// Efforts resolve to agy's per-effort IDs before reaching the supervisor.
 	agy := filepath.Join(t.TempDir(), "fake-agy")
 	testutil.WriteScript(t, agy, "#!/bin/sh\nprintf 'gemini-4-neon-low\\tGemini 4 Neon (Low)\\ngemini-4-neon-high\\tGemini 4 Neon (High)\\n'\n")
-	p.runtime.cli = agy
+	p.runtime.CLI = agy
 	if _, err := p.CreateSession(ctx, platforms.CreateSessionRequest{Directory: "/workspace",
 		Creation: &platforms.CreationIdentity{Model: "antigravity/gemini-4-neon", Reasoning: "high"}}); err != nil {
 		t.Fatal(err)
@@ -378,7 +378,7 @@ func TestAttachedSupervisorKeepsLiveOperationsScoped(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("headless watcher did not connect")
 	}
-	if _, err := p.runtime.attach(ctx, endpoint, false, true); err != nil {
+	if _, err := p.runtime.Attach(ctx, endpoint, false, true); err != nil {
 		t.Fatal(err)
 	}
 	if rows, err := p.Sessions(ctx, "/workspace", 12); err != nil || len(rows) != 1 {

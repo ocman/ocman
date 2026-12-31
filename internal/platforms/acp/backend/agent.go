@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 
+	acp "github.com/coder/acp-go-sdk"
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/platforms"
 	acpexec "github.com/ocman/ocman/internal/platforms/acp"
@@ -18,8 +19,27 @@ type Agent struct {
 	LivePrefix string
 	Command    func(Options) acpexec.Command
 	Catalog    Catalog
+	// Env is the complete child environment; nil inherits the supervisor's.
+	Env func(Options) []string
+	// Prepare optionally runs on each new agent process before it is used, for
+	// example to select the agent's saved sign-in.
+	Prepare func(context.Context, *acpexec.Client) error
 	// OpenHistory opens the native history under root, which outlives turns.
+	// Unused with Replay.
 	OpenHistory func(root string) (History, error)
+	Replay      *Replay
+}
+
+// Replay marks an agent whose history is exactly what session/load replays and
+// that lets one process hold a session. Its live messages get the IDs that
+// ingestion will store, and the session is closed after each turn so that
+// ingestion, or the agent's own CLI, can open it.
+type Replay struct {
+	// Origin reads the message ID and time an agent reports outside the
+	// standard fields, as in acpexec.HistoryConfig.
+	Origin func(acp.SessionNotification) (messageID string, created int64)
+	// Busy recognizes the refusal for a session open in another process.
+	Busy func(error) bool
 }
 
 // Catalog lists the agent's models without starting a session.

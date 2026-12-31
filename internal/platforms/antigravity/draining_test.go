@@ -15,7 +15,7 @@ import (
 
 func TestDrainingSupervisorFallsBackToHistoryForStatusReads(t *testing.T) {
 	p, _ := newTestPlatform(t)
-	seedConversation(t, p.runtime.root, managedID, "Managed")
+	seedConversation(t, p.runtime.Root, managedID, "Managed")
 	bindTestConversation(t, p)
 	ctx := t.Context()
 	aborted := make(chan struct{}, 1)
@@ -37,7 +37,7 @@ func TestDrainingSupervisorFallsBackToHistoryForStatusReads(t *testing.T) {
 	})}
 	go func() { _ = server.Serve(listen) }()
 	t.Cleanup(func() { _ = server.Close() })
-	if _, err := p.runtime.attach(ctx, "unix://"+listen.Addr().String(), true, false); err != nil {
+	if _, err := p.runtime.Attach(ctx, "unix://"+listen.Addr().String(), true, false); err != nil {
 		t.Fatal(err)
 	}
 	if rows, err := p.Sessions(ctx, "", 0); err != nil || len(rows) != 0 {

@@ -69,8 +69,8 @@ func serveReloadSupervisor(t *testing.T, p *Platform, pending bool) string {
 
 func persistSupervisor(t *testing.T, p *Platform, endpoint string) {
 	t.Helper()
-	identity := sha256.Sum256([]byte(p.runtime.manager.Runtime.Identity()))
-	if err := p.runtime.manager.State.UpsertManagedProvider(t.Context(), ID, p.runtime.root, state.ManagedInstance{
+	identity := sha256.Sum256([]byte(p.runtime.Manager.Runtime.Identity()))
+	if err := p.runtime.Manager.State.UpsertManagedProvider(t.Context(), ID, p.runtime.Root, state.ManagedInstance{
 		RuntimeID: fmt.Sprintf("antigravity-test-%x-existing", identity[:3]), Endpoint: endpoint, Kind: ocruntime.KindProviderTmux,
 	}); err != nil {
 		t.Fatal(err)
@@ -80,7 +80,7 @@ func persistSupervisor(t *testing.T, p *Platform, endpoint string) {
 func TestReloadIdleFailsClosedForUnattachedOrRecoveringSupervisor(t *testing.T) {
 	t.Run("no supervisor", func(t *testing.T) {
 		p, _ := newTestPlatform(t)
-		p.runtime.slot.Wait()
+		p.runtime.Slot.Wait()
 		if idle, err := reloadIdle(t.Context(), p); err != nil || !idle {
 			t.Fatalf("no supervisor: %v %v", idle, err)
 		}
@@ -95,7 +95,7 @@ func TestReloadIdleFailsClosedForUnattachedOrRecoveringSupervisor(t *testing.T) 
 	t.Run("persisted but not attached", func(t *testing.T) {
 		p, _ := newTestPlatform(t)
 		// Startup recovery is the only goroutine yet; it found no supervisor.
-		p.runtime.slot.Wait()
+		p.runtime.Slot.Wait()
 		persistSupervisor(t, p, serveReloadSupervisor(t, p, true))
 		if idle, err := reloadIdle(t.Context(), p); err == nil && idle {
 			t.Fatal("reload ignored a pending prompt on an unattached supervisor")
@@ -103,7 +103,7 @@ func TestReloadIdleFailsClosedForUnattachedOrRecoveringSupervisor(t *testing.T) 
 	})
 	t.Run("persisted unreachable", func(t *testing.T) {
 		p, _ := newTestPlatform(t)
-		p.runtime.slot.Wait()
+		p.runtime.Slot.Wait()
 		persistSupervisor(t, p, "unix://"+filepath.Join(testutil.ShortTempDir(t, "agu-"), "s"))
 		if idle, err := reloadIdle(t.Context(), p); err != nil || !idle {
 			t.Fatalf("dead persisted supervisor: %v %v", idle, err)
@@ -111,10 +111,10 @@ func TestReloadIdleFailsClosedForUnattachedOrRecoveringSupervisor(t *testing.T) 
 	})
 	t.Run("draining", func(t *testing.T) {
 		p, _ := newTestPlatform(t)
-		p.runtime.slot.Wait()
+		p.runtime.Slot.Wait()
 		endpoint := serveReloadSupervisor(t, p, false)
 		persistSupervisor(t, p, endpoint)
-		if _, err := p.runtime.attach(t.Context(), endpoint, true, false); err != nil {
+		if _, err := p.runtime.Attach(t.Context(), endpoint, true, false); err != nil {
 			t.Fatal(err)
 		}
 		holdEnsure(t, p)
@@ -127,10 +127,10 @@ func TestReloadIdleFailsClosedForUnattachedOrRecoveringSupervisor(t *testing.T) 
 	for _, pending := range []bool{false, true} {
 		t.Run(fmt.Sprintf("cancelled replacement pending=%v", pending), func(t *testing.T) {
 			p, _ := newTestPlatform(t)
-			p.runtime.slot.Wait()
+			p.runtime.Slot.Wait()
 			endpoint := serveReloadSupervisor(t, p, pending)
 			persistSupervisor(t, p, endpoint)
-			if _, err := p.runtime.attach(t.Context(), endpoint, true, true); err != nil {
+			if _, err := p.runtime.Attach(t.Context(), endpoint, true, true); err != nil {
 				t.Fatal(err)
 			}
 			if idle, err := reloadIdle(t.Context(), p); err != nil || idle == pending {
@@ -140,8 +140,8 @@ func TestReloadIdleFailsClosedForUnattachedOrRecoveringSupervisor(t *testing.T) 
 	}
 	t.Run("cancelled replacement after stop", func(t *testing.T) {
 		p, _ := newTestPlatform(t)
-		p.runtime.slot.Wait()
-		if _, err := p.runtime.attach(t.Context(), serveReloadSupervisor(t, p, false), true, true); err != nil {
+		p.runtime.Slot.Wait()
+		if _, err := p.runtime.Attach(t.Context(), serveReloadSupervisor(t, p, false), true, true); err != nil {
 			t.Fatal(err)
 		}
 		// The drained supervisor was stopped; its successor never answered.
@@ -155,10 +155,10 @@ func TestReloadIdleFailsClosedForUnattachedOrRecoveringSupervisor(t *testing.T) 
 			p, _ := newTestPlatform(t)
 			// Startup recovery holds the ensure lock; reload is correctly
 			// not idle until it finishes.
-			p.runtime.slot.Wait()
+			p.runtime.Slot.Wait()
 			endpoint := serveReloadSupervisor(t, p, pending)
 			persistSupervisor(t, p, endpoint)
-			if _, err := p.runtime.attach(t.Context(), endpoint, false, true); err != nil {
+			if _, err := p.runtime.Attach(t.Context(), endpoint, false, true); err != nil {
 				t.Fatal(err)
 			}
 			idle, err := reloadIdle(t.Context(), p)
