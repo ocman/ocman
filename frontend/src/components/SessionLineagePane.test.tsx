@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { api, type Session } from '../lib/api';
 import { beginLinkedPRRead } from '../lib/linkedPRState';
 import { beginForgeStatusRead, publishForgeStatus } from '../lib/forgeItemStatus';
+import { resetDraftTextsForTests, saveDraft } from '../lib/composerDraft';
 import { queryClient } from '../lib/queryClient';
 import { patchSessionLists } from '../lib/sessionsCache';
 import { prWorkflowApi, type PRLink } from '../lib/prWorkflowApi';
@@ -23,6 +24,7 @@ describe('SessionLineagePane', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
     queryClient.clear();
+    resetDraftTextsForTests();
     vi.spyOn(prWorkflowApi, 'background').mockResolvedValue({ pullRequests: [] });
   });
 
@@ -75,6 +77,16 @@ describe('SessionLineagePane', () => {
     await waitFor(() => expect(icon('Sibling')).toHaveAttribute('data-state', 'done'));
     act(() => patchSessionLists('sibling', { seen: true }, 'test'));
     await waitFor(() => expect(icon('Sibling')).toHaveAttribute('data-state', 'viewed'));
+  });
+
+  it('shows an unsent draft on a related session', async () => {
+    const sibling = { ...current, id: 'sibling', title: 'Sibling', parentId: current.id, status: 'done', seen: true } as Session;
+    vi.spyOn(api, 'sessions').mockResolvedValue([sibling]);
+    show(current);
+    await screen.findByRole('link', { name: 'Sibling' });
+    expect(icon('Sibling')).toHaveAttribute('data-state', 'viewed');
+    act(() => { void saveDraft('sibling', 'unsent text'); });
+    await waitFor(() => expect(icon('Sibling')).toHaveAttribute('data-state', 'draft'));
   });
 
   it('labels other projects and links saved pull requests', async () => {

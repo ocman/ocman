@@ -113,6 +113,7 @@ func (a *Adapter) storedConversation(ctx context.Context, id string, limit, offs
 		if err != nil {
 			return nil, err
 		}
+		detail.SessionTree[i].SourceChild = row.SourceChild
 		detail.SessionTree[i].RoutineID = row.RoutineID
 		detail.SessionTree[i].FactoryAttemptID = row.FactoryAttemptID
 		a.overlayStoredObservation(ctx, &detail.SessionTree[i], observations)

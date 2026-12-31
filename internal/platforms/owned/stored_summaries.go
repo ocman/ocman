@@ -12,6 +12,16 @@ import (
 	"github.com/ocman/ocman/internal/statev2"
 )
 
+// storedSourceChild reports whether a stored session is a native subagent.
+// Metadata from before the hierarchy format cannot tell one from an
+// application link, so the catalog's native parent decides.
+func storedSourceChild(s statev2.Session, identity sessioncatalog.Session) bool {
+	if s.ReadFormat > 0 && s.ReadFormat < statev2.SourceHierarchyReadFormat {
+		return identity.NativeParentID != ""
+	}
+	return statev2.SourceChild(s)
+}
+
 func (a *Adapter) storedSessions(ctx context.Context, directory, id string) ([]db.Session, error) {
 	return a.storedSessionInventory(ctx, directory, id, false)
 }
@@ -79,9 +89,7 @@ func (a *Adapter) storedInstanceSessions(ctx context.Context, instance statev2.I
 			return nil, platforms.ErrHistoryUnavailable
 		}
 		row := conversationread.Summary(summary, string(a.ID()), config)
-		if summary.ReadFormat > 0 && summary.ReadFormat < statev2.SourceHierarchyReadFormat {
-			row.SourceChild = identity.NativeParentID != ""
-		}
+		row.SourceChild = storedSourceChild(summary.Session, identity)
 		row.Origin, row.OriginID = string(identity.Origin), identity.OriginID
 		if identity.Origin == sessioncatalog.Routine {
 			row.RoutineID = identity.OriginID

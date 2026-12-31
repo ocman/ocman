@@ -2,6 +2,7 @@ import { useMemo, useState, type CSSProperties } from 'react';
 import { skipToken, useQueries, useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import type { Session } from '../lib/api';
+import { useDraftSessionIds } from '../lib/composerDraft';
 import { applyForgePRStatus, forgeStatusKey, type ForgeStatus } from '../lib/forgeItemStatus';
 import { useConfirmedPRMerges } from '../lib/linkedPRState';
 import { prWorkflowApi } from '../lib/prWorkflowApi';
@@ -58,6 +59,7 @@ function LineageNode({ session, family, currentKey, currentProject, depth }: {
   const [expanded, setExpanded] = useState<boolean>();
   const open = expanded ?? family.path.has(key);
   const title = session.title || 'Untitled session';
+  const draft = useDraftSessionIds().has(session.id);
   const project = projectRootForDirectory(session.directory || '');
   const prQuery = useQuery({
     queryKey: ['session-lineage-prs', session.platform, session.id],
@@ -95,6 +97,7 @@ function LineageNode({ session, family, currentKey, currentProject, depth }: {
           // Finished native subagents report to their parent, so they are never unread.
           seen={isTerminalStatus(session.status) && (session.seen || session.sourceChild)}
           pending={session.pendingPermission || session.pendingQuestion}
+          draft={draft}
           titleOverride={session.notice?.message}
         />
         <span className="oc-lineage-body">
