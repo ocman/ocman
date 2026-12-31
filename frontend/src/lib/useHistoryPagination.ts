@@ -48,11 +48,20 @@ export function useHistoryPagination(
     }, { root: viewport });
     observer.observe(oldest);
     if (startRef.current && startRef.current !== oldest) observer.observe(startRef.current);
-    const resizeObserver = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(fillViewport);
+    let frame = 0;
+    const scheduleFill = () => {
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        fillViewport();
+      });
+    };
+    const resizeObserver = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(scheduleFill);
     resizeObserver?.observe(viewport);
     fillViewport();
     return () => {
       active = false;
+      cancelAnimationFrame(frame);
       observer.disconnect();
       resizeObserver?.disconnect();
     };

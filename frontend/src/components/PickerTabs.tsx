@@ -34,11 +34,22 @@ export function PickerTabs({ tabs, onChange, vertical, selectOnOverflow, useSele
       transferFocus.current = list.contains(focused) || focused === picker.current?.querySelector(':scope > select');
       setOverflow(next);
     };
-    const observer = new ResizeObserver(measure);
+    let frame = 0;
+    const scheduleMeasure = () => {
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        measure();
+      });
+    };
+    const observer = new ResizeObserver(scheduleMeasure);
     observer.observe(list);
     for (const tab of list.children) observer.observe(tab);
     measure();
-    return () => observer.disconnect();
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+    };
   }, [adaptive, compact, items]);
 
   useLayoutEffect(() => {

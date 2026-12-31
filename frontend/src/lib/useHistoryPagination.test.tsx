@@ -6,6 +6,12 @@ import { useHistoryPagination } from './useHistoryPagination';
 
 const observers: FakeIntersectionObserver[] = [];
 const resizeObservers: FakeResizeObserver[] = [];
+let frames: FrameRequestCallback[] = [];
+const flushFrames = () => {
+  const pending = frames;
+  frames = [];
+  for (const cb of pending) cb(0);
+};
 class FakeResizeObserver {
   observe = vi.fn();
   disconnect = vi.fn();
@@ -35,8 +41,11 @@ class FakeIntersectionObserver {
 beforeEach(() => {
   observers.length = 0;
   resizeObservers.length = 0;
+  frames = [];
   vi.stubGlobal('IntersectionObserver', FakeIntersectionObserver);
   vi.stubGlobal('ResizeObserver', FakeResizeObserver);
+  vi.stubGlobal('requestAnimationFrame', vi.fn((cb: FrameRequestCallback) => frames.push(cb)));
+  vi.stubGlobal('cancelAnimationFrame', vi.fn((id: number) => { frames[id - 1] = () => {}; }));
 });
 afterEach(() => vi.unstubAllGlobals());
 
@@ -71,16 +80,18 @@ describe('useHistoryPagination', () => {
     expect(resizeObservers[0].observe).toHaveBeenCalledWith(viewport);
     Object.defineProperty(viewport, 'clientHeight', { value: 800 });
     act(() => resizeObservers[0].emit());
+    expect(options.onLoadMore).not.toHaveBeenCalled();
+    act(flushFrames);
     expect(options.onLoadMore).toHaveBeenCalledTimes(1);
-    act(() => { resizeObservers[0].emit(); observers[0].emit(true); });
+    act(() => { resizeObservers[0].emit(); observers[0].emit(true); flushFrames(); });
     expect(options.onLoadMore).toHaveBeenCalledTimes(1);
     rerender({ ...options, loadingMore: true });
-    act(() => resizeObservers[0].emit());
+    act(() => { resizeObservers[0].emit(); flushFrames(); });
     rerender(options);
-    act(() => resizeObservers[1].emit());
+    act(() => { resizeObservers[1].emit(); flushFrames(); });
     expect(options.onLoadMore).toHaveBeenCalledTimes(1);
     unmount();
-    act(() => resizeObservers[1].emit());
+    act(() => { resizeObservers[1].emit(); flushFrames(); });
     expect(options.onLoadMore).toHaveBeenCalledTimes(1);
     expect(resizeObservers[1].disconnect).toHaveBeenCalled();
   });
@@ -89,17 +100,17 @@ describe('useHistoryPagination', () => {
     const { options, rerender } = setup(600, 600);
     expect(options.onLoadMore).toHaveBeenCalledTimes(1);
     rerender({ ...options, oldestMessageId: 'page-2', hasMore: false });
-    act(() => resizeObservers[0].emit());
+    act(() => { resizeObservers[0].emit(); flushFrames(); });
     expect(options.onLoadMore).toHaveBeenCalledTimes(1);
     expect(resizeObservers[0].disconnect).toHaveBeenCalled();
   });
 
   it('waits for a hidden viewport to acquire a height', () => {
     const { options, viewport } = setup();
-    act(() => resizeObservers[0].emit());
+    act(() => { resizeObservers[0].emit(); flushFrames(); });
     expect(options.onLoadMore).not.toHaveBeenCalled();
     Object.defineProperty(viewport, 'clientHeight', { value: 600 });
-    act(() => resizeObservers[0].emit());
+    act(() => { resizeObservers[0].emit(); flushFrames(); });
     expect(options.onLoadMore).toHaveBeenCalledTimes(1);
   });
 

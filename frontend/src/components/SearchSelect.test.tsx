@@ -98,3 +98,39 @@ it('closes an open menu when disabled, and keeps it closed after re-enabling', a
   rerender(<SearchSelect {...props} />);
   expect(screen.queryByRole('option')).not.toBeInTheDocument();
 });
+
+it('defers ResizeObserver menu positioning to the next animation frame', async () => {
+  const user = userEvent.setup();
+  let resize = () => {};
+  let frames: FrameRequestCallback[] = [];
+  const flushFrames = () => {
+    const pending = frames;
+    frames = [];
+    for (const cb of pending) cb(0);
+  };
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(callback: () => void) { resize = callback; }
+    observe() {}
+    disconnect() {}
+  });
+  vi.stubGlobal('requestAnimationFrame', vi.fn((cb: FrameRequestCallback) => frames.push(cb)));
+  vi.stubGlobal('cancelAnimationFrame', vi.fn((id: number) => { frames[id - 1] = () => {}; }));
+  try {
+    const { unmount } = render(
+      <SearchSelect value="a" options={[{ value: 'a', label: 'A' }]} ariaLabel="Pick" placeholder="Pick" searchLabel="Search" onChange={vi.fn()} />,
+    );
+    await user.click(screen.getByRole('combobox'));
+    const panel = screen.getByRole('listbox').parentElement as HTMLElement;
+    const setProperty = vi.spyOn(panel.style, 'setProperty');
+    act(() => { resize(); resize(); });
+    expect(setProperty).not.toHaveBeenCalled();
+    act(flushFrames);
+    expect(setProperty).toHaveBeenCalledTimes(1);
+    act(() => resize());
+    unmount();
+    act(flushFrames);
+    expect(setProperty).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

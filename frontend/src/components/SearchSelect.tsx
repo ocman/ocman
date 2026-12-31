@@ -117,13 +117,22 @@ export function SearchSelect({
       const left = Math.max(viewportLeft + gutter, Math.min(anchorLeft, viewportLeft + viewportWidth - gutter - menuWidth));
       panel.style.left = `${left - anchorLeft}px`;
     };
+    let frame = 0;
+    const schedulePosition = () => {
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        position();
+      });
+    };
     position();
-    const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(position);
+    const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(schedulePosition);
     observer?.observe(panel);
     window.addEventListener('resize', position);
     window.visualViewport?.addEventListener('resize', position);
     window.visualViewport?.addEventListener('scroll', position);
     return () => {
+      cancelAnimationFrame(frame);
       observer?.disconnect();
       window.removeEventListener('resize', position);
       window.visualViewport?.removeEventListener('resize', position);

@@ -160,18 +160,25 @@ export function TerminalPane({ dir, window: win, readonly = false, remoteId }: T
       });
     }
 
+    let resizeFrame = 0;
     const ro = new ResizeObserver(() => {
-      try {
-        fit.fit();
-      } catch {
-        /* element detached mid-resize */
-      }
-      sendResize();
+      if (resizeFrame) return;
+      resizeFrame = requestAnimationFrame(() => {
+        resizeFrame = 0;
+        if (disposed) return;
+        try {
+          fit.fit();
+        } catch {
+          /* element detached mid-resize */
+        }
+        sendResize();
+      });
     });
     ro.observe(el);
 
     return () => {
       disposed = true;
+      cancelAnimationFrame(resizeFrame);
       clipboardSub.dispose();
       ro.disconnect();
       dataSub?.dispose();

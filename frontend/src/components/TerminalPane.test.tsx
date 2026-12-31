@@ -197,9 +197,23 @@ it('connects an interactive remote terminal and forwards terminal traffic', asyn
 	expect(onKey(new KeyboardEvent('keyup', { key: 'c', ctrlKey: true }))).toBe(true);
 	expect(onKey(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true }))).toBe(true);
 
-	act(() => resize?.());
+	let frames: Array<FrameRequestCallback> = [];
+	vi.stubGlobal('requestAnimationFrame', vi.fn((cb: FrameRequestCallback) => frames.push(cb)));
+	vi.stubGlobal('cancelAnimationFrame', vi.fn((id: number) => { frames[id - 1] = () => {}; }));
+
+	act(() => { resize?.(); resize?.(); });
+	expect(mocks.fits[0].fit).toHaveBeenCalledTimes(2);
+	act(() => {
+		const pending = frames;
+		frames = [];
+		for (const cb of pending) cb(0);
+	});
 	expect(mocks.fits[0].fit).toHaveBeenCalledTimes(3);
+
+	act(() => resize?.());
 	view.unmount();
+	act(() => { for (const cb of frames) cb(0); });
+	expect(mocks.fits[0].fit).toHaveBeenCalledTimes(3);
 	expect(disconnect).toHaveBeenCalled();
 	expect(ws.close).toHaveBeenCalled();
 	expect(term.dispose).toHaveBeenCalled();

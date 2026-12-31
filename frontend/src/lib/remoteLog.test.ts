@@ -5,7 +5,7 @@ const debugLog = vi.fn();
 vi.mock('./api', () => ({ api: { debugLog: (...args: unknown[]) => debugLog(...args) } }));
 
 import { APIError } from './api.requests';
-import { remoteLog } from './remoteLog';
+import { installRemoteLogHandlers, remoteLog } from './remoteLog';
 
 describe('remoteLog.error', () => {
   beforeEach(() => {
@@ -42,5 +42,27 @@ describe('remoteLog.error', () => {
     window.history.replaceState(null, '', path);
     remoteLog.error('boom');
     expect(debugLog.mock.calls[0][3]).toMatchObject({ page });
+  });
+
+  it.each([
+    'ResizeObserver loop completed with undelivered notifications.',
+    'ResizeObserver loop limit exceeded',
+  ])('ignores benign %s window errors', (message) => {
+    installRemoteLogHandlers();
+    window.dispatchEvent(new ErrorEvent('error', { message, error: null }));
+    expect(debugLog).not.toHaveBeenCalled();
+    expect(console.error).not.toHaveBeenCalled();
+  });
+
+  it('still reports real window errors', () => {
+    installRemoteLogHandlers();
+    const err = new Error('boom');
+    window.dispatchEvent(new ErrorEvent('error', { message: 'Uncaught Error: boom', error: err }));
+    expect(debugLog).toHaveBeenCalledWith(
+      'error',
+      'window.onerror',
+      expect.objectContaining({ message: 'Uncaught Error: boom', error: expect.objectContaining({ message: 'boom' }) }),
+      expect.anything(),
+    );
   });
 });

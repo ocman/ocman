@@ -85,6 +85,10 @@ export const remoteLog = {
 
 let installed = false;
 
+// Spec-mandated browser warning when a ResizeObserver callback mutates layout
+// in the same frame; remaining notifications are delivered on the next frame.
+const RESIZE_OBSERVER_LOOP_ERROR = /^ResizeObserver loop (?:completed with undelivered notifications\.|limit exceeded)$/;
+
 // Install global error handlers. Safe to call more than once — subsequent
 // calls are ignored. Call from main.tsx so it runs before the app boots.
 export function installRemoteLogHandlers(): void {
@@ -92,6 +96,9 @@ export function installRemoteLogHandlers(): void {
   installed = true;
 
   window.addEventListener('error', (event) => {
+    if (event.error == null && RESIZE_OBSERVER_LOOP_ERROR.test(event.message)) {
+      return;
+    }
     remoteLog.error('window.onerror', {
       message: event.message,
       filename: event.filename,
