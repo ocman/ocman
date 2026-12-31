@@ -9,7 +9,7 @@ schedule, or trigger it with a webhook. Choose how each routine uses agent sessi
 - **New session** starts a fresh session for every run. This is the default.
 - **Reuse session** starts a session on the first run and continues it later.
 - **Existing session** continues a session you select from the project. For a session
-  from the Grok, Junie or Kiro CLI, send it a message in ocman first; until then its runs fail.
+  from the Grok, Junie, Kiro or Copilot CLI, send it a message in ocman first; until then its runs fail.
 
 Routines automatically wake a project stopped by [idle-project cleanup](idle-projects.md)
 before creating or continuing its session. Future scheduled runs do not keep an

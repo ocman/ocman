@@ -32,7 +32,7 @@ flowchart LR
 ```
 
 - `cnx_<uuid>` is an immutable owner-local connection ID. Names are presentation
-  only. Native kinds are `opencode`, `claudecode`, `codex`, `antigravity`, `grok`, `junie` and `kiro`.
+  only. Native kinds are `opencode`, `claudecode`, `codex`, `antigravity`, `grok`, `junie`, `kiro` and `copilot`.
 - Registry entries retain their connection key separately from `Platform.ID()`.
   Remote routing keys are owner-qualified, such as `r-owner:cnx_<uuid>`. Saved
   model choices can use `cnx_<uuid>:provider/model` to select an account. Native
@@ -157,12 +157,13 @@ execution, helper commands and recovery use the selected account consistently.
 | Grok | None. Only the user's own Grok home and settings | `grok` and tmux on PATH and the `grok` version; no account verification or isolation |
 | Junie | None. Only the user's own Junie home and settings | `junie` and tmux on PATH and the `junie` version; no account verification or isolation |
 | Kiro | None. Only the user's own Kiro home and settings | `kiro-cli` 3 or later and tmux on PATH; no account verification or isolation |
+| GitHub Copilot | None. Only the user's own Copilot home and settings | `copilot` 1.0.81 or newer and tmux on PATH; no account verification or isolation |
 
 Unrecognized version strings, versions outside the listed ranges, and
 unsupported authentication modes or configuration overrides fail closed. A
 newer stable Codex release can proceed to inspection without being on a version
 allowlist, but it still must pass the native home, configuration and account checks.
-Antigravity, Grok and Junie have no version range. Grok accepts any version, as long as
+GitHub Copilot needs 1.0.81 or newer. Antigravity, Grok and Junie have no version range. Grok accepts any version, as long as
 `grok --version` prints `grok <version>`, and Junie as long as
 `junie --version` prints `Junie version: <version>`. Kiro needs version 3 or
 later, as `kiro-cli --version` prints it. Antigravity accepts any
@@ -385,6 +386,41 @@ Kiro works like Grok above, with these differences:
   signed in. Worktree cleanup then relies on the sessions Ocman recorded.
 - `kiro-cli chat --list-models` lists the models without starting a session.
 - Kiro has no per-run switch for automatic updates, so its own setting applies.
+
+### GitHub Copilot
+
+```mermaid
+flowchart LR
+    Worker[Conversation importer] --> Reader[platforms/copilot<br/>session file reader]
+    Reader -->|events.jsonl, workspace.yaml| Home[User's Copilot home]
+    UI[Existing session views] -->|create or send| Supervisor[Owner-local supervisor]
+    Supervisor <-->|ACP over stdio| Managed[copilot --acp]
+    Managed --> Home
+    Supervisor -->|read a finished turn| Home
+```
+
+- Ocman uses the CLI's own home (`COPILOT_HOME` or `~/.copilot`). It sets only
+  `COPILOT_HOME` and passes `--no-auto-update`, so the version it checked is the
+  one that runs. It syncs its bundled skills into the home's `skills` directory.
+- History comes from `session-state/<id>/events.jsonl`, and the title and directory
+  from `workspace.yaml` next to it. Reading starts no Copilot and needs no sign-in.
+  Everything between two prompts becomes one message. Events of a subagent, text
+  injected by a skill, and turns removed by a rewind are left out.
+- Copilot records a session only from its first prompt, and forgets one that is
+  closed before. The supervisor therefore keeps a new session open until then, for
+  at most 12 hours. After that it opens a session for a turn and closes it again.
+- Live messages carry the IDs that the importer stores, because both come from the
+  same record. The importer waits while a session of Ocman's own is open, so it
+  never stores part of a turn.
+- Copilot lets two processes open one session and mixes their turns. The supervisor
+  refuses a prompt when a running process holds `inuse.<pid>.lock` in the session's
+  directory. That file is not documented.
+- The first message to a session from the CLI claims it, as for Grok.
+- Copilot ends a failed turn as if it finished. The supervisor takes the reason from
+  the record.
+- Only a session lists the models, and only the selected model's reasoning levels.
+  Ocman opens one without a prompt, selects each model, closes it and removes its
+  empty directory. The list is cached until the next connection check.
 
 ## Suggested prompts
 

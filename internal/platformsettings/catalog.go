@@ -25,6 +25,7 @@ var catalog = []Option{
 	{ID: "grok", Setup: true},
 	{ID: "junie", Setup: true},
 	{ID: "kiro", Setup: true},
+	{ID: "copilot", Setup: true},
 }
 
 // Options returns the selectable platforms with their display names.

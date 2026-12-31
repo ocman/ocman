@@ -364,7 +364,7 @@ func TestAddsOcmansSkillsToTheCopilotHome(t *testing.T) {
 	}
 }
 
-// Copilot has no switch that is known to remove every tool. Read
+// Nobody checked whether --available-tools can remove every tool. Read
 // .agents/platforms.md before adding a helper here.
 func TestToolFreeHelperIsNotOffered(t *testing.T) {
 	if _, ok := any((*Platform)(nil)).(platforms.ToolFreeHelper); ok {

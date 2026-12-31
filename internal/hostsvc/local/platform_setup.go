@@ -38,6 +38,12 @@ func kiroCLICheck() hostsvc.DoctorCheck {
 	return binCheck("kiro-cli", "Kiro CLI", true, kiroInstallHint)
 }
 
+const copilotInstallHint = "Install GitHub Copilot CLI from https://docs.github.com/copilot/how-tos/copilot-cli and ensure copilot is on Ocman's PATH. On the owning machine, run copilot login."
+
+func copilotCLICheck() hostsvc.DoctorCheck {
+	return binCheck("copilot", "GitHub Copilot CLI", true, copilotInstallHint)
+}
+
 var setupInstallMu sync.Mutex
 
 func (h *Host) CheckPlatformSetup(ctx context.Context, id string) (hostsvc.PlatformSetup, error) {
@@ -71,6 +77,15 @@ func (h *Host) CheckPlatformSetup(ctx context.Context, id string) (hostsvc.Platf
 		return hostsvc.PlatformSetup{Ready: kiro.OK && tmux.OK, Checks: []hostsvc.DoctorCheck{kiro, tmux}, Notes: []string{
 			"Kiro uses the existing configuration and sign-in on the machine running Ocman. Run kiro-cli login first. This check only verifies that kiro-cli and tmux are on PATH.",
 			"Sessions started in the Kiro CLI are imported. Your first message continues one in Ocman, unless another Kiro program has it open.",
+		}}, nil
+	}
+	if id == "copilot" {
+		copilot := copilotCLICheck()
+		tmux := binCheck("tmux", "tmux", true, "Install tmux on the machine running Ocman.")
+		return hostsvc.PlatformSetup{Ready: copilot.OK && tmux.OK, Checks: []hostsvc.DoctorCheck{copilot, tmux}, Notes: []string{
+			"GitHub Copilot uses the existing configuration and sign-in on the machine running Ocman. Run copilot login first. This check only verifies that copilot and tmux are on PATH.",
+			"Ocman needs Copilot CLI 1.0.81 or newer. Run copilot update to get the latest version.",
+			"Sessions started in the Copilot CLI are imported. Your first message continues one in Ocman, unless another Copilot has it open.",
 		}}, nil
 	}
 	if id != "codex" {
@@ -149,6 +164,9 @@ func (h *Host) InstallPlatformSetup(ctx context.Context, id string) (hostsvc.Pla
 	}
 	if id == "kiro" {
 		return hostsvc.PlatformSetup{}, fmt.Errorf("%s", kiroInstallHint)
+	}
+	if id == "copilot" {
+		return hostsvc.PlatformSetup{}, fmt.Errorf("%s", copilotInstallHint)
 	}
 	if !setupInstallMu.TryLock() {
 		return hostsvc.PlatformSetup{}, fmt.Errorf("an adapter installation is already running")

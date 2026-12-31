@@ -13,6 +13,7 @@ import (
 	"github.com/ocman/ocman/internal/platforms/antigravity"
 	claudecode "github.com/ocman/ocman/internal/platforms/claude/transport"
 	codextransport "github.com/ocman/ocman/internal/platforms/codex/transport"
+	"github.com/ocman/ocman/internal/platforms/copilot"
 	"github.com/ocman/ocman/internal/platforms/grok"
 	"github.com/ocman/ocman/internal/platforms/junie"
 	"github.com/ocman/ocman/internal/platforms/kiro"
@@ -27,6 +28,7 @@ import (
 var inspectAntigravityConfiguration = antigravity.InspectConfiguration
 
 var inspectGrokConfiguration = grok.InspectConfiguration
+var inspectCopilotConfiguration = copilot.InspectConfiguration
 
 var inspectJunieConfiguration = junie.InspectConfiguration
 
@@ -130,6 +132,8 @@ func connectionLifecycle(factory connectionFactory, router *platformconnections.
 					inspection, err = inspectJunieConfiguration(ctx)
 				case kiro.ID:
 					inspection, err = inspectKiroConfiguration(ctx)
+				case copilot.ID:
+					inspection, err = inspectCopilotConfiguration(ctx)
 				case "opencode":
 					cfg := factory.openCodeConfig(c)
 					auth, authErr := factory.connectionAuth(ctx, c)

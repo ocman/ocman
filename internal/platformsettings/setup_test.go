@@ -50,6 +50,8 @@ func TestSetupRoutes(t *testing.T) {
 		{"POST", "/api/settings/platforms/junie/install", 400},
 		{"GET", "/api/settings/platforms/kiro/setup", 200},
 		{"POST", "/api/settings/platforms/kiro/install", 400},
+		{"GET", "/api/settings/platforms/copilot/setup", 200},
+		{"POST", "/api/settings/platforms/copilot/install", 400},
 		{"GET", "/api/settings/platforms/other/setup", 400},
 		{"GET", "/api/settings/platforms/claudecode/setup", 400},
 		{"GET", "/api/settings/platforms/codex/install", 405},

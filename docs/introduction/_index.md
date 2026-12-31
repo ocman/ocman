@@ -6,7 +6,7 @@ weight: 1
 Ocman is a web dashboard for browsing and driving your coding-agent
 sessions across [OpenCode](../platforms/opencode.md),
 [Claude Code](../platforms/claude-code.md), [Codex](../platforms/codex.md),
-[Antigravity](../platforms/antigravity.md), [Grok](../platforms/grok.md), [Junie](../platforms/junie.md) and [Kiro](../platforms/kiro.md). Platform adapters import saved conversations
+[Antigravity](../platforms/antigravity.md), [Grok](../platforms/grok.md), [Junie](../platforms/junie.md), [Kiro](../platforms/kiro.md) and [GitHub Copilot](../platforms/copilot.md). Platform adapters import saved conversations
 into ocman’s own history database and route live actions to the owning CLI or
 server. OpenCode’s source database is opened read-only; ocman keeps its own
 state and retained history separately.
@@ -21,7 +21,7 @@ hides only the feature it unlocks.
 
 Required:
 
-- **OpenCode, Claude Code, Codex, Antigravity, Grok, Junie or Kiro** for their respective actions.
+- **OpenCode, Claude Code, Codex, Antigravity, Grok, Junie, Kiro or GitHub Copilot** for their respective actions.
   For OpenCode, install https://opencode.ai and run it once to create its
   database. For Claude Code, install the `claude` CLI and log in. A new
   installation starts without a platform; the welcome screen lets you choose. For Codex, install the
@@ -32,7 +32,8 @@ Required:
   sign in and [enable the connection](../platforms/antigravity.md#setup).
   For Grok, install the Grok CLI and tmux, sign in and
   [add the connection](../platforms/grok.md#setup). For Junie, install the Junie
-  CLI and tmux, sign in and [add the connection](../platforms/junie.md#setup).
+  CLI and tmux, sign in and [add the connection](../platforms/junie.md#setup). For GitHub Copilot, install the
+  Copilot CLI and tmux, sign in and [add the connection](../platforms/copilot.md#setup).
   For Kiro, install the Kiro CLI and tmux, sign in and
   [add the connection](../platforms/kiro.md#setup).
 - **git**: `brew install git`.

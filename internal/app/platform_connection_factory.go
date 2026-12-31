@@ -20,6 +20,7 @@ import (
 	"github.com/ocman/ocman/internal/platforms/antigravity"
 	claudecode "github.com/ocman/ocman/internal/platforms/claude/transport"
 	codextransport "github.com/ocman/ocman/internal/platforms/codex/transport"
+	"github.com/ocman/ocman/internal/platforms/copilot"
 	"github.com/ocman/ocman/internal/platforms/grok"
 	"github.com/ocman/ocman/internal/platforms/junie"
 	"github.com/ocman/ocman/internal/platforms/kiro"
@@ -101,6 +102,12 @@ func (f connectionFactory) buildNamed(ctx context.Context, c platformconnections
 			return nil, err
 		}
 		p, err := kiro.NewManaged(ctx, kiro.Config{Root: saved, DataDir: f.dataDir, State: f.state, Version: version, Skills: skillCatalog, WaitForMCP: true})
+		if err != nil {
+			return nil, err
+		}
+		return p, nil
+	case copilot.ID:
+		p, err := copilot.NewManaged(ctx, copilot.Config{Root: c.Directory, DataDir: f.dataDir, State: f.state, Skills: skillCatalog, WaitForMCP: true})
 		if err != nil {
 			return nil, err
 		}

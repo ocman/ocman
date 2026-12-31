@@ -137,7 +137,7 @@ func (s *Store) SaveReservation(ctx context.Context, id, name string, enabled bo
 	return c, nil
 }
 
-// restoreMachineSignIn re-adds a removed Antigravity, Grok, Junie or Kiro
+// restoreMachineSignIn re-adds a removed Antigravity, Grok, Junie, Kiro or GitHub Copilot
 // connection under its retained identity. All always use the machine's own sign-in, so the
 // owner's native store is always the same history source; a new identity could never bind
 // that source. Ocman's private execution runtime is owner-wide too, so the
@@ -145,7 +145,7 @@ func (s *Store) SaveReservation(ctx context.Context, id, name string, enabled bo
 // receipt adopts the retained ID so retries return it, and a superseded
 // receipt takes the unused one.
 func restoreMachineSignIn(ctx context.Context, tx *sql.Tx, r Reservation, nativeDirectory, name string, enabled bool) (Connection, bool, error) {
-	if r.Kind != "antigravity" && r.Kind != "grok" && r.Kind != "junie" && r.Kind != "kiro" {
+	if r.Kind != "antigravity" && r.Kind != "grok" && r.Kind != "junie" && r.Kind != "kiro" && r.Kind != "copilot" {
 		return Connection{}, false, nil
 	}
 	c, err := scan(tx.QueryRowContext(ctx, `SELECT `+columns+` FROM platform_connection WHERE kind=? AND removed=1`, r.Kind))

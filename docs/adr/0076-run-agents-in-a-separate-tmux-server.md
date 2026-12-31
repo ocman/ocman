@@ -1,6 +1,6 @@
 # Run agents in a separate tmux server
 
-Ocman starts the OpenCode server and the supervisors for Claude Code, Codex, Antigravity, Grok, Junie and Kiro. These must keep running when ocman itself restarts, and ocman must be able to find, check and stop them.
+Ocman starts the OpenCode server and the supervisors for Claude Code, Codex, Antigravity, Grok, Junie, Kiro and GitHub Copilot. These must keep running when ocman itself restarts, and ocman must be able to find, check and stop them.
 
 ## Decision
 

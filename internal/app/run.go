@@ -27,6 +27,7 @@ import (
 	"github.com/ocman/ocman/internal/platforms/antigravity"
 	"github.com/ocman/ocman/internal/platforms/claude/transport"
 	codextransport "github.com/ocman/ocman/internal/platforms/codex/transport"
+	"github.com/ocman/ocman/internal/platforms/copilot"
 	"github.com/ocman/ocman/internal/platforms/grok"
 	"github.com/ocman/ocman/internal/platforms/junie"
 	"github.com/ocman/ocman/internal/platforms/kiro"
@@ -67,7 +68,8 @@ func applicationAddrs(guiMode bool, http, mcp, remoteListen string) []string {
 // accepts any provider name.
 func runProviderCommand(args []string) bool {
 	return antigravity.RunProviderCommand(args) || codextransport.RunProviderCommand(args) ||
-		grok.RunProviderCommand(args) || junie.RunProviderCommand(args) || kiro.RunProviderCommand(args) || claudecode.RunProviderCommand(args)
+		grok.RunProviderCommand(args) || junie.RunProviderCommand(args) || kiro.RunProviderCommand(args) || copilot.RunProviderCommand(args) ||
+		claudecode.RunProviderCommand(args)
 }
 
 func run() {

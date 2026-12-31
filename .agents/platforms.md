@@ -3,7 +3,7 @@
 ## Terminology and adapters
 
 - A platform is the tool producing a session: OpenCode, Claude Code, Codex,
-  Antigravity, Grok, Junie or Kiro.
+  Antigravity, Grok, Junie, Kiro or GitHub Copilot.
 - A backend serves a platform through the internal socket protocol.
 - A model provider is an LLM service, such as Anthropic or OpenAI.
 - An agent is a composer-level role, such as `build`, `plan` or a user subagent.
@@ -48,7 +48,7 @@ fake before enabling it.
   the whole group, and the slot stays taken while any of it runs. Unreaped zombies
   don't count.
 - Codex, Antigravity, Grok, Junie and Kiro don't implement it: no switch is known to remove
-  every tool.
+  every tool. GitHub Copilot doesn't either; its `--available-tools` was not checked.
 - `owned.Adapter` records helper usage through `statev2.RecordHelperUsage`,
   attributed to the conversation. It adds tokens and cost, never a session, a
   request, latency or an outcome.
@@ -180,7 +180,7 @@ sandbox (`acp_mode.go`). Tests use
 `antigravity/history` indexes the native `agy` store read-only, without starting
 the CLI. One owner-local tmux supervisor runs `agy acp`: `platforms/acp/backend` is the
 supervisor side and `platforms/acp/execution` the owner side, both shared with
-Grok, Junie and Kiro, on the `platforms/acp` transport that Codex also uses.
+Grok, Junie, Kiro and GitHub Copilot, on the `platforms/acp` transport that Codex also uses.
 Only sessions ocman creates in its private store can be resumed; standalone
 conversations stay read-only. It uses the machine user's current `agy` sign-in
 and cannot pin or isolate an account.
@@ -286,6 +286,27 @@ command from the call Kiro reported before it.
 The fake agent replays shapes recorded from Kiro CLI 3.14.0, including a signed-in
 turn with a shell command. Images, reasoning and file edits have not been checked
 against the real CLI. Tests never run `kiro-cli`. See `docs/platforms/kiro.md`.
+
+## GitHub Copilot
+
+`internal/platforms/copilot` runs turns like Grok, with the user's own home,
+settings and sign-in, but its own history reader (`acpexecution.NewPlatformWithHistory`)
+reads `session-state/<id>/events.jsonl`.
+`copilot help config` documents that file and `@github/copilot-sdk` publishes its
+event types. Do not use the ACP replay: it leaves out times, images, reasoning and
+errors. Skip unknown events, and use no field that the SDK does not publish.
+
+`record.go` and `liveUpdate` must number messages alike: everything between two
+prompts is one message, without subagents (`agentId`). Copilot gives each model
+answer its own message ID, and one more to its reasoning, so keeping those would
+also reach the backend's limit of messages per turn.
+
+Copilot does not refuse a session that is open elsewhere. `held` detects it from
+undocumented `inuse.<pid>` files, so check it again when raising the version.
+`AgentSessions` reads the Copilot home, also for open sessions without a prompt. A
+failed turn ends as `end_turn`; the reason is only in the record. Model references
+keep `copilot/`, because IDs of custom providers contain a slash. Tests use a fake
+agent and never run `copilot`. See `docs/platforms/copilot.md`.
 
 ## OpenCode v2
 

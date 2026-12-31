@@ -44,7 +44,7 @@ func TestSettings(t *testing.T) {
 		}
 	}
 	request("GET", "", 200, `"enabled":["opencode","claudecode"]`)
-	request("GET", "", 200, `"platforms":[{"id":"opencode","label":"OpenCode"},{"id":"claudecode","label":"Claude Code"},{"id":"codex","label":"Codex","setup":true},{"id":"antigravity","label":"Antigravity","setup":true},{"id":"grok","label":"Grok","setup":true},{"id":"junie","label":"Junie","setup":true},{"id":"kiro","label":"Kiro","setup":true}]`)
+	request("GET", "", 200, `"platforms":[{"id":"opencode","label":"OpenCode"},{"id":"claudecode","label":"Claude Code"},{"id":"codex","label":"Codex","setup":true},{"id":"antigravity","label":"Antigravity","setup":true},{"id":"grok","label":"Grok","setup":true},{"id":"junie","label":"Junie","setup":true},{"id":"kiro","label":"Kiro","setup":true},{"id":"copilot","label":"GitHub Copilot","setup":true}]`)
 	request("POST", `{"enabled":["antigravity"]}`, 200, `"enabled":["antigravity"]`)
 	for _, body := range []string{`{}`, `{"enabled":[]}`, `{"enabled":["unknown"]}`, `{"enabled":["opencode","opencode"]}`, `invalid`} {
 		request("POST", body, 400, "")

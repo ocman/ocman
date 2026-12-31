@@ -1,7 +1,7 @@
 # Project instructions
 
 Ocman is a Go backend and React/TypeScript dashboard for OpenCode, Claude Code,
-Codex, Antigravity, Grok, Junie and Kiro sessions. It supports local and remote machines through
+Codex, Antigravity, Grok, Junie, Kiro and GitHub Copilot sessions. It supports local and remote machines through
 shared adapters.
 
 ## Rules for every task
@@ -70,7 +70,7 @@ do not load the whole folder. Markdown links do not automatically load files.
 | Go modules, routes, workers, events or persistence | [.agents/backend.md](.agents/backend.md) |
 | React, UI, routing, settings or browser state | [.agents/frontend.md](.agents/frontend.md) |
 | Adding or changing a page's layout, actions or UX | [.agents/page-design.md](.agents/page-design.md) |
-| Platform adapters (OpenCode, Claude, Codex, Antigravity, Grok, Junie, Kiro) or runtimes | [.agents/platforms.md](.agents/platforms.md) |
+| Platform adapters (OpenCode, Claude, Codex, Antigravity, Grok, Junie, Kiro, Copilot) or runtimes | [.agents/platforms.md](.agents/platforms.md) |
 | Session creation, drafts, worktrees, permissions, status or queues | [.agents/sessions.md](.agents/sessions.md) |
 | Remote ownership, projects, PRs or issues | [.agents/remotes-and-forges.md](.agents/remotes-and-forges.md) |
 | Plugin protocol, SDK, panes or conversation delivery | [.agents/plugins.md](.agents/plugins.md) |

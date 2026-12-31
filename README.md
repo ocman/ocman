@@ -5,7 +5,7 @@
 
 A web dashboard for browsing and driving your coding-agent sessions.
 Supports [OpenCode](docs/platforms/opencode.md) and [Claude Code](docs/platforms/claude-code.md) by default.
-You can also enable [Codex](docs/platforms/codex.md), [Antigravity](docs/platforms/antigravity.md), [Grok](docs/platforms/grok.md), [Junie](docs/platforms/junie.md) and [Kiro](docs/platforms/kiro.md).
+You can also enable [Codex](docs/platforms/codex.md), [Antigravity](docs/platforms/antigravity.md), [Grok](docs/platforms/grok.md), [Junie](docs/platforms/junie.md), [Kiro](docs/platforms/kiro.md) and [GitHub Copilot](docs/platforms/copilot.md).
 
 ![ocman dashboard](docs/sessions.png)
 

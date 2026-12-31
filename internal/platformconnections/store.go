@@ -59,6 +59,8 @@ type Store struct {
 	junieDirectory string
 	// kiroDirectory is the owner's native Kiro home, used in the same way.
 	kiroDirectory string
+	// copilotDirectory is the owner's native Copilot home, used like Grok's.
+	copilotDirectory string
 }
 
 func New(db *state.DB) *Store { return &Store{db: db.SQL(), read: db.ReadOnlySQL()} }
@@ -88,6 +90,13 @@ func (s *Store) WithJunieDirectory(directory string) *Store {
 // Without it, every Kiro configuration fails closed.
 func (s *Store) WithKiroDirectory(directory string) *Store {
 	s.kiroDirectory = directory
+	return s
+}
+
+// WithCopilotDirectory accepts GitHub Copilot connections for the owner's
+// native Copilot home. Without it, every Copilot configuration fails closed.
+func (s *Store) WithCopilotDirectory(directory string) *Store {
+	s.copilotDirectory = directory
 	return s
 }
 
@@ -177,7 +186,7 @@ func (s *Store) Legacy(ctx context.Context, kind string) (Connection, error) {
 
 func (s *Store) validate(input Input, allowUnbound bool) (Input, error) {
 	switch input.Kind {
-	case identity.OpenCode, "claudecode", "codex", "antigravity", "grok", "junie", "kiro":
+	case identity.OpenCode, "claudecode", "codex", "antigravity", "grok", "junie", "kiro", "copilot":
 	default:
 		return input, fmt.Errorf("%w: unknown kind", ErrInvalid)
 	}
@@ -219,6 +228,14 @@ func (s *Store) validate(input Input, allowUnbound bool) (Input, error) {
 		}
 		if !filepath.IsAbs(s.kiroDirectory) || filepath.Clean(input.Directory) != filepath.Clean(s.kiroDirectory) {
 			return input, fmt.Errorf("%w: Kiro must use the owner's native Kiro home", ErrInvalid)
+		}
+	}
+	if input.Kind == "copilot" {
+		if input.Configuration != "existing" {
+			return input, fmt.Errorf("%w: GitHub Copilot uses the machine's own configuration and sign-in and cannot use a separate account", ErrInvalid)
+		}
+		if !filepath.IsAbs(s.copilotDirectory) || filepath.Clean(input.Directory) != filepath.Clean(s.copilotDirectory) {
+			return input, fmt.Errorf("%w: GitHub Copilot must use the owner's native Copilot home", ErrInvalid)
 		}
 	}
 	if allowUnbound && input.Directory == "" {

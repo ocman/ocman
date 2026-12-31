@@ -10,7 +10,7 @@ Ocman runs Codex through the Agent Client Protocol (ACP), using the `codex-acp` 
 - **Reading still uses Codex's own server.** A separate, read-only connection supplies history, models, skills and the account's plan. It cannot start or change a turn.
 - **Usage comes through ACP while the adapter runs.** The adapter reports more than the reader, such as a monthly spend limit. Ocman uses the reader when no adapter runs, or when the adapter cannot answer, so usage stays visible without a session.
 - **Rules match the command, not its shell.** The adapter names a command as Codex runs it, inside `zsh -lc`. Ocman removes that wrapper before it applies permission rules, so a rule for `git push` still applies.
-- **The transport is shared.** Antigravity, Grok, Junie and Kiro run through the same ACP code.
+- **The transport is shared.** Antigravity, Grok, Junie, Kiro and GitHub Copilot run through the same ACP code.
 - **One supervisor per machine** runs the adapter, so a turn and a waiting prompt survive a restart of ocman.
 - **Ocman keeps the adapter current.** When ocman starts, a machine with an enabled Codex connection upgrades an older adapter to the version ocman expects, so an ocman update also updates the adapter. The first install still needs a click on **Install**.
 - **It changes only what it can safely replace.** Ocman upgrades an adapter only when pnpm installed it globally, and never replaces a newer one. If an upgrade fails, the old adapter stays in use and the setup check says what to do.

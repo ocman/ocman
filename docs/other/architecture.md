@@ -51,7 +51,7 @@ Everything external that the ocman process touches.
 flowchart LR
     Browser[Browser SPA<br/>REST + SSE] --> Ocman[ocman<br/>Go binary :8228<br/>embedded public assets]
     Agent[Local MCP clients] -->|/mcp| Ocman
-    Ocman -->|HTTP/SSE or CLI protocols| Platforms[Local OpenCode, Claude Code,<br/>Codex, Antigravity, Grok, Junie and Kiro]
+    Ocman -->|HTTP/SSE or CLI protocols| Platforms[Local OpenCode, Claude Code,<br/>Codex, Antigravity, Grok,<br/>Junie, Kiro and GitHub Copilot]
     Platforms --> Native[(Native databases,<br/>transcripts and rollouts)]
     Native -->|owner-local ingestion| Ocman
     Ocman --> Stores[(state.db + state_conv.db<br/>runtime state, encrypted secrets and history)]
@@ -69,7 +69,7 @@ flowchart LR
 
 - MCP session creation resolves hidden per-call caller context from the local
   session catalogue, separately from destination routing. OpenCode supplies native
-  request metadata; managed Claude, Codex, Antigravity, Grok, Junie and Kiro sessions use session-specific MCP
+  request metadata; managed Claude, Codex, Antigravity, Grok, Junie, Kiro and GitHub Copilot sessions use session-specific MCP
   headers. Indexed identity reads avoid conversation scans and runtime probes.
   Unproven context blocks creation. See [MCP caller provenance](../features/mcp.md#sessions).
   Every MCP tool call passes one middleware that accepts only Ocman session IDs
@@ -358,6 +358,11 @@ flowchart LR
   itself lets several processes open one session.
 - **Kiro** (one connection per machine). Works like Grok, through
   `kiro-cli acp` and the user's own Kiro home.
+- **GitHub Copilot** (one connection per machine).
+  Ocman reads the session files in the user's Copilot home, without starting
+  Copilot. An owner-local tmux supervisor runs `copilot --acp` with the user's
+  own settings and sign-in, for sessions Ocman starts and for those from the CLI
+  once a message continues them.
 - **Provider usage.** `/api/provider-usage` asks enabled platform adapters for their
   account and quota windows. Codex reads its running ACP adapter, or its installed app-server; Claude reads
   its own CLI account and observed rate-limit events. OpenCode V2 reads its own
@@ -890,11 +895,13 @@ flowchart TD
     Supervisor --> Codex[platforms/codex/provider + appserver<br/>ACP execution, native history + converter]
     Registry --> AntigravityPlatform[platforms/antigravity<br/>read-only native index + owner-local supervisor]
     AntigravityPlatform -->|execute through agy acp| Provider
-    Provider -->|Codex, Antigravity, Grok, Junie and Kiro| ManagedACP[Shared ACP session setup]
+    Provider -->|Codex, Antigravity, Grok, Junie, Kiro and Copilot| ManagedACP[Shared ACP session setup]
     ManagedACP -->|Bearer token and caller headers| OwnerMCP[Owner-local MCP listener]
     AntigravityPlatform -->|history only| Readers[History readers without MCP credentials]
     Registry --> GrokPlatform[platforms/grok, junie and kiro] -->|history only| Readers
     GrokPlatform -->|execute through the CLI's ACP mode| Provider
+    Registry --> CopilotPlatform[platforms/copilot] -->|session files| Readers
+    CopilotPlatform -->|execute through copilot --acp| Provider
     CodexPlatform -->|history only| Readers
     Registry -->|SessionEventSink: status + idle| Server
     Modules -->|routine usage via platforms.UsageReader| OC
@@ -972,10 +979,10 @@ flowchart TD
   items. Its supervisor drives a shared installed `codex-acp` process through
   `platforms/acp` by default, which also hosts the shared ACP-to-v1 elicitation,
   permission, and tool/text update translation used by Codex, Antigravity,
-  Grok, Junie and Kiro.
+  Grok, Junie, Kiro and GitHub Copilot.
   `platforms/acp` supplies the owner's MCP listener to all their execution
   clients, and syncs embedded skills into the skill directory of Codex,
-  Antigravity, Grok, Junie and Kiro. Antigravity, Grok, Junie and Kiro wait for the listener to bind or report that it is disabled
+  Antigravity, Grok, Junie, Kiro and GitHub Copilot. All but Codex wait for the listener to bind or report that it is disabled
   before checking a surviving supervisor's launch identity. The client reads
   the bearer token for each session setup and sends the draft
   ID on creation or the native ID on resume. History clients omit MCP setup.
@@ -1341,7 +1348,7 @@ flowchart TD
 - **providersupervisor / ocruntime.BackendRuntime.** A supervisor wraps a
   platform backend and serves it on a private unix socket. `PromptStore` in
   `providersupervisor` owns shared pending-prompt bookkeeping across Claude,
-  Codex, Antigravity, Grok, Junie and Kiro backends. It refuses an answer too large to record
+  Codex, Antigravity, Grok, Junie, Kiro and GitHub Copilot backends. It refuses an answer too large to record
   before delivering it. No backend retries a publish: the spool refuses only an
   event it would refuse again. Claude
   browsing runs inside the ocman process, one per machine. Sessions ocman launches run
@@ -1757,7 +1764,7 @@ flowchart LR
     App[Application] --> Claude[claude/transport]
     App --> OpenCode[opencode/provider]
     App --> CodexT[codex/transport]
-    App --> Agy[antigravity, grok, junie and kiro]
+    App --> Agy[antigravity, grok, junie,<br/>kiro and copilot]
     Claude --> Socket[platforms/provider]
     CodexT --> Socket
     Agy --> Execution[acp/execution] --> Socket
@@ -1797,7 +1804,7 @@ temporary native session that the platform itself keeps from using tools.
   discards the run unless its first event lists no tools. The process has its own
   process group, and keeps its helper slot until nothing in that group runs
   (`internal/procgroup`).
-- Codex, Antigravity, Grok, Junie and Kiro can't guarantee this, so they don't offer it.
+- Codex, Antigravity, Grok, Junie, Kiro and GitHub Copilot don't guarantee this, so they don't offer it.
 - `owned.Adapter` stores the helper's tokens and cost, but not how it ended, in
   `statev2` under a separate source, linked to the conversation that asked.
   Analytics adds that usage to tokens and spend only, never to sessions, requests,
@@ -1859,15 +1866,16 @@ flowchart LR
 - Platform-specific packages live under `internal/platforms/claude`,
   `internal/platforms/codex`, `internal/platforms/opencode`,
   `internal/platforms/antigravity`, `internal/platforms/grok`,
-  `internal/platforms/junie` or `internal/platforms/kiro`. The platform IDs are `claudecode`, `codex`,
-  `opencode`, `antigravity`, `grok`, `junie` and `kiro`; persisted identities, commands and wire formats
+  `internal/platforms/junie`, `internal/platforms/kiro` or `internal/platforms/copilot`. The platform IDs
+  are `claudecode`, `codex`, `opencode`, `antigravity`, `grok`, `junie`, `kiro` and `copilot`; persisted identities, commands and wire formats
   are unchanged.
-- Antigravity's package reads native history through `antigravity/history`
-  and those of Grok, Junie and Kiro through the `platforms/acp` history reader. All run one
+- Antigravity's package reads native history through `antigravity/history`,
+  those of Grok, Junie and Kiro through the `platforms/acp` history reader, and Copilot's from its
+  `events.jsonl` files. Each runs one
   owner-local supervisor: `acp/execution` launches it and routes to it, and
   `acp/backend` drives the agent through `platforms/acp`. Antigravity's connection inspector checks only `agy`,
-  its version and tmux; Grok's, Junie's and Kiro's check the same for `grok`, `junie` and
-  `kiro-cli`, which must be version 3 or later.
+  its version and tmux; those of Grok, Junie, Kiro and Copilot check the same for `grok`, `junie`,
+  `kiro-cli`, which must be version 3 or later, and `copilot`.
 - Codex's transport has no per-project routing: one supervisor serves every
   directory, and its history reads go to Codex directly, not through the socket.
 - Claude's transport selects the owning backend and retains session routing,
@@ -1904,7 +1912,7 @@ flowchart LR
 
 - `platforms/acp` launches an explicit executable, negotiates capabilities and
   supports new/load/resume, prompts and cancellation. It preserves native IDs.
-- Codex, Antigravity, Grok, Junie and Kiro publish ACP usage, plans, and compaction observations
+- Codex, Antigravity, Grok, Junie, Kiro and GitHub Copilot publish ACP usage, plans, and compaction observations
   through the provider spool. The owner stores them separately from messages
   and per-turn accounting. Provider clients opt in to live notices so legacy
   clients continue receiving only sequenced frames. Notices are not replayed.

@@ -51,6 +51,11 @@ func (h *Host) Doctor(ctx context.Context) []hostsvc.DoctorCheck {
 		kiro.Required = false
 		checks = append(checks, kiro)
 	}
+	if kinds["copilot"] || (h.deps.PlatformEnabled != nil && h.deps.PlatformEnabled("copilot")) {
+		copilot := copilotCLICheck()
+		copilot.Required = false
+		checks = append(checks, copilot)
+	}
 	if h.deps.StateDir != "" {
 		checks = append(checks, stateDirCheck(h.deps.StateDir))
 	}

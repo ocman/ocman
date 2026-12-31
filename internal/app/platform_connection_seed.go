@@ -14,6 +14,7 @@ import (
 	"github.com/ocman/ocman/internal/platformconnections"
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/platforms/antigravity"
+	"github.com/ocman/ocman/internal/platforms/copilot"
 	"github.com/ocman/ocman/internal/platforms/grok"
 	"github.com/ocman/ocman/internal/platforms/junie"
 	"github.com/ocman/ocman/internal/platforms/kiro"
@@ -78,6 +79,11 @@ func connectionConfigurations() map[string]hostsvc.ConnectionConfiguration {
 		configs[kiro.ID] = hostsvc.ConnectionConfiguration{Label: platforms.DisplayName(kiro.ID), ExistingDirectory: filepath.Clean(dir),
 			IsolationNote: "Uses the machine's own Kiro configuration and sign-in. Separate accounts are not supported."}
 	}
+	// GitHub Copilot does too.
+	if dir := copilot.DefaultHome(); filepath.IsAbs(dir) {
+		configs[copilot.ID] = hostsvc.ConnectionConfiguration{Label: platforms.DisplayName(copilot.ID), ExistingDirectory: filepath.Clean(dir),
+			IsolationNote: "Uses the machine's own GitHub Copilot configuration and sign-in. Separate accounts are not supported."}
+	}
 	return configs
 }
 
@@ -135,7 +141,8 @@ func connectionStore(db *state.DB, configs map[string]hostsvc.ConnectionConfigur
 	return platformconnections.New(db).WithAntigravityDirectory(configs[antigravity.ID].ExistingDirectory).
 		WithGrokDirectory(configs[grok.ID].ExistingDirectory).
 		WithJunieDirectory(configs[junie.ID].ExistingDirectory).
-		WithKiroDirectory(configs[kiro.ID].ExistingDirectory)
+		WithKiroDirectory(configs[kiro.ID].ExistingDirectory).
+		WithCopilotDirectory(configs[copilot.ID].ExistingDirectory)
 }
 
 func initializeConnections(ctx context.Context, db *state.DB, existed bool, enabled map[string]bool, configs map[string]hostsvc.ConnectionConfiguration) (*platformconnections.Store, error) {

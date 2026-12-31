@@ -293,3 +293,32 @@ func TestPlatformSetupSkipsAdapterProbeWithoutCodexVersion(t *testing.T) {
 		t.Fatalf("ran the adapter for a version that changes nothing: %v", err)
 	}
 }
+
+func TestCopilotSetupRequiresTheCLIAndTmux(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PATH", dir)
+	h := New(Deps{PlatformEnabled: func(id string) bool { return id == "copilot" }})
+	if setup, err := h.CheckPlatformSetup(t.Context(), "copilot"); err != nil || setup.Ready || setup.Installable {
+		t.Fatalf("setup=%+v err=%v", setup, err)
+	}
+	writeSetupBin(t, dir, "copilot", "exit 1")
+	if setup, err := h.CheckPlatformSetup(t.Context(), "copilot"); err != nil || setup.Ready || len(setup.Checks) != 2 {
+		t.Fatalf("setup without tmux=%+v err=%v", setup, err)
+	}
+	writeSetupBin(t, dir, "tmux", "exit 0")
+	if setup, err := h.CheckPlatformSetup(t.Context(), "copilot"); err != nil || !setup.Ready {
+		t.Fatalf("setup=%+v err=%v", setup, err)
+	}
+	if _, err := h.InstallPlatformSetup(t.Context(), "copilot"); err == nil {
+		t.Fatal("offered to install copilot")
+	}
+	found := false
+	for _, check := range h.Doctor(t.Context()) {
+		if check.ID == "copilot" {
+			found = !check.Required
+		}
+	}
+	if !found {
+		t.Fatal("Doctor omitted copilot or made it block the dashboard")
+	}
+}

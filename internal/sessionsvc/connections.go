@@ -35,7 +35,7 @@ func localConnectionScope(scope string) bool {
 
 func connectionReference(scope string) platformconnections.Reference {
 	switch scope {
-	case "opencode", "claudecode", "codex", "antigravity", "grok", "junie", "kiro":
+	case "opencode", "claudecode", "codex", "antigravity", "grok", "junie", "kiro", "copilot":
 		return platformconnections.Reference{LegacyKind: scope}
 	default:
 		return platformconnections.Reference{ConnectionID: scope}
