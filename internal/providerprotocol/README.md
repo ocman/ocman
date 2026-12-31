@@ -40,7 +40,7 @@ prompts to the user.
 | POST /sessions/{id}/compact | `CompactRequest` |
 | POST /sessions/{id}/abort | `AbortRequest`, optional `TaskID` stops only that background task and requires `backgroundTaskStop` |
 | POST /sessions/{id}/send | `SendMessageRequest` |
-| POST /sessions/{id}/claim | Grok and Junie only: `ClaimRequest`, the first message to a session started outside Ocman, with its own directory. The backend owns the session once the agent opened it; a session that cannot be opened leaves no record |
+| POST /sessions/{id}/claim | Grok, Junie and Kiro only: `ClaimRequest`, the first message to a session started outside Ocman, with its own directory. The backend owns the session once the agent opened it; a session that cannot be opened leaves no record |
 | POST /sessions/{id}/command | `ExecuteCommandRequest` |
 | POST /sessions/{id}/shell | `RunShellRequest` |
 | GET /permissions?sessionID= | `[]LivePrompt`, reconciliation only |
