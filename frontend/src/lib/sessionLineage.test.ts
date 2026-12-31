@@ -38,4 +38,15 @@ describe('sessionLineage', () => {
     expect(family.children.has(lineageKey(a))).toBe(false);
     expect(sessionLineage(row('a', { parentId: 'a' }), [], []).children.size).toBe(0);
   });
+
+  it('takes live state from the catalog, except for native subagents', () => {
+    const current = row('current', { parentId: 'root', sourceChild: true, status: 'busy' });
+    const agent = row('agent', { parentId: 'current', sourceChild: true, status: 'done' });
+    const family = sessionLineage(current, [row('root', { status: 'busy', seen: false }), agent], [
+      row('root', { status: 'done', seen: true }), { ...agent, status: 'busy' }, { ...current, status: 'done' },
+    ]);
+    expect(family.root).toMatchObject({ status: 'done', seen: true });
+    expect(family.children.get(lineageKey(current))).toMatchObject([{ status: 'done' }]);
+    expect(family.children.get(lineageKey(family.root))).toMatchObject([{ status: 'busy' }]);
+  });
 });

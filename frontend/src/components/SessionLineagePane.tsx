@@ -1,11 +1,13 @@
 import { useMemo, useState, type CSSProperties } from 'react';
 import { skipToken, useQueries, useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
-import { api, type Session } from '../lib/api';
+import type { Session } from '../lib/api';
 import { applyForgePRStatus, forgeStatusKey, type ForgeStatus } from '../lib/forgeItemStatus';
 import { useConfirmedPRMerges } from '../lib/linkedPRState';
 import { prWorkflowApi } from '../lib/prWorkflowApi';
+import { useSessions } from '../lib/queries';
 import { lineageKey, sessionLineage } from '../lib/sessionLineage';
+import { isTerminalStatus } from '../lib/sessionStatus';
 import { projectRootForDirectory } from '../lib/worktrees';
 import { Button } from './Control';
 import { EmptyState } from './EmptyState';
@@ -20,12 +22,7 @@ import './SessionLineagePane.css';
 const noSessions: readonly Session[] = [];
 
 export function SessionLineagePane({ session, sessionTree = noSessions }: { session?: Session; sessionTree?: readonly Session[] }) {
-  const catalog = useQuery({
-    queryKey: ['session-lineage-catalog'],
-    queryFn: async ({ signal }) => (await api.sessions({ view: 'sidebar' }, signal)) ?? [],
-    enabled: !!session,
-    retry: false,
-  });
+  const catalog = useSessions(undefined, { enabled: !!session });
   const family = useMemo(() => session && sessionLineage(session, sessionTree, catalog.data ?? noSessions), [session, sessionTree, catalog.data]);
   if (!session || !family) return <EmptyState>Lineage is available after the session starts.</EmptyState>;
 
@@ -90,7 +87,16 @@ function LineageNode({ session, family, currentKey, currentProject, depth }: {
           aria-expanded={open}
           onClick={() => setExpanded(!open)}
         /> : <span className="oc-lineage-leaf" aria-hidden="true" />}
-        <StatusBadge status={session.status} pending={session.pendingPermission || session.pendingQuestion} compact />
+        <StatusBadge
+          status={session.status}
+          backgroundTaskCount={Math.max(0, (session.backgroundTaskCount ?? 0) - (session.backgroundServiceCount ?? 0))}
+          resetsAt={session.resetsAt}
+          compact
+          // Finished native subagents report to their parent, so they are never unread.
+          seen={isTerminalStatus(session.status) && (session.seen || session.sourceChild)}
+          pending={session.pendingPermission || session.pendingQuestion}
+          titleOverride={session.notice?.message}
+        />
         <span className="oc-lineage-body">
           <Link className="oc-lineage-session" to={`/session/${encodeURIComponent(session.id)}`} aria-current={current ? 'page' : undefined} title={title}>
             {title}

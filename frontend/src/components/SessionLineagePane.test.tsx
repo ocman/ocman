@@ -1,11 +1,13 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { api, type Session } from '../lib/api';
 import { beginLinkedPRRead } from '../lib/linkedPRState';
 import { beginForgeStatusRead, publishForgeStatus } from '../lib/forgeItemStatus';
+import { queryClient } from '../lib/queryClient';
+import { patchSessionLists } from '../lib/sessionsCache';
 import { prWorkflowApi, type PRLink } from '../lib/prWorkflowApi';
 import { SessionLineagePane } from './SessionLineagePane';
 
@@ -20,6 +22,7 @@ function show(session?: Session, sessionTree?: Session[], client = new QueryClie
 describe('SessionLineagePane', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+    queryClient.clear();
     vi.spyOn(prWorkflowApi, 'background').mockResolvedValue({ pullRequests: [] });
   });
 
@@ -32,7 +35,7 @@ describe('SessionLineagePane', () => {
 
   it('keeps native links visible through a failed catalog lookup and retries', async () => {
     const child = { ...current, id: 'child', title: 'Native child', parentId: current.id, archived: true };
-    vi.spyOn(api, 'sessions').mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce([]);
+    vi.spyOn(api, 'sessions').mockRejectedValueOnce(Object.assign(new Error('offline'), { status: 400 })).mockResolvedValueOnce([]);
     show({ ...current, parentId: 'missing' }, [child]);
     expect(screen.getByText(/looking up related sessions/i)).toBeVisible();
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not load');
@@ -41,6 +44,37 @@ describe('SessionLineagePane', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(await screen.findByText('Parent session unavailable.')).toBeVisible();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  const icon = (title: string) => screen.getByRole('link', { name: title }).closest('.oc-lineage-row')!.querySelector('.session-status-indicator');
+
+  it('shows read, unread and running sessions with their own status', async () => {
+    const child = (id: string, fields: Partial<Session>) => ({ ...current, id, title: id, parentId: current.id, status: 'done', ...fields }) as Session;
+    vi.spyOn(api, 'sessions').mockResolvedValue([
+      child('read', { seen: true }), child('unread', { seen: false }), child('running', { status: 'busy', seen: true }),
+      child('background', { seen: true, backgroundTaskCount: 2, backgroundServiceCount: 1 }),
+    ]);
+    // A finished subagent never asks to be read; a failed one still shows its error.
+    show(current, [child('subagent', { sourceChild: true }), child('failed', { sourceChild: true, status: 'error' })]);
+    await screen.findByRole('link', { name: 'read' });
+    expect(icon('read')).toHaveAttribute('data-state', 'viewed');
+    expect(icon('unread')).toHaveAttribute('data-state', 'done');
+    expect(icon('running')).toHaveAttribute('data-state', 'busy');
+    expect(icon('background')).toHaveAttribute('data-state', 'background');
+    expect(icon('subagent')).toHaveAttribute('data-state', 'viewed');
+    expect(icon('failed')).toHaveAttribute('data-state', 'error');
+  });
+
+  it('follows live status and read updates', async () => {
+    const sibling = { ...current, id: 'sibling', title: 'Sibling', parentId: current.id, status: 'busy', seen: false } as Session;
+    vi.spyOn(api, 'sessions').mockResolvedValue([sibling]);
+    show(current);
+    await screen.findByRole('link', { name: 'Sibling' });
+    expect(icon('Sibling')).toHaveAttribute('data-state', 'busy');
+    act(() => patchSessionLists('sibling', { status: 'done' }, 'test'));
+    await waitFor(() => expect(icon('Sibling')).toHaveAttribute('data-state', 'done'));
+    act(() => patchSessionLists('sibling', { seen: true }, 'test'));
+    await waitFor(() => expect(icon('Sibling')).toHaveAttribute('data-state', 'viewed'));
   });
 
   it('labels other projects and links saved pull requests', async () => {

@@ -82,6 +82,39 @@ func TestNamedDetailPublishesConnectionKeyAfterNativeStateEnrichment(t *testing.
 	}
 }
 
+func TestSessionDetailTreeCarriesStoredFlags(t *testing.T) {
+	core := statetest.Open(t, ModuleSchemas()...)
+	registry := platforms.NewRegistry()
+	row := func(id string) db.Session {
+		return db.Session{ID: id, Platform: "fake", Directory: "/repo", Status: db.StatusDone, TimeUpdated: 20}
+	}
+	registry.Register(&platformtest.Fake{PlatformID: "fake", SessionList: []db.Session{row("current")}, SessionFn: func(id string) (*platforms.SessionDetail, error) {
+		current := row(id)
+		return &platforms.SessionDetail{Session: &current, SessionTree: []db.Session{row("read"), row("stale"), row("archived"), row("new")}}, nil
+	}})
+	s := New(nil, core, "127.0.0.1:0", registry, nil)
+	if err := errors.Join(
+		core.MarkSessionSeen(t.Context(), "fake", "read", 20),
+		core.MarkSessionSeen(t.Context(), "fake", "stale", 10),
+		core.ArchiveSession(t.Context(), "fake", "archived", 20),
+	); err != nil {
+		t.Fatal(err)
+	}
+	request := httptest.NewRequest(http.MethodGet, "/api/session/current?platform=fake", nil)
+	request.SetPathValue("id", "current")
+	w := httptest.NewRecorder()
+	s.handleSession(w, request)
+	var detail platforms.SessionDetail
+	if err := json.Unmarshal(w.Body.Bytes(), &detail); err != nil || len(detail.SessionTree) != 4 {
+		t.Fatalf("detail: %d %s %v", w.Code, w.Body.String(), err)
+	}
+	for _, got := range detail.SessionTree {
+		if got.Seen != (got.ID == "read") || got.Archived != (got.ID == "archived") {
+			t.Errorf("%s: seen=%v archived=%v", got.ID, got.Seen, got.Archived)
+		}
+	}
+}
+
 func TestNamedConnectionServerWiresOwnerAndExactDefault(t *testing.T) {
 	core := statetest.Open(t, ModuleSchemas()...)
 	store := platformconnections.New(core)

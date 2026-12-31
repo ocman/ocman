@@ -2035,7 +2035,9 @@ flowchart LR
   recent 500 compact catalog rows, fetched only when the pane is open. It uses
   a recorded creator when a session has no native parent, matches relationships
   by connection and session ID, and keeps native links visible if the catalog
-  lookup fails. Older catalog-only relatives may not appear. Each visible row
+  lookup fails. Older catalog-only relatives may not appear. The catalog is a
+  shared session list, so status and read changes reach the pane live. Finished
+  native subagents never show as unread. Each visible row
   reads its saved PR links with `pull-requests?background=true`, which skips
   forge lookups. The row uses shared PR status when available and names the
   project only when it differs from the active conversation's project.

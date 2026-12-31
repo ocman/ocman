@@ -209,6 +209,17 @@ func (s *Server) handleSession(w http.ResponseWriter, r *http.Request) {
 			detail.SessionTree[i].Platform = string(key)
 		}
 	}
+	if s.stateDB != nil && len(detail.SessionTree) > 0 {
+		// Relatives carry the same read and archive state as in the session list.
+		conversations, err := s.conversationStateKeys(r.Context())
+		if err == nil {
+			err = s.applyUserFlags(r.Context(), detail.SessionTree, conversations, nil, false)
+		}
+		if err != nil {
+			httpx.ServerError(w, "applying session tree state", err)
+			return
+		}
+	}
 	if a := sessionhandoff.Current(r.Context()); a.Root != "" {
 		if err := s.handoffModule().MergeComposed(r.Context(), a, detail, limit, offset, storedTotal); err != nil {
 			const op = "reading earlier platforms"

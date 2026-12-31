@@ -3,14 +3,20 @@ import { lineageParents } from './sessionListFilters';
 
 export const lineageKey = ({ platform, id }: Pick<Session, 'platform' | 'id'>) => `${platform}\0${id}`;
 
-/** Native ancestry takes precedence, as it does in the session list. */
+/**
+ * Native ancestry takes precedence, as it does in the session list. The tree is
+ * a snapshot whose native subagents alone get live updates, so other sessions
+ * take their state from the live catalog.
+ */
 export function sessionLineage(current: Session, nativeTree: readonly Session[], catalog: readonly Session[]) {
   const ownKey = lineageKey(current);
   const sessions = new Map(catalog.map(s => [lineageKey(s), s]));
-  for (const session of [...nativeTree, current]) {
+  for (const session of nativeTree) {
     const key = lineageKey(session);
-    sessions.set(key, { ...sessions.get(key), ...session });
+    const listed = sessions.get(key);
+    sessions.set(key, session.sourceChild ? { ...listed, ...session } : { ...session, ...listed });
   }
+  sessions.set(ownKey, { ...sessions.get(ownKey), ...current });
   const parentKey = lineageParents(sessions.values());
 
   const children = new Map<string, Session[]>();
