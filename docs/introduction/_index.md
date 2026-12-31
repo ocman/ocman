@@ -6,7 +6,7 @@ weight: 1
 Ocman is a web dashboard for browsing and driving your coding-agent
 sessions across [OpenCode](../platforms/opencode.md),
 [Claude Code](../platforms/claude-code.md), [Codex](../platforms/codex.md),
-[Antigravity](../platforms/antigravity.md), [Grok](../platforms/grok.md) and [Junie](../platforms/junie.md). Platform adapters import saved conversations
+[Antigravity](../platforms/antigravity.md), [Grok](../platforms/grok.md), [Junie](../platforms/junie.md) and [Kiro](../platforms/kiro.md). Platform adapters import saved conversations
 into ocman’s own history database and route live actions to the owning CLI or
 server. OpenCode’s source database is opened read-only; ocman keeps its own
 state and retained history separately.

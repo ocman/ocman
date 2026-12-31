@@ -20,7 +20,7 @@ or browser/backend data flows.
 | --- | --- | --- |
 | Startup, flags, DB selection | `internal/app/run.go`, `internal/configfile` | [development.md](development.md) |
 | Feature registry, HTTP serving, wiring | `internal/server/modules.go`, `internal/module`, `internal/httpx` | [backend.md](backend.md) |
-| Platform adapters | `internal/platforms/{opencode,claude,codex,antigravity,grok,junie}`, `internal/platforms/owned` | [platforms.md](platforms.md) |
+| Platform adapters | `internal/platforms/{opencode,claude,codex,antigravity,grok,junie,kiro}`, `internal/platforms/owned` | [platforms.md](platforms.md) |
 | Backend protocol, managed runtimes | `internal/providerprotocol`, `internal/providersupervisor`, `internal/ocruntime` | [platforms.md](platforms.md) |
 | Host, git, terminals, remotes | `internal/hostsvc`, `internal/remote`, `internal/gitexec`, `internal/term` | [remotes-and-forges.md](remotes-and-forges.md) |
 | Session creation, sending, queues | `internal/sessionlifecycle`, `internal/sessionsvc`, `internal/queuesvc`, `internal/queuemod` | [sessions.md](sessions.md) |

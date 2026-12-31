@@ -7,7 +7,7 @@ toc: false
 ---
 
 Manage coding-agent sessions with ocman, a local dashboard for [OpenCode](platforms/opencode.md),
-[Claude Code](platforms/claude-code.md), [Codex](platforms/codex.md), [Antigravity](platforms/antigravity.md), [Grok](platforms/grok.md) and [Junie](platforms/junie.md). Start with installation, or jump to the task
+[Claude Code](platforms/claude-code.md), [Codex](platforms/codex.md), [Antigravity](platforms/antigravity.md), [Grok](platforms/grok.md), [Junie](platforms/junie.md) and [Kiro](platforms/kiro.md). Start with installation, or jump to the task
 you need to finish.
 
 ## Get up and running

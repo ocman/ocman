@@ -3,7 +3,7 @@
 ## Terminology and adapters
 
 - A platform is the tool producing a session: OpenCode, Claude Code, Codex,
-  Antigravity, Grok or Junie.
+  Antigravity, Grok, Junie or Kiro.
 - A backend serves a platform through the internal socket protocol.
 - A model provider is an LLM service, such as Anthropic or OpenAI.
 - An agent is a composer-level role, such as `build`, `plan` or a user subagent.
@@ -47,7 +47,7 @@ fake before enabling it.
   event lists zero tools. It leads its own process group; stopping and cleanup end
   the whole group, and the slot stays taken while any of it runs. Unreaped zombies
   don't count.
-- Codex, Antigravity, Grok and Junie don't implement it: no switch is known to remove
+- Codex, Antigravity, Grok, Junie and Kiro don't implement it: no switch is known to remove
   every tool.
 - `owned.Adapter` records helper usage through `statev2.RecordHelperUsage`,
   attributed to the conversation. It adds tokens and cost, never a session, a
@@ -180,7 +180,7 @@ sandbox (`acp_mode.go`). Tests use
 `antigravity/history` indexes the native `agy` store read-only, without starting
 the CLI. One owner-local tmux supervisor runs `agy acp`: `platforms/acp/backend` is the
 supervisor side and `platforms/acp/execution` the owner side, both shared with
-Grok and Junie, on the `platforms/acp` transport that Codex also uses.
+Grok, Junie and Kiro, on the `platforms/acp` transport that Codex also uses.
 Only sessions ocman creates in its private store can be resumed; standalone
 conversations stay read-only. It uses the machine user's current `agy` sign-in
 and cannot pin or isolate an account.
@@ -250,6 +250,30 @@ undocumented by JetBrains:
 
 Tests use the fake agent in `agent_test.go` and never run `junie`.
 See `docs/platforms/junie.md`.
+
+## Kiro
+
+`internal/platforms/kiro` works like Grok, on `acpexecution.Platform`: the user's
+own home, settings and sign-in, history over ACP, a claim by the first message, and a
+session loaded around each turn and closed afterwards. It differs in what Kiro does:
+
+- `session/load` of an unknown ID creates an empty session. Never load one that
+  is not in `session/list`: `HistoryConfig.ListedOnly` and `Replay.ListedOnly` check
+  it, and a deleted session is reported as missing.
+- A session open in another process loads, but its prompt is refused
+  (`SessionHeldElsewhereError`). The turn then fails; the claim stays.
+- Signed out, the handshake succeeds without `loadSession` or any session
+  capability. `checkReady` turns that into a sign-in message.
+- Message IDs and times are in `_meta.kiro`. Kiro stores the answers of one turn as
+  several messages, so `origin` keeps only the IDs of prompts and ocman shows one
+  answer, live and stored.
+- `--agent-engine=v3` is pinned. V2 has its own store and cannot list sessions.
+- Kiro accepts an unknown model without an error.
+
+The fake agent replays shapes recorded from Kiro CLI 3.14.0 without an account.
+Live updates, permission requests and the JSON of `--list-models` follow Kiro's
+documentation or are assumed; check them against a signed-in CLI before relying on
+more of them. Tests never run `kiro-cli`. See `docs/platforms/kiro.md`.
 
 ## OpenCode v2
 

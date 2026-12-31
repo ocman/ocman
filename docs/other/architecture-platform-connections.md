@@ -32,7 +32,7 @@ flowchart LR
 ```
 
 - `cnx_<uuid>` is an immutable owner-local connection ID. Names are presentation
-  only. Native kinds are `opencode`, `claudecode`, `codex`, `antigravity`, `grok` and `junie`.
+  only. Native kinds are `opencode`, `claudecode`, `codex`, `antigravity`, `grok`, `junie` and `kiro`.
 - Registry entries retain their connection key separately from `Platform.ID()`.
   Remote routing keys are owner-qualified, such as `r-owner:cnx_<uuid>`. Saved
   model choices can use `cnx_<uuid>:provider/model` to select an account. Native
@@ -156,6 +156,7 @@ execution, helper commands and recovery use the selected account consistently.
 | Antigravity | None. Only the existing configuration at the native store; `agy` cannot pin an account | `agy` and tmux on PATH and the `agy` version; no account verification or isolation |
 | Grok | None. Only the user's own Grok home and settings | `grok` and tmux on PATH and the `grok` version; no account verification or isolation |
 | Junie | None. Only the user's own Junie home and settings | `junie` and tmux on PATH and the `junie` version; no account verification or isolation |
+| Kiro | None. Only the user's own Kiro home and settings | `kiro-cli` 3 or later and tmux on PATH; no account verification or isolation |
 
 Unrecognized version strings, versions outside the listed ranges, and
 unsupported authentication modes or configuration overrides fail closed. A
@@ -163,7 +164,8 @@ newer stable Codex release can proceed to inspection without being on a version
 allowlist, but it still must pass the native home, configuration and account checks.
 Antigravity, Grok and Junie have no version range. Grok accepts any version, as long as
 `grok --version` prints `grok <version>`, and Junie as long as
-`junie --version` prints `Junie version: <version>`. Antigravity accepts any
+`junie --version` prints `Junie version: <version>`. Kiro needs version 3 or
+later, as `kiro-cli --version` prints it. Antigravity accepts any
 version text on the first line of `agy --version`, up to 64 characters.
 
 ### Claude Code
@@ -264,7 +266,7 @@ flowchart LR
   history comes from native transcript ingestion, not browser replay.
 - The supervisor serves `GET /account` from the quota of an agent it already runs,
   through the shared `acpexec.QuotaReader`. `acpexecution.Runtime` exposes it for
-  Antigravity, Grok and Junie. It reports nothing until the agent advertises ACP quota
+  Antigravity, Grok, Junie and Kiro. It reports nothing until the agent advertises ACP quota
   support.
 - The native store defaults to `~/.gemini/antigravity-cli`.
   `OCMAN_ANTIGRAVITY_DATA_DIR` can point at a different absolute store path.
@@ -356,6 +358,33 @@ Junie works as described for Grok, with these differences:
   shows it as failed, with Junie's last message as the reason.
 - The model list comes from a new session, which is deleted right after. It is
   cached until the next connection check.
+
+### Kiro
+
+```mermaid
+flowchart LR
+    Worker[Conversation importer] --> Reader[platforms/kiro<br/>shared ACP history reader]
+    Reader -->|session/list, session/load| CLI[kiro-cli acp]
+    UI[Existing session views] -->|create or send| Supervisor[Owner-local supervisor]
+    Supervisor <-->|ACP over stdio| Managed[Managed kiro-cli acp]
+    CLI --> Home[User's Kiro home]
+    Managed --> Home
+```
+
+Kiro works like Grok above, with these differences:
+
+- Every process runs `kiro-cli acp --agent-engine=v3`. The older V2 engine has its
+  own sessions and cannot list them. Ocman sets `KIRO_HOME` only when it is not
+  `~/.kiro`.
+- Kiro creates a session when it is asked to load an unknown one, so both the
+  reader and the supervisor load a session only after finding it in Kiro's list.
+- A session open in another Kiro program can still be loaded, but Kiro refuses a
+  prompt to it. Its history imports, and the turn fails with the reason.
+- Sessions that Kiro keeps in the cloud are left out.
+- Signed out, Kiro answers but offers no sessions. Ocman reports that it is not
+  signed in.
+- `kiro-cli chat --list-models` lists the models without starting a session.
+- Kiro has no per-run switch for automatic updates, so its own setting applies.
 
 ## Suggested prompts
 
