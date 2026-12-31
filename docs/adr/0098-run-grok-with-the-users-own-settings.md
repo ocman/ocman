@@ -6,7 +6,7 @@ People who use the Grok CLI want to find those conversations in ocman and start 
 
 A machine has at most one Grok connection.
 
-- **The user's own configuration is used, whatever it is.** Ocman runs `grok` with the same home, settings and sign-in as the CLI and overrides none of them. That includes automatic approval: if the user's settings allow a tool, ocman does not ask.
+- **The user's own configuration is used, whatever it is.** Ocman runs `grok` with the same home, settings and sign-in as the CLI. That includes automatic approval: if the user's settings allow a tool, ocman does not ask. The one exception is automatic updates: ocman passes `--no-auto-update` when it runs sessions, reads history or lists models, so Grok does not update itself there.
 - **Turns and history both go through ACP.** One supervisor per machine runs the turns, with the code that Antigravity uses. Reading history does not send a prompt or use the subscription's quota.
 - **Only sessions started in ocman can be continued.** Sessions started in the Grok CLI are read-only history.
 - **Ocman holds a session only while it uses it.** Grok lets one process open a session. Ocman closes a session after each turn and each read, so the CLI and the history import can open it. A session open in another Grok is read later, and a prompt to it is refused with the reason.

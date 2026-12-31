@@ -12,7 +12,7 @@ Start Grok sessions in ocman, and browse the ones from your Grok CLI next to you
 3. Open **Settings → Platform connections** and add Grok.
 4. Choose Grok in the composer and start a conversation.
 
-Ocman uses your own Grok settings and sign-in, so you can add one Grok connection per machine.
+Ocman uses your own Grok settings and sign-in, so you can add one Grok connection per machine. The one exception is automatic updates: Grok does not update itself when ocman runs sessions, reads history or lists models.
 
 ## Why is my conversation read-only?
 

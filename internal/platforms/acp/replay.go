@@ -440,11 +440,15 @@ func decodeMaybeJSON(v any) any {
 	return v
 }
 
+// extractToolOutput prefers the content's text. Raw objects are shown only when
+// the agent sent no content block: a block without text means no text output.
 func extractToolOutput(contents []acp.ToolCallContent, rawOutput any) string {
 	var parts []string
+	hasBlock := false
 	for _, item := range contents {
 		switch {
 		case item.Content != nil:
+			hasBlock = true
 			if t := contentBlockText(item.Content.Content); t != "" {
 				parts = append(parts, t)
 			}
@@ -462,12 +466,15 @@ func extractToolOutput(contents []acp.ToolCallContent, rawOutput any) string {
 		return ""
 	case string:
 		return v
-	default:
-		if data, err := json.Marshal(v); err == nil {
-			return string(data)
+	case map[string]any, []any:
+		if hasBlock {
+			return ""
 		}
-		return ""
 	}
+	if data, err := json.Marshal(rawOutput); err == nil {
+		return string(data)
+	}
+	return ""
 }
 
 func contentBlockText(b acp.ContentBlock) string {

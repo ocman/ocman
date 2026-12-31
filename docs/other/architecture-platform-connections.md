@@ -156,6 +156,9 @@ Unrecognized version strings, versions outside the listed ranges, and
 unsupported authentication modes or configuration overrides fail closed. A
 newer stable Codex release can proceed to inspection without being on a version
 allowlist, but it still must pass the native home, configuration and account checks.
+Antigravity and Grok have no version range. Grok accepts any version, as long as
+`grok --version` prints `grok <version>`. Antigravity accepts any
+version text on the first line of `agy --version`, up to 64 characters.
 
 ### Claude Code
 
@@ -281,7 +284,9 @@ flowchart LR
 
 - Both processes use the CLI's own home (`GROK_HOME` or `~/.grok`). Ocman sets
   only `GROK_HOME`, because tmux can hold an older environment, and changes no
-  setting, so the user's own approval rules apply.
+  setting except automatic updates, so the user's own approval rules apply. It
+  passes `--no-auto-update` to these processes and to `grok models`, so Grok does
+  not update itself there.
 - They select the saved sign-in, or `XAI_API_KEY`, before opening a session.
 - Only sessions Ocman started accept turns. It records each one under its data
   directory, which also resolves a session Grok does not list yet and keeps its

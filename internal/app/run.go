@@ -60,8 +60,15 @@ func applicationAddrs(guiMode bool, http, mcp, remoteListen string) []string {
 	return addrs
 }
 
+// runProviderCommand serves `ocman provider <id>`. Claude comes last because it
+// accepts any provider name.
+func runProviderCommand(args []string) bool {
+	return antigravity.RunProviderCommand(args) || codextransport.RunProviderCommand(args) ||
+		grok.RunProviderCommand(args) || claudecode.RunProviderCommand(args)
+}
+
 func run() {
-	if antigravity.RunProviderCommand(os.Args[1:]) || codextransport.RunProviderCommand(os.Args[1:]) || claudecode.RunProviderCommand(os.Args[1:]) || grok.RunProviderCommand(os.Args[1:]) || claudecode.RunHookCommand(os.Args[1:], os.Stdin) {
+	if runProviderCommand(os.Args[1:]) || claudecode.RunHookCommand(os.Args[1:], os.Stdin) {
 		return
 	}
 	// Wails's binding generator runs the binary with WAILS_BINDINGS set to

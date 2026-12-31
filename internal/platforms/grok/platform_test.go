@@ -172,6 +172,25 @@ func TestImportsHistoryWithNativeMessageBoundariesAndTimes(t *testing.T) {
 	}
 }
 
+// A changed GROK_HOME must not redirect a saved connection's history process.
+func TestHistoryIsReadFromTheSavedGrokHome(t *testing.T) {
+	cfg, bin := testConfig(t), t.TempDir()
+	t.Setenv("GROK_HOME", "/elsewhere")
+	t.Setenv("PATH", bin)
+	testutil.WriteScript(t, filepath.Join(bin, "grok"), `#!/bin/sh
+[ "$GROK_HOME" = '`+cfg.Root+`' ] || exit 1
+OCMAN_GROK_TEST_PROCESS=1 exec '`+os.Args[0]+`' -test.run=TestGrokAgentProcess -- signed-in
+`)
+	p, err := NewManaged(t.Context(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	if entries, err := p.HistoryInventory(t.Context()); err != nil || len(entries) != 2 {
+		t.Fatalf("inventory = %+v, %v", entries, err)
+	}
+}
+
 func TestSessionOpenInAnotherGrokIsDeferredWithoutRestartingTheReader(t *testing.T) {
 	p := fakeGrok(t, "signed-in")
 	if _, err := p.HistorySnapshot(t.Context(), "held"); !errors.Is(err, db.ErrHistoryChanged) || errors.Is(err, platforms.ErrHistoryUnavailable) {
