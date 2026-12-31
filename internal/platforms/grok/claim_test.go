@@ -24,8 +24,8 @@ import (
 
 // cliPlatform is a platform with a running supervisor, next to a session with
 // one turn that was started in the CLI. Its directory is work, and files in
-// control change what the fake Grok answers.
-func cliPlatform(t *testing.T) (p *Platform, control, work string) {
+// control change what the fake Grok answers. before runs ahead of the supervisor.
+func cliPlatform(t *testing.T, before ...func(*Platform)) (p *Platform, control, work string) {
 	t.Helper()
 	control, bin := testutil.ShortTempDir(t, "gkc-"), t.TempDir()
 	work = t.TempDir()
@@ -47,6 +47,9 @@ OCMAN_GROK_TEST_PROCESS=1 exec '`+os.Args[0]+`' -test.run=TestGrokAgentProcess -
 	}
 	t.Cleanup(p.Close)
 	p.Slot.Wait() // startup recovery ran before the supervisor was recorded
+	for _, prepare := range before {
+		prepare(p)
+	}
 
 	socket := filepath.Join(testutil.ShortTempDir(t, "gks-"), "s")
 	args := append([]string{"--socket", socket, "--spool", control, "--repo", cfg.DataDir}, providerCommand().Args(cli, cfg.Root, p.StateDir)...)
@@ -87,9 +90,9 @@ func eventually(t *testing.T, what string, ok func() bool) {
 func checkManaged(t *testing.T, p *Platform, want bool) {
 	t.Helper()
 	managed, err := p.Managed(managedID)
-	rows, rowsErr := p.WorktreeRuntimeSessions(t.Context())
-	if err := errors.Join(err, rowsErr); err != nil || managed != want || (len(rows) == 1) != want {
-		t.Fatalf("managed = %v, checkout inventory = %+v, %v; want managed = %v", managed, rows, err, want)
+	rows, rowsErr := p.ManagedSessions(t.Context())
+	if err := errors.Join(err, rowsErr); err != nil || managed != want || (len(rows) != 0) != want {
+		t.Fatalf("managed = %v, records = %+v, %v; want managed = %v", managed, rows, err, want)
 	}
 }
 
@@ -255,4 +258,121 @@ func TestACLISessionIsNotClaimedWhenGrokCannotListIt(t *testing.T) {
 		t.Fatalf("send = %v", err)
 	}
 	checkManaged(t, p, false)
+}
+
+// A session open in the CLI cannot be imported, so only Grok knows it.
+func TestCheckoutInventoryHasSessionsOcmanNeverImported(t *testing.T) {
+	p, control, work := cliPlatform(t)
+	if err := os.WriteFile(filepath.Join(control, "held"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.HistorySnapshot(t.Context(), managedID); !errors.Is(err, db.ErrHistoryChanged) {
+		t.Fatalf("import = %v, want a deferred read", err)
+	}
+	check := func() {
+		t.Helper()
+		rows, err := p.WorktreeRuntimeSessions(t.Context())
+		if err != nil || len(rows) != 1 || rows[0].ID != managedID || rows[0].Directory != work {
+			t.Fatalf("checkout inventory = %+v, %v", rows, err)
+		}
+		if life, err := p.WorktreeRuntimeLifecycle(t.Context(), managedID); err != nil || life.Directory != work {
+			t.Fatalf("checkout lifecycle = %+v, %v", life, err)
+		}
+	}
+	check()
+	if managed, err := p.Managed(managedID); err != nil || managed {
+		t.Fatalf("managed = %v, %v", managed, err)
+	}
+
+	// Once continued, Ocman's record and Grok's entry are one session.
+	if err := os.Remove(filepath.Join(control, "held")); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.SendMessage(t.Context(), platforms.SendMessageRequest{SessionID: managedID, Message: "two"}); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the answer", func() bool {
+		life, err := p.SessionLifecycle(t.Context(), managedID)
+		return err == nil && life.Status == db.StatusDone && !life.External
+	})
+	check()
+}
+
+func TestCheckoutInventoryWithoutAUsableGrok(t *testing.T) {
+	p := fakeGrok(t, "signed-in")
+	bindSession(t, p, `{"directory":"/work","created":7}`)
+	p.CLI = filepath.Join(t.TempDir(), "gone")
+	if rows, err := p.WorktreeRuntimeSessions(t.Context()); err != nil || len(rows) != 1 {
+		t.Fatalf("uninstalled Grok = %+v, %v; want Ocman's own sessions", rows, err)
+	}
+	if _, err := p.WorktreeRuntimeLifecycle(t.Context(), "done"); !errors.Is(err, platforms.ErrNotFound) {
+		t.Fatalf("unknown session = %v", err)
+	}
+
+	bin := t.TempDir()
+	broken := filepath.Join(bin, "grok")
+	testutil.WriteScript(t, broken, "#!/bin/sh\nexit 1\n")
+	p, err := newPlatform(t.Context(), testConfig(t), broken, acpexec.Options{Command: launchCommand(broken)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	if rows, err := p.WorktreeRuntimeSessions(t.Context()); err == nil {
+		t.Fatalf("a Grok that cannot list = %+v, want an error", rows)
+	}
+	if _, err := p.WorktreeRuntimeLifecycle(t.Context(), managedID); err == nil || errors.Is(err, platforms.ErrNotFound) {
+		t.Fatalf("lifecycle = %v, want the failure", err)
+	}
+}
+
+func TestLatestMessageSurvivesASupervisorRestart(t *testing.T) {
+	var latest db.Message
+	imported := func(t *testing.T, p *Platform) {
+		t.Helper()
+		bindSession(t, p, `{"directory":"/work","created":7}`)
+		snapshot, err := p.HistorySnapshot(t.Context(), managedID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		latest = snapshot.Messages[len(snapshot.Messages)-1]
+		if err := p.HistoryCommitted(t.Context(), managedID, snapshot); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(t *testing.T, p *Platform) {
+		t.Helper()
+		life, err := p.SessionLifecycle(t.Context(), managedID)
+		if err != nil || life.Status != db.StatusDone || life.External || life.LatestMessageID != latest.ID ||
+			life.LatestMessageCreated != latest.TimeCreated || life.LatestMessageRole != "assistant" {
+			t.Fatalf("lifecycle = %+v, %v; want %s", life, err, latest.ID)
+		}
+	}
+	t.Run("restored", func(t *testing.T) {
+		p, control, work := cliPlatform(t, func(p *Platform) { imported(t, p) })
+		if _, err := p.EnsureRuntime(t.Context(), work); err != nil {
+			t.Fatal(err)
+		}
+		if live, err := p.LiveLifecycle(t.Context(), managedID); err != nil || live == nil || live.LatestMessageID != "" {
+			t.Fatalf("the supervisor reported %+v, %v; want a restored session", live, err)
+		}
+		loads, err := os.ReadFile(filepath.Join(control, "loads"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		check(t, p)
+		if after, err := os.ReadFile(filepath.Join(control, "loads")); err != nil || len(after) != len(loads) {
+			t.Fatalf("a lifecycle read opened the session: %d loads, then %d, %v", len(loads), len(after), err)
+		}
+	})
+	t.Run("no supervisor", func(t *testing.T) {
+		cfg := testConfig(t)
+		control := t.TempDir()
+		t.Setenv("OCMAN_GROK_TEST_STATE", control)
+		addTurn(control, "one")
+		if err := os.WriteFile(filepath.Join(control, "cwd"), []byte("/work"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		imported(t, fakeGrokIn(t, cfg, "signed-in"))
+		check(t, fakeGrokIn(t, cfg, "signed-in")) // ocman restarted too
+	})
 }

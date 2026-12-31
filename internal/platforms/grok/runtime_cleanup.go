@@ -44,12 +44,22 @@ func startedSessions(stateDir, root string) ([]acp.SessionInfo, error) {
 	return infos, nil
 }
 
-// WorktreeRuntimeSessions is a safety inventory of the sessions Ocman recorded,
-// running ones first. It starts neither the CLI nor a supervisor.
+// WorktreeRuntimeSessions is a safety inventory: the sessions Ocman recorded,
+// running ones first, then every other session Grok lists, because one that is
+// open in the CLI cannot be imported. It starts a Grok process to ask, which
+// opens no session, but no supervisor. An uninstalled Grok runs nothing, so
+// only a Grok that is there and cannot answer is an error.
 func (p *Platform) WorktreeRuntimeSessions(ctx context.Context) ([]db.Session, error) {
 	rows, err := p.ManagedSessions(ctx)
 	if err != nil {
 		return nil, err
+	}
+	if p.Available(ctx) {
+		listed, err := p.AgentSessions(ctx)
+		if err != nil {
+			return nil, err
+		}
+		rows = append(rows, listed...)
 	}
 	seen := make(map[string]bool, len(rows))
 	return slices.DeleteFunc(rows, func(row db.Session) bool {
@@ -60,13 +70,20 @@ func (p *Platform) WorktreeRuntimeSessions(ctx context.Context) ([]db.Session, e
 }
 
 func (p *Platform) WorktreeRuntimeLifecycle(ctx context.Context, id string) (db.SessionLifecycle, error) {
-	rows, err := p.WorktreeRuntimeSessions(ctx)
+	// Ocman's own records answer for its sessions without asking Grok again.
+	rows, err := p.ManagedSessions(ctx)
 	if err != nil {
 		return db.SessionLifecycle{}, err
 	}
-	i := slices.IndexFunc(rows, func(row db.Session) bool { return row.ID == id })
+	is := func(row db.Session) bool { return row.ID == id }
+	i := slices.IndexFunc(rows, is)
 	if i < 0 {
-		return db.SessionLifecycle{}, platforms.ErrNotFound
+		if rows, err = p.WorktreeRuntimeSessions(ctx); err != nil {
+			return db.SessionLifecycle{}, err
+		}
+		if i = slices.IndexFunc(rows, is); i < 0 {
+			return db.SessionLifecycle{}, platforms.ErrNotFound
+		}
 	}
 	life, err := p.SessionLifecycle(ctx, id)
 	if err != nil {

@@ -4,6 +4,7 @@ package grok
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -143,8 +144,12 @@ func (p *Platform) SessionIdentityMetadata(ctx context.Context, id string) (*db.
 }
 
 func (p *Platform) SessionLifecycle(ctx context.Context, id string) (*platforms.SessionLifecycle, error) {
-	if life, err := p.LiveLifecycle(ctx, id); life != nil || err != nil {
-		return life, err
+	life, err := p.LiveLifecycle(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if life != nil {
+		return life, p.addLatestMessage(ctx, id, life)
 	}
 	managed, err := p.Managed(id)
 	if err != nil {
@@ -154,7 +159,51 @@ func (p *Platform) SessionLifecycle(ctx context.Context, id string) (*platforms.
 	if err != nil {
 		return nil, err
 	}
-	return &platforms.SessionLifecycle{ReadOnly: !writable, External: !managed, Status: db.StatusDone}, nil
+	life = &platforms.SessionLifecycle{ReadOnly: !writable, External: !managed, Status: db.StatusDone}
+	return life, p.addLatestMessage(ctx, id, life)
+}
+
+// latestMessage is the last message ingestion stored for a session. It is kept
+// because asking Grok means opening the session, and a restarted supervisor
+// does not know it.
+type latestMessage struct {
+	ID      string `json:"id"`
+	Created int64  `json:"created"`
+	Role    string `json:"role"`
+}
+
+func latestMessageKey(id string) string { return "grok-latest-message/" + id }
+
+func (p *Platform) addLatestMessage(ctx context.Context, id string, life *platforms.SessionLifecycle) error {
+	if life.LatestMessageID != "" || life.External {
+		return nil
+	}
+	value, ok, err := p.State.GetSetting(ctx, latestMessageKey(id))
+	if err != nil || !ok {
+		return err
+	}
+	var last latestMessage
+	if err := json.Unmarshal([]byte(value), &last); err != nil {
+		return fmt.Errorf("reading the latest Grok message of %s: %w", id, err)
+	}
+	life.LatestMessageID, life.LatestMessageCreated, life.LatestMessageRole = last.ID, last.Created, last.Role
+	return nil
+}
+
+func (p *Platform) saveLatestMessage(ctx context.Context, id string, messages []db.Message) error {
+	if len(messages) == 0 {
+		return nil
+	}
+	last := messages[len(messages)-1]
+	var data db.MessageData
+	if err := json.Unmarshal(last.Data, &data); err != nil {
+		return err
+	}
+	value, err := json.Marshal(latestMessage{ID: last.ID, Created: last.TimeCreated, Role: data.Role})
+	if err != nil {
+		return err
+	}
+	return p.State.SetSetting(ctx, latestMessageKey(id), string(value))
 }
 
 // claimDirectory is where the CLI started the session, from Grok's own list.
@@ -175,6 +224,9 @@ func (p *Platform) HistoryCommitted(ctx context.Context, id string, snapshot *db
 	}
 	managed, err := p.Managed(id)
 	if err != nil || !managed {
+		return err
+	}
+	if err := p.saveLatestMessage(ctx, id, snapshot.Messages); err != nil {
 		return err
 	}
 	return p.ConfirmHistory(ctx, id, snapshot)

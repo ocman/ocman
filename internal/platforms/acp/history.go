@@ -23,6 +23,8 @@ const defaultHistoryIdleTimeout = 30 * time.Second
 // maxListPages bounds paginated session/list traversal. Overridable in tests.
 var maxListPages = 1000
 
+var errListTooLong = errors.New("ACP session list exceeded page limit")
+
 // HistoryConfig configures a reusable ACP-backed platforms.HistoryReader.
 // It is driven by Ocman's periodic conversation importer so the UI always
 // reads from Ocman's canonical database rather than spawning agent processes.
@@ -247,44 +249,73 @@ func (r *HistoryReader) SessionIdentityMetadata(ctx context.Context, id string) 
 	return &s, nil
 }
 
-func (r *HistoryReader) listSessionsLocked(ctx context.Context, c *Client) ([]acp.SessionInfo, error) {
+// AgentSessions lists the agent's sessions with a process of its own, so it
+// neither waits for an import that is loading a session nor needs a sign-in.
+func (r *HistoryReader) AgentSessions(ctx context.Context) ([]db.Session, error) {
+	c, err := Start(ctx, r.cfg.Options, Handlers{Update: func(context.Context, acp.SessionNotification) error { return nil }})
+	if err != nil {
+		return nil, unavailableError(fmt.Errorf("%w: %w", ErrHistoryStart, err))
+	}
+	defer func() { _ = c.Close() }()
+	list, err := listPages(ctx, c)
+	if err != nil {
+		return nil, unavailableError(err)
+	}
+	rows := make([]db.Session, 0, len(list))
+	for _, info := range list {
+		rows = append(rows, sessionFromInfo(r.cfg.PlatformID, info))
+	}
+	return rows, nil
+}
+
+func listPages(ctx context.Context, c *Client) ([]acp.SessionInfo, error) {
 	var all []acp.SessionInfo
 	var cursor *string
 	for page := 0; page < maxListPages; page++ {
 		resp, err := c.ListSessions(ctx, acp.ListSessionsRequest{Cursor: cursor})
 		if err != nil {
-			r.dropClient(c)
 			return nil, err
 		}
 		all = append(all, resp.Sessions...)
 		if resp.NextCursor == nil || *resp.NextCursor == "" {
-			sessions := make(map[string]acp.SessionInfo, len(all))
-			for _, info := range all {
-				sessions[string(info.SessionId)] = info
-			}
-			if r.cfg.Unlisted != nil {
-				// Read after the agent's list, so a session that it lists
-				// meanwhile is in one of the two.
-				unlisted, err := r.cfg.Unlisted()
-				if err != nil {
-					return nil, fmt.Errorf("reading sessions the agent does not list: %w", err)
-				}
-				for _, info := range unlisted {
-					id := string(info.SessionId)
-					if _, listed := sessions[id]; !listed && !r.missing[id] {
-						sessions[id] = info
-						all = append(all, info)
-					}
-				}
-			}
-			r.mu.Lock()
-			r.sessions = sessions
-			r.mu.Unlock()
 			return all, nil
 		}
 		cursor = resp.NextCursor
 	}
-	return nil, errors.New("ACP session list exceeded page limit")
+	return nil, errListTooLong
+}
+
+func (r *HistoryReader) listSessionsLocked(ctx context.Context, c *Client) ([]acp.SessionInfo, error) {
+	all, err := listPages(ctx, c)
+	if err != nil {
+		if !errors.Is(err, errListTooLong) {
+			r.dropClient(c)
+		}
+		return nil, err
+	}
+	sessions := make(map[string]acp.SessionInfo, len(all))
+	for _, info := range all {
+		sessions[string(info.SessionId)] = info
+	}
+	if r.cfg.Unlisted != nil {
+		// Read after the agent's list, so a session that it lists
+		// meanwhile is in one of the two.
+		unlisted, err := r.cfg.Unlisted()
+		if err != nil {
+			return nil, fmt.Errorf("reading sessions the agent does not list: %w", err)
+		}
+		for _, info := range unlisted {
+			id := string(info.SessionId)
+			if _, listed := sessions[id]; !listed && !r.missing[id] {
+				sessions[id] = info
+				all = append(all, info)
+			}
+		}
+	}
+	r.mu.Lock()
+	r.sessions = sessions
+	r.mu.Unlock()
+	return all, nil
 }
 
 func (r *HistoryReader) cachedInfo(id string) (acp.SessionInfo, bool) {

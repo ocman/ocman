@@ -201,10 +201,18 @@ Set `SendMessageRequest.Automatic` on every send that no user wrote: the platfor
 then refuses with `ErrUserMustContinue` instead of claiming. The queue holds
 agents' messages for such a session, but still delivers the user's own.
 
+`WorktreeRuntimeSessions` adds Grok's own `session/list` to ocman's records, using
+a separate process that opens no session. `HistoryCommitted` saves the latest
+message's identity for `SessionLifecycle`, because a restarted supervisor does not
+know it; never load a session to find it.
+
 Grok refuses a session open in another process (`held_by_other_process`). An
 import defers that session, and a send is refused as busy. `Agent.Replay` makes
 the backend load the session around each turn and close it afterwards; close it
 with `session/close`, because ending the process can leave it locked for seconds.
+Live messages have the stored IDs, so never retract one because its turn expired:
+`settleRetained` compares unread turns with the load before the next turn, and an
+expiry retracts only what the last ingestion receipt lacks.
 The adapter makes imports and sends of one session take turns, as each opens it in
 its own process.
 

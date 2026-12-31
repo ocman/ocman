@@ -426,13 +426,14 @@ func TestSessionsStartedByOcmanAreWritableBeforeGrokListsThem(t *testing.T) {
 		}
 	}
 	rows, err := p.WorktreeRuntimeSessions(ctx)
-	if err != nil || len(rows) != 1 || rows[0].Directory != "/work" {
+	// Grok lists its own two without a sign-in.
+	if err != nil || len(rows) != 3 || rows[0].ID != managedID || rows[0].Directory != "/work" {
 		t.Fatalf("checkout inventory = %+v, %v", rows, err)
 	}
 	if life, err := p.WorktreeRuntimeLifecycle(ctx, managedID); err != nil || life.Directory != "/work" || life.Status != db.StatusDone {
 		t.Fatalf("checkout lifecycle = %+v, %v", life, err)
 	}
-	if _, err := p.WorktreeRuntimeLifecycle(ctx, "done"); !errors.Is(err, platforms.ErrNotFound) {
+	if _, err := p.WorktreeRuntimeLifecycle(ctx, "unknown"); !errors.Is(err, platforms.ErrNotFound) {
 		t.Fatalf("unknown checkout session = %v", err)
 	}
 }

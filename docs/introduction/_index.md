@@ -21,7 +21,7 @@ hides only the feature it unlocks.
 
 Required:
 
-- **OpenCode, Claude Code, Codex or Antigravity** for their respective actions.
+- **OpenCode, Claude Code, Codex, Antigravity or Grok** for their respective actions.
   For OpenCode, install https://opencode.ai and run it once to create its
   database. For Claude Code, install the `claude` CLI and log in. A new
   installation starts without a platform; the welcome screen lets you choose. For Codex, install the
@@ -30,6 +30,8 @@ Required:
   checks the Codex CLI and adapter when Codex is enabled. See
   [Codex setup](../platforms/codex.md#setup). For Antigravity, install `agy` and tmux,
   sign in and [enable the connection](../platforms/antigravity.md#setup).
+  For Grok, install the Grok CLI and tmux, sign in and
+  [add the connection](../platforms/grok.md#setup).
 - **git**: `brew install git`.
 - **tmux and Node.js** must be on Ocman’s PATH before onboarding. On macOS,
   use `brew install tmux node`.

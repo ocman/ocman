@@ -295,3 +295,27 @@ func TestHistoryReaderReapIdleIgnoresStaleGeneration(t *testing.T) {
 		t.Fatal("stale reapIdle generation killed active client")
 	}
 }
+
+// Safety checks need the list while the agent is signed out or busy loading.
+func TestAgentSessionsNeedsNeitherSignInNorTheReader(t *testing.T) {
+	reader := NewHistoryReader(HistoryConfig{
+		PlatformID: "antigravity",
+		Options:    testOptions(t, "history"),
+		Prepare:    func(context.Context, *Client) error { return errors.New("signed out") },
+	})
+	t.Cleanup(func() { _ = reader.Close() })
+	reader.opMu.Lock()
+	rows, err := reader.AgentSessions(t.Context())
+	reader.opMu.Unlock()
+	if err != nil || len(rows) != 2 || rows[0].ID != "ses-1" || rows[0].Directory != "/workspace" || rows[1].ID != "ses-2" {
+		t.Fatalf("sessions = %+v, %v", rows, err)
+	}
+	if _, err := reader.HistoryInventory(t.Context()); !errors.Is(err, ErrHistoryStart) {
+		t.Fatalf("inventory = %v, want the sign-in failure", err)
+	}
+	reader.cfg.Options = testOptions(t, "")
+	reader.cfg.Options.Command.Executable = "/nonexistent/agent"
+	if _, err := reader.AgentSessions(t.Context()); !errors.Is(err, platforms.ErrHistoryUnavailable) {
+		t.Fatalf("missing agent = %v", err)
+	}
+}
