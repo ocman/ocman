@@ -61,6 +61,8 @@ func sameDirectory(a, b string) bool {
 	return errX == nil && errY == nil && os.SameFile(x, y)
 }
 
+var errSignedOut = errors.New("not signed in to Kiro; run kiro-cli login on the machine running Ocman")
+
 // checkReady explains why Kiro offers no sessions. Signed out, it answers the
 // handshake but advertises nothing except how to sign in.
 func checkReady(_ context.Context, c *acpexec.Client) error {
@@ -70,7 +72,7 @@ func checkReady(_ context.Context, c *acpexec.Client) error {
 	case info.AgentCapabilities.LoadSession && sessions.List != nil && sessions.Close != nil:
 		return nil
 	case !info.AgentCapabilities.LoadSession && len(info.AuthMethods) != 0:
-		return errors.New("not signed in to Kiro; run kiro-cli login on the machine running Ocman")
+		return errSignedOut
 	}
 	return errors.New("this Kiro CLI cannot list and close sessions; update kiro-cli on the machine running Ocman")
 }

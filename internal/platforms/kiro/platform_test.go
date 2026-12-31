@@ -244,6 +244,13 @@ func TestCheckoutInventoryAsksKiroForSessions(t *testing.T) {
 	if _, err := p.WorktreeRuntimeLifecycle(ctx, "unknown"); !errors.Is(err, platforms.ErrNotFound) {
 		t.Fatalf("unknown session = %v", err)
 	}
+	store.set("v2", "")
+	if rows, err := p.WorktreeRuntimeSessions(ctx); err == nil {
+		t.Fatalf("a signed-in Kiro without a session list reported %+v", rows)
+	}
+	if err := os.Remove(store.path("v2")); err != nil {
+		t.Fatal(err)
+	}
 	store.set("broken", "")
 	if rows, err := p.WorktreeRuntimeSessions(ctx); err == nil {
 		t.Fatalf("a failing Kiro reported %+v", rows)

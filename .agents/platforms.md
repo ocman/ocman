@@ -263,8 +263,8 @@ session loaded around each turn and closed afterwards. It differs in what Kiro d
 - A session open in another process loads, but its prompt is refused
   (`SessionHeldElsewhereError`). The turn then fails; the claim stays.
 - `WorktreeRuntimeSessions` asks Kiro like Grok's, but falls back to ocman's records
-  when Kiro offers no list, as when signed out. Any other failure is an error.
-- `CheckHome` stops a connection whose saved home is no longer the CLI's own.
+  when Kiro is signed out (`errSignedOut`). Any other failure is an error.
+- `CheckHome` stops a connection whose saved physical home is no longer the CLI's.
 - Signed out, the handshake succeeds without `loadSession` or any session
   capability. `checkReady` turns that into a sign-in message.
 - Message IDs and times are in `_meta.kiro`. Kiro stores the answers of one turn as

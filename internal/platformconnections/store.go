@@ -107,6 +107,17 @@ func (s *Store) Get(ctx context.Context, id string) (Connection, error) {
 	return scan(s.read.QueryRowContext(ctx, `SELECT `+columns+` FROM platform_connection WHERE id=?`, id))
 }
 
+// NativeDirectory is the physical configuration directory a connection was saved
+// with. Its Directory can lead elsewhere since, through a changed link.
+func (s *Store) NativeDirectory(ctx context.Context, id string) (string, error) {
+	var directory string
+	err := s.read.QueryRowContext(ctx, `SELECT native_directory FROM platform_connection WHERE id=?`, id).Scan(&directory)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = ErrNotFound
+	}
+	return directory, err
+}
+
 // Read distinguishes an absent collection from an intentionally empty one.
 // Its metadata and active rows come from one consistent snapshot.
 func (s *Store) Read(ctx context.Context) (Collection, error) {

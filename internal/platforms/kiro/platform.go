@@ -78,8 +78,8 @@ func DefaultHome() string {
 	return home
 }
 
-// CheckHome refuses the home saved with a connection once the CLI uses another,
-// which can have a different sign-in and different permission rules.
+// CheckHome refuses to run once the CLI uses another home than the physical one
+// saved with the connection. It can have another sign-in and other rules.
 func CheckHome(saved string) error {
 	if current := DefaultHome(); !sameDirectory(saved, current) {
 		return fmt.Errorf("the Kiro CLI now uses %s, but this connection was added for %s; set KIRO_HOME to that directory, or remove the connection and add Kiro again", current, saved)
@@ -135,7 +135,7 @@ func newPlatform(ctx context.Context, cfg Config, cli string, history acpexec.Op
 // every worktree, so only the sessions Ocman recorded count then.
 func (p *Platform) WorktreeRuntimeSessions(ctx context.Context) ([]db.Session, error) {
 	rows, err := p.Platform.WorktreeRuntimeSessions(ctx)
-	if !errors.Is(err, platforms.ErrUnsupported) {
+	if !errors.Is(err, errSignedOut) {
 		return rows, err
 	}
 	if rows, err = p.ManagedSessions(ctx); err != nil {

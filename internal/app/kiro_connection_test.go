@@ -104,22 +104,55 @@ func TestSeededKiroConnectionNeedsItsPrerequisites(t *testing.T) {
 	}
 }
 
+// The CLI can use another home through its environment, or because the directory
+// behind the same path changed.
 func TestKiroConnectionRefusesAHomeTheCLINoLongerUses(t *testing.T) {
-	saved := t.TempDir()
-	c := platformconnections.Connection{ID: "cnx_kiro", Kind: kiro.ID, Configuration: "existing", Directory: saved, Enabled: true}
-	f := connectionFactory{state: statetest.Open(t, platformconnections.Schema), dataDir: testutil.ShortTempDir(t, "krh-")}
-	t.Setenv("KIRO_HOME", t.TempDir())
-	if p, err := f.build(t.Context(), c); err == nil || p != nil || !strings.Contains(err.Error(), saved) {
-		t.Fatalf("built with another home: %v, %v", p, err)
+	dir := t.TempDir()
+	first, second, link := filepath.Join(dir, "first"), filepath.Join(dir, "second"), filepath.Join(dir, "kiro")
+	for _, home := range []string{first, second} {
+		if err := os.Mkdir(home, 0o700); err != nil {
+			t.Fatal(err)
+		}
 	}
-	link := filepath.Join(t.TempDir(), "kiro")
-	if err := os.Symlink(saved, link); err != nil {
+	if err := os.Symlink(first, link); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("KIRO_HOME", link)
-	p, err := f.build(t.Context(), c)
+	core := statetest.Open(t, platformconnections.Schema)
+	store, err := initializeConnections(t.Context(), core, false, nil, connectionConfigurations())
 	if err != nil {
-		t.Fatalf("the same home by another path: %v", err)
+		t.Fatal(err)
 	}
-	p.(interface{ Close() }).Close()
+	input := platformconnections.Input{Kind: kiro.ID, Name: "Kiro", Configuration: "existing", Directory: link, Enabled: true}
+	c, err := store.Create(t.Context(), input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := connectionFactory{state: core, dataDir: testutil.ShortTempDir(t, "krt-")}
+	for _, same := range []string{link, first} {
+		t.Setenv("KIRO_HOME", same)
+		p, err := f.build(t.Context(), c)
+		if err != nil {
+			t.Fatalf("the same home as %s: %v", same, err)
+		}
+		p.(interface{ Close() }).Close()
+	}
+	t.Setenv("KIRO_HOME", second)
+	if p, err := f.build(t.Context(), c); err == nil || p != nil || !strings.Contains(err.Error(), second) {
+		t.Fatalf("built with another home: %v, %v", p, err)
+	}
+
+	t.Setenv("KIRO_HOME", link)
+	if err := os.Remove(link); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(second, link); err != nil {
+		t.Fatal(err)
+	}
+	if p, err := f.build(t.Context(), c); err == nil || p != nil {
+		t.Fatalf("built with the home behind a changed link: %v", p)
+	}
+	if entries, err := os.ReadDir(second); err != nil || len(entries) != 0 {
+		t.Fatalf("wrote to the other home: %v, %v", entries, err)
+	}
 }

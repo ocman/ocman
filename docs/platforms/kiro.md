@@ -8,7 +8,7 @@ Start Kiro sessions in ocman, and browse the ones from your Kiro CLI next to you
 ## Setup
 
 1. Install the [Kiro CLI](https://kiro.dev/docs/cli/) 3 or later and tmux on the machine that will run your sessions.
-2. Run `kiro-cli login` on that machine. The connection check verifies that `kiro-cli` and `tmux` are on your path, but it does not check your login.
+2. Run `kiro-cli login` on that machine. The connection check verifies that `tmux` is on your path and that `kiro-cli` is version 3 or later, but it does not check your login. Ocman reports a missing login when it reads your sessions or starts one.
 3. Open **Settings → Platform connections** and add Kiro.
 4. Choose Kiro in the composer and start a conversation.
 
