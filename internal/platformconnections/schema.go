@@ -29,7 +29,7 @@ var Schema = state.ModuleSchema{
 			default_id TEXT REFERENCES platform_connection(id)
 		);`)
 		return err
-	}, migrateSetupReservations, migrateSessionConnections, migrateCreationConnections, migrateConnectionRuntimes, migrateConnectionSources, migrateNativeConfigurationOwnership, migrateAntigravityKind, migrateSetupPolicy, migrateGrokKind, migrateJunieKind},
+	}, migrateSetupReservations, migrateSessionConnections, migrateCreationConnections, migrateConnectionRuntimes, migrateConnectionSources, migrateNativeConfigurationOwnership, migrateAntigravityKind, migrateSetupPolicy, migrateGrokKind, migrateJunieKind, migrateKiroKind},
 }
 
 func migrateSetupPolicy(tx *sql.Tx) error {
