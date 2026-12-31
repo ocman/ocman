@@ -93,17 +93,21 @@ func TestCancelledListDeletesItsSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
 	listed := make(chan error, 1)
 	go func() {
+		defer close(listed)
 		_, err := p.catalog.DirectoryCatalog(ctx, p.CLI)
 		listed <- err
 	}()
-	eventually(t, "the first models", func() bool {
-		_, err := os.Stat(filepath.Join(cfg.Root, "published"))
+	defer func() {
+		cancel()
+		for range listed { // wait for the listing on every exit
+		}
+	}()
+	eventually(t, "the client to receive the first models", func() bool {
+		_, err := os.Stat(filepath.Join(cfg.Root, "received"))
 		return err == nil
 	})
-	time.Sleep(fakeModelDelay) // lets the client read them; nothing else is coming
 	cancel()
 	if err := <-listed; !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancelled list = %v", err)

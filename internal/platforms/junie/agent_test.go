@@ -182,8 +182,9 @@ func (a *fakeAgent) discover(id string) {
 			case <-time.After(fakeModelDelay):
 			}
 			a.update(id, `{"sessionUpdate":"config_option_update",`+a.options(models...)+`}`)
-			a.note("published", id)
 			if a.is("first-models-only") {
+				// The client answers this only after it handled the update.
+				a.raw(`{"jsonrpc":"2.0","id":901,"method":"session/request_permission","params":{"sessionId":"` + id + `","toolCall":{"toolCallId":"sync"},"options":[{"optionId":"deny","name":"No","kind":"reject_once"}]}}`)
 				return
 			}
 		}
@@ -267,6 +268,10 @@ func (a *fakeAgent) serve(m fakeRequest) {
 		_ = os.RemoveAll(a.path("sessions", id))
 		a.reply(m.ID, `{}`)
 	case "": // the answer to a permission request
+		if string(m.ID) == "901" {
+			a.note("received", "")
+			return
+		}
 		a.say(a.session, "answered", m.Result.Outcome.OptionID)
 		a.reply(a.pending, `{"stopReason":"end_turn"}`)
 	default:
