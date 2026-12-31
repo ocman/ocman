@@ -219,15 +219,20 @@ func (b *backend) send(ctx context.Context, s *session, req platforms.SendMessag
 	if needModel {
 		if err := b.configure(ctx, c, s.id, t.model); err != nil {
 			// Discard the child whose model state is now uncertain so a later
-			// model-less send never reuses an unacknowledged override.
+			// model-less send never reuses an unacknowledged override. An
+			// unsaved session would be lost with it, and a refusal is certain.
 			b.mu.Lock()
-			if s.client == c {
+			rpc := (*acp.RequestError)(nil)
+			keep := s.replay.unsaved && errors.As(err, &rpc)
+			if s.client == c && !keep {
 				s.client = nil
 				s.activeModel = ""
 			}
 			b.mu.Unlock()
-			b.closeReplay(s, c)
-			_ = c.Close()
+			if !keep {
+				b.closeReplay(s, c)
+				_ = c.Close()
+			}
 			t.cancel()
 			t.returnMu.Lock()
 			close(t.returned)
@@ -336,15 +341,20 @@ func (b *backend) run(c *acpexec.Client, s *session, t *turn, text string, liveI
 	var events []providerprotocol.Event
 	var view []messageView
 	if b.opts.Agent.Replay != nil {
-		events, view = b.settleReplay(c, s, t, sent, status == db.StatusError, string(response.StopReason))
+		var failure string
+		events, view, failure = b.settleReplay(c, s, t, sent, status == db.StatusError, string(response.StopReason))
+		if failure != "" && status == db.StatusDone {
+			status = db.StatusError
+			events = append(events, errorEvent(s.id, failure))
+		}
 	} else if sent {
 		events, view = b.settledView(s, t, response.StopReason, status != db.StatusDone)
 	} else {
 		events = b.retractedView(s, t)
 	}
-	if status == db.StatusError && b.opts.Agent.Failure != nil {
+	if err != nil && status == db.StatusError && b.opts.Agent.Failure != nil {
 		if reason := b.opts.Agent.Failure(err); reason != "" {
-			events = append(events, event("session.error", map[string]any{"sessionID": s.id, "error": map[string]string{"message": reason}}))
+			events = append(events, errorEvent(s.id, reason))
 		}
 	}
 	b.publishSettlement(s, t, events, status, func(published db.SessionStatus) {
@@ -398,6 +408,10 @@ func (b *backend) publishSettlement(s *session, t *turn, content []providerproto
 			slog.Error("Agent turn end was refused", "platform", b.opts.Agent.ID, "native_session_id", s.id, "error", err)
 		}
 	}
+}
+
+func errorEvent(id, reason string) providerprotocol.Event {
+	return event("session.error", map[string]any{"sessionID": id, "error": map[string]string{"message": reason}})
 }
 
 func errorType(err error) string {

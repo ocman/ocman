@@ -174,8 +174,15 @@ func (b *backend) update(s *session, p acp.SessionNotification) error {
 	if t == nil || !match {
 		return nil
 	}
-	if b.opts.Agent.Replay != nil {
-		return b.replayUpdate(s, t, p.Update)
+	if r := b.opts.Agent.Replay; r != nil {
+		u, shown := p.Update, true
+		if r.Update != nil {
+			u, shown = r.Update(p)
+		}
+		if !shown {
+			return nil
+		}
+		return b.replayUpdate(s, t, u)
 	}
 	text, id, thought, ok := acpexec.TextChunk(p.Update)
 	if !ok || text == "" {

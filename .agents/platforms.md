@@ -224,6 +224,13 @@ expiry retracts only what the last ingestion receipt lacks.
 The adapter makes imports and sends of one session take turns, as each opens it in
 its own process.
 
+`Agent.Replay` has optional hooks for agents that differ from Grok. `Read` replaces
+the ACP replay with the agent's own record, for a replay that leaves content out;
+live updates must then number messages as that record does, which `Update` can
+arrange. `Check` refuses a session open elsewhere when the agent would not.
+`Unsaved` keeps a new session open until its first prompt is recorded, because
+closing it would lose it.
+
 Grok does not list a session before its first prompt, so identity lookups use
 ocman's binding first. RPC errors can contain prompt text: `failure` passes on only
 known reasons. Tests replay recorded shapes from a fake agent and never run `grok`.

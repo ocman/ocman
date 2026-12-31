@@ -64,6 +64,26 @@ type Replay struct {
 	// ListedOnly marks an agent whose session/load creates a session it does
 	// not have, as in acpexec.HistoryConfig.
 	ListedOnly bool
+	// Read optionally reads the agent's own record of a session, for agents
+	// whose replay leaves content out. It then replaces what session/load
+	// replays, and must number messages as the live updates do. It returns
+	// fs.ErrNotExist for a session without a record.
+	Read func(root, id string) (Stored, error)
+	// Unsaved marks an agent that records a session only from its first prompt.
+	// A new session then stays open until it has a record. It needs Read.
+	Unsaved bool
+	// Update optionally changes a live update before it is shown, and reports
+	// whether to show it. An agent whose messages do not match its record can so
+	// drop their IDs, or leave out the conversation of a subagent.
+	Update func(acp.SessionNotification) (acp.SessionUpdate, bool)
+}
+
+// Stored is an agent's own record of a session.
+type Stored struct {
+	*acpexec.ReplayConverter
+	// Failure is why the last turn failed, for agents that answer a failed
+	// prompt as if it finished. The user sees it.
+	Failure string
 }
 
 // StoppedError reports a turn that the agent ended without finishing it.

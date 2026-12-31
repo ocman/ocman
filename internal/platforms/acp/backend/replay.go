@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"slices"
@@ -30,8 +31,10 @@ const replayCloseTimeout = 2 * time.Second
 const replaySettleTimeout = 5 * time.Second
 
 type replayState struct {
-	open   bool // the session is open in session.client
-	loader *acpexec.ReplayConverter
+	open bool // the session is open in session.client
+	// unsaved marks a session that ends with its client, see Replay.Unsaved.
+	unsaved bool
+	loader  *acpexec.ReplayConverter
 	// receipt is the last one that arrived while turns awaited ingestion. A
 	// release without a receipt needs it to tell what ingestion stored.
 	receipt providerprotocol.HistoryConfirmation
@@ -65,13 +68,25 @@ func (b *backend) busyError(err error) error {
 // openReplay opens s in c for a turn and records where its messages start.
 func (b *backend) openReplay(ctx context.Context, s *session, c *acpexec.Client, t *turn) error {
 	t.baseline = baseline{known: true}
+	r := b.opts.Agent.Replay
+	b.mu.Lock()
+	unsaved := s.replay.unsaved && s.replay.open
+	b.mu.Unlock()
+	if unsaved { // still open, and nothing is stored
+		return b.settleRetained(s, 0)
+	}
 	var replayed *acpexec.ReplayConverter
 	var err error
-	if check := b.opts.Agent.Replay.Check; check != nil {
-		err = check(b.opts.Root, s.id)
+	if r.Check != nil {
+		err = r.Check(b.opts.Root, s.id)
 	}
 	if err == nil {
 		replayed, err = b.load(ctx, s, c, nil)
+	}
+	if err == nil && r.Read != nil {
+		var stored Stored
+		stored, err = r.Read(b.opts.Root, s.id)
+		replayed = stored.ReplayConverter
 	}
 	if err == nil {
 		if err := b.settleRetained(s, replayed.Len()); err != nil {
@@ -93,8 +108,7 @@ func (b *backend) openReplay(ctx context.Context, s *session, c *acpexec.Client,
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	missing := b.opts.Agent.Replay.Missing
-	if errors.Is(err, acpexec.ErrSessionNotListed) || (missing != nil && missing(err)) {
+	if errors.Is(err, acpexec.ErrSessionNotListed) || (r.Missing != nil && r.Missing(err)) {
 		return refused("this session no longer exists in " + b.opts.Agent.Name)
 	}
 	if signIn := b.signInError(err); signIn != nil {
@@ -229,12 +243,16 @@ func (b *backend) loadReplayed(s *session, p acp.SessionNotification) bool {
 
 // closeReplay releases s, so another process can open it, and keeps c for the
 // next turn. Ending the process instead can leave the session locked for
-// seconds, so that is only the fallback.
+// seconds, so that is only the fallback. An unsaved session stays open.
 func (b *backend) closeReplay(s *session, c *acpexec.Client) {
 	if b.opts.Agent.Replay == nil {
 		return
 	}
 	b.mu.Lock()
+	if s.replay.unsaved {
+		b.mu.Unlock()
+		return
+	}
 	open := s.replay.open
 	s.replay.open, s.activeModel = false, ""
 	b.mu.Unlock()
@@ -269,16 +287,13 @@ func (b *backend) closeIdleReplays() {
 // session and returns the events that turn the live messages into the stored
 // ones, with the resulting view. The prompt of a failed turn stays shown even if
 // the agent did not store it. The view leaves it out, because no ingestion will
-// ever confirm it.
-func (b *backend) settleReplay(c *acpexec.Client, s *session, t *turn, sent, failed bool, reason string) ([]providerprotocol.Event, []messageView) {
+// ever confirm it. failure is Stored.Failure.
+func (b *backend) settleReplay(c *acpexec.Client, s *session, t *turn, sent, failed bool, reason string) (events []providerprotocol.Event, view []messageView, failure string) {
 	if !sent {
 		b.closeReplay(s, c)
-		return b.retractedView(s, t), nil
+		return b.retractedView(s, t), nil, ""
 	}
-	ctx, cancel := context.WithTimeout(b.ctx, replaySettleTimeout)
-	defer cancel()
-	replayed, err := b.load(ctx, s, c, []acp.McpServer{})
-	b.closeReplay(s, c)
+	replayed, err := b.readBack(s, c)
 	if err != nil {
 		slog.Warn("Reading a finished turn back", "platform", b.opts.Agent.ID, "native_session_id", s.id, "error_type", errorType(err))
 		// A replay that is still arriving must not reach the next load.
@@ -288,7 +303,7 @@ func (b *backend) settleReplay(c *acpexec.Client, s *session, t *turn, sent, fai
 	live := slices.Clone(s.view)
 	b.mu.Unlock()
 	if err == nil {
-		stored := storedViews(s, replayed, t.first)
+		stored := storedViews(s, replayed.ReplayConverter, t.first)
 		size, shown := 0, 0
 		for _, m := range stored {
 			size += m.cost(s)
@@ -305,11 +320,10 @@ func (b *backend) settleReplay(c *acpexec.Client, s *session, t *turn, sent, fai
 					return m.role == "user" && !slices.ContainsFunc(stored, func(n messageView) bool { return n.id == m.id })
 				})
 			}
-			return storedEvents(s, live, stored), stored
+			return storedEvents(s, live, stored), stored, replayed.Failure
 		}
 	}
 	// Keep showing what was streamed. Ingestion replaces it under the same IDs.
-	var events []providerprotocol.Event
 	for i := range live {
 		m := &live[i]
 		m.native = err == nil
@@ -318,7 +332,34 @@ func (b *backend) settleReplay(c *acpexec.Client, s *session, t *turn, sent, fai
 			events = append(events, m.message(s))
 		}
 	}
-	return events, live
+	return events, live, replayed.Failure
+}
+
+// readBack releases the session after a turn and returns what the agent stored.
+func (b *backend) readBack(s *session, c *acpexec.Client) (Stored, error) {
+	r := b.opts.Agent.Replay
+	if r.Read == nil {
+		ctx, cancel := context.WithTimeout(b.ctx, replaySettleTimeout)
+		defer cancel()
+		replayed, err := b.load(ctx, s, c, []acp.McpServer{})
+		b.closeReplay(s, c)
+		return Stored{ReplayConverter: replayed}, err
+	}
+	b.mu.Lock()
+	unsaved := s.replay.unsaved
+	b.mu.Unlock()
+	if unsaved {
+		// A prompt that the agent answered itself, such as a command, can
+		// leave the session without a record.
+		if _, err := r.Read(b.opts.Root, s.id); errors.Is(err, fs.ErrNotExist) {
+			return Stored{ReplayConverter: acpexec.NewReplayConverter(s.id, time.Now().UnixMilli())}, nil
+		}
+		b.mu.Lock()
+		s.replay.unsaved = false
+		b.mu.Unlock()
+	}
+	b.closeReplay(s, c) // first, so the record is complete
+	return r.Read(b.opts.Root, s.id)
 }
 
 // lastText is the text that ends the live view, or empty.

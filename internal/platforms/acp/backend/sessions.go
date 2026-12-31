@@ -203,11 +203,12 @@ func (b *backend) create(ctx context.Context, req platforms.CreateSessionRequest
 	s.client, s.used, s.freshUntil = client, now, now.Add(30*time.Second)
 	b.mu.Lock()
 	s.id, s.replay.open = id, true
+	s.replay.unsaved = b.opts.Agent.Replay != nil && b.opts.Agent.Replay.Unsaved
 	b.mu.Unlock()
 	if err := b.bind(s); err != nil {
 		return nil, fmt.Errorf("recording %s session %s: %w", b.opts.Agent.Name, id, err)
 	}
-	b.closeReplay(s, client) // its first turn loads it, like any other
+	b.closeReplay(s, client) // its first turn loads it, unless it is unsaved
 	b.mu.Lock()
 	b.sessions[id] = s
 	b.mu.Unlock()
@@ -246,7 +247,8 @@ func (b *backend) ensureClient(ctx context.Context, s *session) (*acpexec.Client
 		return nil, fmt.Errorf("resuming %s session: %w", b.opts.Agent.Name, err)
 	}
 	b.mu.Lock()
-	s.client, s.activeModel, s.used, s.replay.open = c, "", time.Now(), false
+	s.client, s.activeModel, s.used = c, "", time.Now()
+	s.replay.open, s.replay.unsaved = false, false
 	b.mu.Unlock()
 	b.scheduleReap(time.Now(), s)
 	return c, nil
@@ -378,7 +380,16 @@ func (b *backend) lifecycle(s *session) platforms.SessionLifecycle {
 const (
 	clientIdleTimeout  = 10 * time.Minute
 	maxResidentClients = 8
+	// unsavedKeep is how long an unsaved session without a prompt keeps its
+	// child, because stopping that would lose the session.
+	unsavedKeep = 12 * time.Hour
 )
+
+// protectedLocked reports whether s must keep its idle child.
+func (b *backend) protectedLocked(s *session) bool {
+	now := time.Now()
+	return now.Before(s.freshUntil) || s.replay.unsaved && now.Before(time.UnixMilli(s.created).Add(unsavedKeep))
+}
 
 func (b *backend) scheduleReap(now time.Time, exclude *session) {
 	if !b.enter() {
@@ -403,7 +414,7 @@ func (b *backend) reapClients(now time.Time, exclude ...*session) {
 			continue
 		}
 		resident++
-		if b.busyLocked(s) || s == protected || time.Now().Before(s.freshUntil) {
+		if b.busyLocked(s) || s == protected || b.protectedLocked(s) {
 			if now.After(s.used) {
 				s.used = now
 			}
@@ -497,7 +508,7 @@ func (b *backend) stopIdle(s *session) bool {
 	}
 	b.mu.Lock()
 	c := s.client
-	if b.busyLocked(s) || time.Now().Before(s.freshUntil) {
+	if b.busyLocked(s) || b.protectedLocked(s) {
 		c = nil
 	}
 	if c != nil {
