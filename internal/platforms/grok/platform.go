@@ -4,16 +4,12 @@ package grok
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 
-	acp "github.com/coder/acp-go-sdk"
-	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/platforms"
 	acpexec "github.com/ocman/ocman/internal/platforms/acp"
 	acpexecution "github.com/ocman/ocman/internal/platforms/acp/execution"
@@ -29,10 +25,8 @@ const supervisorIdentity = "2" // 2 claims sessions
 // Platform reads history over ACP, because Grok's own files are undocumented.
 // Ocman runs the sessions it started. A message continues any other.
 type Platform struct {
-	*acpexec.HistoryReader
-	*acpexecution.Runtime
+	*acpexecution.Platform
 	catalog *modelCatalog
-	gate    sessionGate
 }
 
 var (
@@ -95,159 +89,21 @@ func newPlatform(ctx context.Context, cfg Config, cli string, history acpexec.Op
 	if err := acpexec.SyncSkills(root, cfg.Skills); err != nil {
 		log.WithError(err).Warn("installing Grok skills")
 	}
-	p := &Platform{catalog: newModelCatalog(home), HistoryReader: acpexec.NewHistoryReader(acpexec.HistoryConfig{
-		PlatformID: ID,
-		SourceKey:  home,
-		Name:       platforms.DisplayName(ID),
-		Options:    history,
-		Prepare:    signIn,
-		Busy:       heldElsewhere,
-		Missing:    notFound,
-		Origin:     origin,
-		Unlisted:   func() ([]acp.SessionInfo, error) { return startedSessions(stateDir, root) },
-	})}
-	p.Runtime, err = acpexecution.New(ctx, acpexecution.Config{
+	catalog := newModelCatalog(home)
+	p, err := acpexecution.NewPlatform(ctx, acpexecution.Config{
 		ID: ID, Name: platforms.DisplayName(ID), Identity: supervisorIdentity, CLI: cli, Root: root,
-		StateDir: stateDir, DataDir: cfg.DataDir, Catalog: p.catalog, State: cfg.State, WaitForMCP: cfg.WaitForMCP,
-		ClaimDirectory: p.claimDirectory,
-		Args:           func(cli string) []string { return providerCommand().Args(cli, home, stateDir) },
+		StateDir: stateDir, DataDir: cfg.DataDir, Catalog: catalog, State: cfg.State, WaitForMCP: cfg.WaitForMCP,
+		Args: func(cli string) []string { return providerCommand().Args(cli, home, stateDir) },
+	}, acpexec.HistoryConfig{
+		SourceKey: home,
+		Options:   history,
+		Prepare:   signIn,
+		Busy:      heldElsewhere,
+		Missing:   notFound,
+		Origin:    origin,
 	})
 	if err != nil {
 		return nil, err
 	}
-	return p, nil
-}
-
-func (*Platform) ID() platforms.ID    { return ID }
-func (*Platform) DisplayName() string { return platforms.DisplayName(ID) }
-
-// Available needs only the CLI: without tmux, history still imports.
-func (p *Platform) Available(context.Context) bool {
-	_, err := exec.LookPath(p.CLI)
-	return err == nil
-}
-
-// Close detaches from the supervisor and stops the history process.
-func (p *Platform) Close() {
-	p.Runtime.Close()
-	_ = p.HistoryReader.Close()
-}
-
-// SessionIdentityMetadata prefers Ocman's own record: Grok does not list a
-// session before its first prompt.
-func (p *Platform) SessionIdentityMetadata(ctx context.Context, id string) (*db.Session, error) {
-	row, err := p.managedSession(id)
-	if row != nil || err != nil {
-		return row, err
-	}
-	return p.HistoryReader.SessionIdentityMetadata(ctx, id)
-}
-
-func (p *Platform) SessionLifecycle(ctx context.Context, id string) (*platforms.SessionLifecycle, error) {
-	life, err := p.LiveLifecycle(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-	if life != nil {
-		return life, p.addLatestMessage(ctx, id, life)
-	}
-	managed, err := p.Managed(id)
-	if err != nil {
-		return nil, err
-	}
-	writable, err := p.Writable(id)
-	if err != nil {
-		return nil, err
-	}
-	life = &platforms.SessionLifecycle{ReadOnly: !writable, External: !managed, Status: db.StatusDone}
-	return life, p.addLatestMessage(ctx, id, life)
-}
-
-// latestMessage is the last message ingestion stored for a session. It is kept
-// because asking Grok means opening the session, and a restarted supervisor
-// does not know it.
-type latestMessage struct {
-	ID      string `json:"id"`
-	Created int64  `json:"created"`
-	Role    string `json:"role"`
-}
-
-func latestMessageKey(id string) string { return "grok-latest-message/" + id }
-
-func (p *Platform) addLatestMessage(ctx context.Context, id string, life *platforms.SessionLifecycle) error {
-	if life.LatestMessageID != "" || life.External {
-		return nil
-	}
-	value, ok, err := p.State.GetSetting(ctx, latestMessageKey(id))
-	if err != nil || !ok {
-		return err
-	}
-	var last latestMessage
-	if err := json.Unmarshal([]byte(value), &last); err != nil {
-		return fmt.Errorf("reading the latest Grok message of %s: %w", id, err)
-	}
-	life.LatestMessageID, life.LatestMessageCreated, life.LatestMessageRole = last.ID, last.Created, last.Role
-	return nil
-}
-
-func (p *Platform) saveLatestMessage(ctx context.Context, id string, messages []db.Message) error {
-	if len(messages) == 0 {
-		return nil
-	}
-	last := messages[len(messages)-1]
-	var data db.MessageData
-	if err := json.Unmarshal(last.Data, &data); err != nil {
-		return err
-	}
-	value, err := json.Marshal(latestMessage{ID: last.ID, Created: last.TimeCreated, Role: data.Role})
-	if err != nil {
-		return err
-	}
-	return p.State.SetSetting(ctx, latestMessageKey(id), string(value))
-}
-
-// claimDirectory is where the CLI started the session, from Grok's own list.
-func (p *Platform) claimDirectory(ctx context.Context, id string) (string, error) {
-	row, err := p.HistoryReader.SessionIdentityMetadata(ctx, id)
-	if errors.Is(err, platforms.ErrNotFound) {
-		return "", &platforms.UpstreamError{Status: http.StatusNotFound, Message: "this session no longer exists in Grok"}
-	}
-	if err != nil {
-		return "", err
-	}
-	return row.Directory, nil
-}
-
-func (p *Platform) HistoryCommitted(ctx context.Context, id string, snapshot *db.HistorySnapshot) error {
-	if snapshot == nil {
-		return nil
-	}
-	managed, err := p.Managed(id)
-	if err != nil || !managed {
-		return err
-	}
-	if err := p.saveLatestMessage(ctx, id, snapshot.Messages); err != nil {
-		return err
-	}
-	return p.ConfirmHistory(ctx, id, snapshot)
-}
-
-// HistorySnapshot and SendMessage take turns per session: Grok lets one
-// process open a session, so a read would refuse a prompt sent meanwhile.
-func (p *Platform) HistorySnapshot(ctx context.Context, id string) (*db.HistorySnapshot, error) {
-	release, err := p.gate.acquire(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-	defer release()
-	return p.HistoryReader.HistorySnapshot(ctx, id)
-}
-
-func (p *Platform) SendMessage(ctx context.Context, req platforms.SendMessageRequest) error {
-	release, err := p.gate.acquire(ctx, req.SessionID)
-	if err != nil {
-		return err
-	}
-	defer release()
-	return p.Runtime.SendMessage(ctx, req)
+	return &Platform{Platform: p, catalog: catalog}, nil
 }

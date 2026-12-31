@@ -472,7 +472,7 @@ func TestUnreadableRuntimeStateFailsClosed(t *testing.T) {
 
 func TestReadingAndSendingTakeTurnsPerSession(t *testing.T) {
 	p := fakeGrok(t, "signed-in")
-	release, err := p.gate.acquire(t.Context(), "done")
+	release, err := p.Hold(t.Context(), "done")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -498,9 +498,6 @@ func TestReadingAndSendingTakeTurnsPerSession(t *testing.T) {
 	release()
 	if err := <-read; err != nil {
 		t.Fatalf("read after release = %v", err)
-	}
-	if len(p.gate.held) != 0 {
-		t.Fatal("gate kept a released session")
 	}
 }
 
