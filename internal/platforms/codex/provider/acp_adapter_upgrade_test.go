@@ -6,7 +6,11 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
+	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/ocman/ocman/internal/platforms"
 	acpexec "github.com/ocman/ocman/internal/platforms/acp"
@@ -155,6 +159,70 @@ func TestACPKeepsAdapterWhenRequestEndsDuringHandoff(t *testing.T) {
 	// The next request still upgrades.
 	sendACP(t, h, platforms.SendMessageRequest{Message: "after upgrade"})
 	h.next("session.idle", nil)
+	if adapterClient(h) == old {
+		t.Fatal("adapter was not upgraded")
+	}
+}
+
+// Codex continues an active goal by itself, also while a new adapter starts.
+func TestACPKeepsAdapterWhenGoalStartsDuringHandoff(t *testing.T) {
+	h, state, launcher, _ := adapterHarness(t)
+	createACP(t, h)
+	sendACP(t, h, platforms.SendMessageRequest{Message: "before upgrade"})
+	h.next("session.idle", nil)
+	old := adapterClient(h)
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pidFile, proceed := launcher+".pid", launcher+".proceed"
+	testutil.WriteScript(t, launcher+".new", "#!/bin/sh\necho $$ > '"+pidFile+"'\nwhile [ ! -e '"+proceed+"' ]; do sleep 0.02; done\nexec '"+exe+"' \"$@\"\n")
+	if err := os.Rename(launcher+".new", launcher); err != nil {
+		t.Fatal(err)
+	}
+	acquire := func() error {
+		_, release, err := h.b.acp.acquire(t.Context(), false)
+		if err == nil {
+			release()
+		}
+		return err
+	}
+	done := make(chan error, 1)
+	go func() { done <- acquire() }()
+	var candidate int
+	for deadline := time.Now().Add(10 * time.Second); candidate == 0; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the new adapter did not start")
+		}
+		if data, err := os.ReadFile(pidFile); err == nil {
+			candidate, _ = strconv.Atoi(strings.TrimSpace(string(data)))
+		}
+	}
+	writeGoal(t, state, "active")
+	if err := os.WriteFile(proceed, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if adapterClient(h) != old {
+		t.Fatal("replaced the adapter while a goal runs")
+	}
+	select {
+	case <-old.Done():
+		t.Fatal("the working adapter was stopped")
+	default:
+	}
+	for deadline := time.Now().Add(10 * time.Second); syscall.Kill(candidate, 0) == nil; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the unused adapter still runs")
+		}
+	}
+	// The next request upgrades once the goal is paused.
+	writeGoal(t, state, "paused")
+	if err := acquire(); err != nil {
+		t.Fatal(err)
+	}
 	if adapterClient(h) == old {
 		t.Fatal("adapter was not upgraded")
 	}

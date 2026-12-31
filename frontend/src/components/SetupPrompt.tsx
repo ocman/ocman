@@ -13,7 +13,6 @@ import styles from './SetupPrompt.module.css';
 const DISMISS_STORAGE_KEY = 'ocman.setup-banner-dismissed';
 const PATH_CHECK = 'login-shell-path';
 const retryDoctor = pollInterval(2000);
-const PENDING_RECHECK_MS = 2000;
 
 // What each optional check unlocks. Keep in sync with the Requirements
 // section of docs/introduction/_index.md.
@@ -30,8 +29,9 @@ function useDoctor() {
     queryFn: ({ signal }) => api.getDoctor(signal),
     refetchOnWindowFocus: true,
     refetchInterval: query => {
-      if ((query.state.data?.checks ?? []).some(check => check.pending)) return PENDING_RECHECK_MS;
-      return query.state.status === 'error' && !query.state.data ? retryDoctor(query) : false;
+      const { data, status } = query.state;
+      const unsettled = data ? (data.checks ?? []).some(check => check.pending) : status === 'error';
+      return unsettled ? retryDoctor(query) : false;
     },
     retry: false,
   });

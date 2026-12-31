@@ -36,6 +36,25 @@ add) `+add+` ;;
 esac`)
 }
 
+// upgradeCodexAdapter runs an upgrade and waits for it.
+func upgradeCodexAdapter() {
+	if beginAdapterUpgrade() {
+		runAdapterUpgrade()
+	}
+}
+
+// codexHost has one Codex connection, enabled or not.
+func codexHost(t *testing.T, enabled bool) *Host {
+	t.Helper()
+	store := platformconnections.New(statetest.Open(t, platformconnections.Schema))
+	if _, err := store.Initialize(t.Context(), platformconnections.Seed{ExistingInstallation: true, DefaultKind: "codex", Connections: []platformconnections.Input{
+		{Kind: "codex", Name: "Codex", Configuration: "existing", Directory: t.TempDir(), Enabled: enabled},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	return New(Deps{ConnectionStore: store})
+}
+
 func pnpmCalls(t *testing.T, dir string) string {
 	t.Helper()
 	calls, err := os.ReadFile(filepath.Join(dir, "calls"))
@@ -99,8 +118,12 @@ func TestUpgradeLeavesAdapterAlone(t *testing.T) {
 	t.Run("installation running", func(t *testing.T) {
 		dir := adapterBins(t, "2.5.0")
 		setupInstallMu.Lock()
-		upgradeCodexAdapter()
+		codexHost(t, true).UpgradeCodexAdapter(t.Context())
+		pending := adapterUpgrading.Load()
 		setupInstallMu.Unlock()
+		if pending {
+			t.Fatal("reported an upgrade that does not run")
+		}
 		if calls := pnpmCalls(t, dir); calls != "" {
 			t.Fatalf("ran beside another installation: %s", calls)
 		}
@@ -130,6 +153,8 @@ func TestUpgradeFailureKeepsAdapterAndWarns(t *testing.T) {
 		"other directory": {func(t *testing.T, _ string) { t.Setenv("PNPM_HOME", t.TempDir()) },
 			"not installed with pnpm", "the way you installed it"},
 		"old Codex": {func(t *testing.T, dir string) { writeSetupBin(t, dir, "codex", "echo codex-cli 0.165.9") },
+			"Codex CLI 0.166.0 or newer", "Update the Codex CLI"},
+		"minimum prerelease Codex": {func(t *testing.T, dir string) { writeSetupBin(t, dir, "codex", "echo codex-cli 0.166.0-alpha.1") },
 			"Codex CLI 0.166.0 or newer", "Update the Codex CLI"},
 		"no Codex": {func(t *testing.T, dir string) { _ = os.Remove(filepath.Join(dir, "codex")) },
 			"version of the Codex CLI could not be read", "restart Ocman"},
@@ -163,13 +188,7 @@ func TestUpgradeNeedsEnabledCodexConnection(t *testing.T) {
 	for name, enabled := range map[string]bool{"enabled": true, "disabled": false} {
 		t.Run(name, func(t *testing.T) {
 			dir := adapterBins(t, "2.5.0")
-			store := platformconnections.New(statetest.Open(t, platformconnections.Schema))
-			if _, err := store.Initialize(t.Context(), platformconnections.Seed{ExistingInstallation: true, DefaultKind: "codex", Connections: []platformconnections.Input{
-				{Kind: "codex", Name: "Codex", Configuration: "existing", Directory: t.TempDir(), Enabled: enabled},
-			}}); err != nil {
-				t.Fatal(err)
-			}
-			New(Deps{ConnectionStore: store}).UpgradeCodexAdapter(t.Context())
+			codexHost(t, enabled).UpgradeCodexAdapter(t.Context())
 			if !enabled {
 				time.Sleep(200 * time.Millisecond)
 				if calls := pnpmCalls(t, dir); calls != "" {
@@ -193,30 +212,36 @@ func TestUpgradeNeedsEnabledCodexConnection(t *testing.T) {
 	}
 }
 
-func TestDoctorReportsRunningUpgrade(t *testing.T) {
+func TestUpgradeAcceptsNewerCodexPrerelease(t *testing.T) {
 	dir := adapterBins(t, "2.5.0")
-	started, finish := filepath.Join(dir, "started"), filepath.Join(dir, "finish")
-	writePnpm(t, dir, "2.5.0", "echo > '"+started+"'; while [ ! -e '"+finish+"' ]; do /bin/sleep 0.02; done; echo 'registry unreachable'; exit 1")
-	done := make(chan struct{})
-	go func() { defer close(done); upgradeCodexAdapter() }()
-	release := func() { _ = os.WriteFile(finish, nil, 0o600); <-done }
-	defer release()
-	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(10 * time.Millisecond) {
-		if _, err := os.Stat(started); err == nil {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("pnpm did not start")
-		}
+	writeSetupBin(t, dir, "codex", "echo codex-cli 0.181.0-alpha.1")
+	upgradeCodexAdapter()
+	if _, version, _ := installedAdapter(t.Context()); version != adapterVersion {
+		t.Fatalf("adapter version = %q", version)
 	}
+}
+
+func TestDoctorReportsScheduledUpgrade(t *testing.T) {
+	dir := adapterBins(t, "2.5.0")
+	finish := filepath.Join(dir, "finish")
+	writePnpm(t, dir, "2.5.0", "while [ ! -e '"+finish+"' ]; do /bin/sleep 0.02; done; echo 'registry unreachable'; exit 1")
+	h := codexHost(t, true)
 	find := func() *hostsvc.DoctorCheck {
-		for _, c := range New(Deps{PlatformEnabled: func(id string) bool { return id == "codex" }}).Doctor(t.Context()) {
+		for _, c := range h.Doctor(t.Context()) {
 			if c.ID == "codex-acp-version" {
 				return &c
 			}
 		}
 		return nil
 	}
+	h.UpgradeCodexAdapter(t.Context())
+	release := func() {
+		_ = os.WriteFile(finish, nil, 0o600)
+		setupInstallMu.Lock() // held until the upgrade ends
+		defer setupInstallMu.Unlock()
+	}
+	defer release()
+	// The first read after startup must already say that more follows.
 	if c := find(); c == nil || !c.OK || !c.Pending {
 		t.Fatalf("while upgrading: %+v", c)
 	}

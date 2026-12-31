@@ -27,7 +27,8 @@ type adapterIssue struct{ detail, hint string }
 var (
 	adapterIssueMu sync.Mutex
 	adapterProblem *adapterIssue
-	// adapterUpgrading is set while the outcome is still open.
+	// adapterUpgrading is set while the outcome is still open. The holder of
+	// setupInstallMu owns it.
 	adapterUpgrading atomic.Bool
 )
 
@@ -39,20 +40,27 @@ func setAdapterProblem(p *adapterIssue) {
 
 // UpgradeCodexAdapter brings an outdated Codex adapter to the pinned version
 // when this machine has an enabled Codex connection. It never does a first
-// install. The upgrade runs detached from ctx: killing pnpm halfway could
-// leave no adapter at all.
+// install. The upgrade runs in the background, and Doctor reports it as pending
+// from the moment this returns. It is detached from ctx: killing pnpm halfway
+// could leave no adapter at all.
 func (h *Host) UpgradeCodexAdapter(ctx context.Context) {
-	if h.enabledConnectionKinds(ctx)["codex"] && ctx.Err() == nil {
-		go upgradeCodexAdapter()
+	if h.enabledConnectionKinds(ctx)["codex"] && ctx.Err() == nil && beginAdapterUpgrade() {
+		go runAdapterUpgrade()
 	}
 }
 
-func upgradeCodexAdapter() {
+// beginAdapterUpgrade reports false when an installation is already running.
+// Otherwise runAdapterUpgrade must follow.
+func beginAdapterUpgrade() bool {
 	if !setupInstallMu.TryLock() {
-		return
+		return false
 	}
-	defer setupInstallMu.Unlock()
 	adapterUpgrading.Store(true)
+	return true
+}
+
+func runAdapterUpgrade() {
+	defer setupInstallMu.Unlock()
 	defer adapterUpgrading.Store(false)
 	path, installed, outdated := installedAdapter(context.Background())
 	if !outdated {
@@ -85,12 +93,12 @@ func replaceAdapter(path, installed string) *adapterIssue {
 	byHand := "Ocman keeps using the installed adapter. To upgrade it yourself, run pnpm add -g " + adapterPackage + ", then re-check."
 
 	codex := codexExecutable()
-	version := commandVersion(context.Background(), codex)
+	version, supported := codexVersion(context.Background(), codex)
 	if version == "" {
 		return &adapterIssue{stale + "It needs Codex CLI " + adapterMinCodex + " or newer, but the version of the Codex CLI could not be read.",
-			"Ocman keeps using the installed adapter. Check that " + codex + " --version works on Ocman's PATH and reports a release, then restart Ocman."}
+			"Ocman keeps using the installed adapter. Check that " + codex + " --version works on Ocman's PATH, then restart Ocman."}
 	}
-	if olderVersion(version, adapterMinCodex) {
+	if !supported {
 		return &adapterIssue{stale + "It needs Codex CLI " + adapterMinCodex + " or newer, but " + version + " is installed.",
 			"Ocman keeps using the installed adapter. Update the Codex CLI, then restart Ocman."}
 	}

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SetupPrompt, SetupStatus } from './SetupPrompt';
 import type { DoctorCheck, DoctorReport } from '../lib/api.types';
@@ -79,6 +79,32 @@ describe('SetupPrompt', () => {
     expect(screen.queryByTestId('setup-status-trigger')).toBeNull();
     expect(await screen.findByTestId('setup-status-trigger', {}, { timeout: 5000 })).toBeVisible();
     expect(mocks.getDoctor).toHaveBeenCalledTimes(2);
+  });
+
+  it('backs off while a pending check cannot be read again', async () => {
+    vi.useFakeTimers();
+    try {
+      mocks.getDoctor.mockResolvedValueOnce(report(check('codex-acp-version', { pending: true })))
+        .mockRejectedValueOnce(new Error('Service unavailable'))
+        .mockRejectedValueOnce(new Error('Service unavailable'))
+        .mockRejectedValueOnce(new Error('Service unavailable'))
+        .mockResolvedValue(report(check('codex-acp-version', { ok: false, detail: 'The automatic upgrade failed' })));
+      renderPrompt();
+      const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+      await wait(100);
+      for (const [calls, interval] of [[1, 2000], [2, 2000], [3, 4000], [4, 8000]]) {
+        expect(mocks.getDoctor).toHaveBeenCalledTimes(calls);
+        await wait(interval - 200);
+        expect(mocks.getDoctor).toHaveBeenCalledTimes(calls);
+        await wait(200);
+      }
+      expect(mocks.getDoctor).toHaveBeenCalledTimes(5);
+      expect(screen.getByTestId('setup-status-trigger')).toBeVisible();
+      await wait(60_000);
+      expect(mocks.getDoctor).toHaveBeenCalledTimes(5);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('shows a header chip that opens unlocks, hint and PATH note', async () => {
