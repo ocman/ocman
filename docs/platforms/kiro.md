@@ -30,9 +30,13 @@ Ocman does not show sessions from Kiro's older V2 engine or sessions that run in
 
 Only the program that opened a Kiro session first can send messages to it. Close the session in the other Kiro program, then send your message again. Ocman can still show the conversation while it is open there, and closes a session itself after every turn.
 
+## Why does the connection not start after I changed `KIRO_HOME`?
+
+The connection belongs to the Kiro home it was added for. Set `KIRO_HOME` back to that directory in ocman's environment and restart ocman, or remove the connection and add Kiro again to use the new home.
+
 ## Why does Kiro not ask for permission?
 
-Your own Kiro settings decide when Kiro asks, including the rules in `~/.kiro/settings/permissions.yaml`. If they allow a tool, ocman has nothing to show.
+Your own Kiro settings decide when Kiro asks, including the rules in `settings/permissions.yaml` in your Kiro home (`KIRO_HOME` or `~/.kiro`). If they allow a tool, ocman has nothing to show.
 
 ## Can I choose a reasoning level or a Kiro mode?
 

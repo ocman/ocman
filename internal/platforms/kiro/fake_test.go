@@ -125,6 +125,10 @@ func TestKiroAgentProcess(t *testing.T) {
 				reply(`{"protocolVersion":1,"agentCapabilities":{"loadSession":true,"promptCapabilities":{"image":true},"mcpCapabilities":{"http":true,"sse":true},"sessionCapabilities":{"list":{},"close":{},"delete":{},"fork":{}}},"authMethods":[{"id":"aws-builder-id","name":"AWS Builder ID"}]}`)
 			}
 		case "session/list":
+			if store.has("broken") {
+				fail(`{"code":-32603,"message":"Internal error"}`)
+				continue
+			}
 			var sessions []string
 			for _, id := range []string{cliID, newID} {
 				if store.has(id + ".cwd") {

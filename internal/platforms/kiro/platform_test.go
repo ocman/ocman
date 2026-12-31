@@ -222,8 +222,31 @@ func TestDescribesSessionsWithoutStartingKiro(t *testing.T) {
 	if life, err := p.WorktreeRuntimeLifecycle(ctx, newID); err != nil || life.Directory != "/work" || life.Status != db.StatusDone {
 		t.Fatalf("checkout lifecycle = %+v, %v", life, err)
 	}
-	if _, err := p.WorktreeRuntimeLifecycle(ctx, cliID); !errors.Is(err, platforms.ErrNotFound) {
-		t.Fatalf("unknown checkout session = %v", err)
+	if _, err := p.WorktreeRuntimeLifecycle(ctx, cliID); err == nil {
+		t.Fatal("described a session a signed-out Kiro cannot list")
+	}
+}
+
+// A session just started in the CLI is not imported yet, but uses its checkout.
+func TestCheckoutInventoryAsksKiroForSessions(t *testing.T) {
+	store := newStore(t)
+	store.set(cliID+".cwd", "/cli")
+	store.set("cloud", "")
+	p, ctx := fakeKiro(t, testConfig(t)), t.Context()
+	bindSession(t, p, `{"directory":"/work","created":7}`)
+	rows, err := p.WorktreeRuntimeSessions(ctx)
+	if err != nil || len(rows) != 2 || rows[0].ID != newID || rows[1].ID != cliID || rows[1].Directory != "/cli" {
+		t.Fatalf("checkout inventory = %+v, %v", rows, err)
+	}
+	if life, err := p.WorktreeRuntimeLifecycle(ctx, cliID); err != nil || life.Directory != "/cli" {
+		t.Fatalf("CLI session = %+v, %v", life, err)
+	}
+	if _, err := p.WorktreeRuntimeLifecycle(ctx, "unknown"); !errors.Is(err, platforms.ErrNotFound) {
+		t.Fatalf("unknown session = %v", err)
+	}
+	store.set("broken", "")
+	if rows, err := p.WorktreeRuntimeSessions(ctx); err == nil {
+		t.Fatalf("a failing Kiro reported %+v", rows)
 	}
 }
 

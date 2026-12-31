@@ -6,10 +6,11 @@ People who use the Kiro CLI want to find those conversations in ocman and start 
 
 Kiro works the way [Grok](0099-run-grok-with-the-users-own-settings.md) does, with the same shared code. A machine has at most one Kiro connection.
 
-- **The user's own configuration is used, whatever it is.** Ocman runs `kiro-cli` with the same home, settings and sign-in as the CLI. That is also needed to find the sessions started there. Kiro and the user's own permission rules decide when to ask, so files can change without a prompt in ocman.
+- **The user's own configuration is used, whatever it is.** Ocman runs `kiro-cli` with the same home, settings and sign-in as the CLI. That is also needed to find the sessions started there. Kiro and the user's own permission rules decide when to ask, so files can change without a prompt in ocman. If the CLI uses another home than when the connection was added, the connection does not start, because the other home can have a different sign-in and different rules.
 - **Ocman adds its own `ocman-*` skills to the Kiro home.** It never replaces a skill the user put there, and it does not create the home.
 - **Turns and history both go through ACP,** with Kiro's V3 engine. Kiro says not to depend on its files. The older V2 engine keeps its own sessions and cannot list them.
 - **A session started in the Kiro CLI can be continued in ocman.** The first message claims it; reading claims nothing. Only the user can do that: messages from other agents and routine runs are refused until then. Until then ocman does not remove its worktree on request, and a watched pull request does not send to it.
+- **Before removing a worktree, ocman also asks Kiro for its session list,** so that a session just started in the CLI counts. If the list fails, the worktree stays. A signed-out Kiro offers no list, and that alone would block the removal of every worktree, so ocman then relies on the sessions it already knows.
 - **A session open in another Kiro program is shown, but a turn fails with the reason.** Kiro lets a second program read a session and refuses only its prompt. The user closes it there and sends again. The session counts as claimed after the first try.
 - **Ocman loads only sessions that Kiro lists.** Kiro answers a request for an unknown session by creating an empty one, so without this check a deleted session would come back empty.
 - **Ocman closes a session after each turn and each read,** so the CLI can use it again.

@@ -92,6 +92,9 @@ func (f connectionFactory) buildNamed(ctx context.Context, c platformconnections
 		}
 		return p, nil
 	case kiro.ID:
+		if err := kiro.CheckHome(c.Directory); err != nil {
+			return nil, err
+		}
 		p, err := kiro.NewManaged(ctx, kiro.Config{Root: c.Directory, DataDir: f.dataDir, State: f.state, Version: version, Skills: skillCatalog, WaitForMCP: true})
 		if err != nil {
 			return nil, err

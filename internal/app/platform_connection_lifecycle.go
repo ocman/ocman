@@ -100,7 +100,9 @@ func connectionLifecycle(factory connectionFactory, router *platformconnections.
 			var inspection platforms.ConnectionInspection
 			var err error
 			if p := adapters[c.ID]; p != nil {
-				if c.LegacyKind != "" && c.LegacyKind == c.Kind {
+				// Kiro has no earlier contract to retain, and its availability
+				// covers only history.
+				if c.LegacyKind != "" && c.LegacyKind == c.Kind && c.Kind != kiro.ID {
 					// Migration retains the machine configuration's original readiness
 					// contract. Named-account isolation is not retroactive policy.
 					inspection.Ready = p.Available(ctx)

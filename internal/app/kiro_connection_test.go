@@ -5,8 +5,10 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
+	"github.com/ocman/ocman/internal/hostsvc"
 	"github.com/ocman/ocman/internal/platformconnections"
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/platforms/kiro"
@@ -61,4 +63,63 @@ func TestKiroConnectionUsesTheMachineConfiguration(t *testing.T) {
 	if _, err := lifecycle.Inspect(t.Context(), c); err != nil || !inspected {
 		t.Fatalf("connection check skipped the Kiro CLI: %v", err)
 	}
+}
+
+// The CLI-only availability that history needs must not pass for readiness.
+func TestSeededKiroConnectionNeedsItsPrerequisites(t *testing.T) {
+	home, bin := t.TempDir(), t.TempDir()
+	t.Setenv("KIRO_HOME", home)
+	t.Setenv("PATH", bin)
+	testutil.WriteScript(t, filepath.Join(bin, "kiro-cli"), "#!/bin/sh\necho 'kiro-cli 3.14.0'\n")
+	core := statetest.Open(t, platformconnections.Schema)
+	store, err := initializeConnections(t.Context(), core, true, map[string]bool{kiro.ID: true}, connectionConfigurations())
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := store.Legacy(t.Context(), kiro.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := connectionFactory{state: core, dataDir: testutil.ShortTempDir(t, "krs-")}
+	p, err := f.build(t.Context(), c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(p.(interface{ Close() }).Close)
+	lifecycle := connectionLifecycle(f, platformconnections.NewRouter(store), []platforms.ID{platforms.ID(c.ID)}, []platforms.Integration{p})
+	inspect := func() hostsvc.ConnectionCheck {
+		t.Helper()
+		check, err := lifecycle.Inspect(t.Context(), c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return check
+	}
+	if check := inspect(); check.Status != "dependencies-missing" || len(check.Checks) != 2 {
+		t.Fatalf("without tmux = %+v", check)
+	}
+	testutil.WriteScript(t, filepath.Join(bin, "tmux"), "#!/bin/sh\nexit 0\n")
+	if check := inspect(); check.Status != "ready" {
+		t.Fatalf("with tmux = %+v", check)
+	}
+}
+
+func TestKiroConnectionRefusesAHomeTheCLINoLongerUses(t *testing.T) {
+	saved := t.TempDir()
+	c := platformconnections.Connection{ID: "cnx_kiro", Kind: kiro.ID, Configuration: "existing", Directory: saved, Enabled: true}
+	f := connectionFactory{state: statetest.Open(t, platformconnections.Schema), dataDir: testutil.ShortTempDir(t, "krh-")}
+	t.Setenv("KIRO_HOME", t.TempDir())
+	if p, err := f.build(t.Context(), c); err == nil || p != nil || !strings.Contains(err.Error(), saved) {
+		t.Fatalf("built with another home: %v, %v", p, err)
+	}
+	link := filepath.Join(t.TempDir(), "kiro")
+	if err := os.Symlink(saved, link); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("KIRO_HOME", link)
+	p, err := f.build(t.Context(), c)
+	if err != nil {
+		t.Fatalf("the same home by another path: %v", err)
+	}
+	p.(interface{ Close() }).Close()
 }

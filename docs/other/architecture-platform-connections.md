@@ -382,7 +382,7 @@ Kiro works like Grok above, with these differences:
   prompt to it. Its history imports, and the turn fails with the reason.
 - Sessions that Kiro keeps in the cloud are left out.
 - Signed out, Kiro answers but offers no sessions. Ocman reports that it is not
-  signed in.
+  signed in. Worktree cleanup then relies on the sessions Ocman recorded.
 - `kiro-cli chat --list-models` lists the models without starting a session.
 - Kiro has no per-run switch for automatic updates, so its own setting applies.
 

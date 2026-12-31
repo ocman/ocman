@@ -78,6 +78,15 @@ func DefaultHome() string {
 	return home
 }
 
+// CheckHome refuses the home saved with a connection once the CLI uses another,
+// which can have a different sign-in and different permission rules.
+func CheckHome(saved string) error {
+	if current := DefaultHome(); !sameDirectory(saved, current) {
+		return fmt.Errorf("the Kiro CLI now uses %s, but this connection was added for %s; set KIRO_HOME to that directory, or remove the connection and add Kiro again", current, saved)
+	}
+	return nil
+}
+
 func NewManaged(ctx context.Context, cfg Config) (*Platform, error) {
 	cli := cliName
 	if path, err := exec.LookPath(cli); err == nil {
@@ -121,13 +130,15 @@ func newPlatform(ctx context.Context, cfg Config, cli string, history acpexec.Op
 	return &Platform{Platform: p, catalog: catalog}, nil
 }
 
-// WorktreeRuntimeSessions is a safety inventory of the sessions Ocman recorded,
-// running ones first. Unlike the shared one it does not ask the agent: Kiro
-// loads a session that is open in its CLI, so ingestion already knows those, and
-// a signed-out Kiro cannot list them, which would block every worktree removal.
+// WorktreeRuntimeSessions also asks Kiro for its sessions, as the shared one
+// does. A signed-out Kiro offers no list, which must not block the removal of
+// every worktree, so only the sessions Ocman recorded count then.
 func (p *Platform) WorktreeRuntimeSessions(ctx context.Context) ([]db.Session, error) {
-	rows, err := p.ManagedSessions(ctx)
-	if err != nil {
+	rows, err := p.Platform.WorktreeRuntimeSessions(ctx)
+	if !errors.Is(err, platforms.ErrUnsupported) {
+		return rows, err
+	}
+	if rows, err = p.ManagedSessions(ctx); err != nil {
 		return nil, err
 	}
 	seen := make(map[string]bool, len(rows))
@@ -136,13 +147,4 @@ func (p *Platform) WorktreeRuntimeSessions(ctx context.Context) ([]db.Session, e
 		seen[row.ID] = true
 		return known
 	}), nil
-}
-
-func (p *Platform) WorktreeRuntimeLifecycle(ctx context.Context, id string) (db.SessionLifecycle, error) {
-	if managed, err := p.Managed(id); err != nil {
-		return db.SessionLifecycle{}, err
-	} else if !managed {
-		return db.SessionLifecycle{}, platforms.ErrNotFound
-	}
-	return p.Platform.WorktreeRuntimeLifecycle(ctx, id)
 }
