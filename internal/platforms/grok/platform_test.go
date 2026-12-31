@@ -36,6 +36,20 @@ func TestGrokAgentProcess(t *testing.T) {
 	}
 	mode, signedIn, prompted := os.Args[len(os.Args)-1], false, false
 	out := bufio.NewWriter(os.Stdout)
+	state := os.Getenv("OCMAN_GROK_TEST_STATE") // files that change what the agent knows about managedID
+	is := func(name string) bool {
+		_, err := os.Stat(filepath.Join(state, name))
+		return state != "" && err == nil
+	}
+	count := func(name string) {
+		if state == "" {
+			return
+		}
+		if f, err := os.OpenFile(filepath.Join(state, name), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600); err == nil {
+			_, _ = f.WriteString(".")
+			_ = f.Close()
+		}
+	}
 	raw := func(line string) { _, _ = out.WriteString(line + "\n"); _ = out.Flush() }
 	scanner := bufio.NewScanner(os.Stdin)
 	for scanner.Scan() {
@@ -63,6 +77,15 @@ func TestGrokAgentProcess(t *testing.T) {
 			signedIn = m.Params.MethodID != "grok.com"
 			reply(`{}`)
 		case "session/list":
+			count("lists")
+			if is("listed") {
+				reply(`{"sessions":[{"sessionId":"` + managedID + `","cwd":"/work","title":"Prompted","updatedAt":"2026-12-30T22:50:00Z"}]}`)
+				continue
+			}
+			if state != "" {
+				reply(`{"sessions":[]}`)
+				continue
+			}
 			reply(`{"sessions":[{"sessionId":"held","cwd":"/work","title":"Open elsewhere","updatedAt":"2026-12-30T22:40:00Z"},{"sessionId":"done","cwd":"/work","title":"Echo","updatedAt":"2026-12-30T22:34:00Z"}]}`)
 		case "session/new":
 			if !signedIn {
@@ -84,7 +107,12 @@ func TestGrokAgentProcess(t *testing.T) {
 				continue
 			}
 			if m.Params.SessionID == managedID {
-				if prompted {
+				count("loads")
+				if is("deleted") {
+					fail(`{"code":-32603,"message":"Path not found.","data":{"detail":"No such file or directory (os error 2)","code":"FS_NOT_FOUND"}}`)
+					continue
+				}
+				if prompted || is("listed") {
 					update(`{"sessionUpdate":"user_message_chunk","content":{"type":"text","text":"hi"},"_meta":{"messageId":"prompt-1"}}`, `{"agentTimestampMs":3000}`)
 					update(`{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"done"}}`, `{"agentTimestampMs":4000}`)
 				}
@@ -121,7 +149,12 @@ func testConfig(t *testing.T) Config {
 
 func fakeGrok(t *testing.T, mode string) *Platform {
 	t.Helper()
-	p, err := newPlatform(t.Context(), testConfig(t), os.Args[0], acpexec.Options{
+	return fakeGrokIn(t, testConfig(t), mode)
+}
+
+func fakeGrokIn(t *testing.T, cfg Config, mode string) *Platform {
+	t.Helper()
+	p, err := newPlatform(t.Context(), cfg, os.Args[0], acpexec.Options{
 		Command: acpexec.Command{Executable: os.Args[0], Args: []string{"-test.run=TestGrokAgentProcess", "--", mode}},
 		Env:     append(os.Environ(), "OCMAN_GROK_TEST_PROCESS=1"),
 	})
@@ -327,6 +360,9 @@ func TestUnreadableRuntimeStateFailsClosed(t *testing.T) {
 	}
 	if _, err := p.SessionIdentityMetadata(ctx, managedID); err == nil {
 		t.Error("broken record: metadata succeeded")
+	}
+	if entries, err := p.HistoryInventory(ctx); !errors.Is(err, platforms.ErrHistoryUnavailable) {
+		t.Errorf("broken record: history inventory = %+v, %v", entries, err)
 	}
 	if err := p.HistoryCommitted(ctx, managedID, &db.HistorySnapshot{}); err == nil {
 		t.Error("broken record: history confirmed")

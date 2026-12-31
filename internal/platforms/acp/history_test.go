@@ -204,6 +204,68 @@ func TestHistoryReaderDropsClientOnLoadFailure(t *testing.T) {
 	}
 }
 
+func TestHistoryReaderAddsUnlistedSessions(t *testing.T) {
+	created := "2026-12-11T15:00:00Z"
+	extra := []acp.SessionInfo{{SessionId: "ses-1", Cwd: "/stale"}, {SessionId: "new", Cwd: "/new", UpdatedAt: &created}}
+	var failure error
+	reader := NewHistoryReader(HistoryConfig{
+		PlatformID: "antigravity", SourceKey: "acp:unlisted", Name: "Antigravity", Options: testOptions(t, "history"),
+		Unlisted: func() ([]acp.SessionInfo, error) { return extra, failure },
+	})
+	t.Cleanup(func() { _ = reader.Close() })
+
+	entries, err := reader.HistoryInventory(t.Context())
+	if err != nil || len(entries) != 3 || entries[2].ID != "new" {
+		t.Fatalf("entries = %+v, %v", entries, err)
+	}
+	if meta, err := reader.SessionIdentityMetadata(t.Context(), "ses-1"); err != nil || meta.Directory != "/workspace" {
+		t.Fatalf("the agent's own entry lost: %+v, %v", meta, err)
+	}
+	if meta, err := reader.SessionIdentityMetadata(t.Context(), "new"); err != nil || meta.Directory != "/new" {
+		t.Fatalf("metadata = %+v, %v", meta, err)
+	}
+	snap, err := reader.HistorySnapshot(t.Context(), "new")
+	if err != nil || !snap.Partial || snap.Version != entries[2].Version || snap.Session.TimeCreated != 1797001200000 {
+		t.Fatalf("snapshot = %+v, %v", snap, err)
+	}
+
+	failure = errors.New("unreadable record")
+	if entries, err := reader.HistoryInventory(t.Context()); !errors.Is(err, platforms.ErrHistoryUnavailable) || !errors.Is(err, failure) || entries != nil {
+		t.Fatalf("inventory without the unlisted sessions = %+v, %v", entries, err)
+	}
+}
+
+func TestHistoryReaderForgetsMissingSessions(t *testing.T) {
+	reader := NewHistoryReader(HistoryConfig{
+		PlatformID: "antigravity", SourceKey: "acp:missing", Name: "Antigravity", Options: testOptions(t, "history-load-error"),
+		Unlisted: func() ([]acp.SessionInfo, error) { return []acp.SessionInfo{{SessionId: "gone", Cwd: "/work"}}, nil },
+		Missing:  func(err error) bool { return strings.Contains(err.Error(), "could not load test session") },
+	})
+	t.Cleanup(func() { _ = reader.Close() })
+
+	if entries, err := reader.HistoryInventory(t.Context()); err != nil || len(entries) != 3 {
+		t.Fatalf("entries = %+v, %v", entries, err)
+	}
+	reader.mu.Lock()
+	client := reader.client
+	reader.mu.Unlock()
+	for _, id := range []string{"gone", "gone", "ses-1"} {
+		if _, err := reader.HistorySnapshot(t.Context(), id); !errors.Is(err, platforms.ErrNotFound) || errors.Is(err, platforms.ErrHistoryUnavailable) {
+			t.Fatalf("snapshot of %s = %v, want ErrNotFound", id, err)
+		}
+	}
+	reader.mu.Lock()
+	kept := reader.client == client
+	reader.mu.Unlock()
+	if !kept {
+		t.Fatal("a missing session restarted the agent")
+	}
+	// Only the agent can say that a session it lists is gone.
+	if entries, err := reader.HistoryInventory(t.Context()); err != nil || len(entries) != 2 || entries[0].ID != "ses-1" {
+		t.Fatalf("entries = %+v, %v", entries, err)
+	}
+}
+
 func TestHistoryReaderReapIdleIgnoresStaleGeneration(t *testing.T) {
 	reader := NewHistoryReader(HistoryConfig{
 		PlatformID:  "antigravity",

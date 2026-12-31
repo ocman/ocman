@@ -41,6 +41,14 @@ type HistoryConfig struct {
 	// Busy optionally recognizes a load refused because another process has the
 	// session open. That session is deferred without restarting the agent.
 	Busy func(error) bool
+	// Missing optionally recognizes a load refused because the session no longer
+	// exists. The agent is not restarted.
+	Missing func(error) bool
+	// Unlisted optionally returns sessions the agent may leave out of its list,
+	// for example before their first prompt. The agent's own entry wins, and a
+	// session found Missing is left out from then on. An error fails the
+	// inventory, because a short one reads as deletions.
+	Unlisted func() ([]acp.SessionInfo, error)
 	// Origin optionally reads the message ID and time (Unix milliseconds) an
 	// agent reports outside the standard fields. Zero values mean unknown.
 	Origin func(acp.SessionNotification) (messageID string, created int64)
@@ -58,7 +66,8 @@ type HistoryStamp struct {
 type HistoryReader struct {
 	cfg HistoryConfig
 
-	opMu sync.Mutex // serializes ACP list/load operations
+	opMu    sync.Mutex      // serializes ACP list/load operations
+	missing map[string]bool // sessions the agent no longer has, guarded by opMu
 
 	mu        sync.Mutex
 	client    *Client
@@ -79,6 +88,7 @@ func NewHistoryReader(cfg HistoryConfig) *HistoryReader {
 	}
 	return &HistoryReader{
 		cfg:      cfg,
+		missing:  map[string]bool{},
 		sessions: map[string]acp.SessionInfo{},
 	}
 }
@@ -168,6 +178,15 @@ func (r *HistoryReader) HistorySnapshot(ctx context.Context, id string) (*db.His
 		if r.cfg.Busy != nil && r.cfg.Busy(err) {
 			return nil, fmt.Errorf("%w: ACP session is open in another process", db.ErrHistoryChanged)
 		}
+		if r.cfg.Missing != nil && r.cfg.Missing(err) {
+			// Ingestion confirms the deletion with a new inventory, which must
+			// not list the session again.
+			r.missing[id] = true
+			r.mu.Lock()
+			delete(r.sessions, id)
+			r.mu.Unlock()
+			return nil, platforms.ErrNotFound
+		}
 		r.dropClient(c)
 		return nil, unavailableError(err)
 	}
@@ -239,11 +258,27 @@ func (r *HistoryReader) listSessionsLocked(ctx context.Context, c *Client) ([]ac
 		}
 		all = append(all, resp.Sessions...)
 		if resp.NextCursor == nil || *resp.NextCursor == "" {
-			r.mu.Lock()
-			r.sessions = make(map[string]acp.SessionInfo, len(all))
+			sessions := make(map[string]acp.SessionInfo, len(all))
 			for _, info := range all {
-				r.sessions[string(info.SessionId)] = info
+				sessions[string(info.SessionId)] = info
 			}
+			if r.cfg.Unlisted != nil {
+				// Read after the agent's list, so a session that it lists
+				// meanwhile is in one of the two.
+				unlisted, err := r.cfg.Unlisted()
+				if err != nil {
+					return nil, fmt.Errorf("reading sessions the agent does not list: %w", err)
+				}
+				for _, info := range unlisted {
+					id := string(info.SessionId)
+					if _, listed := sessions[id]; !listed && !r.missing[id] {
+						sessions[id] = info
+						all = append(all, info)
+					}
+				}
+			}
+			r.mu.Lock()
+			r.sessions = sessions
 			r.mu.Unlock()
 			return all, nil
 		}

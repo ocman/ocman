@@ -15,6 +15,7 @@ import (
 
 	acp "github.com/coder/acp-go-sdk"
 	"github.com/ocman/ocman/internal/db"
+	"github.com/ocman/ocman/internal/mcpauth"
 	"github.com/ocman/ocman/internal/platforms"
 	acpexec "github.com/ocman/ocman/internal/platforms/acp"
 	"github.com/ocman/ocman/internal/providerprotocol"
@@ -292,12 +293,81 @@ func TestReplayAppliesTheModelToEachReopenedSession(t *testing.T) {
 	sendReplay(t, b, `{"Message":"hello"}`, db.StatusDone)
 }
 
+// Another program can open a new session before its first turn, which still gets
+// the model chosen at creation and Ocman's MCP server.
+func TestReplayReleasesANewSessionUntilItsFirstTurn(t *testing.T) {
+	opts := replayOptions(t)
+	opts.MCP = acpexec.MCPConfig{Platform: "replayer", MCPAddr: "127.0.0.1:42", MCPTokenFile: mcpauth.TokenPath(t.TempDir())}
+	if err := mcpauth.WritePrivateFile(opts.MCP.MCPTokenFile, []byte("test-token")); err != nil {
+		t.Fatal(err)
+	}
+	b, stop := testBackend(t, opts)
+	t.Cleanup(stop)
+	call(t, b, http.MethodPost, "/sessions", `{"creation":{"sessionId":"draft","model":"replayer/chosen"}}`, 200, nil)
+	if locked(opts) {
+		t.Fatal("a new session is still open")
+	}
+	child := b.get(fakeID).client
+	sendReplay(t, b, `{"Message":"hello"}`, db.StatusDone)
+	if ids, _ := shownParts(t, b); !slices.Equal(ids, storedPartIDs(storedReplay(t, opts))) || ids[0] != fakeID+":acp:0:text" {
+		t.Fatalf("shown %q", ids)
+	}
+	if b.get(fakeID).client != child {
+		t.Fatal("the agent process was not kept for the first turn")
+	}
+	if data, err := os.ReadFile(filepath.Join(opts.Dir, "models")); err != nil || string(data) != "chosen\n" {
+		t.Fatalf("models = %q, %v", data, err)
+	}
+	data, err := os.ReadFile(filepath.Join(opts.Dir, "load-servers"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, _, _ := strings.Cut(string(data), "\n")
+	var servers []acp.McpServer
+	if err := json.Unmarshal([]byte(first), &servers); err != nil || len(servers) != 1 || servers[0].Http == nil {
+		t.Fatalf("first turn's servers = %s, %v", first, err)
+	}
+	headers := http.Header{}
+	for _, h := range servers[0].Http.Headers {
+		headers.Set(h.Name, h.Value)
+	}
+	if servers[0].Http.Url != "http://127.0.0.1:42/mcp" || headers.Get("Authorization") != "Bearer test-token" || headers.Get(mcpauth.CallerSessionHeader) != fakeID {
+		t.Fatalf("first turn's server = %s", first)
+	}
+}
+
+func TestReplayKeepsANewSessionThatCannotBeClosed(t *testing.T) {
+	opts := replayOptions(t)
+	b, stop := testBackend(t, opts)
+	t.Cleanup(stop)
+	fails := filepath.Join(opts.Dir, "close-fails")
+	if err := os.WriteFile(fails, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	call(t, b, http.MethodPost, "/sessions", `{}`, 200, nil)
+	if managed, err := ManagedSession(opts.StateDir, opts.Root, fakeID); err != nil || !managed {
+		t.Fatalf("binding = %v, %v", managed, err)
+	}
+	waitClosed(t, b.get(fakeID).client) // ending the process releases the session
+	for _, file := range []string{fails, filepath.Join(opts.Dir, "lock")} {
+		if err := os.Remove(file); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sendReplay(t, b, `{"Message":"hello"}`, db.StatusDone)
+}
+
 func TestReplayClosesTheSessionBeforeItsAgent(t *testing.T) {
+	reopen := func(t *testing.T, b *backend, opts Options) {
+		t.Helper()
+		s := b.get(fakeID)
+		if _, err := b.load(t.Context(), s, s.client, nil); err != nil || !locked(opts) {
+			t.Fatalf("the session is not open: %v", err)
+		}
+	}
 	t.Run("reaper", func(t *testing.T) {
 		b, opts, s := replaySession(t)
-		if !locked(opts) {
-			t.Fatal("a new session is not open")
-		}
+		reopen(t, b, opts)
 		b.mu.Lock()
 		s.freshUntil = time.Time{}
 		b.mu.Unlock()
@@ -314,6 +384,7 @@ func TestReplayClosesTheSessionBeforeItsAgent(t *testing.T) {
 		opts := replayOptions(t)
 		b, stop := testBackend(t, opts)
 		call(t, b, http.MethodPost, "/sessions", `{}`, 200, nil)
+		reopen(t, b, opts)
 		stop()
 		if locked(opts) {
 			t.Fatal("stopping left the session open")

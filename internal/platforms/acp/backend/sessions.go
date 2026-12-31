@@ -200,6 +200,7 @@ func (b *backend) create(ctx context.Context, req platforms.CreateSessionRequest
 	if err := b.bind(s); err != nil {
 		return nil, fmt.Errorf("recording %s session %s: %w", b.opts.Agent.Name, id, err)
 	}
+	b.closeReplay(s, client) // its first turn loads it, like any other
 	b.mu.Lock()
 	b.sessions[id] = s
 	b.mu.Unlock()

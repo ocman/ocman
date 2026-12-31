@@ -3,7 +3,9 @@ package grok
 import (
 	"context"
 	"slices"
+	"time"
 
+	acp "github.com/coder/acp-go-sdk"
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/platforms"
 	acpbackend "github.com/ocman/ocman/internal/platforms/acp/backend"
@@ -25,6 +27,21 @@ func (p *Platform) managedSession(id string) (*db.Session, error) {
 		}
 	}
 	return nil, nil
+}
+
+// startedSessions describes the sessions Ocman started as Grok's list would,
+// which leaves a session out until its first prompt.
+func startedSessions(stateDir, root string) ([]acp.SessionInfo, error) {
+	rows, err := acpbackend.ManagedSessions(ID, stateDir, root)
+	if err != nil {
+		return nil, err
+	}
+	infos := make([]acp.SessionInfo, 0, len(rows))
+	for _, row := range rows {
+		created := time.UnixMilli(row.TimeCreated).UTC().Format(time.RFC3339Nano)
+		infos = append(infos, acp.SessionInfo{SessionId: acp.SessionId(row.ID), Cwd: row.Directory, UpdatedAt: &created})
+	}
+	return infos, nil
 }
 
 // WorktreeRuntimeSessions is a safety inventory of the sessions Ocman started,

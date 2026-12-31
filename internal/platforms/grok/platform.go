@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 
+	acp "github.com/coder/acp-go-sdk"
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/platforms"
 	acpexec "github.com/ocman/ocman/internal/platforms/acp"
@@ -94,7 +95,9 @@ func newPlatform(ctx context.Context, cfg Config, cli string, history acpexec.Op
 		Options:    history,
 		Prepare:    signIn,
 		Busy:       heldElsewhere,
+		Missing:    notFound,
 		Origin:     origin,
+		Unlisted:   func() ([]acp.SessionInfo, error) { return startedSessions(stateDir, root) },
 	})}
 	p.Runtime, err = acpexecution.New(ctx, acpexecution.Config{
 		ID: ID, Name: platforms.DisplayName(ID), Identity: supervisorIdentity, CLI: cli, Root: root,

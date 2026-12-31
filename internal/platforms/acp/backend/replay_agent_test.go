@@ -36,14 +36,15 @@ func TestFakeReplayAgent(t *testing.T) {
 	update := func(ctx context.Context, meta map[string]any, raw string) {
 		_ = c.SendNotification(ctx, "session/update", map[string]any{"sessionId": fakeID, "_meta": meta, "update": json.RawMessage(raw)})
 	}
-	store := func(raw ...string) {
-		f, err := os.OpenFile("stored.jsonl", os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600)
+	appendLine := func(file, line string) {
+		f, err := os.OpenFile(file, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600)
 		if err != nil {
 			panic(err)
 		}
 		defer f.Close()
-		_, _ = f.WriteString(strings.Join(raw, "\n") + "\n")
+		_, _ = f.WriteString(line + "\n")
 	}
+	store := func(raw ...string) { appendLine("stored.jsonl", strings.Join(raw, "\n")) }
 	chunk := func(kind, text string) string {
 		data, _ := json.Marshal(map[string]any{"sessionUpdate": kind, "content": map[string]string{"type": "text", "text": text}})
 		return string(data)
@@ -76,10 +77,15 @@ func TestFakeReplayAgent(t *testing.T) {
 			if err := hold(); err != nil {
 				return nil, err
 			}
-			if _, err := os.Stat("load-fails"); err == nil {
+			var req acp.LoadSessionRequest
+			_ = json.Unmarshal(raw, &req)
+			servers, _ := json.Marshal(req.McpServers)
+			appendLine("load-servers", string(servers))
+			data, _ := os.ReadFile("stored.jsonl")
+			// A session without messages has nothing that can fail to load.
+			if _, err := os.Stat("load-fails"); err == nil && len(data) != 0 {
 				return nil, acp.NewInternalError(nil)
 			}
-			data, _ := os.ReadFile("stored.jsonl")
 			for i, line := range bytes.Split(bytes.TrimSpace(data), []byte("\n")) {
 				if len(line) > 0 {
 					update(ctx, map[string]any{"isReplay": true, "agentTimestampMs": 1000 + i}, string(line))
@@ -89,6 +95,9 @@ func TestFakeReplayAgent(t *testing.T) {
 		case "session/close":
 			if !open {
 				return nil, acp.NewInvalidParams(nil)
+			}
+			if _, err := os.Stat("close-fails"); err == nil {
+				return nil, acp.NewInternalError(nil)
 			}
 			open = false
 			_ = os.Remove("lock")
@@ -101,9 +110,7 @@ func TestFakeReplayAgent(t *testing.T) {
 			if string(p.ValueId.Value) == "bad-model" {
 				return nil, acp.NewInternalError(nil)
 			}
-			f, _ := os.OpenFile("models", os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600)
-			defer f.Close()
-			_, _ = f.WriteString(string(p.ValueId.Value) + "\n")
+			appendLine("models", string(p.ValueId.Value))
 			return acp.SetSessionConfigOptionResponse{}, nil
 		case "session/cancel":
 			cancelTurn <- struct{}{}

@@ -62,12 +62,6 @@ func (b *backend) busyError(err error) error {
 // openReplay opens s in c for a turn and records where its messages start.
 func (b *backend) openReplay(ctx context.Context, s *session, c *acpexec.Client, t *turn) error {
 	t.baseline = baseline{known: true}
-	b.mu.Lock()
-	created := s.fresh && s.replay.open
-	b.mu.Unlock()
-	if created {
-		return nil
-	}
 	replayed, err := b.load(ctx, s, c, nil)
 	if err == nil {
 		t.first = replayed.Len()

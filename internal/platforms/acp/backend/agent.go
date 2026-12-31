@@ -36,8 +36,8 @@ type Agent struct {
 
 // Replay marks an agent whose history is exactly what session/load replays and
 // that lets one process hold a session. Its live messages get the IDs that
-// ingestion will store, and the session is closed after each turn so that
-// ingestion, or the agent's own CLI, can open it.
+// ingestion will store, and the session is closed after its creation and after
+// each turn so that ingestion, or the agent's own CLI, can open it.
 type Replay struct {
 	// Origin reads the message ID and time an agent reports outside the
 	// standard fields, as in acpexec.HistoryConfig.

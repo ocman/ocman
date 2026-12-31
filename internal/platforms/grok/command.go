@@ -58,12 +58,21 @@ func signIn(ctx context.Context, c *acpexec.Client) error {
 }
 
 // heldElsewhere recognizes the refusal for a session open in another Grok.
-func heldElsewhere(err error) bool {
+func heldElsewhere(err error) bool { return errorCode(err) == "held_by_other_process" }
+
+// notFound recognizes the refusal to load a session the user deleted.
+func notFound(err error) bool { return errorCode(err) == "FS_NOT_FOUND" }
+
+// errorCode is the code Grok adds to the data of a refusal, or empty.
+func errorCode(err error) string {
 	var rpc *acp.RequestError
 	var data struct {
 		Code string `json:"code"`
 	}
-	return errors.As(err, &rpc) && json.Unmarshal(rpc.Data, &data) == nil && data.Code == "held_by_other_process"
+	if !errors.As(err, &rpc) || json.Unmarshal(rpc.Data, &data) != nil {
+		return ""
+	}
+	return data.Code
 }
 
 // origin reads the message ID and time Grok reports in _meta.
