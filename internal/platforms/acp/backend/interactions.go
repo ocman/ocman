@@ -198,7 +198,8 @@ func (b *backend) permission(ctx context.Context, s *session, req acp.RequestPer
 
 // completeToolCall adds what the agent already reported about a call that needs
 // permission. ACP describes the call in a request as an update, which can leave
-// out anything unchanged, such as the command. What the request says wins.
+// out anything unchanged, such as the command. What the request says wins. Only
+// agents with Replay keep their reported calls in the view.
 func (b *backend) completeToolCall(s *session, call *acp.ToolCallUpdate) {
 	b.mu.Lock()
 	defer b.mu.Unlock()

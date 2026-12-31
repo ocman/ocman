@@ -286,6 +286,10 @@ func (r *HistoryReader) AgentSessions(ctx context.Context) ([]db.Session, error)
 	}
 	defer func() { _ = c.Close() }()
 	list, err := listPages(ctx, c)
+	if errors.Is(err, platforms.ErrUnsupported) && r.cfg.Prepare != nil {
+		// Prepare knows why this agent offers no list, such as a missing sign-in.
+		err = errors.Join(err, r.cfg.Prepare(ctx, c))
+	}
 	if err != nil {
 		return nil, unavailableError(err)
 	}
