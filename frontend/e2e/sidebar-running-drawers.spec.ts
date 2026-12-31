@@ -125,3 +125,24 @@ test('muted drawers share search, open independently and keep rows unindented', 
   await expect(page).toHaveURL(/\/session\/archive$/);
 });
 
+
+test('a drawer title stays in place while its sessions scroll', async ({ mockedPage: page }) => {
+  const background = Array.from({ length: 20 }, (_, index) => ({
+    ...MOCK_SESSION, id: `background-${index}`, status: 'busy', archived: true, title: `Background work ${index}`,
+  }));
+  await page.route('/api/sessions*', route => route.fulfill({ json: [rows[0], ...background] }));
+  await page.goto(`/session/${MOCK_SESSION.id}`);
+  const drawers = page.getByTestId('session-sidebar').getByRole('group', { name: 'Session drawers' });
+  const toggle = drawers.getByRole('button', { name: 'Background 20', exact: true });
+  await toggle.click();
+  await expect(drawers.getByText('Background work 0', { exact: true })).toBeVisible();
+  await drawers.evaluate(element => { element.scrollTop = 300; });
+  await expect.poll(() => drawers.evaluate(element => element.scrollTop)).toBe(300);
+  const top = (await drawers.boundingBox())!.y;
+  expect(Math.abs((await toggle.boundingBox())!.y - top)).toBeLessThanOrEqual(1);
+  // Rows must neither cover the title nor show through it, also on hover.
+  await toggle.hover();
+  await expect(toggle).toHaveCSS('background-color', /^(rgb\(|color\(srgb [\d.]+ [\d.]+ [\d.]+\))/);
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+});

@@ -3,6 +3,8 @@
   min-height: 0;
   max-height: 45%;
   overflow-y: auto;
+  /* Keep focused rows clear of the sticky drawer title. */
+  scroll-padding-top: 30px;
 }
 
 .session-sidebar-drawer {
@@ -10,6 +12,10 @@
 }
 
 .session-sidebar-drawer-toggle.oc-button {
+  /* Stays put while its rows scroll, so every background must be opaque. */
+  position: sticky;
+  top: 0;
+  z-index: 1;
   width: 100%;
   height: 30px;
   justify-content: flex-start;
@@ -17,6 +23,7 @@
   padding: 0 12px;
   border: 0;
   border-radius: 0;
+  background: var(--bg);
   color: var(--text-dim);
   font-size: 11px;
   font-weight: 400;
@@ -33,7 +40,7 @@
 }
 
 .session-sidebar-drawer-toggle.oc-button:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--bg-hover) 25%, transparent);
+  background: color-mix(in srgb, var(--bg-hover) 25%, var(--bg));
   color: var(--subtext0);
 }
 
