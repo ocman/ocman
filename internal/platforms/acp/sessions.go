@@ -3,8 +3,10 @@ package acpexec
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 
 	acp "github.com/coder/acp-go-sdk"
 	"github.com/ocman/ocman/internal/platforms"
@@ -108,6 +110,24 @@ func (c *Client) ListSessions(ctx context.Context, p acp.ListSessionsRequest) (a
 		}
 	}
 	return c.conn.ListSessions(ctx, p)
+}
+
+// ErrSessionNotListed means the agent's own list lacks the session.
+var ErrSessionNotListed = errors.New("the ACP agent does not list this session")
+
+// ListedSession returns the agent's entry for id. cwd is where the session is
+// expected, which keeps the usual answer short.
+func (c *Client) ListedSession(ctx context.Context, id acp.SessionId, cwd string) (acp.SessionInfo, error) {
+	for _, filter := range []*string{&cwd, nil} {
+		list, err := listPages(ctx, c, filter)
+		if err != nil {
+			return acp.SessionInfo{}, err
+		}
+		if i := slices.IndexFunc(list, func(s acp.SessionInfo) bool { return s.SessionId == id }); i >= 0 {
+			return list[i], nil
+		}
+	}
+	return acp.SessionInfo{}, ErrSessionNotListed
 }
 
 // CloseSession releases a loaded session from the ACP agent's memory.

@@ -93,7 +93,8 @@ func (b *backend) openReplay(ctx context.Context, s *session, c *acpexec.Client,
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	if missing := b.opts.Agent.Replay.Missing; missing != nil && missing(err) {
+	missing := b.opts.Agent.Replay.Missing
+	if errors.Is(err, acpexec.ErrSessionNotListed) || (missing != nil && missing(err)) {
 		return refused("this session no longer exists in " + b.opts.Agent.Name)
 	}
 	if signIn := b.signInError(err); signIn != nil {
@@ -187,6 +188,11 @@ func startedAt(replayed *acpexec.ReplayConverter) int64 {
 // load opens s in c and collects its replayed messages. Nil servers connect
 // the session to Ocman's own.
 func (b *backend) load(ctx context.Context, s *session, c *acpexec.Client, servers []acp.McpServer) (*acpexec.ReplayConverter, error) {
+	if b.opts.Agent.Replay.ListedOnly {
+		if _, err := c.ListedSession(ctx, acp.SessionId(s.id), s.dir); err != nil {
+			return nil, err
+		}
+	}
 	replayed := acpexec.NewReplayConverter(s.id, time.Now().UnixMilli())
 	b.mu.Lock()
 	s.replay.loader = replayed

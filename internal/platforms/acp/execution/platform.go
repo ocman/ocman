@@ -27,10 +27,13 @@ type Platform struct {
 }
 
 // NewPlatform composes the history reader and the runtime of one agent. It
-// supplies history.Unlisted and cfg.ClaimDirectory.
+// supplies cfg.ClaimDirectory and, unless the agent lists every session it has,
+// history.Unlisted.
 func NewPlatform(ctx context.Context, cfg Config, history acpexec.HistoryConfig) (*Platform, error) {
 	history.PlatformID, history.Name = string(cfg.ID), cfg.Name
-	history.Unlisted = func() ([]acp.SessionInfo, error) { return startedSessions(string(cfg.ID), cfg.StateDir, cfg.Root) }
+	if !history.ListedOnly {
+		history.Unlisted = func() ([]acp.SessionInfo, error) { return startedSessions(string(cfg.ID), cfg.StateDir, cfg.Root) }
+	}
 	p := &Platform{HistoryReader: acpexec.NewHistoryReader(history)}
 	cfg.ClaimDirectory = p.claimDirectoryOf
 	var err error

@@ -269,3 +269,37 @@ func TestAgentWithItsOwnHistoryNeverClaims(t *testing.T) {
 		t.Fatalf("managed = %v, %v", managed, err)
 	}
 }
+
+// Some agents create a session they are asked to load but do not have.
+func TestASessionTheAgentNoLongerListsIsNotLoaded(t *testing.T) {
+	opts := replayOptions(t)
+	opts.Agent.Replay.ListedOnly = true
+	cliTurn(t, opts, "one")
+	b, stop := testBackend(t, opts)
+	t.Cleanup(stop)
+	unlisted, loads := filepath.Join(opts.Dir, "unlisted"), filepath.Join(opts.Dir, "load-servers")
+	if err := os.WriteFile(unlisted, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	call(t, b, http.MethodPost, replayPath+"/claim", claimBody(t, opts.Dir, "two"), 422, nil)
+	checkUnclaimed(t, b, opts)
+	if _, err := os.Stat(loads); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("loaded a deleted session: %v", err)
+	}
+	if err := os.Remove(unlisted); err != nil {
+		t.Fatal(err)
+	}
+	call(t, b, http.MethodPost, replayPath+"/claim", claimBody(t, opts.Dir, "two"), 204, nil)
+	waitStatus(t, b, db.StatusDone)
+}
+
+func TestValidIDAllowsAnAgentsPrefix(t *testing.T) {
+	for id, want := range map[string]bool{
+		fakeID: true, "sess_" + fakeID: true, "": false, "sess_": false, "_" + fakeID: false, "sess_x_" + fakeID: false,
+		"../_" + fakeID: false, "SESS_" + fakeID: false, "sess_" + strings.ToUpper(fakeID): false, strings.Repeat("a", 17) + "_" + fakeID: false,
+	} {
+		if got := ValidID(id); got != want {
+			t.Errorf("ValidID(%q) = %v, want %v", id, got, want)
+		}
+	}
+}

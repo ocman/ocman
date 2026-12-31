@@ -349,3 +349,31 @@ func TestHistoryReaderChecksASessionBeforeLoadingIt(t *testing.T) {
 		t.Fatalf("missing session = %v", err)
 	}
 }
+
+func TestHistoryReaderNeverLoadsAnUnlistedSessionThatLoadingWouldCreate(t *testing.T) {
+	reader := NewHistoryReader(HistoryConfig{
+		PlatformID: "antigravity", SourceKey: "acp:listed", Name: "Antigravity", Options: testOptions(t, "history"), ListedOnly: true,
+		Include: func(info acp.SessionInfo) bool { return info.SessionId != "ses-2" },
+	})
+	t.Cleanup(func() { _ = reader.Close() })
+
+	if entries, err := reader.HistoryInventory(t.Context()); err != nil || len(entries) != 1 || entries[0].ID != "ses-1" {
+		t.Fatalf("entries = %+v, %v", entries, err)
+	}
+	if _, err := reader.HistorySnapshot(t.Context(), "ses-2"); !errors.Is(err, platforms.ErrNotFound) {
+		t.Fatalf("excluded session = %v, want ErrNotFound", err)
+	}
+	if snap, err := reader.HistorySnapshot(t.Context(), "ses-1"); err != nil || len(snap.Messages) != 2 {
+		t.Fatalf("snapshot = %+v, %v", snap, err)
+	}
+	// Deleted since the inventory. The fake agent would load it anyway.
+	reader.mu.Lock()
+	reader.sessions["gone"] = acp.SessionInfo{SessionId: "gone", Cwd: "/workspace"}
+	reader.mu.Unlock()
+	if _, err := reader.HistorySnapshot(t.Context(), "gone"); !errors.Is(err, platforms.ErrNotFound) || errors.Is(err, platforms.ErrHistoryUnavailable) {
+		t.Fatalf("deleted session = %v, want ErrNotFound", err)
+	}
+	if _, cached := reader.cachedInfo("gone"); cached {
+		t.Fatal("a deleted session is still remembered")
+	}
+}

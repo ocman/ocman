@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -46,6 +47,12 @@ type HistoryConfig struct {
 	// Missing optionally recognizes a load refused because the session no longer
 	// exists. The agent is not restarted.
 	Missing func(error) bool
+	// Include optionally selects the listed sessions to import; nil takes all.
+	Include func(acp.SessionInfo) bool
+	// ListedOnly marks an agent whose session/load creates a session it does not
+	// have. The list is checked before each load, so that reading a deleted
+	// session cannot bring it back empty. Not for use with Unlisted.
+	ListedOnly bool
 	// Unlisted optionally returns sessions the agent may leave out of its list,
 	// for example before their first prompt. The agent's own entry wins, and a
 	// session found Missing is left out from then on. An error fails the
@@ -168,6 +175,18 @@ func (r *HistoryReader) HistorySnapshot(ctx context.Context, id string) (*db.His
 			return nil, platforms.ErrNotFound
 		}
 	}
+	if r.cfg.ListedOnly {
+		switch current, err := c.ListedSession(ctx, info.SessionId, info.Cwd); {
+		case errors.Is(err, ErrSessionNotListed):
+			r.forget(id)
+			return nil, platforms.ErrNotFound
+		case err != nil:
+			r.dropClient(c)
+			return nil, unavailableError(err)
+		default:
+			info = current
+		}
+	}
 	if !filepath.IsAbs(info.Cwd) {
 		return nil, unavailableError(errors.New("ACP session cwd is not absolute"))
 	}
@@ -194,9 +213,7 @@ func (r *HistoryReader) HistorySnapshot(ctx context.Context, id string) (*db.His
 			// Ingestion confirms the deletion with a new inventory, which must
 			// not list the session again.
 			r.missing[id] = true
-			r.mu.Lock()
-			delete(r.sessions, id)
-			r.mu.Unlock()
+			r.forget(id)
 			return nil, platforms.ErrNotFound
 		}
 		r.dropClient(c)
@@ -267,7 +284,7 @@ func (r *HistoryReader) AgentSessions(ctx context.Context) ([]db.Session, error)
 		return nil, unavailableError(fmt.Errorf("%w: %w", ErrHistoryStart, err))
 	}
 	defer func() { _ = c.Close() }()
-	list, err := listPages(ctx, c)
+	list, err := listPages(ctx, c, nil)
 	if err != nil {
 		return nil, unavailableError(err)
 	}
@@ -278,11 +295,13 @@ func (r *HistoryReader) AgentSessions(ctx context.Context) ([]db.Session, error)
 	return rows, nil
 }
 
-func listPages(ctx context.Context, c *Client) ([]acp.SessionInfo, error) {
+// listPages follows every page of the agent's session list, of one directory if
+// cwd is set.
+func listPages(ctx context.Context, c *Client, cwd *string) ([]acp.SessionInfo, error) {
 	var all []acp.SessionInfo
 	var cursor *string
 	for page := 0; page < maxListPages; page++ {
-		resp, err := c.ListSessions(ctx, acp.ListSessionsRequest{Cursor: cursor})
+		resp, err := c.ListSessions(ctx, acp.ListSessionsRequest{Cwd: cwd, Cursor: cursor})
 		if err != nil {
 			return nil, err
 		}
@@ -296,12 +315,15 @@ func listPages(ctx context.Context, c *Client) ([]acp.SessionInfo, error) {
 }
 
 func (r *HistoryReader) listSessionsLocked(ctx context.Context, c *Client) ([]acp.SessionInfo, error) {
-	all, err := listPages(ctx, c)
+	all, err := listPages(ctx, c, nil)
 	if err != nil {
 		if !errors.Is(err, errListTooLong) {
 			r.dropClient(c)
 		}
 		return nil, err
+	}
+	if r.cfg.Include != nil {
+		all = slices.DeleteFunc(all, func(info acp.SessionInfo) bool { return !r.cfg.Include(info) })
 	}
 	sessions := make(map[string]acp.SessionInfo, len(all))
 	for _, info := range all {
@@ -333,6 +355,12 @@ func (r *HistoryReader) cachedInfo(id string) (acp.SessionInfo, bool) {
 	defer r.mu.Unlock()
 	info, ok := r.sessions[id]
 	return info, ok
+}
+
+func (r *HistoryReader) forget(id string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	delete(r.sessions, id)
 }
 
 func (r *HistoryReader) setLoader(id acp.SessionId, conv *ReplayConverter) {

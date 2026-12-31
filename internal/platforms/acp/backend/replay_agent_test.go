@@ -74,6 +74,12 @@ func TestFakeReplayAgent(t *testing.T) {
 				return nil, err
 			}
 			return map[string]string{"sessionId": fakeID}, nil
+		case "session/list":
+			cwd, _ := os.Getwd()
+			if _, err := os.Stat("unlisted"); err == nil {
+				return map[string]any{"sessions": []any{}}, nil
+			}
+			return map[string]any{"sessions": []any{map[string]string{"sessionId": fakeID, "cwd": cwd}}}, nil
 		case "session/load":
 			if _, err := os.Stat("missing"); err == nil {
 				return nil, acp.NewInternalError(map[string]string{"code": "FS_NOT_FOUND"})

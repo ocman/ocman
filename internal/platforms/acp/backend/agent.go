@@ -61,6 +61,9 @@ type Replay struct {
 	Check func(root, id string) error
 	// End optionally recognizes the first update after the replayed history.
 	End func(acp.SessionNotification) bool
+	// ListedOnly marks an agent whose session/load creates a session it does
+	// not have, as in acpexec.HistoryConfig.
+	ListedOnly bool
 }
 
 // StoppedError reports a turn that the agent ended without finishing it.

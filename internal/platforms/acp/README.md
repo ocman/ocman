@@ -31,6 +31,8 @@ must be supplied on the owning machine through the child environment.
   UI always reads from Ocman's canonical database. `ReplayConverter` folds
   replayed `UserMessageChunk`, `AgentMessageChunk`, `AgentThoughtChunk`,
   `ToolCall` and `ToolCallUpdate` notifications into v1 messages and parts.
+  Set `HistoryConfig.ListedOnly` for an agent that creates a session it is asked
+  to load but does not have, and `Include` to leave out some listed sessions.
   Set `HistoryConfig.Stamp` when the agent's listed `UpdatedAt` can change
   without new content; otherwise every change imports the session again.
 - An update that cannot be recorded fails every operation active on its
