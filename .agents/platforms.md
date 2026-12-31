@@ -262,6 +262,8 @@ session loaded around each turn and closed afterwards. It differs in what Kiro d
   it, and a deleted session is reported as missing.
 - A session open in another process loads, but its prompt is refused
   (`SessionHeldElsewhereError`). The turn then fails; the claim stays.
+- `WorktreeRuntimeSessions` lists only ocman's records. Unlike Grok's, a session
+  open in the CLI is imported, so the importer already knows it.
 - Signed out, the handshake succeeds without `loadSession` or any session
   capability. `checkReady` turns that into a sign-in message.
 - Message IDs and times are in `_meta.kiro`. Kiro stores the answers of one turn as

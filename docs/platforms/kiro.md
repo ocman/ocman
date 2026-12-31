@@ -18,7 +18,7 @@ Ocman adds its [bundled skills](../features/mcp.md#bundled-skills), whose names 
 
 ## Continue a session from the Kiro CLI
 
-Sessions you started in the Kiro CLI appear in ocman. To continue one, close it in the CLI and send a message in ocman. Opening the conversation in ocman changes nothing until you send.
+Sessions you started in the Kiro CLI appear in ocman. To continue one, close it in the CLI and send a message in ocman. Opening the conversation in ocman changes nothing until you send. Other agents and routines cannot message the session before you do.
 
 The session runs in the directory where you started it. If that directory no longer exists, ocman refuses the message and says so.
 
