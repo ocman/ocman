@@ -16,6 +16,7 @@ import {
   clearPendingQuestion,
 } from './usePromptHandlers';
 import type { PlatformCapabilities } from '../../lib/api';
+import { emptyQuestionDraft, loadQuestionDraft, saveQuestionDraft } from '../../lib/questionDrafts';
 import type { PendingQuestion } from '../../components/session/QuestionPrompt';
 
 const respondPermission = vi.fn();
@@ -272,6 +273,15 @@ describe('pending-question persistence helpers', () => {
     storePendingQuestion('sess-1', followUp);
     clearPendingQuestion('sess-1', 'q-1');
     expect(loadPendingQuestion('sess-1')).toEqual(followUp);
+  });
+
+  it('drops the unsubmitted answers of the cleared question only', () => {
+    const draft = { ...emptyQuestionDraft(), customTexts: { 0: 'typed' } };
+    saveQuestionDraft('q-1', question.questions, draft);
+    saveQuestionDraft('q-2', question.questions, draft);
+    clearPendingQuestion('sess-1', 'q-1');
+    expect(loadQuestionDraft('q-1', question.questions)).toEqual(emptyQuestionDraft());
+    expect(loadQuestionDraft('q-2', question.questions)).toEqual(draft);
   });
 
   it('returns null for a corrupt/invalid stored value', () => {

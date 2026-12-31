@@ -29,11 +29,11 @@ export function QuestionPrompt({
   error?: string | null;
 }) {
   const {
+    currentStep, setCurrentStep,
     selectedIndices, multiSelected, customTexts,
     isStepAnswered, computeAnswers, isComplete,
     toggleOption: toggleAnswer, chooseOption, clearPicks, setCustomText, markSkipped,
-  } = useQuestionAnswers(question.questions);
-  const [currentStep, setCurrentStep] = useState(0);
+  } = useQuestionAnswers(question.requestId, question.questions);
   // Keyboard-focused row (option index or CUSTOM_ROW). Distinct from the
   // committed "selected" answer — focus moves freely with arrow keys,
   // selection only updates on Enter/number-key.

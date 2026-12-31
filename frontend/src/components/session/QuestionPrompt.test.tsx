@@ -2,7 +2,7 @@
 
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { QuestionPrompt, type PendingQuestion } from './QuestionPrompt';
 
 const question: PendingQuestion = {
@@ -23,6 +23,8 @@ const question: PendingQuestion = {
 };
 
 describe('QuestionPrompt', () => {
+  beforeEach(() => sessionStorage.clear());
+
   it('handles number-key selection even when the dialog is not focused', async () => {
     const onReply = vi.fn();
     const onReject = vi.fn();
@@ -219,6 +221,54 @@ describe('QuestionPrompt', () => {
       await user.keyboard(keys);
       expect(onReply).not.toHaveBeenCalled();
       expect(screen.getByRole('button', { name: 'Submit' })).toHaveProperty('disabled', true);
+    });
+  });
+
+  describe('leaving and returning to the session', () => {
+    const options = [{ label: 'Option A', description: '' }, { label: 'Option B', description: '' }];
+    const steps: PendingQuestion = {
+      requestId: 'q-draft',
+      sessionID: 'sess-1',
+      questions: [
+        { question: 'First?', header: '1', options },
+        { question: 'Second?', header: '2', options, multiple: true },
+        { question: 'Third?', header: '3', options, optional: true },
+        { question: 'Fourth?', header: '4', options },
+      ],
+    };
+
+    it('restores the current step and every kind of answer', async () => {
+      const user = userEvent.setup();
+      const onReply = vi.fn();
+      const first = render(<QuestionPrompt question={steps} onReply={onReply} onReject={vi.fn()} />);
+      await user.click(screen.getByRole('radio', { name: /Option B/ }));
+      await user.click(screen.getByRole('checkbox', { name: /Option A/ }));
+      await user.click(screen.getByRole('checkbox', { name: /Option B/ }));
+      await user.click(screen.getByRole('button', { name: 'Next' }));
+      await user.click(screen.getByRole('button', { name: 'Skip' }));
+      await user.type(screen.getByPlaceholderText('Type your own answer'), 'my own');
+      first.unmount();
+
+      render(<QuestionPrompt question={structuredClone(steps)} onReply={onReply} onReject={vi.fn()} />);
+      screen.getByText('Fourth?');
+      expect(screen.getByPlaceholderText('Type your own answer')).toHaveProperty('value', 'my own');
+      await user.click(screen.getByRole('button', { name: 'Submit' }));
+
+      expect(onReply).toHaveBeenCalledWith([['Option B'], ['Option A', 'Option B'], [], ['my own']]);
+    });
+
+    it.each([
+      ['another request', { ...steps, requestId: 'q-other' }],
+      ['a reused request id with other questions', { ...steps, questions: [{ ...steps.questions[0], question: 'Changed?' }, ...steps.questions.slice(1)] }],
+    ])('starts empty for %s', async (_, next) => {
+      const user = userEvent.setup();
+      const first = render(<QuestionPrompt question={steps} onReply={vi.fn()} onReject={vi.fn()} />);
+      await user.click(screen.getByRole('radio', { name: /Option B/ }));
+      first.unmount();
+
+      render(<QuestionPrompt question={next} onReply={vi.fn()} onReject={vi.fn()} />);
+      screen.getByText('1 / 4');
+      expect(screen.getByRole('radio', { name: /Option B/ }).getAttribute('aria-checked')).toBe('false');
     });
   });
 });

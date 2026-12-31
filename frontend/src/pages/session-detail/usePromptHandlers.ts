@@ -5,6 +5,7 @@ import type { PlatformCapabilities } from '../../lib/api';
 import type { PendingPermission } from '../../lib/sseHelpers';
 import type { PendingQuestion } from '../../components/session/QuestionPrompt';
 import { notifyPromptDismissed } from '../../lib/useToastNotify';
+import { clearQuestionDraft } from '../../lib/questionDrafts';
 import { remoteLog } from '../../lib/remoteLog';
 
 /** Page-side callback fired after a prompt has been answered.
@@ -44,7 +45,8 @@ export function loadPendingQuestion(sessionId: string): PendingQuestion | null {
 }
 
 /**
- * Drop the persisted question for the session.
+ * Drop the persisted question for the session, and any unsubmitted
+ * answers to `requestId`.
  *
  * `requestId` makes the clear id-safe, mirroring the reducer's
  * `clearPrompt`: a follow-up question asked between a dismissal being
@@ -53,6 +55,7 @@ export function loadPendingQuestion(sessionId: string): PendingQuestion | null {
  * only when the intent really is "drop whatever is stored".
  */
 export function clearPendingQuestion(sessionId: string, requestId?: string) {
+  if (requestId) clearQuestionDraft(requestId);
   try {
     if (requestId && loadPendingQuestion(sessionId)?.requestId !== requestId) return;
     sessionStorage.removeItem(PENDING_QUESTION_KEY + sessionId);

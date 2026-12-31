@@ -1,21 +1,36 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { loadQuestionDraft, saveQuestionDraft, type QuestionDraft } from '../../lib/questionDrafts';
 import type { QuestionItem } from '../../lib/questions';
 
-type Indices = Record<number, number | null>;
-type Multi = Record<number, number[]>;
-type Texts = Record<number, string>;
-type Skips = Record<number, boolean>;
+type Indices = QuestionDraft['selectedIndices'];
+type Multi = QuestionDraft['multiSelected'];
+type Texts = QuestionDraft['customTexts'];
+type Skips = QuestionDraft['skipped'];
 
-// Answer state for a question prompt: committed picks, typed answers and
-// skipped optional questions, plus the rules that turn them into replies.
-export function useQuestionAnswers(questions: QuestionItem[]) {
+// Answer state for a question prompt: the current step, committed picks, typed
+// answers and skipped optional questions, plus the rules that turn them into
+// replies. Unsubmitted answers are kept so leaving the session does not lose
+// them. Callers must remount per request id.
+export function useQuestionAnswers(requestId: string, questions: QuestionItem[]) {
+  const [initial] = useState(() => loadQuestionDraft(requestId, questions));
+  const [currentStep, setCurrentStep] = useState(initial.step);
   // Single-select questions keep a single committed index (or null).
-  const [selectedIndices, setSelectedIndices] = useState<Indices>({});
+  const [selectedIndices, setSelectedIndices] = useState<Indices>(initial.selectedIndices);
   // Multi-select questions keep a set of committed indices.
-  const [multiSelected, setMultiSelected] = useState<Multi>({});
-  const [customTexts, setCustomTexts] = useState<Texts>({});
+  const [multiSelected, setMultiSelected] = useState<Multi>(initial.multiSelected);
+  const [customTexts, setCustomTexts] = useState<Texts>(initial.customTexts);
   // Optional questions the user explicitly skipped; they answer with [].
-  const [skipped, setSkipped] = useState<Skips>({});
+  const [skipped, setSkipped] = useState<Skips>(initial.skipped);
+
+  // Save changes only: a prompt nobody touched leaves nothing behind.
+  const saved = useRef(JSON.stringify(initial));
+  useEffect(() => {
+    const draft: QuestionDraft = { step: currentStep, selectedIndices, multiSelected, customTexts, skipped };
+    const next = JSON.stringify(draft);
+    if (next === saved.current) return;
+    saved.current = next;
+    saveQuestionDraft(requestId, questions, draft);
+  }, [requestId, questions, currentStep, selectedIndices, multiSelected, customTexts, skipped]);
 
   const isStepAnswered = useCallback((qi: number) => {
     const q = questions[qi];
@@ -99,6 +114,7 @@ export function useQuestionAnswers(questions: QuestionItem[]) {
   }, [skipped, selectedIndices, multiSelected, customTexts]);
 
   return {
+    currentStep, setCurrentStep,
     selectedIndices, multiSelected, customTexts,
     isStepAnswered, computeAnswers, isComplete,
     toggleOption, chooseOption, clearPicks, setCustomText, markSkipped,
