@@ -6,7 +6,7 @@ import (
 
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/platforms"
-	"github.com/ocman/ocman/internal/platforms/antigravity/backend"
+	acpbackend "github.com/ocman/ocman/internal/platforms/acp/backend"
 	"github.com/ocman/ocman/internal/platforms/provider"
 )
 
@@ -21,7 +21,7 @@ func (p *Platform) WorktreeRuntimeSessions(ctx context.Context) ([]db.Session, e
 	if r == nil {
 		return nil, platforms.ErrHistoryUnavailable
 	}
-	bound, err := backend.ManagedSessions(r.stateDir, r.root)
+	bound, err := acpbackend.ManagedSessions(ID, r.stateDir, r.root)
 	if err != nil {
 		return nil, err
 	}

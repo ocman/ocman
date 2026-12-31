@@ -13,8 +13,9 @@ import (
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/platforms"
 	acpexec "github.com/ocman/ocman/internal/platforms/acp"
-	"github.com/ocman/ocman/internal/platforms/antigravity/backend"
-	"github.com/ocman/ocman/internal/platforms/antigravity/history"
+	acpbackend "github.com/ocman/ocman/internal/platforms/acp/backend"
+	antigravitycatalog "github.com/ocman/ocman/internal/platforms/antigravity/catalog"
+	antigravityhistory "github.com/ocman/ocman/internal/platforms/antigravity/history"
 	"github.com/ocman/ocman/internal/platforms/provider"
 	log "github.com/sirupsen/logrus"
 )
@@ -27,7 +28,7 @@ type Platform struct {
 	acpExternal *acpexec.HistoryReader
 	owned       *antigravityhistory.Index
 	runtime     *runtime
-	catalog     backend.ModelCatalog
+	catalog     antigravitycatalog.ModelCatalog
 
 	// bindingWarned holds sessions whose unreadable binding was logged,
 	// until it reads again, so list refreshes don't repeat the warning.
@@ -208,7 +209,7 @@ func (p *Platform) managed(id string) (bool, error) {
 	if p.runtime == nil {
 		return false, nil
 	}
-	return backend.ManagedSession(p.runtime.stateDir, p.runtime.root, id)
+	return acpbackend.ManagedSession(p.runtime.stateDir, p.runtime.root, id)
 }
 
 func (p *Platform) HistoryCommitted(ctx context.Context, id string, snapshot *db.HistorySnapshot) error {
@@ -233,7 +234,7 @@ func (p *Platform) HistoryCommitted(ctx context.Context, id string, snapshot *db
 	if a == nil || !a.SupportsHistoryConfirmation() {
 		return nil
 	}
-	return a.ConfirmHistory(ctx, id, backend.HistoryConfirmation(snapshot))
+	return a.ConfirmHistory(ctx, id, acpbackend.HistoryConfirmation(snapshot))
 }
 func (*Platform) ExecuteCommand(context.Context, platforms.ExecuteCommandRequest) error {
 	return platforms.ErrUnsupported

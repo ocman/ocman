@@ -13,7 +13,10 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/ocman/ocman/internal/platforms/antigravity/backend"
+	acpexec "github.com/ocman/ocman/internal/platforms/acp"
+	acpbackend "github.com/ocman/ocman/internal/platforms/acp/backend"
+	antigravitycatalog "github.com/ocman/ocman/internal/platforms/antigravity/catalog"
+	antigravityhistory "github.com/ocman/ocman/internal/platforms/antigravity/history"
 )
 
 func RunProviderCommand(args []string) bool {
@@ -30,7 +33,7 @@ func RunProviderCommand(args []string) bool {
 }
 
 func runProvider(ctx context.Context, args []string) error {
-	var opts backend.Options
+	opts := acpbackend.Options{Agent: agent()}
 	var socket string
 	fs := flag.NewFlagSet("provider antigravity", flag.ContinueOnError)
 	opts.MCP.BindFlags(fs, ID)
@@ -57,5 +60,19 @@ func runProvider(ctx context.Context, args []string) error {
 	if opts.Version == "" {
 		return errors.New("no version reported by the Antigravity CLI")
 	}
-	return backend.Run(ctx, opts, socket)
+	return acpbackend.Run(ctx, opts, socket)
+}
+
+// agent describes agy to the shared backend. Standalone agy must not use the
+// backend's root: agy does not enforce writer exclusivity.
+func agent() acpbackend.Agent {
+	return acpbackend.Agent{
+		ID: ID, Name: "Antigravity", LivePrefix: "agy-live-", Catalog: new(antigravitycatalog.ModelCatalog),
+		Command: func(o acpbackend.Options) acpexec.Command {
+			// app-data-dir is relative to gemini-dir.
+			return acpexec.Command{Executable: o.CLI, Args: []string{
+				"acp", "--gemini-dir", filepath.Dir(o.Root), "--app-data-dir", filepath.Base(o.Root)}}
+		},
+		OpenHistory: func(root string) (acpbackend.History, error) { return antigravityhistory.NewIndex(root) },
+	}
 }

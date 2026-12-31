@@ -16,7 +16,7 @@ import (
 	"github.com/ocman/ocman/internal/ocruntime"
 	"github.com/ocman/ocman/internal/platforms"
 	acpexec "github.com/ocman/ocman/internal/platforms/acp"
-	"github.com/ocman/ocman/internal/platforms/antigravity/history"
+	antigravityhistory "github.com/ocman/ocman/internal/platforms/antigravity/history"
 	"github.com/ocman/ocman/internal/platforms/provider"
 	"github.com/ocman/ocman/internal/providerprotocol"
 	"github.com/ocman/ocman/internal/state"

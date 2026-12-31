@@ -14,7 +14,7 @@ import (
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/platforms"
 	acpexec "github.com/ocman/ocman/internal/platforms/acp"
-	"github.com/ocman/ocman/internal/platforms/antigravity/history"
+	antigravityhistory "github.com/ocman/ocman/internal/platforms/antigravity/history"
 )
 
 func (p *Platform) HistoryIdentity(ctx context.Context) (platforms.HistoryIdentity, error) {
