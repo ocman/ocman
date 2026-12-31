@@ -32,10 +32,10 @@ func embedFileTool() mcplib.Tool {
 				"conversation, videos (MP4, WebM, MOV) as an inline player, and STL files with an interactive 3D preview; PDFs and "+
 				"other types become a link the browser opens or downloads. Use this "+
 				"whenever you generate or want to show a picture, diagram, SVG, video, PDF, chart or other non-text artifact — the user cannot "+
-				"open a file path, only what you embed."),
+				"open a file path, only what you embed. When asked to show a file, embed it in the same reply."),
 		mcplib.WithString("path",
 			mcplib.Required(),
-			mcplib.Description("Absolute path to the file."),
+			mcplib.Description("Absolute path to the file on the session host. Temporary files under /tmp and /private/tmp are supported."),
 		),
 		mcplib.WithString("label",
 			mcplib.Description("Optional link/alt text. Defaults to the file name."),

@@ -15,10 +15,10 @@ This explains the call; it does not grant permission or change the operation.
 The Ocman browser cannot open raw host paths such as `/tmp/screenshot.png`
 or `file://` URLs. Choose how to present the file before replying.
 
-- Use `embed_file` when the user asks to see a screenshot, image, diagram,
-  video, or other generated file, even if it lives in the checkout. Also use it
-  to share a file outside the checkout, including files in temporary directories.
-  Call it with the file's absolute path and paste the returned `markdown`
+- Use `embed_file` in the same reply when the user asks to see a screenshot,
+  image, diagram, video, or other generated file. That request is enough to
+  proceed. Pass the file's absolute path on the session host, including paths
+  under `/tmp` and macOS `/private/tmp`, and paste the returned `markdown`
   verbatim into your reply. Images appear inline and files such as PDFs get
   browser-viewable links.
 - Use `ocman://explore/file/…` when pointing the user to a file to inspect in

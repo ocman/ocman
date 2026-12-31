@@ -911,7 +911,9 @@ flowchart LR
 ## Embedding generated assets
 
 Use `embed_file` to show screenshots, diagrams, and other generated files
-in a reply, or to give the user access to a file outside the checkout. The
+in the same reply when the user asks to see them. Absolute paths on the
+session host can be embedded from outside the checkout, including `/tmp` and
+macOS `/private/tmp`. The
 dashboard cannot open raw host paths such as `/tmp/screenshot.png` or
 `file://` URLs. Use Explorer links for files the user should inspect in the
 checkout. Publish an artifact when the user needs a durable copy or cleanup
