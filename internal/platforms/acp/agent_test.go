@@ -96,6 +96,7 @@ func TestACPAgentProcess(t *testing.T) {
 					"fork":   map[string]any{},
 					"list":   map[string]any{},
 					"close":  map[string]any{},
+					"delete": map[string]any{},
 				}
 			}
 			reply(map[string]any{"protocolVersion": version, "agentInfo": map[string]any{"name": "fake", "version": "test"},
@@ -122,7 +123,7 @@ func TestACPAgentProcess(t *testing.T) {
 					Sessions: []acp.SessionInfo{{SessionId: "ses-2", Cwd: "/workspace", Title: &title2, UpdatedAt: &updated2}},
 				})
 			}
-		case "session/close":
+		case "session/close", "session/delete":
 			reply(map[string]any{})
 		case "session/new", "session/load", "session/resume":
 			var params struct {

@@ -179,6 +179,9 @@ func TestListAndCloseSessionValidation(t *testing.T) {
 	if _, err := c.CloseSession(t.Context(), acp.CloseSessionRequest{SessionId: "native-session"}); err != nil {
 		t.Fatalf("CloseSession failed: %v", err)
 	}
+	if _, err := c.DeleteSession(t.Context(), acp.DeleteSessionRequest{SessionId: "native-session"}); err != nil {
+		t.Fatalf("DeleteSession failed: %v", err)
+	}
 }
 
 func TestHistoryReaderDropsClientOnLoadFailure(t *testing.T) {

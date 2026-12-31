@@ -189,6 +189,9 @@ func (b *backend) create(ctx context.Context, req platforms.CreateSessionRequest
 		}
 	}()
 	response, err := client.CreateSession(ctx, s.dir, req.Creation)
+	if signIn := b.signInError(err); signIn != nil {
+		return nil, errors.Join(platforms.ErrCreationRejected, signIn)
+	}
 	if err != nil {
 		return nil, b.busyError(err)
 	}

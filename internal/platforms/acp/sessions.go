@@ -111,6 +111,16 @@ func (c *Client) CloseSession(ctx context.Context, p acp.CloseSessionRequest) (a
 	})
 }
 
+// DeleteSession removes a session and its history from the agent.
+func (c *Client) DeleteSession(ctx context.Context, p acp.DeleteSessionRequest) (acp.DeleteSessionResponse, error) {
+	if c.info.AgentCapabilities.SessionCapabilities.Delete == nil {
+		return acp.DeleteSessionResponse{}, platforms.ErrUnsupported
+	}
+	return sessionCall(ctx, c, p.SessionId, false, func() (acp.DeleteSessionResponse, error) {
+		return c.conn.DeleteSession(ctx, p)
+	})
+}
+
 // Prompt returns after the turn's preceding Update callbacks have finished.
 // A context cancellation requests cancellation of the remote turn too, but is
 // not proof the turn stopped. Callers must not retry or release ownership on it.

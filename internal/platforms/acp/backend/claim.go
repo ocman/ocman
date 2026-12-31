@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 
+	acp "github.com/coder/acp-go-sdk"
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/providerprotocol"
@@ -81,4 +82,16 @@ func checkDirectory(dir string) error {
 // refused is a final refusal whose reason the user sees.
 func refused(message string) error {
 	return providersupervisor.WithStatus(http.StatusUnprocessableEntity, fmt.Errorf("%s", message))
+}
+
+const codeAuthRequired = -32000 // from the ACP specification
+
+// signInError explains the refusal of an agent that is not signed in, and
+// returns nil for any other error.
+func (b *backend) signInError(err error) error {
+	var rpc *acp.RequestError
+	if b.opts.Agent.Failure == nil || !errors.As(err, &rpc) || rpc.Code != codeAuthRequired {
+		return nil
+	}
+	return refused(b.opts.Agent.Failure(err))
 }

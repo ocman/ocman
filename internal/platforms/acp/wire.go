@@ -191,6 +191,10 @@ func (w *wire) CloseSession(ctx context.Context, p acp.CloseSessionRequest) (acp
 	return acp.SendRequest[acp.CloseSessionResponse](w.conn, ctx, acp.AgentMethodSessionClose, p)
 }
 
+func (w *wire) DeleteSession(ctx context.Context, p acp.DeleteSessionRequest) (acp.DeleteSessionResponse, error) {
+	return acp.SendRequest[acp.DeleteSessionResponse](w.conn, ctx, acp.AgentMethodSessionDelete, p)
+}
+
 func (w *wire) Prompt(ctx context.Context, p acp.PromptRequest) (acp.PromptResponse, error) {
 	result, err := acp.SendRequest[acp.PromptResponse](w.conn, ctx, acp.AgentMethodSessionPrompt, p)
 	if err != nil && ctx.Err() != nil {

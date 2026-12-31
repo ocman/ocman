@@ -107,6 +107,9 @@ func TestCapabilityAndDirectoryGates(t *testing.T) {
 	if _, err := c.ResumeSession(ctx, acp.ResumeSessionRequest{}); !errors.Is(err, platforms.ErrUnsupported) {
 		t.Fatal(err)
 	}
+	if _, err := c.DeleteSession(ctx, acp.DeleteSessionRequest{}); !errors.Is(err, platforms.ErrUnsupported) {
+		t.Fatal(err)
+	}
 	if _, err := c.Authenticate(ctx, acp.AuthenticateRequest{MethodId: "not-advertised"}); !errors.Is(err, platforms.ErrUnsupported) {
 		t.Fatal(err)
 	}

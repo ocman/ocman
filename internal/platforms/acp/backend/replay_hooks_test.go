@@ -14,6 +14,7 @@ import (
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/platforms"
 	acpexec "github.com/ocman/ocman/internal/platforms/acp"
+	"github.com/ocman/ocman/internal/providerprotocol"
 )
 
 func hookSession(t *testing.T, change func(*Agent)) (*backend, Options, *session) {
@@ -154,4 +155,22 @@ func TestConfigureReplacesTheModelOption(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(opts.Dir, "models")); !os.IsNotExist(err) {
 		t.Fatalf("the default option was set too: %v", err)
 	}
+}
+
+func TestASignedOutAgentSaysHowToSignIn(t *testing.T) {
+	opts := replayOptions(t)
+	opts.Agent.Prepare = nil // the fake refuses every session without it
+	opts.Agent.Failure = func(error) string { return "run the CLI to sign in" }
+	b, stop := testBackend(t, opts)
+	t.Cleanup(stop)
+	check := func(path, body string) {
+		t.Helper()
+		var refused providerprotocol.Error
+		call(t, b, http.MethodPost, path, body, http.StatusUnprocessableEntity, &refused)
+		if !strings.Contains(refused.Message, "run the CLI to sign in") {
+			t.Errorf("%s = %q", path, refused.Message)
+		}
+	}
+	check("/sessions", `{}`)
+	check(replayPath+"/claim", claimBody(t, opts.Dir, "hi"))
 }

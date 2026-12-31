@@ -64,7 +64,11 @@ func (c Command) Serve(ctx context.Context, args []string) error {
 	}
 	probe, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(probe, opts.CLI, "--version").Output()
+	version := exec.CommandContext(probe, opts.CLI, "--version")
+	if c.Agent.Env != nil {
+		version.Env = c.Agent.Env(opts) // a CLI can open its home even for this
+	}
+	out, err := version.Output()
 	if err != nil {
 		return fmt.Errorf("checking %s CLI version: %w", c.Agent.Name, err)
 	}

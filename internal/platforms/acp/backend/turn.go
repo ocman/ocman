@@ -402,6 +402,9 @@ func errorType(err error) string {
 	if errors.As(err, &rpc) {
 		return "ACP request rejected"
 	}
+	if errors.As(err, new(*StoppedError)) {
+		return "stopped by the agent"
+	}
 	return "transport or event recording failure"
 }
 

@@ -96,6 +96,9 @@ func (b *backend) openReplay(ctx context.Context, s *session, c *acpexec.Client,
 	if missing := b.opts.Agent.Replay.Missing; missing != nil && missing(err) {
 		return refused("this session no longer exists in " + b.opts.Agent.Name)
 	}
+	if signIn := b.signInError(err); signIn != nil {
+		return signIn
+	}
 	// Only the code: the agent's text is not meant for the user.
 	reason := ""
 	if rpc := (*acp.RequestError)(nil); errors.As(err, &rpc) {
