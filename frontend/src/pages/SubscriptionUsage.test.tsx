@@ -51,6 +51,7 @@ describe('SubscriptionUsage', () => {
   it.each([
     ['7 days', 55, 4.5, 'warning'], ['7 days', 88, 0.5, 'normal'],
     ['Monthly', 88, 1, 'normal'], ['Rolling', 88, 0.5, 'warning'], ['7 days', 88, -1, 'warning'],
+    ['7 days · Plan Opus', 30, 5.5, 'warning'], ['7 days · Plan Opus', 30, 4, 'normal'],
   ])('colors %s at %s percent, %s days before its reset, as %s', (name, usedPercent, days, level) => {
     vi.mocked(useSubscriptionUsage).mockReturnValue({
       data: { providers: [{ id: 'codex', name: 'Codex', status: 'ok', refreshedAt: new Date().toISOString(), windows: [

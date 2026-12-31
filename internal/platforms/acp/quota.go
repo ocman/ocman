@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"regexp"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -170,16 +172,53 @@ func (m quotaMeter) share() (float64, bool) {
 
 // windowName gives the first five-hour and weekly window the names Settings
 // and usage history know. Others keep the agent's own label, made unique
-// because history follows a window by its name.
+// because history follows a window by its name. The label starts with the
+// period, which is where the pace and forecasts read it.
 func windowName(pool quotaPool, m quotaMeter, taken map[string]bool) string {
 	name := map[string]string{"PT5H": "five_hour", "P7D": "weekly", "P1W": "weekly"}[m.Window]
 	if name != "" && !taken[name] {
 		return name
 	}
-	if name = meterName(pool, m); taken[name] {
-		name = pool.ID + "/" + m.ID
+	period := periodLabel(m.Window)
+	if name = period + meterName(pool, m); taken[name] {
+		name = period + pool.ID + "/" + m.ID
 	}
 	return name
+}
+
+var isoPeriod = regexp.MustCompile(`^P(T?)([1-9]\d*)([DWHM])$`)
+
+// periodLabel turns an ISO 8601 period into a label prefix such as
+// "7 days · ". It is empty for a period that is missing or has no such label.
+func periodLabel(window string) string {
+	if window == "P1M" {
+		return "Monthly · "
+	}
+	match := isoPeriod.FindStringSubmatch(window)
+	if match == nil {
+		return ""
+	}
+	n, err := strconv.Atoi(match[2])
+	if err != nil {
+		return ""
+	}
+	var unit string
+	switch match[1] + match[3] {
+	case "D":
+		unit = "day"
+	case "W":
+		n, unit = n*7, "day"
+	case "TH":
+		unit = "hour"
+	case "TM":
+		unit = "minute"
+	default:
+		return ""
+	}
+	if n != 1 {
+		unit += "s"
+	}
+	return fmt.Sprintf("%d %s · ", n, unit)
 }
 
 func meterName(pool quotaPool, m quotaMeter) string {

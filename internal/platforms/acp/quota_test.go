@@ -85,8 +85,17 @@ func TestQuotaAccountMapping(t *testing.T) {
 				{"meterId":"o","label":"Opus","window":"P7D","usedPercent":20},
 				{"meterId":"o2","label":"Opus","window":"P1W","usedPercent":30}]},
 				{"poolId":"other","meters":[{"meterId":"h","window":"PT5H","usedPercent":40},{"meterId":"m","window":"P1M","usedPercent":50}]}]`,
-			limits: []providerprotocol.RateLimit{{Name: "weekly", Utilization: .1}, {Name: "Plan Opus", Utilization: .2},
-				{Name: "plan/o2", Utilization: .3}, {Name: "five_hour", Utilization: .4}, {Name: "other m", Utilization: .5}},
+			limits: []providerprotocol.RateLimit{{Name: "weekly", Utilization: .1}, {Name: "7 days · Plan Opus", Utilization: .2},
+				{Name: "7 days · plan/o2", Utilization: .3}, {Name: "five_hour", Utilization: .4}, {Name: "Monthly · other m", Utilization: .5}},
+		},
+		// Settings reads the period for the pace from the label.
+		"labels carry the period": {
+			pools: `[{"poolId":"p","meters":[
+				{"meterId":"a","window":"PT1H","usedPercent":10},{"meterId":"b","window":"PT30M","usedPercent":10},
+				{"meterId":"c","window":"P30D","usedPercent":10},{"meterId":"d","window":"P2W","usedPercent":10},
+				{"meterId":"e","window":"P0D","usedPercent":10},{"meterId":"f","window":"rolling","usedPercent":10}]}]`,
+			limits: []providerprotocol.RateLimit{{Name: "1 hour · p a", Utilization: .1}, {Name: "30 minutes · p b", Utilization: .1},
+				{Name: "30 days · p c", Utilization: .1}, {Name: "14 days · p d", Utilization: .1}, {Name: "p e", Utilization: .1}, {Name: "p f", Utilization: .1}},
 		},
 		"share from amounts, capped": {
 			pools: `[{"poolId":"p","meters":[

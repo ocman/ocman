@@ -60,12 +60,15 @@ prompts to the user.
 | POST /drain | `DrainState`, stops new turns before reporting whether all sessions are idle |
 | POST /drain-idle?token= | `DrainState`, stops admission only when already idle; active turns, admitted requests, limited sessions and pending prompts refuse culling |
 | POST /resume?token= | `DrainState`, restores admission only for the matching cleanup pause |
-| GET /account | `Account`; 501 while the platform has no usage to report, 404 when signed out |
+| GET /account | `Account`; see below for the errors |
 | POST /hooks | `HookEvent`, external-session status and advisory ownership; optional `pid` and `managed` identify the originating process; 204 |
 
 `Account` optionally includes platform-reported `budgets` in USD alongside
 subscription type and rate limits. Missing budgets mean no budget information
-was reported, not an unlimited or zero balance. This additive field does not
+was reported, not an unlimited or zero balance. An empty `rateLimits` means the
+read worked but there was nothing to show. `GET /account` answers 501 when the
+platform cannot report usage and 404 when it is signed out. Any other error is
+temporary, so callers keep the last reading. This additive field does not
 change protocol negotiation and never contains provider credentials.
 
 Optional Platform capabilities also support GET `/sessions/{id}/changes`, GET

@@ -606,7 +606,8 @@ flowchart LR
     Cache -->|one refresh per connection| Registry[Enabled platform adapters]
     Cache --> Ledger[Local TypeSafe estimate ledger]
     Analytics[Analytics sampler] --> Registry
-    Registry --> Codex[Installed Codex app-server]
+    Registry -->|quota, when it can answer| CodexACP[Running Codex ACP adapter]
+    Registry -->|plan, and quota otherwise| Codex[Installed Codex app-server]
     Registry --> Claude[Claude CLI account and observed limits]
     Registry --> OpenCode[OpenCode service usage limits]
     Analytics -->|five-minute snapshots, hourly after 30 days| History[Subscription history in state.db]

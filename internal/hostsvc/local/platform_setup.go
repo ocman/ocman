@@ -3,7 +3,6 @@ package local
 import (
 	"context"
 	"fmt"
-	"os"
 	"os/exec"
 	"strconv"
 	"strings"
@@ -12,8 +11,6 @@ import (
 
 	"github.com/ocman/ocman/internal/hostsvc"
 )
-
-const adapterPackage = "@agentclientprotocol/codex-acp@2.18.0"
 
 const antigravityInstallHint = "Install the Antigravity CLI from https://antigravity.google/cli and ensure agy is on Ocman's PATH. On the owning machine, run agy and sign in before starting a session."
 
@@ -65,12 +62,8 @@ func (h *Host) CheckPlatformSetup(ctx context.Context, id string) (hostsvc.Platf
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	codex := os.Getenv("CODEX_PATH")
-	if codex == "" {
-		codex = "codex"
-	}
 	checks := []hostsvc.DoctorCheck{
-		binCheck(codex, "Codex CLI", true, "Install the Codex CLI and sign in with codex login."),
+		binCheck(codexExecutable(), "Codex CLI", true, "Install the Codex CLI and sign in with codex login."),
 		binCheck("node", "Node.js 22+", true, "Install Node.js 22 or newer."),
 		binCheck("codex-acp", "Codex ACP adapter", true, "Install the adapter on this machine and ensure PNPM_HOME is on Ocman's PATH."),
 		binCheck("pnpm", "pnpm installer", false, "Install pnpm to use the Install button, or install the adapter manually."),
@@ -84,13 +77,34 @@ func (h *Host) CheckPlatformSetup(ctx context.Context, id string) (hostsvc.Platf
 			checks[1].Hint = "Upgrade Node.js on the machine running Ocman."
 		}
 	}
+	requireAdapterCodex(ctx, &checks[0], checks[2])
 	return hostsvc.PlatformSetup{Ready: checks[0].OK && checks[1].OK && checks[2].OK,
 		Installable: checks[0].OK && checks[1].OK && checks[3].OK,
 		Command:     "pnpm add -g " + adapterPackage, Notes: codexSetupNotes, Checks: checks}, nil
 }
 
+// requireAdapterCodex fails the Codex check when the CLI is known to be too
+// old for the pinned adapter. An older adapter that already works stays usable.
+func requireAdapterCodex(ctx context.Context, codex *hostsvc.DoctorCheck, adapter hostsvc.DoctorCheck) {
+	if !codex.OK {
+		return
+	}
+	version := commandVersion(ctx, codex.Detail)
+	if !olderVersion(version, adapterMinCodex) {
+		return
+	}
+	if adapter.OK {
+		if installed := commandVersion(ctx, adapter.Detail); installed == "" || olderVersion(installed, adapterVersion) {
+			return
+		}
+	}
+	codex.OK = false
+	codex.Detail = "Version " + version + " is installed; the adapter needs " + adapterMinCodex + " or newer"
+	codex.Hint = "Update the Codex CLI on the machine running Ocman, then check again."
+}
+
 var codexSetupNotes = []string{
-	"Codex requires the Codex CLI, Node.js 22 or newer and the Codex ACP adapter on the machine running Ocman.",
+	"Codex requires the Codex CLI " + adapterMinCodex + " or newer, Node.js 22 or newer and the Codex ACP adapter on the machine running Ocman.",
 	"Install runs the command below as Ocman's user on that machine. It does not install Node.js, pnpm or the Codex CLI.",
 	"If pnpm has no global bin directory, run pnpm setup and reopen your terminal. Ensure PNPM_HOME is on Ocman's PATH. Restart Ocman if its PATH changed.",
 	"Sign in separately with codex login. This check verifies dependencies, not your login.",
@@ -115,7 +129,7 @@ func (h *Host) InstallPlatformSetup(ctx context.Context, id string) (hostsvc.Pla
 		return status, err
 	}
 	if !status.Installable {
-		return status, fmt.Errorf("install the Codex CLI, Node.js 22+ and pnpm before installing the adapter")
+		return status, fmt.Errorf("install Codex CLI %s+, Node.js 22+ and pnpm before installing the adapter", adapterMinCodex)
 	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()

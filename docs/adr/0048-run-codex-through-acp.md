@@ -27,4 +27,4 @@ Ocman runs Codex through the Agent Client Protocol (ACP), using the `codex-acp` 
 
 ## Consequences
 
-Codex needs the adapter and Node.js installed. Some features of the native protocol are lost until ACP supports them, and ocman now depends on the adapter's quality as well. After a reconnect, the adapter itself denies permission requests until the session gets a prompt, so a goal that continues before then cannot ask. Setup is in [Codex](../platforms/codex.md).
+Codex needs the adapter and Node.js installed, and a Codex CLI that is new enough for that adapter. Setup checks this and refuses to install the adapter next to an older CLI. Some features of the native protocol are lost until ACP supports them, and ocman now depends on the adapter's quality as well. After a reconnect, the adapter itself denies permission requests until the session gets a prompt, so a goal that continues before then cannot ask. Setup is in [Codex](../platforms/codex.md).
