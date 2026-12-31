@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/mark3labs/mcp-go/mcptest"
@@ -36,6 +37,27 @@ func embedFileResult(t *testing.T, srv *mcptest.Server, args map[string]interfac
 		t.Fatalf("decoding result %q: %v", testutil.ResultText(res), err)
 	}
 	return out
+}
+
+func TestEmbedFileToolGuidance(t *testing.T) {
+	for _, registered := range internalmcp.ServerTools(internalmcp.Deps{}) {
+		tool := registered.Tool
+		if tool.Name != "embed_file" {
+			continue
+		}
+		if !strings.Contains(tool.Description, "When asked to show a file, embed it in the same reply.") {
+			t.Error("embed_file description is missing same-reply guidance")
+		}
+		path, _ := tool.InputSchema.Properties["path"].(map[string]any)
+		description, _ := path["description"].(string)
+		for _, rule := range []string{"Absolute path", "on the session host", "/tmp and /private/tmp"} {
+			if !strings.Contains(description, rule) {
+				t.Errorf("embed_file path description is missing %q", rule)
+			}
+		}
+		return
+	}
+	t.Fatal("embed_file is missing from registered tools")
 }
 
 func TestEmbedFile_Success(t *testing.T) {

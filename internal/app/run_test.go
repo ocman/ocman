@@ -119,6 +119,19 @@ func TestEmbeddedSessionSkillPRWatchHandoff(t *testing.T) {
 	}
 }
 
+func TestEmbeddedSessionSkillFileEmbeds(t *testing.T) {
+	skill := strings.Join(strings.Fields(string(skillCatalog["ocman-sessions"])), " ")
+	for _, rule := range []string{
+		"Use `embed_file` in the same reply when the user asks to see",
+		"absolute path on the session host",
+		"under `/tmp` and macOS `/private/tmp`",
+	} {
+		if !strings.Contains(skill, rule) {
+			t.Errorf("the bundled ocman-sessions skill is missing the rule: %s", rule)
+		}
+	}
+}
+
 func TestResolveOpenCodePassword(t *testing.T) {
 	dir := t.TempDir()
 	passwordFile := filepath.Join(dir, "opencode-password")
