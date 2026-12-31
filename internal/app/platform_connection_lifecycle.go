@@ -15,6 +15,7 @@ import (
 	codextransport "github.com/ocman/ocman/internal/platforms/codex/transport"
 	"github.com/ocman/ocman/internal/platforms/grok"
 	"github.com/ocman/ocman/internal/platforms/junie"
+	"github.com/ocman/ocman/internal/platforms/kiro"
 	opencode "github.com/ocman/ocman/internal/platforms/opencode/provider"
 	"github.com/ocman/ocman/internal/platforms/owned"
 	"github.com/ocman/ocman/internal/pricing"
@@ -28,6 +29,8 @@ var inspectAntigravityConfiguration = antigravity.InspectConfiguration
 var inspectGrokConfiguration = grok.InspectConfiguration
 
 var inspectJunieConfiguration = junie.InspectConfiguration
+
+var inspectKiroConfiguration = kiro.InspectConfiguration
 
 func registerRetainedConnections(ctx context.Context, core *state.DB, history *statev2.DB, registry *platforms.Registry, router *platformconnections.Router, store *platformconnections.Store, owner string) error {
 	rows, err := store.RetainedConnections(ctx)
@@ -123,6 +126,8 @@ func connectionLifecycle(factory connectionFactory, router *platformconnections.
 					inspection, err = inspectGrokConfiguration(ctx)
 				case junie.ID:
 					inspection, err = inspectJunieConfiguration(ctx)
+				case kiro.ID:
+					inspection, err = inspectKiroConfiguration(ctx)
 				case "opencode":
 					cfg := factory.openCodeConfig(c)
 					auth, authErr := factory.connectionAuth(ctx, c)

@@ -57,6 +57,8 @@ type Store struct {
 	grokDirectory string
 	// junieDirectory is the same for the owner's native Junie home.
 	junieDirectory string
+	// kiroDirectory is the owner's native Kiro home, used in the same way.
+	kiroDirectory string
 }
 
 func New(db *state.DB) *Store { return &Store{db: db.SQL(), read: db.ReadOnlySQL()} }
@@ -79,6 +81,13 @@ func (s *Store) WithGrokDirectory(directory string) *Store {
 // home. Without it, every Junie configuration fails closed.
 func (s *Store) WithJunieDirectory(directory string) *Store {
 	s.junieDirectory = directory
+	return s
+}
+
+// WithKiroDirectory accepts Kiro connections for the owner's native Kiro home.
+// Without it, every Kiro configuration fails closed.
+func (s *Store) WithKiroDirectory(directory string) *Store {
+	s.kiroDirectory = directory
 	return s
 }
 
@@ -157,7 +166,7 @@ func (s *Store) Legacy(ctx context.Context, kind string) (Connection, error) {
 
 func (s *Store) validate(input Input, allowUnbound bool) (Input, error) {
 	switch input.Kind {
-	case identity.OpenCode, "claudecode", "codex", "antigravity", "grok", "junie":
+	case identity.OpenCode, "claudecode", "codex", "antigravity", "grok", "junie", "kiro":
 	default:
 		return input, fmt.Errorf("%w: unknown kind", ErrInvalid)
 	}
@@ -191,6 +200,14 @@ func (s *Store) validate(input Input, allowUnbound bool) (Input, error) {
 		}
 		if !filepath.IsAbs(s.junieDirectory) || filepath.Clean(input.Directory) != filepath.Clean(s.junieDirectory) {
 			return input, fmt.Errorf("%w: Junie must use the owner's native Junie home", ErrInvalid)
+		}
+	}
+	if input.Kind == "kiro" {
+		if input.Configuration != "existing" {
+			return input, fmt.Errorf("%w: Kiro uses the machine's own configuration and sign-in and cannot use a separate account", ErrInvalid)
+		}
+		if !filepath.IsAbs(s.kiroDirectory) || filepath.Clean(input.Directory) != filepath.Clean(s.kiroDirectory) {
+			return input, fmt.Errorf("%w: Kiro must use the owner's native Kiro home", ErrInvalid)
 		}
 	}
 	if allowUnbound && input.Directory == "" {

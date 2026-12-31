@@ -32,6 +32,12 @@ func junieCLICheck() hostsvc.DoctorCheck {
 	return binCheck("junie", "Junie CLI", true, junieInstallHint)
 }
 
+const kiroInstallHint = "Install the Kiro CLI from https://kiro.dev/docs/cli/ and ensure kiro-cli is on Ocman's PATH. On the owning machine, run kiro-cli login."
+
+func kiroCLICheck() hostsvc.DoctorCheck {
+	return binCheck("kiro-cli", "Kiro CLI", true, kiroInstallHint)
+}
+
 var setupInstallMu sync.Mutex
 
 func (h *Host) CheckPlatformSetup(ctx context.Context, id string) (hostsvc.PlatformSetup, error) {
@@ -57,6 +63,14 @@ func (h *Host) CheckPlatformSetup(ctx context.Context, id string) (hostsvc.Platf
 			"Junie uses the existing configuration and sign-in on the machine running Ocman. Run junie and sign in first. This check only verifies that junie and tmux are on PATH.",
 			"Ocman trusts every project you open with Junie, so a project's own hooks and MCP servers can run.",
 			"Sessions started in the Junie CLI are imported. Your first message continues one in Ocman, unless another Junie has it open.",
+		}}, nil
+	}
+	if id == "kiro" {
+		kiro := kiroCLICheck()
+		tmux := binCheck("tmux", "tmux", true, "Install tmux on the machine running Ocman.")
+		return hostsvc.PlatformSetup{Ready: kiro.OK && tmux.OK, Checks: []hostsvc.DoctorCheck{kiro, tmux}, Notes: []string{
+			"Kiro uses the existing configuration and sign-in on the machine running Ocman. Run kiro-cli login first. This check only verifies that kiro-cli and tmux are on PATH.",
+			"Sessions started in the Kiro CLI are imported. Your first message continues one in Ocman, unless another Kiro program has it open.",
 		}}, nil
 	}
 	if id != "codex" {
@@ -132,6 +146,9 @@ func (h *Host) InstallPlatformSetup(ctx context.Context, id string) (hostsvc.Pla
 	}
 	if id == "junie" {
 		return hostsvc.PlatformSetup{}, fmt.Errorf("%s", junieInstallHint)
+	}
+	if id == "kiro" {
+		return hostsvc.PlatformSetup{}, fmt.Errorf("%s", kiroInstallHint)
 	}
 	if !setupInstallMu.TryLock() {
 		return hostsvc.PlatformSetup{}, fmt.Errorf("an adapter installation is already running")

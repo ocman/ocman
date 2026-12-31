@@ -22,6 +22,7 @@ import (
 	codextransport "github.com/ocman/ocman/internal/platforms/codex/transport"
 	"github.com/ocman/ocman/internal/platforms/grok"
 	"github.com/ocman/ocman/internal/platforms/junie"
+	"github.com/ocman/ocman/internal/platforms/kiro"
 	ocapi "github.com/ocman/ocman/internal/platforms/opencode/api"
 	ocv2 "github.com/ocman/ocman/internal/platforms/opencode/apiv2"
 	opencode "github.com/ocman/ocman/internal/platforms/opencode/provider"
@@ -86,6 +87,12 @@ func (f connectionFactory) buildNamed(ctx context.Context, c platformconnections
 		return p, nil
 	case junie.ID:
 		p, err := junie.NewManaged(ctx, junie.Config{Root: c.Directory, DataDir: f.dataDir, State: f.state, Version: version, Skills: skillCatalog, WaitForMCP: true})
+		if err != nil {
+			return nil, err
+		}
+		return p, nil
+	case kiro.ID:
+		p, err := kiro.NewManaged(ctx, kiro.Config{Root: c.Directory, DataDir: f.dataDir, State: f.state, Version: version, Skills: skillCatalog, WaitForMCP: true})
 		if err != nil {
 			return nil, err
 		}

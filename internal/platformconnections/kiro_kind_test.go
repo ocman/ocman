@@ -1,6 +1,7 @@
 package platformconnections
 
 import (
+	"errors"
 	"path/filepath"
 	"testing"
 
@@ -57,5 +58,41 @@ func TestKiroKindMigrationPreservesConnections(t *testing.T) {
 		if _, err := core.SQL().ExecContext(t.Context(), query); err == nil {
 			t.Fatalf("constraint accepted %s", query)
 		}
+	}
+}
+
+func TestKiroConnectionUsesOnlyTheOwnersHome(t *testing.T) {
+	s, _ := openStore(t)
+	initialize(t, s)
+	home := t.TempDir()
+	input := Input{Kind: "kiro", Name: "Kiro", Configuration: "existing", Directory: home, Enabled: true}
+	if _, err := s.Create(t.Context(), input); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("store without a Kiro home accepted Kiro: %v", err)
+	}
+	s.WithKiroDirectory(home)
+	for _, invalid := range []Input{
+		{Kind: "kiro", Name: "Work", Configuration: "isolated", Directory: home},
+		{Kind: "kiro", Name: "Other", Configuration: "existing", Directory: t.TempDir()},
+	} {
+		if _, err := s.Create(t.Context(), invalid); !errors.Is(err, ErrInvalid) {
+			t.Fatalf("accepted %+v: %v", invalid, err)
+		}
+	}
+	c, err := s.Create(t.Context(), input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Create(t.Context(), input); !errors.Is(err, ErrConfigurationOwned) {
+		t.Fatalf("second Kiro connection: %v", err)
+	}
+	if err := s.Remove(t.Context(), c.ID); err != nil {
+		t.Fatal(err)
+	}
+	r, err := s.Reserve(t.Context(), "kiro", "existing", home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again, err := s.SaveReservation(t.Context(), r.ID, "Kiro", true); err != nil || again.ID != c.ID || again.Removed {
+		t.Fatalf("re-added connection lost its identity: %+v %v", again, err)
 	}
 }

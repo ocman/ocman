@@ -15,7 +15,7 @@ import (
 var ErrConfigurationOwned = fmt.Errorf("%w: native configuration is already owned by another connection", ErrInvalid)
 
 func canonicalConfiguration(kind, directory string) (string, error) {
-	if directory == "" || (kind != "claudecode" && kind != "codex" && kind != "antigravity" && kind != "grok" && kind != "junie") {
+	if directory == "" || (kind != "claudecode" && kind != "codex" && kind != "antigravity" && kind != "grok" && kind != "junie" && kind != "kiro") {
 		return directory, nil
 	}
 	if !filepath.IsAbs(directory) {
@@ -50,7 +50,7 @@ func configurationWriteError(err error) error {
 		return nil
 	}
 	// Both the physical-store index and the kind-only owner-wide indexes
-	// (Antigravity, Grok, Junie) start with this column list.
+	// (Antigravity, Grok, Junie, Kiro) start with this column list.
 	const unique = "UNIQUE constraint failed: platform_connection.kind"
 	if _, rest, ok := strings.Cut(err.Error(), unique); ok && (rest == "" || strings.HasPrefix(rest, " ") ||
 		strings.HasPrefix(rest, ", platform_connection.native_directory")) {

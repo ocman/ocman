@@ -17,6 +17,7 @@ const META: Record<string, { label: string; short: string; icon: string }> = {
   antigravity: { label: 'Antigravity', short: 'AG', icon: antigravityLogo },
   grok: { label: 'Grok', short: 'GK', icon: '/platform-grok.svg' },
   junie: { label: 'Junie', short: 'JN', icon: '/platform-junie.svg' },
+  kiro: { label: 'Kiro', short: 'KI', icon: '/platform-kiro.svg' },
 };
 /* eslint-enable no-restricted-syntax */
 

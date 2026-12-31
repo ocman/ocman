@@ -46,6 +46,11 @@ func (h *Host) Doctor(ctx context.Context) []hostsvc.DoctorCheck {
 		junie.Required = false
 		checks = append(checks, junie)
 	}
+	if kinds["kiro"] || (h.deps.PlatformEnabled != nil && h.deps.PlatformEnabled("kiro")) {
+		kiro := kiroCLICheck()
+		kiro.Required = false
+		checks = append(checks, kiro)
+	}
 	if h.deps.StateDir != "" {
 		checks = append(checks, stateDirCheck(h.deps.StateDir))
 	}

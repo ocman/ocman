@@ -137,6 +137,35 @@ func TestJunieSetupRequiresTheCLIAndTmux(t *testing.T) {
 	}
 }
 
+func TestKiroSetupRequiresTheCLIAndTmux(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PATH", dir)
+	h := New(Deps{PlatformEnabled: func(id string) bool { return id == "kiro" }})
+	if setup, err := h.CheckPlatformSetup(t.Context(), "kiro"); err != nil || setup.Ready || setup.Installable {
+		t.Fatalf("setup=%+v err=%v", setup, err)
+	}
+	writeSetupBin(t, dir, "kiro-cli", "exit 1")
+	if setup, err := h.CheckPlatformSetup(t.Context(), "kiro"); err != nil || setup.Ready || len(setup.Checks) != 2 {
+		t.Fatalf("setup without tmux=%+v err=%v", setup, err)
+	}
+	writeSetupBin(t, dir, "tmux", "exit 0")
+	if setup, err := h.CheckPlatformSetup(t.Context(), "kiro"); err != nil || !setup.Ready {
+		t.Fatalf("setup=%+v err=%v", setup, err)
+	}
+	if _, err := h.InstallPlatformSetup(t.Context(), "kiro"); err == nil {
+		t.Fatal("offered to install kiro")
+	}
+	found := false
+	for _, check := range h.Doctor(t.Context()) {
+		if check.ID == "kiro-cli" {
+			found = !check.Required
+		}
+	}
+	if !found {
+		t.Fatal("Doctor omitted kiro or made it block the dashboard")
+	}
+}
+
 func TestPlatformSetupInstall(t *testing.T) {
 	dir := setupBins(t, "v22.0.0")
 	args := filepath.Join(dir, "args")
