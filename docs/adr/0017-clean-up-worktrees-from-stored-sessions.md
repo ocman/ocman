@@ -7,7 +7,7 @@ Ocman creates a worktree for most sessions, and archiving a session leaves its w
 Ocman removes a managed worktree seven days after its sessions were archived and went quiet. It decides from its own databases.
 
 - **The database is the authority.** The machine that owns the worktree reads all its sessions from the session catalog, the conversation history and the last recorded live state. Sessions of a removed platform count like any other: archived ones can be cleaned up, unarchived ones protect their checkout.
-- **Platforms can only add a veto.** Just before a removal, connected platforms are asked for sessions in that checkout that ocman doesn't know. No answer is not a veto.
+- **Platforms can only add a veto.** Connected platforms are asked for sessions in the checkout that ocman doesn't know. Listing them is slow, so one list serves many removals and can be up to 20 minutes old. No answer is not a veto.
 - **Archiving says the conversation is over.** A session waiting for its next message doesn't hold its checkout. An unanswered permission or question, a queued message or background work does.
 - **Ignored files are disposable.** Tracked edits and untracked files keep a checkout. Ignored files are deleted with it, including `.env` files and local databases.
 - **Branches and history always stay.** The next message to the session recreates the checkout from its branch. That makes a removal recoverable, except for ignored files.

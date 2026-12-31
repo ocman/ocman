@@ -55,6 +55,7 @@ import (
 	"github.com/ocman/ocman/internal/state"
 	"github.com/ocman/ocman/internal/tasksvc"
 	"github.com/ocman/ocman/internal/webhook"
+	"github.com/ocman/ocman/internal/worktreecleanup"
 )
 
 const (
@@ -69,6 +70,7 @@ type Server struct {
 	historyAnalytics         *analytics.HistoryAnalytics
 	historyOwner             string
 	historyCommits           *historyCommits
+	cleanupNative            worktreecleanup.NativeSessions
 	db                       *db.DB
 	stateDB                  *state.DB
 	addr                     string

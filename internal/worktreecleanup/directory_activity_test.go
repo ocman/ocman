@@ -63,7 +63,7 @@ func TestOwnerRechecksDirectoryActivityBeforeInventory(t *testing.T) {
 		if broken {
 			execFixtureSQL(t, f, "DROP TABLE worktree_cleanup_directory_activity")
 		}
-		err := f.m.verifyOwner(t.Context(), hostsvc.CleanupWorktreeRequest{WorktreeCheckpoint: hostsvc.WorktreeCheckpoint{Path: testPath}})
+		err := f.m.verifyOwner(t.Context(), hostsvc.CleanupWorktreeRequest{WorktreeCheckpoint: hostsvc.WorktreeCheckpoint{Path: testPath}}, nil)
 		if err == nil || !broken && !strings.Contains(err.Error(), "directory activity") {
 			t.Fatalf("owner ignored directory safety metadata: %v", err)
 		}

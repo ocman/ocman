@@ -19,6 +19,7 @@ func (s *Server) worktreeCleanupModule() *worktreecleanup.Module {
 		Entries: s.registry.Entries,
 		Router:  s.router,
 		Stored:  s.storedCleanupSessions(),
+		Native:  &s.cleanupNative,
 		Idle: func(ctx context.Context) error {
 			count, err := s.taskManager().MaintenanceBlockers(ctx)
 			if err != nil {

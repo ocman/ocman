@@ -22,10 +22,18 @@ func (a *Adapter) GetSessionIdentities(ctx context.Context) ([]db.Session, error
 	if err != nil {
 		return nil, err
 	}
+	ids := make([]string, len(rows))
+	for i, row := range rows {
+		ids[i] = row.ID
+	}
+	known, err := a.store.FindBindings(ctx, a.catalogSource(), ids)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]db.Session, 0, len(rows))
 	for _, row := range rows {
-		bound, err := a.store.FindBinding(ctx, a.binding(row.ID))
-		if errors.Is(err, sessioncatalog.ErrNotFound) {
+		bound, ok := known[row.ID]
+		if !ok {
 			if err := a.importRows(ctx, []db.Session{row}); err != nil {
 				return nil, err
 			}

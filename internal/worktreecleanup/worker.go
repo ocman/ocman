@@ -31,6 +31,8 @@ func within(root, path string) bool {
 	return path == root || strings.HasPrefix(path, root+string(filepath.Separator))
 }
 
+const importPending = "initial_import_pending"
+
 type inventoryBlocker struct {
 	platformID, reason string
 }
@@ -52,7 +54,7 @@ func (m *Module) inventoryOf(ctx context.Context, only string) (map[string][]ses
 			continue
 		}
 		if m.d.Ready != nil && !m.d.Ready(id) {
-			failed[owner] = append(failed[owner], inventoryBlocker{id, "initial_import_pending"})
+			failed[owner] = append(failed[owner], inventoryBlocker{id, importPending})
 			continue
 		}
 		if m.d.Stored != nil && remote == "" {
@@ -237,49 +239,92 @@ const maxRemovalAttempts = 25
 
 var errRemovalLimit = cleanupError("removal_limit", errors.New("this sweep reached its removal limit"))
 
-func (m *Module) Sweep(ctx context.Context) (err error) {
+var errOwnerBusy = errors.New("owner has pending application tasks")
+
+func (m *Module) Sweep(ctx context.Context) error {
+	_, err := m.sweep(ctx)
+	return err
+}
+
+// sweep reports whether local checkouts should be retried soon.
+func (m *Module) sweep(ctx context.Context) (deferred bool, err error) {
 	if m.d.Store == nil {
-		return nil
+		return false, nil
 	}
 	report := newSweepReport()
 	defer func() { report.finish(err) }()
 	if err := ctx.Err(); err != nil {
-		return err
+		return false, err
 	}
 	_ = module.ReportProgress(ctx, module.Progress{Phase: "Reading session inventories"})
 	owners, failed := m.inventory(ctx)
+	for _, blocker := range failed[state.LocalRemoteID] {
+		deferred = deferred || blocker.reason == importPending
+	}
 	targets, unavailable := m.sweepTargets(owners, failed, report.log)
 	total := int64(len(targets))
 	report.targets, report.counts["unavailable-owners"] = total, unavailable
 	progress := module.Progress{Phase: "Checking checkout safety", Total: &total, Unit: "checkouts", Counters: report.counts}
 	_ = module.ReportProgress(ctx, progress)
 	if len(targets) == 0 {
-		return ctx.Err()
+		return deferred, ctx.Err()
 	}
 	archives, err := indexArchives(m.d.Store.ArchivedSessionRecords(ctx))
 	if err != nil {
-		return fmt.Errorf("reading archived sessions: %w", err)
+		return deferred, fmt.Errorf("reading archived sessions: %w", err)
 	}
-	attempts := maxRemovalAttempts
+	attempts, busy, listed := maxRemovalAttempts, false, map[projectKey]map[string]bool{}
 	for _, target := range targets {
 		if ctx.Err() != nil {
-			return ctx.Err()
+			return deferred, ctx.Err()
 		}
 		// Reject most checkouts without blocking archive and session mutations.
 		// The snapshot only rules checkouts out and records nothing: clean
 		// repeats every check with current archives under the maintenance lease.
 		removed := false
 		_, err := m.eligible(ctx, target.owner, target.path, target.rows, archives, m.observed)
-		if err == nil && attempts == 0 {
+		if (err == nil || errors.Is(err, errUnobserved)) && gone(ctx, target, listed) {
+			err = nil // removed already; retain recovery receipt
+		} else if err == nil && attempts == 0 {
 			err = errRemovalLimit
 		} else if err == nil || errors.Is(err, errUnobserved) {
-			removed, err = m.clean(ctx, target.host, target.maintenance, target.owner, target.path, target.rows, &attempts)
+			// Checked before the lease, so waiting for a task pauses no session
+			// work and uses no attempt.
+			if target.owner == state.LocalRemoteID && !busy {
+				busy = m.d.Idle != nil && m.d.Idle(ctx) != nil
+				deferred = deferred || busy
+			}
+			if target.owner == state.LocalRemoteID && busy {
+				err = cleanupError("owner_busy", errOwnerBusy)
+			} else {
+				removed, err = m.clean(ctx, target.host, target.maintenance, target.owner, target.path, target.rows, &attempts)
+			}
 		}
 		report.checkout(target.owner, target.path, removed, err)
 		progress.Completed = report.checked
 		_ = module.ReportProgress(ctx, progress)
 	}
-	return ctx.Err()
+	return deferred, ctx.Err()
+}
+
+type projectKey struct{ owner, project string }
+
+// gone reports whether Git no longer lists a checkout. It lists each project
+// once per sweep, so checkouts removed long ago never take the lease. Without a
+// list, clean decides.
+func gone(ctx context.Context, target sweepTarget, listed map[projectKey]map[string]bool) bool {
+	key := projectKey{target.owner, state.ProjectRootForDirectory(target.path)}
+	paths, ok := listed[key]
+	if !ok {
+		if entries, err := target.host.ListWorktrees(ctx, key.project); err == nil {
+			paths = make(map[string]bool, len(entries))
+			for _, entry := range entries {
+				paths[filepath.Clean(entry.Path)] = true
+			}
+		}
+		listed[key] = paths
+	}
+	return paths != nil && !paths[filepath.Clean(target.path)]
 }
 
 type sweepTarget struct {
@@ -360,6 +405,11 @@ func managedCheckout(dir string) string {
 // clean repeats every check under the fence, then removes the checkout. attempts
 // is the sweep's remaining removals.
 func (m *Module) clean(ctx context.Context, host hostsvc.Host, maintenance hostsvc.WorktreeMaintenance, owner, path string, rows []session, attempts *int) (bool, error) {
+	if owner == state.LocalRemoteID {
+		if _, err := m.d.Native.read(ctx, m.d.Entries(), m.now(), nativeRefresh); err != nil {
+			return false, err
+		}
+	}
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
 	ctx, release := m.d.Store.WorktreeMaintenance(ctx)

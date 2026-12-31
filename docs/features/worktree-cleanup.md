@@ -9,7 +9,9 @@ local branches, including unpushed commits. Main checkouts are never removed.
 
 ## Timing and activity
 
-Cleanup runs at startup and hourly. Each session's deadline is seven days after
+Cleanup runs at startup and hourly. It tries again after five minutes when an
+application task or an unfinished history import held back worktrees on this
+machine. Each session's deadline is seven days after
 the later of its archive time and last recorded interaction. Sending messages,
 running commands, changing session metadata, reading or pinning a session,
 changing its queue, and opening or using its managed terminals postpone cleanup.
@@ -39,7 +41,7 @@ has a `sweep_id` shared by its checkout outcomes and unavailable-owner records.
   inventory is unavailable, it is disconnected, or it cannot perform cleanup.
 
 Common retention codes are `session_not_archived`, `session_grace_period`,
-`directory_grace_period`, `session_pending_work` and `removal_limit`. Checkouts can also be
+`directory_grace_period`, `session_pending_work`, `owner_busy` and `removal_limit`. Checkouts can also be
 retained for `unsafe_worktree_identity`, `worktree_inventory_failed`,
 `eligibility_read_failed`, `receipt_write_failed` or `owner_check_failed`.
 `owner_check_failed` includes owner-side filesystem, terminal and session
@@ -80,7 +82,8 @@ Cleanup retains a checkout when any check fails or cannot be completed:
 - A managed terminal or tmux session still uses the checkout.
 - A connected platform reports a session in the checkout that Ocman has not
   imported, or an Antigravity conversation has it as an additional workspace.
-  A platform that is gone or can't answer doesn't block cleanup.
+  A platform that is gone or can't answer doesn't block cleanup. This list can be
+  up to 20 minutes old.
 - Tracked edits or untracked files exist. Ignored files don't count: they are
   deleted with the checkout, including ones such as `.env` or a local database.
 - Git reports a locked worktree, detached HEAD, submodules or an unfinished Git
@@ -160,6 +163,12 @@ that boundary for remote owners and fail closed on older versions.
 history, the session catalog and the last recorded live observations. It works
 without an adapter. A hub reads a remote owner through that owner's adapters, and
 the owner repeats the checks against its own databases.
+
+Slow reads happen before the mutation fence, because session work waits for it.
+Connected platforms list their sessions once per ten minutes at most, and Git
+lists each project's worktrees once per sweep, so checkouts that are already gone
+never take the fence. Under it, the owner reads only its own database, repeats the
+Git checks and removes the files.
 
 Each sweep reads the archive history once and groups sessions by checkout, so
 ineligible checkouts are rejected without holding the mutation fence. That

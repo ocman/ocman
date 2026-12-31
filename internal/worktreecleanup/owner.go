@@ -4,9 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"time"
-
-	log "github.com/sirupsen/logrus"
 
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/git"
@@ -21,8 +18,13 @@ func (m *Module) AdmitCleanup(ctx context.Context, req hostsvc.CleanupWorktreeRe
 	if m.d.Store == nil {
 		return ctx, nil, fmt.Errorf("cleanup requires durable state")
 	}
+	// A hub's request arrives without the lease, so list the sessions before it.
+	native, err := m.d.Native.read(ctx, m.d.Entries(), m.now(), 2*nativeRefresh)
+	if err != nil {
+		return ctx, nil, err
+	}
 	ctx, release := m.d.Store.WorktreeMaintenance(ctx)
-	if err := m.verifyOwner(ctx, req); err != nil {
+	if err := m.verifyOwner(ctx, req, native); err != nil {
 		release()
 		return ctx, nil, err
 	}
@@ -50,7 +52,7 @@ func (m *Module) AdmitRollback(ctx context.Context, path string) (context.Contex
 	return ctx, release, nil
 }
 
-func (m *Module) verifyOwner(ctx context.Context, req hostsvc.CleanupWorktreeRequest) error {
+func (m *Module) verifyOwner(ctx context.Context, req hostsvc.CleanupWorktreeRequest, native []nativeSession) error {
 	directoryAt, err := m.directoryActivity(ctx, state.LocalRemoteID, req.Path)
 	if err != nil {
 		return err
@@ -70,7 +72,7 @@ func (m *Module) verifyOwner(ctx context.Context, req hostsvc.CleanupWorktreeReq
 	for _, s := range req.Sessions {
 		expected[state.Key{Platform: s.Platform, SessionID: s.SessionID}] = s.TimeUpdated
 	}
-	owners, failed := m.inventory(ctx)
+	owners, failed := m.inventoryOf(ctx, state.LocalRemoteID)
 	if len(failed[state.LocalRemoteID]) != 0 {
 		return fmt.Errorf("owner inventory is incomplete")
 	}
@@ -102,33 +104,20 @@ func (m *Module) verifyOwner(ctx context.Context, req hostsvc.CleanupWorktreeReq
 	if seen != len(expected) {
 		return fmt.Errorf("owning sessions disappeared")
 	}
-	return m.refuseUnknownSessions(ctx, req.Path, expected)
+	return refuseUnknownSessions(native, req.Path, expected)
 }
 
 // refuseUnknownSessions catches what ocman's database does not hold: a session
 // it has not imported yet, or an extra workspace of an Antigravity conversation.
 // The database stays the authority, so a platform that is gone or cannot answer
 // does not keep the checkout.
-func (m *Module) refuseUnknownSessions(ctx context.Context, path string, expected map[state.Key]int64) error {
-	for _, entry := range m.d.Entries() {
-		reader, ok := entry.Platform.(platforms.RuntimeSessionReader)
-		if remote, _ := platforms.SplitPlatformID(string(entry.Key)); remote != "" || !ok {
-			continue
-		}
-		readCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-		rows, err := reader.GetSessionIdentities(readCtx)
-		cancel()
-		if err != nil {
-			log.WithError(err).WithFields(log.Fields{"component": "worktreecleanup", "platform": string(entry.Key)}).Debug("worktree cleanup: platform cannot list its own sessions")
-			continue
-		}
-		for _, row := range rows {
-			if _, ok := expected[state.Key{Platform: string(entry.Key), SessionID: row.ID}]; !ok && within(path, row.Directory) {
-				return refuseSession(row.ID, git.GuardUnverified, "a session missing from ocman's inventory uses this checkout")
-			}
+func refuseUnknownSessions(native []nativeSession, path string, expected map[state.Key]int64) error {
+	for _, s := range native {
+		if _, ok := expected[s.key]; !ok && within(path, s.directory) {
+			return refuseSession(s.key.SessionID, git.GuardUnverified, "a session missing from ocman's inventory uses this checkout")
 		}
 	}
-	return ctx.Err()
+	return nil
 }
 
 // verifySessionWork asks the owning adapter itself, because the stored inventory
