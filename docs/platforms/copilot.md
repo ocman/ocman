@@ -30,6 +30,10 @@ If a session is open in the Copilot CLI, ocman does not send your message. Copil
 
 A new session that never got a message is lost when ocman's Copilot process stops, or after 12 hours. Start a new one.
 
+## Side questions
+
+[Side questions](../features/side-questions.md) need GitHub Copilot CLI 1.0.115 or newer. Ocman asks them in a separate Copilot session without tools or hooks, and has Copilot delete that session afterwards. You may briefly see it in the Copilot CLI. The MCP servers from your settings start for a moment, but the answer can't use them.
+
 ## What is not shown?
 
 - **The answer of a turn you stop.** Copilot does not save an unfinished answer, so it disappears when the turn ends.

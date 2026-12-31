@@ -95,7 +95,8 @@ five replies, the card suggests this. On a phone the action is under **More**.
 | --- | --- |
 | OpenCode | Yes, with OpenCode 2 or later, if it confirms that every tool is off |
 | Claude Code | Yes |
-| Codex, Antigravity, Grok, Junie, Kiro, GitHub Copilot | No. Ocman knows no way to switch off every tool there. |
+| GitHub Copilot | Yes, with GitHub Copilot CLI 1.0.115 or later |
+| Codex, Antigravity, Grok, Junie, Kiro | No. Ocman knows no way to switch off every tool there. |
 
 `/btw` is hidden where it isn't available, and Ocman refuses it if you type it
 anyway. After you switch a conversation to such a platform, you can still read,

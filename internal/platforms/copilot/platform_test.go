@@ -56,6 +56,7 @@ func fakePath(t *testing.T) (cli string) {
 	testutil.WriteScript(t, filepath.Join(bin, "tmux"), "#!/bin/sh\nexit 0\n")
 	testutil.WriteScript(t, cli, `#!/bin/sh
 [ "$*" = --version ] && { echo 'GitHub Copilot CLI 1.0.129.'; exit 0; }
+[ "$1" = --acp ] || OCMAN_COPILOT_TEST_PROCESS=helper exec '`+os.Args[0]+`' -test.run=TestCopilotHelperProcess -- "$@"
 [ "$*" = '--acp --no-auto-update' ] || exit 1
 OCMAN_COPILOT_TEST_PROCESS=1 exec '`+os.Args[0]+`' -test.run=TestCopilotAgentProcess
 `)

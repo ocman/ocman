@@ -212,6 +212,13 @@ func (a *fakeAgent) prompt(ctx context.Context, raw json.RawMessage) (any, *acp.
 		a.update(ctx, `{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Usage: 0"}}`)
 		return end, nil
 	}
+	if rest, ok := strings.CutPrefix(text, "/session delete "); ok {
+		id, yes := strings.CutSuffix(rest, " --yes")
+		if _, err := os.Stat(filepath.Join(a.home, "keep")); err != nil && yes && id != a.id {
+			_ = os.RemoveAll(sessionDir(a.home, id))
+		}
+		return end, nil
+	}
 	a.store("user.message", map[string]any{"content": text, "messageId": uuid.NewString(), "attachments": attachments})
 	switch text {
 	case "fail":

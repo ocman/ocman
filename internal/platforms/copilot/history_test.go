@@ -364,14 +364,6 @@ func TestAddsOcmansSkillsToTheCopilotHome(t *testing.T) {
 	}
 }
 
-// Nobody checked whether --available-tools can remove every tool. Read
-// .agents/platforms.md before adding a helper here.
-func TestToolFreeHelperIsNotOffered(t *testing.T) {
-	if _, ok := any((*Platform)(nil)).(platforms.ToolFreeHelper); ok {
-		t.Fatal("this platform can't guarantee a helper without tools")
-	}
-}
-
 func TestInspectionRequiresARecentCLIAndTmux(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("PATH", dir)

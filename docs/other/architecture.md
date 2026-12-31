@@ -1789,6 +1789,8 @@ flowchart LR
     Owned --> ClaudeT[claude/transport]
     ClaudeT --> Helper[claude/provider ToolFreeHelper]
     Helper -->|one process, no supervisor| CLI[claude CLI]
+    Owned --> Copilot[copilot]
+    Copilot -->|one process, then delete over ACP| CopilotCLI[copilot CLI]
     Owned -->|tokens and cost only| Store[(statev2 helper usage)]
     Store --> Analytics[analytics]
 ```
@@ -1804,7 +1806,10 @@ temporary native session that the platform itself keeps from using tools.
   discards the run unless its first event lists no tools. The process has its own
   process group, and keeps its helper slot until nothing in that group runs
   (`internal/procgroup`).
-- Codex, Antigravity, Grok, Junie, Kiro and GitHub Copilot don't guarantee this, so they don't offer it.
+- Copilot runs one process with an empty tool list, outside the supervisor, and
+  discards the run if its version can't enforce that or a tool call shows up. The
+  session it saves is hidden by its working directory, then deleted by Copilot itself.
+- Codex, Antigravity, Grok, Junie and Kiro don't guarantee this, so they don't offer it.
 - `owned.Adapter` stores the helper's tokens and cost, but not how it ended, in
   `statev2` under a separate source, linked to the conversation that asked.
   Analytics adds that usage to tokens and spend only, never to sessions, requests,

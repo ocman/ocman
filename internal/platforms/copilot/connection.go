@@ -2,6 +2,8 @@ package copilot
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"os/exec"
 	"regexp"
 	"strconv"
@@ -42,20 +44,19 @@ func inspect(ctx context.Context, cli string) (platforms.ConnectionInspection, e
 	if path, err := exec.LookPath(cli); err == nil {
 		probe, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
-		data, err := runVersion(probe, path)
+		version, err := nativeVersion(probe, path)
 		if ctx.Err() != nil {
 			return platforms.ConnectionInspection{}, ctx.Err()
 		}
-		first, _, _ := strings.Cut(string(data), "\n")
-		version := versionPattern.FindStringSubmatch(first)
+		name := strings.Join(version, ".")
 		switch {
-		case err != nil || version == nil:
+		case err != nil:
 			check.Detail = "copilot --version failed. Check the installed CLI."
-		case !supported(version[1:]):
-			out.NativeVersion = version[0]
-			check.Detail = "copilot " + version[0] + " is too old. Ocman needs 1.0.81 or newer. Run copilot update."
+		case !atLeast(version, minVersion):
+			out.NativeVersion = name
+			check.Detail = "copilot " + name + " is too old. Ocman needs 1.0.81 or newer. Run copilot update."
 		default:
-			check.OK, out.NativeVersion, check.Detail = true, version[0], "copilot "+version[0]
+			check.OK, out.NativeVersion, check.Detail = true, name, "copilot "+name
 		}
 	}
 	tmux := platforms.ConnectionPrerequisite{Label: "tmux", Detail: "tmux not found on PATH. Install tmux on the machine running Ocman."}
@@ -66,8 +67,22 @@ func inspect(ctx context.Context, cli string) (platforms.ConnectionInspection, e
 	return out, nil
 }
 
-func supported(version []string) bool {
-	for i, least := range minVersion {
+// nativeVersion returns the three numbers of the CLI's version.
+func nativeVersion(ctx context.Context, cli string) ([]string, error) {
+	data, err := runVersion(ctx, cli)
+	if err != nil {
+		return nil, fmt.Errorf("copilot --version: %w", err)
+	}
+	first, _, _ := strings.Cut(string(data), "\n")
+	version := versionPattern.FindStringSubmatch(first)
+	if version == nil {
+		return nil, errors.New("copilot --version names no version")
+	}
+	return version[1:], nil
+}
+
+func atLeast(version []string, minimum [3]int) bool {
+	for i, least := range minimum {
 		if n, _ := strconv.Atoi(version[i]); n != least {
 			return n > least
 		}

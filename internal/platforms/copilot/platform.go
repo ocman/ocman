@@ -44,6 +44,7 @@ var (
 	_ platforms.ConnectionInspector        = (*Platform)(nil)
 	_ platforms.ModelCatalogRefresher      = (*Platform)(nil)
 	_ platforms.WorktreeRuntimeReader      = (*Platform)(nil)
+	_ platforms.ToolFreeHelper             = (*Platform)(nil)
 )
 
 type Config struct {

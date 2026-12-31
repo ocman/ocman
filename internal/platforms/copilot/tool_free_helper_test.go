@@ -1,0 +1,250 @@
+package copilot
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/ocman/ocman/internal/platforms"
+	"github.com/ocman/ocman/internal/platforms/platformtest"
+	"github.com/ocman/ocman/internal/testutil"
+)
+
+// TestCopilotHelperProcess is a fake copilot that answers one prompt, with the
+// output, files and signals of Copilot 1.0.129.
+func TestCopilotHelperProcess(t *testing.T) {
+	if os.Getenv("OCMAN_COPILOT_TEST_PROCESS") != "helper" {
+		return
+	}
+	args := os.Args[slices.Index(os.Args, "--")+1:]
+	home := os.Getenv("COPILOT_HOME")
+	prompt, _ := io.ReadAll(os.Stdin)
+	cwd, _ := os.Getwd()
+	hooks, _ := os.ReadFile(".github/copilot/settings.json")
+	appendTo(filepath.Join(home, "helper-args"), strings.Join(args, " "))
+	appendTo(filepath.Join(home, "helper-hooks"), string(hooks))
+	line, _ := json.Marshal(string(prompt))
+	appendTo(filepath.Join(home, "helper-prompts"), string(line))
+	scenario, _ := os.ReadFile(filepath.Join(home, "helper-scenario"))
+
+	id := uuid.NewString()
+	dir := sessionDir(home, id)
+	_ = os.MkdirAll(dir, 0o700)
+	hold(dir)
+	_ = os.WriteFile(filepath.Join(dir, workspaceFile), fmt.Appendf(nil, "id: %s\ncwd: %s\nname: %s\n", id, cwd, line), 0o600)
+	emit := func(kind string, data any) {
+		e := event(kind, uuid.NewString(), time.Now(), data)
+		appendTo(filepath.Join(dir, eventsFile), e)
+		fmt.Println(e)
+	}
+	version, code := "1.0.129", 0
+	if string(scenario) == string(platformtest.HelperUnenforced) {
+		version = "1.0.114"
+	}
+	emit("session.start", map[string]string{"sessionId": id, "copilotVersion": version})
+	emit("user.message", map[string]string{"content": string(prompt)})
+	usage := `{"modelMetrics":{"gpt-5.6":{"usage":{"inputTokens":1000,"outputTokens":20,"cacheReadTokens":400,"cacheWriteTokens":3}}}}`
+	switch platformtest.HelperScenario(scenario) {
+	case platformtest.HelperHangs:
+		time.Sleep(time.Minute)
+	case platformtest.HelperFails:
+		emit("session.error", map[string]string{"errorType": "quota", "message": platformtest.HelperFailure})
+		code = 1
+	case platformtest.HelperUsesTool:
+		_ = os.WriteFile("usage.json", []byte(usage), 0o600)
+		emit("tool.execution_start", map[string]string{"toolName": "bash"})
+		time.Sleep(time.Minute)
+	case "silent":
+		os.Exit(0)
+	case "broken":
+		fmt.Println("not JSON")
+	case "crash":
+		os.Exit(3)
+	default:
+		emit("assistant.message", map[string]any{"content": platformtest.HelperAnswer, "toolRequests": []any{}})
+	}
+	_ = os.WriteFile("usage.json", []byte(usage), 0o600)
+	fmt.Printf(`{"type":"result","exitCode":%d}`+"\n", code)
+	os.Exit(code)
+}
+
+// helperPlatform is a platform next to a session the user started in the CLI.
+func helperPlatform(t *testing.T, scenario platformtest.HelperScenario) *Platform {
+	t.Helper()
+	fakePath(t)
+	cfg := testConfig(t)
+	writeSession(t, cfg.Root, cliID, "cwd: /work\nname: Started in the CLI\n", cliTurn("one", 1)...)
+	if err := os.WriteFile(filepath.Join(cfg.Root, "helper-scenario"), []byte(scenario), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return newTestPlatform(t, cfg)
+}
+
+func helperSessions(p *Platform) (ids []string) {
+	dirs, _ := os.ReadDir(sessionsDir(p.Root))
+	for _, d := range dirs {
+		if d.Name() != cliID {
+			ids = append(ids, d.Name())
+		}
+	}
+	return ids
+}
+
+func helperRequest() platforms.ToolFreeHelperRequest {
+	return platforms.ToolFreeHelperRequest{ID: platforms.NewHelperID(), System: "Answer the side question.", Prompt: "What is @this?", Model: "copilot/gpt-5.6#high"}
+}
+
+func TestToolFreeHelperConformance(t *testing.T) {
+	platformtest.ToolFreeHelperConformance(t, func(t *testing.T, scenario platformtest.HelperScenario) platformtest.HelperHarness {
+		p := helperPlatform(t, scenario)
+		return platformtest.HelperHarness{
+			Helper: p, Directory: t.TempDir(), Model: "copilot/gpt-5.6", Control: "Started in the CLI",
+			Prompts: func() (out []string) {
+				data, _ := os.ReadFile(filepath.Join(p.Root, "helper-prompts"))
+				for line := range strings.Lines(string(data)) {
+					var prompt string
+					if err := json.Unmarshal([]byte(line), &prompt); err != nil {
+						t.Error(err)
+					}
+					out = append(out, prompt)
+				}
+				return out
+			},
+			Alive: func() []string {
+				dirs, _ := filepath.Glob(filepath.Join(p.StateDir, "helpers", "*"))
+				return append(dirs, helperSessions(p)...)
+			},
+			Running: func() (out []string) {
+				for _, id := range helperSessions(p) {
+					if helper, _ := isHelper(p.Root, id); helper && held(p.Root, id) {
+						if _, err := os.Stat(filepath.Join(p.Root, "helper-prompts")); err == nil {
+							out = append(out, id)
+						}
+					}
+				}
+				return out
+			},
+			Observed: func() string {
+				entries, err := p.HistoryInventory(t.Context())
+				if err != nil {
+					t.Fatal(err)
+				}
+				seen := []any{entries}
+				for _, id := range append(helperSessions(p), cliID) {
+					snapshot, err := p.HistorySnapshot(t.Context(), id)
+					if err != nil && !errors.Is(err, platforms.ErrNotFound) {
+						t.Fatal(err)
+					}
+					seen = append(seen, snapshot)
+				}
+				data, err := json.Marshal(seen)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return string(data)
+			},
+		}
+	})
+}
+
+func TestAHelperRunsWithoutToolsOrHooks(t *testing.T) {
+	p := helperPlatform(t, platformtest.HelperAnswers)
+	result, err := p.RunToolFreeHelper(t.Context(), helperRequest())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := platforms.HelperUsage{Provider: "copilot", Model: "gpt-5.6", TokensInput: 600, TokensOutput: 20, TokensCacheRead: 400, TokensCacheWrite: 3}
+	if len(result.Usage) != 1 || result.Usage[0] != want {
+		t.Errorf("usage = %+v", result.Usage)
+	}
+	for file, want := range map[string]string{
+		"helper-args":    strings.Join(helperArgs, " ") + " --model gpt-5.6 --reasoning-effort high\n",
+		"helper-hooks":   `{"disableAllHooks":true}` + "\n",
+		"helper-prompts": `"Answer the side question.\n\nWhat is @` + "\u200b" + `this?"` + "\n",
+	} {
+		if got, err := os.ReadFile(filepath.Join(p.Root, file)); err != nil || string(got) != want {
+			t.Errorf("%s = %q, %v", file, got, err)
+		}
+	}
+	if !slices.Contains(helperArgs, "--available-tools=") {
+		t.Error("the helper has tools")
+	}
+}
+
+func TestAHelperThatBreaksHasNoAnswer(t *testing.T) {
+	for scenario, want := range map[platformtest.HelperScenario]string{"silent": "without an answer", "broken": "unreadable", "crash": "exit status 3"} {
+		p := helperPlatform(t, scenario)
+		result, err := p.RunToolFreeHelper(t.Context(), helperRequest())
+		if err == nil || !strings.Contains(err.Error(), want) || result == nil || result.Text != "" {
+			t.Errorf("%s = %+v, %v", scenario, result, err)
+		}
+		if left := helperSessions(p); len(left) != 0 {
+			t.Errorf("%s left %v", scenario, left)
+		}
+	}
+}
+
+// An older Copilot ignores the empty list and offers every tool.
+func TestAHelperNeedsACopilotThatCanRemoveEveryTool(t *testing.T) {
+	p := helperPlatform(t, platformtest.HelperAnswers)
+	for body, unsupported := range map[string]bool{"echo 1.0.114": true, "echo unknown": false, "exit 1": false} {
+		testutil.WriteScript(t, p.CLI, "#!/bin/sh\n"+body+"\n")
+		if _, err := p.RunToolFreeHelper(t.Context(), helperRequest()); err == nil || errors.Is(err, platforms.ErrUnsupported) != unsupported {
+			t.Errorf("%s = %v", body, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(p.StateDir, "helpers")); !os.IsNotExist(err) {
+		t.Errorf("a refused helper left files: %v", err)
+	}
+}
+
+func TestOnlyAHelpersOwnSessionIsDeleted(t *testing.T) {
+	p := helperPlatform(t, platformtest.HelperAnswers)
+	for _, id := range []string{"", cliID, "helper_../x"} {
+		if err := p.CleanToolFreeHelper(t.Context(), id); err == nil {
+			t.Errorf("%q was accepted", id)
+		}
+		if _, err := p.RunToolFreeHelper(t.Context(), platforms.ToolFreeHelperRequest{ID: id}); err == nil {
+			t.Errorf("%q ran", id)
+		}
+	}
+	// What an Ocman that crashed left behind, next to another running helper.
+	id, other, session, otherSession := platforms.NewHelperID(), platforms.NewHelperID(), uuid.NewString(), uuid.NewString()
+	for helper, native := range map[string]string{id: session, other: otherSession} {
+		if err := os.MkdirAll(p.helperDir(helper), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		writeSession(t, p.Root, native, "cwd: "+p.helperDir(helper)+"\n", cliTurn("quoted", 1)...)
+	}
+	release := hold(sessionDir(p.Root, session))
+	if err := p.CleanToolFreeHelper(t.Context(), id); !errors.Is(err, platforms.ErrHelperNotCleaned) || gone(p.Root, session) {
+		t.Fatalf("a running helper = %v", err)
+	}
+	release()
+	if err := os.WriteFile(filepath.Join(p.Root, "keep"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.CleanToolFreeHelper(t.Context(), id); !errors.Is(err, platforms.ErrHelperNotCleaned) {
+		t.Fatalf("a session Copilot kept = %v", err)
+	}
+	if err := os.Remove(filepath.Join(p.Root, "keep")); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.CleanToolFreeHelper(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	if !gone(p.Root, session) || gone(p.Root, otherSession) || gone(p.Root, cliID) || len(helperSessions(p)) != 1 {
+		t.Fatalf("sessions left: %v", helperSessions(p))
+	}
+	if _, err := os.Stat(p.helperDir(id)); !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+}

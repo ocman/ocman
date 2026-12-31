@@ -80,7 +80,7 @@ type modelOption struct{ id, value string }
 
 // modelOptions splits what ResolveModel joined.
 func modelOptions(ref string) []modelOption {
-	name, level := acpexec.NormalizeModel(ref), ""
+	name, level := strings.TrimPrefix(ref, ID+"/"), ""
 	if i := strings.LastIndex(name, "#"); i > 0 {
 		name, level = name[:i], name[i+1:]
 	}
@@ -125,29 +125,42 @@ func (c *modelCatalog) list(ctx context.Context, cli string) ([]platforms.Sessio
 	return models, nil
 }
 
-// listModels opens a session in the Copilot home, reads its options and closes
-// it. Copilot forgets a session without a prompt, except for its directory.
-func listModels(ctx context.Context, cli, home string) ([]platforms.SessionModel, error) {
-	client, err := acpexec.Start(ctx, acpexec.Options{Command: launchCommand(cli), Dir: home, Env: childEnv(home)},
+// withoutPrompt opens a session in dir for fn to use, and closes it. Copilot
+// forgets a session without a prompt, except for its directory.
+func withoutPrompt(ctx context.Context, cli, home, dir string, fn func(*acpexec.Client, acp.NewSessionResponse) error) error {
+	client, err := acpexec.Start(ctx, acpexec.Options{Command: launchCommand(cli), Dir: dir, Env: childEnv(home)},
 		acpexec.Handlers{Update: func(context.Context, acp.SessionNotification) error { return nil }})
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer client.Close()
-	created, err := client.NewSession(ctx, acp.NewSessionRequest{Cwd: home, McpServers: []acp.McpServer{}})
+	created, err := client.NewSession(ctx, acp.NewSessionRequest{Cwd: dir, McpServers: []acp.McpServer{}})
 	if errorCode(err) == codeAuthRequired {
-		return nil, errSignedOut
+		return errSignedOut
 	}
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer func() {
 		if _, err := client.CloseSession(ctx, acp.CloseSessionRequest{SessionId: created.SessionId}); err != nil {
-			log.WithError(err).Debug("closing the GitHub Copilot catalog session")
+			log.WithError(err).Debug("closing a GitHub Copilot session without a prompt")
 		}
 		_ = client.Close() // before removing what it may still write
 		removeUnused(home, string(created.SessionId))
 	}()
+	return fn(client, created)
+}
+
+// listModels reads the options of a session in the Copilot home.
+func listModels(ctx context.Context, cli, home string) (models []platforms.SessionModel, err error) {
+	err = withoutPrompt(ctx, cli, home, home, func(client *acpexec.Client, created acp.NewSessionResponse) error {
+		models, err = offeredModels(ctx, client, created)
+		return err
+	})
+	return models, err
+}
+
+func offeredModels(ctx context.Context, client *acpexec.Client, created acp.NewSessionResponse) ([]platforms.SessionModel, error) {
 	offered := option(created.ConfigOptions, modelOptionID)
 	if offered == nil {
 		return nil, nil
@@ -216,6 +229,6 @@ func removeUnused(home, id string) {
 		return
 	}
 	if err := os.RemoveAll(dir); err != nil {
-		log.WithError(err).Debug("removing the GitHub Copilot catalog session")
+		log.WithError(err).Debug("removing an unused GitHub Copilot session")
 	}
 }

@@ -16,6 +16,7 @@ A machine has at most one GitHub Copilot connection.
 - **A failed turn shows Copilot's reason.** Copilot reports such a turn as finished, so ocman takes the reason from the session file. If Copilot refuses the prompt itself, only the error code is shown, because that text can contain the prompt.
 - **Version 1.0.81 is the oldest one accepted.** Closing a session came in 1.0.78, and 1.0.81 marks the updates of a subagent.
 - **Models are read from a session without a prompt,** because ACP lists them nowhere else. Ocman selects each model once to learn its reasoning levels, then closes the session and removes its empty directory.
+- **Side questions run in a separate Copilot process without tools,** in the same home because that has the sign-in. The user's hooks are off for it. Copilot always saves a session, so ocman hides it and then has Copilot delete it. Deleting only its files would leave the quoted conversation in Copilot's search index.
 
 ## Considered and left out
 
@@ -27,4 +28,4 @@ A machine has at most one GitHub Copilot connection.
 
 ## Consequences
 
-If Copilot changes its lock file, ocman no longer notices a session that is open in the CLI. If it changes its events, parts of a conversation can be missing until ocman is updated. The answer of a stopped turn and the output of Copilot's own commands disappear after the turn, because Copilot does not save them. Skills in the Copilot home are also visible to sessions outside ocman, as described in [Set up ocman's tools in each agent](0097-set-up-ocman-tools-in-each-agent.md). Listing models starts the user's MCP servers for a moment. Setup is in [GitHub Copilot](../platforms/copilot.md), and the shared transport in [Run Codex through ACP](0048-run-codex-through-acp.md).
+If Copilot changes its lock file, ocman no longer notices a session that is open in the CLI. If it changes its events, parts of a conversation can be missing until ocman is updated. The answer of a stopped turn and the output of Copilot's own commands disappear after the turn, because Copilot does not save them. Skills in the Copilot home are also visible to sessions outside ocman, as described in [Set up ocman's tools in each agent](0097-set-up-ocman-tools-in-each-agent.md). Listing models and asking a side question start the user's MCP servers for a moment. While a side question is answered, the user can see its session in the Copilot CLI. Setup is in [GitHub Copilot](../platforms/copilot.md), and the shared transport in [Run Codex through ACP](0048-run-codex-through-acp.md).

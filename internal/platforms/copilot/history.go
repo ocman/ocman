@@ -79,11 +79,14 @@ func (r *historyReader) HistoryInventory(ctx context.Context) ([]db.HistoryEntry
 const unprompted = "copilot:new"
 
 // version changes with the record, and with the title and directory that
-// Copilot keeps next to it.
+// Copilot keeps next to it. A helper's session counts as one without a record.
 func (r *historyReader) version(id string) (string, error) {
 	events, err := os.Stat(filepath.Join(sessionDir(r.root, id), eventsFile))
 	if err != nil {
 		return "", err
+	}
+	if helper, err := isHelper(r.root, id); err == nil && helper {
+		return "", fs.ErrNotExist
 	}
 	workspace, err := os.Stat(filepath.Join(sessionDir(r.root, id), workspaceFile))
 	if errors.Is(err, fs.ErrNotExist) {

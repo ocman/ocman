@@ -48,7 +48,14 @@ fake before enabling it.
   the whole group, and the slot stays taken while any of it runs. Unreaped zombies
   don't count.
 - Codex, Antigravity, Grok, Junie and Kiro don't implement it: no switch is known to remove
-  every tool. GitHub Copilot doesn't either; its `--available-tools` was not checked.
+  every tool.
+- GitHub Copilot answers one prompt on stdin in a process with `--available-tools=`, which
+  removes every tool, also MCP ones, since 1.0.115. Older versions ignore the empty
+  value and offer all tools, so the version is checked before the run and again in
+  its first event. The process always saves a session in the user's Copilot home.
+  Its working directory is named after the helper ID; that marks the session, and
+  `historyReader.version` drops it. Only `/session delete` over ACP also clears
+  Copilot's search index, so never delete just the directory.
 - `owned.Adapter` records helper usage through `statev2.RecordHelperUsage`,
   attributed to the conversation. It adds tokens and cost, never a session, a
   request, latency or an outcome.
