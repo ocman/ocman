@@ -10,6 +10,7 @@ import (
 	"github.com/ocman/ocman/internal/platformconnections"
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/sessioncatalog"
+	"github.com/ocman/ocman/internal/state"
 	"github.com/ocman/ocman/internal/worktreecleanup"
 )
 
@@ -73,6 +74,10 @@ func (s *Server) beginWorktreeSessionActivity(ctx context.Context, p platforms.P
 
 func (s *Server) beginWorktreeDirectoryActivity(ctx context.Context, dir string) (context.Context, func(), error) {
 	return s.worktreeCleanupModule().BeginDirectory(ctx, dir)
+}
+
+func (s *Server) worktreeDirectoryLease(ctx context.Context, dir string) (context.Context, func()) {
+	return s.stateDB.WorktreeActivity(ctx, state.DirectoryScope(state.LocalRemoteID, dir))
 }
 
 func (s *Server) beginWorktreePlatformDirectoryActivity(ctx context.Context, p platforms.Platform, dir string) (context.Context, func(), error) {

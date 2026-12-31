@@ -104,12 +104,17 @@ untracked external workloads in archived worktrees.
 A session you run outside Ocman counts from the moment Ocman imports it. An
 external agent process that sat idle for the whole seven days isn't detected.
 
-Session work waits while a removal holds that fence, so automatic removal gets
-15 seconds. One that takes longer is stopped and recorded as a failure, and can
-leave a partly deleted checkout. Removing a worktree yourself does not hold the
+The fence covers one worktree. While a removal holds it, messages, terminals and
+archive, pin or queue changes wait only when they concern that worktree or a
+session in it. Starting a session in a new worktree waits for removals in the same
+project, because Git may give it an existing checkout. Everything else continues.
+Work that Ocman can't match to a session or directory waits for every removal.
+
+Automatic removal gets 15 seconds. One that takes longer is stopped and recorded
+as a failure, and can leave a partly deleted checkout. Removing a worktree yourself does not hold the
 fence and gets two minutes.
 
-One sweep tries at most 25 removals, because each one pauses session work. The
+One sweep tries at most 25 removals, because each one pauses work on its worktree. The
 rest are retained as `removal_limit` until a later sweep.
 
 Agents can also remove a worktree when you ask them to, through the
@@ -156,7 +161,9 @@ flowchart LR
 
 `internal/worktreecleanup` owns the joined worker, activity observations and
 recovery receipts. `internal/state` owns archive persistence and the mutation
-fence. `internal/hostsvc/local` performs owner-side filesystem and terminal
+fence. A removal takes it for a path and the sessions known to use it, then checks
+under it that no other session does. Paths on this machine are compared after
+resolving symlinks. `internal/hostsvc/local` performs owner-side filesystem and terminal
 checks through `internal/git`. Dedicated authenticated gRPC operations preserve
 that boundary for remote owners and fail closed on older versions.
 
@@ -165,12 +172,12 @@ history, the session catalog and the last recorded live observations. It works
 without an adapter. A hub reads a remote owner through that owner's adapters, and
 the owner repeats the checks against its own databases.
 
-Slow reads happen before the mutation fence, because session work waits for it.
+Slow reads happen before the mutation fence, because work on the checkout waits for it.
 Connected platforms list their sessions once per ten minutes at most, and Git
 lists each project's worktrees once per sweep, so checkouts that are already gone
 never take the fence. This holds for the machine that owns the worktrees. When a hub
 cleans up a remote machine, the hub holds its own fence during the request, which
-can include the owner listing its sessions. Under it, the owner reads only its own database, repeats the
+can include the owner listing its sessions. That fence also covers only the one worktree. Under its own fence, the owner reads only its own database, repeats the
 Git checks and removes the files.
 
 Each sweep reads the archive history once and groups sessions by checkout, so

@@ -47,7 +47,7 @@ const QueuedMessageAttemptLimit = 5
 // queue (position = current max + 1). The id is caller-supplied so the
 // service can broadcast/track it.
 func (d *DB) EnqueueMessage(ctx context.Context, m QueuedMessage) error {
-	ctx, release := d.WorktreeActivity(ctx)
+	ctx, release := d.WorktreeActivity(ctx, SessionScope(m.SessionID))
 	defer release()
 	_, err := d.db.ExecContext(ctx, `
 		INSERT INTO queued_message
@@ -305,10 +305,16 @@ func (d *DB) BlockQueuedMessage(ctx context.Context, id, reason string) error {
 	return nil
 }
 
+// queuedMessageActivity covers everything when the message's session is unknown.
+func (d *DB) queuedMessageActivity(ctx context.Context, id string) (context.Context, func()) {
+	_, sessionID, _, _ := d.GetQueuedMessageSession(ctx, id)
+	return d.WorktreeActivity(ctx, SessionScope(sessionID))
+}
+
 // DeleteQueuedMessage removes a single queued message by id. Returns
 // whether a row was actually deleted.
 func (d *DB) DeleteQueuedMessage(ctx context.Context, id string) (bool, error) {
-	ctx, release := d.WorktreeActivity(ctx)
+	ctx, release := d.queuedMessageActivity(ctx, id)
 	defer release()
 	res, err := d.db.ExecContext(ctx, `DELETE FROM queued_message WHERE id = ?`, id)
 	if err != nil {
@@ -324,7 +330,7 @@ func (d *DB) DeleteQueuedMessage(ctx context.Context, id string) (bool, error) {
 // first/last) returns (false, nil). The swap is transactional so a
 // reorder never leaves two rows sharing a position.
 func (d *DB) MoveQueuedMessage(ctx context.Context, id string, direction int) (bool, error) {
-	ctx, release := d.WorktreeActivity(ctx)
+	ctx, release := d.queuedMessageActivity(ctx, id)
 	defer release()
 	if direction != -1 && direction != 1 {
 		return false, fmt.Errorf("invalid direction %d", direction)
@@ -402,7 +408,7 @@ func (d *DB) GetQueuedMessageSession(ctx context.Context, id string) (platform, 
 // afterID of the same session, or ahead of the whole queue when afterID is
 // empty or no longer queued there.
 func (d *DB) InsertQueuedMessageAfter(ctx context.Context, m QueuedMessage, afterID string) error {
-	ctx, release := d.WorktreeActivity(ctx)
+	ctx, release := d.WorktreeActivity(ctx, SessionScope(m.SessionID))
 	defer release()
 	tx, err := d.db.BeginTx(ctx, nil)
 	if err != nil {

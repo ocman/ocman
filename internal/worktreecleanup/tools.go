@@ -257,12 +257,17 @@ func (m *Module) toolRemove(ctx context.Context, req mcplib.CallToolRequest, hos
 		defer cancelCheck()
 		// This machine holds messages queued for the owner's sessions, which the
 		// owner cannot see. The lease keeps new ones out until it has finished.
-		leaseCtx, release, err := m.d.Store.TryWorktreeMaintenance(checkCtx)
+		users, err := m.usersOf(checkCtx, owner, path, within)
+		if err != nil {
+			return removalResult(ctx, owner, path, nil, unverified(err, owner, path, "could not verify the sessions using this worktree"))
+		}
+		known := sessionIDs(users)
+		leaseCtx, release, err := m.d.Store.TryWorktreeMaintenance(checkCtx, state.DirectoryScope(owner, path, known...))
 		if err != nil {
 			return removalResult(ctx, owner, path, nil, unverified(err, owner, path, "other session work did not settle in time"))
 		}
 		defer release()
-		if err := m.verifyHeldWork(leaseCtx, owner, path); err != nil {
+		if err := m.verifyHeldWork(leaseCtx, owner, path, known); err != nil {
 			return removalResult(ctx, owner, path, nil, unverified(err, owner, path, "could not verify the sessions using this worktree"))
 		}
 		remoteCtx, cancel := context.WithTimeout(ctx, remoteRemovalTimeout)
@@ -288,15 +293,15 @@ func (m *Module) toolRemove(ctx context.Context, req mcplib.CallToolRequest, hos
 
 // verifyHeldWork checks what this machine knows about a remote owner's sessions.
 // The owner repeats every check it can make itself.
-func (m *Module) verifyHeldWork(ctx context.Context, owner, path string) error {
-	owners, failed := m.inventoryOf(ctx, owner)
-	if len(failed) != 0 {
-		return errors.New("owner inventory is incomplete")
+func (m *Module) verifyHeldWork(ctx context.Context, owner, path string, known []string) error {
+	users, err := m.usersOf(ctx, owner, path, within)
+	if err != nil {
+		return err
 	}
-	for _, s := range owners[owner] {
-		if !within(path, s.Directory) {
-			continue
-		}
+	if err := refuseNewUsers(users, known); err != nil {
+		return err
+	}
+	for _, s := range users {
 		if err := refuseUnsettled(s.Session); err != nil {
 			return err
 		}

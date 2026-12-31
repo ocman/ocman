@@ -12,11 +12,14 @@ Ocman removes a managed worktree seven days after its sessions were archived and
 - **Ignored files are disposable.** Tracked edits and untracked files keep a checkout. Ignored files are deleted with it, including `.env` files and local databases.
 - **Branches and history always stay.** The next message to the session recreates the checkout from its branch. That makes a removal recoverable, except for ignored files.
 - **Merge state is not checked.** The branch survives, so unmerged work is not lost. It also means that squashing or rebasing instead of merging makes no difference.
-- **Removals are spread out.** Each one pauses session work, so an hourly sweep tries at most 25.
+- **A removal pauses only its own worktree.** A message or terminal must not start in a checkout that is being deleted, so both take the same lock. The lock names the path and the sessions that use it. Work on other sessions continues, and work that can't be matched to a session or directory waits for every removal. A launch into a new worktree waits for removals in its project, because Git may hand it an existing checkout.
+- **Removals are spread out.** Each one pauses work on its worktree, so an hourly sweep tries at most 25.
 - **Removal on request stays stricter.** It has no seven quiet days behind it, so it still asks connected platforms whether their sessions are idle, and refuses one that waits for a message.
 
 ## Considered and left out
 
+- **One lock for all session work.** Cleanup used this first, but every message on the machine waited for each removal.
+- **Looking up a session's directory for every change.** Cleanup already knows which sessions use the worktree, so the lock names those and a pin or read marker needs no lookup.
 - **Asking each platform for its live state before every removal.** It catches more, but one session that changed directory made the Claude check fail for every worktree, and a removed platform can never answer.
 - **A list of ignored files that are safe to delete.** Each project ignores different files, so the list would never be complete and most checkouts would stay.
 - **Removing worktrees once their branch is merged.** Squash and rebase merges are hard to recognize, and the branch is kept anyway.

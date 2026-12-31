@@ -3,69 +3,7 @@ package state
 import (
 	"context"
 	"encoding/json"
-	"sync/atomic"
-	"time"
 )
-
-type worktreeLeaseKey struct{}
-
-type worktreeLease struct {
-	db        *DB
-	active    atomic.Bool
-	exclusive bool
-}
-
-func (d *DB) holdsWorktreeLease(ctx context.Context, exclusive bool) bool {
-	lease, _ := ctx.Value(worktreeLeaseKey{}).(*worktreeLease)
-	return lease != nil && lease.db == d && lease.active.Load() && (!exclusive || lease.exclusive)
-}
-
-func (d *DB) worktreeLeaseContext(ctx context.Context, exclusive bool, unlock func()) (context.Context, func()) {
-	lease := &worktreeLease{db: d, exclusive: exclusive}
-	lease.active.Store(true)
-	return context.WithValue(ctx, worktreeLeaseKey{}, lease), func() {
-		if lease.active.CompareAndSwap(true, false) {
-			unlock()
-		}
-	}
-}
-
-// WorktreeActivity excludes checkout cleanup while a mutation is admitted.
-// Propagate the returned context through nested mutations to avoid relocking.
-func (d *DB) WorktreeActivity(ctx context.Context) (context.Context, func()) {
-	if d == nil || d.holdsWorktreeLease(ctx, false) {
-		return ctx, func() {}
-	}
-	d.worktreeMu.RLock()
-	return d.worktreeLeaseContext(ctx, false, d.worktreeMu.RUnlock)
-}
-
-// WorktreeMaintenance excludes archive changes and admitted session/terminal
-// mutations until the safety checks and checkout removal have completed.
-func (d *DB) WorktreeMaintenance(ctx context.Context) (context.Context, func()) {
-	if d == nil || d.holdsWorktreeLease(ctx, true) {
-		return ctx, func() {}
-	}
-	d.worktreeMu.Lock()
-	return d.worktreeLeaseContext(ctx, true, d.worktreeMu.Unlock)
-}
-
-// TryWorktreeMaintenance is WorktreeMaintenance for callers that can do without
-// it: it gives up when ctx ends and never blocks new activity while waiting.
-func (d *DB) TryWorktreeMaintenance(ctx context.Context) (context.Context, func(), error) {
-	if d == nil || d.holdsWorktreeLease(ctx, true) {
-		return ctx, func() {}, nil
-	}
-	for !d.worktreeMu.TryLock() {
-		select {
-		case <-ctx.Done():
-			return ctx, nil, ctx.Err()
-		case <-time.After(20 * time.Millisecond):
-		}
-	}
-	leaseCtx, release := d.worktreeLeaseContext(ctx, true, d.worktreeMu.Unlock)
-	return leaseCtx, release, nil
-}
 
 type ArchivedSession struct {
 	Key

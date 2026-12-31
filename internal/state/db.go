@@ -42,8 +42,8 @@ type DB struct {
 	configSecretMu sync.Mutex
 	// artifactMu orders blob writes, artifact inserts and blob GC so a delete
 	// never removes a blob a concurrent create is about to reference.
-	artifactMu sync.Mutex
-	worktreeMu sync.RWMutex
+	artifactMu     sync.Mutex
+	worktreeLeases worktreeLeases
 	// enabledPlatforms filters DefaultPlatform; see SetEnabledPlatforms.
 	enabledPlatforms atomic.Pointer[func() []string]
 	// managed is the hub snapshot layer of a remote-managed instance; nil

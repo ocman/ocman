@@ -19,7 +19,7 @@ func (h *Host) beginWorktreeActivity(ctx context.Context, dir string) (context.C
 }
 
 // cleanupRemovalTimeout is shorter than the limit on a removal someone asked
-// for: automatic cleanup holds the lease that all session work waits on.
+// for: automatic cleanup holds a lease that work on the checkout's sessions waits on.
 // A variable so tests need not wait for it.
 var cleanupRemovalTimeout = 15 * time.Second
 
@@ -113,7 +113,7 @@ func (h *Host) rollbackWorktree(ctx context.Context, repoRoot string, created *g
 
 func (h *Host) RestoreWorktree(ctx context.Context, checkpoint hostsvc.WorktreeCheckpoint) error {
 	if h.deps.WorktreeLease != nil {
-		leaseCtx, release := h.deps.WorktreeLease(ctx)
+		leaseCtx, release := h.deps.WorktreeLease(ctx, checkpoint.Path)
 		defer release()
 		ctx = leaseCtx
 	}

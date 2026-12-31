@@ -146,7 +146,7 @@ func TestAdmitRemovalFollowsSymlinks(t *testing.T) {
 
 func TestAdmitRemovalWaitsForAdmittedWork(t *testing.T) {
 	f := newFixture(t)
-	_, release := f.store.WorktreeActivity(t.Context())
+	_, release := f.store.WorktreeActivity(t.Context(), state.WorktreeScope{})
 	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
 	defer cancel()
 	if _, _, err := f.m.AdmitRemoval(ctx, hostsvc.WorktreeRemovalRequest{Path: testPath}); guardOf(err) != git.GuardUnverified {

@@ -232,9 +232,9 @@ func activityStamp(s db.Session) int64 {
 	return max(s.TimeUpdated, s.LastMessageAt, s.LastUserPromptAt, s.LastTurnCompletedAt, s.LastHaltAt)
 }
 
-// maxRemovalAttempts bounds one sweep. Each attempt holds the fence all session
-// work waits on, so a backlog is spread over later sweeps. Targets come in random
-// order, so checkouts that keep failing cannot starve the others.
+// maxRemovalAttempts bounds one sweep. Each attempt holds the fence that work on
+// its checkout waits on, so a backlog is spread over later sweeps. Targets come in
+// random order, so checkouts that keep failing cannot starve the others.
 const maxRemovalAttempts = 25
 
 var errRemovalLimit = cleanupError("removal_limit", errors.New("this sweep reached its removal limit"))
@@ -401,6 +401,14 @@ func managedCheckout(dir string) string {
 	return filepath.Join(parent, strings.Split(rel, string(filepath.Separator))[0])
 }
 
+func sessionIDs(rows []session) []string {
+	ids := make([]string, len(rows))
+	for i, s := range rows {
+		ids[i] = s.ID
+	}
+	return ids
+}
+
 // clean repeats every check under the fence, then removes the checkout. attempts
 // is the sweep's remaining removals.
 func (m *Module) clean(ctx context.Context, host hostsvc.Host, maintenance hostsvc.WorktreeMaintenance, owner, path string, rows []session, attempts *int) (bool, error) {
@@ -411,7 +419,7 @@ func (m *Module) clean(ctx context.Context, host hostsvc.Host, maintenance hosts
 	}
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
-	ctx, release := m.d.Store.WorktreeMaintenance(ctx)
+	ctx, release := m.d.Store.WorktreeMaintenance(ctx, state.DirectoryScope(owner, path, sessionIDs(rows)...))
 	defer release()
 	archives, err := m.currentArchives(ctx, rows)
 	if err != nil {

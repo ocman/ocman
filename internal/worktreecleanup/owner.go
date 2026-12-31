@@ -18,12 +18,16 @@ func (m *Module) AdmitCleanup(ctx context.Context, req hostsvc.CleanupWorktreeRe
 	if m.d.Store == nil {
 		return ctx, nil, fmt.Errorf("cleanup requires durable state")
 	}
+	sessions := make([]string, len(req.Sessions))
+	for i, s := range req.Sessions {
+		sessions[i] = s.SessionID
+	}
 	// A hub's request arrives without the lease, so list the sessions before it.
 	native, err := m.d.Native.read(ctx, m.d.Entries(), m.now(), 2*nativeRefresh)
 	if err != nil {
 		return ctx, nil, err
 	}
-	ctx, release := m.d.Store.WorktreeMaintenance(ctx)
+	ctx, release := m.d.Store.WorktreeMaintenance(ctx, state.DirectoryScope(state.LocalRemoteID, req.Path, sessions...))
 	if err := m.verifyOwner(ctx, req, native); err != nil {
 		release()
 		return ctx, nil, err
@@ -41,7 +45,7 @@ func (m *Module) AdmitRollback(ctx context.Context, path string) (context.Contex
 	if m.d.Store == nil {
 		return ctx, func() {}, nil
 	}
-	ctx, release, err := m.d.Store.TryWorktreeMaintenance(ctx)
+	ctx, release, err := m.d.Store.TryWorktreeMaintenance(ctx, state.DirectoryScope(state.LocalRemoteID, path))
 	if err != nil {
 		return ctx, nil, fmt.Errorf("waiting for other work to settle: %w", err)
 	}

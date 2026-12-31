@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"slices"
 
 	log "github.com/sirupsen/logrus"
 
@@ -24,11 +25,16 @@ func (m *Module) AdmitRemoval(ctx context.Context, req hostsvc.WorktreeRemovalRe
 	if usesCheckout(req.Path, req.CallerDirectory) {
 		return ctx, nil, &git.WorktreeRefusal{Guard: git.GuardCallerCheckout, Reason: "the calling session works in this worktree"}
 	}
-	ctx, release, err := m.d.Store.TryWorktreeMaintenance(ctx)
+	users, err := m.usersOf(ctx, state.LocalRemoteID, req.Path, usesCheckout)
+	if err != nil {
+		return ctx, nil, unverified(err, state.LocalRemoteID, req.Path, "could not verify the sessions using this worktree")
+	}
+	known := sessionIDs(users)
+	ctx, release, err := m.d.Store.TryWorktreeMaintenance(ctx, state.DirectoryScope(state.LocalRemoteID, req.Path, known...))
 	if err != nil {
 		return ctx, nil, unverified(err, state.LocalRemoteID, req.Path, "other session work did not settle in time")
 	}
-	if err := m.verifyIdle(ctx, req.Path); err != nil {
+	if err := m.verifyIdle(ctx, req.Path, known); err != nil {
 		release()
 		return ctx, nil, unverified(err, state.LocalRemoteID, req.Path, "could not verify the sessions using this worktree")
 	}
@@ -49,16 +55,36 @@ func removalLog(owner, path string) *log.Entry {
 	return log.WithFields(log.Fields{"component": "worktreecleanup", "remote_id": owner, "worktree_path": path})
 }
 
-func (m *Module) verifyIdle(ctx context.Context, path string) error {
-	owners, failed := m.inventoryOf(ctx, state.LocalRemoteID)
+// usersOf lists the owner's sessions that use the checkout.
+func (m *Module) usersOf(ctx context.Context, owner, path string, uses func(root, dir string) bool) ([]session, error) {
+	owners, failed := m.inventoryOf(ctx, owner)
 	if len(failed) != 0 {
-		return errors.New("owner inventory is incomplete")
+		return nil, errors.New("owner inventory is incomplete")
+	}
+	return slices.DeleteFunc(owners[owner], func(s session) bool { return !uses(path, s.Directory) }), nil
+}
+
+// refuseNewUsers keeps the lease honest: it holds back work only on the sessions
+// that were known when it was taken.
+func refuseNewUsers(users []session, known []string) error {
+	for _, s := range users {
+		if !slices.Contains(known, s.ID) {
+			return refuseSession(s.ID, git.GuardUnverified, "a session started using this worktree during the checks")
+		}
+	}
+	return nil
+}
+
+func (m *Module) verifyIdle(ctx context.Context, path string, known []string) error {
+	users, err := m.usersOf(ctx, state.LocalRemoteID, path, usesCheckout)
+	if err != nil {
+		return err
+	}
+	if err := refuseNewUsers(users, known); err != nil {
+		return err
 	}
 	idle := map[state.Key]int64{}
-	for _, s := range owners[state.LocalRemoteID] {
-		if !usesCheckout(path, s.Directory) {
-			continue
-		}
+	for _, s := range users {
 		if err := refuseUnsettled(s.Session); err != nil {
 			return err
 		}

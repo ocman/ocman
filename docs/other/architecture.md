@@ -807,7 +807,7 @@ for tracked jobs and excluded internal timers.
 Archived checkout maintenance belongs to `internal/worktreecleanup`. Its hourly
 worker reads the owner's sessions from `state.db` and the conversation history, so
 removed platforms still count, and uses owner-side safety checks and
-the shared session mutation fence. Dedicated Host/gRPC cleanup and restoration
+a mutation fence scoped to the checkout and its sessions. Dedicated Host/gRPC cleanup and restoration
 operations retain branches and conversation history. See
 [archived worktree cleanup](../features/worktree-cleanup.md).
 The module also serves the `worktrees` MCP tool. Its removals run through a

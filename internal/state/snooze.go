@@ -31,7 +31,7 @@ func migrateSnoozedSessionIndex(tx *sql.Tx) error {
 // SnoozeSession hides a conversation until the hub-clock deadline. Activity
 // and opening cannot resurface it early; explicitly archiving it cancels snooze.
 func (d *DB) SnoozeSession(ctx context.Context, platform, sessionID string, until int64) error {
-	ctx, release := d.WorktreeActivity(ctx)
+	ctx, release := d.WorktreeActivity(ctx, SessionScope(sessionID))
 	defer release()
 	if until <= time.Now().UnixMilli() {
 		return fmt.Errorf("snooze time must be in the future")
@@ -59,7 +59,7 @@ func (d *DB) SnoozedSessions(ctx context.Context) (map[Key]int64, error) {
 // WakeSnoozedSessions atomically removes due archives and protects the woken
 // sessions from inactivity-based auto-archive. Deadlines survive restarts.
 func (d *DB) WakeSnoozedSessions(ctx context.Context, now int64) ([]Key, error) {
-	ctx, release := d.WorktreeActivity(ctx)
+	ctx, release := d.WorktreeActivity(ctx, WorktreeScope{})
 	defer release()
 	return withTxResult(ctx, d.db, func(tx *sql.Tx) ([]Key, error) {
 		keys, err := queryAll(ctx, tx, func(s rowScanner) (Key, error) {

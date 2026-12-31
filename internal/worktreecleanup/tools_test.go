@@ -18,6 +18,7 @@ import (
 	"github.com/ocman/ocman/internal/mcpauth"
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/sessioncatalog"
+	"github.com/ocman/ocman/internal/state"
 	"github.com/ocman/ocman/internal/testutil"
 )
 
@@ -214,7 +215,7 @@ func TestWorktreesToolFencesARemoteRemoval(t *testing.T) {
 	f.box.onRemove = func() {
 		ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
 		defer cancel()
-		if _, release, err := f.store.TryWorktreeMaintenance(ctx); err == nil {
+		if _, release, err := f.store.TryWorktreeMaintenance(ctx, state.WorktreeScope{}); err == nil {
 			release()
 			t.Error("new messages could be queued while the owner was removing")
 		}

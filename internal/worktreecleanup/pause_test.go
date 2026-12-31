@@ -14,6 +14,7 @@ import (
 	"github.com/ocman/ocman/internal/hostsvc"
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/platforms/platformtest"
+	"github.com/ocman/ocman/internal/state"
 )
 
 func (f *fixture) admitOnRemove() {
@@ -31,7 +32,7 @@ func leaseFree(t *testing.T, f *fixture) bool {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Millisecond)
 	defer cancel()
-	_, release, err := f.store.TryWorktreeMaintenance(ctx)
+	_, release, err := f.store.TryWorktreeMaintenance(ctx, state.WorktreeScope{})
 	if err != nil {
 		return false
 	}

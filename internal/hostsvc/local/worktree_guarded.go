@@ -19,7 +19,7 @@ const guardedCheckTimeout = 30 * time.Second
 
 // guardedRemovalTimeout is long because stopping a deletion halfway leaves a
 // checkout that the dirty guard then refuses. It still ends, since the lease it
-// holds is one all session work waits on. A variable so tests need not wait.
+// holds is one work on the checkout waits on. A variable so tests need not wait.
 var guardedRemovalTimeout = 2 * time.Minute
 
 func (h *Host) InspectWorktrees(ctx context.Context, dir string) ([]hostsvc.WorktreeDetail, error) {
@@ -61,7 +61,7 @@ func (h *Host) removeGuarded(ctx context.Context, req hostsvc.WorktreeRemovalReq
 	if err != nil {
 		return git.Worktree{}, err
 	}
-	// Most refusals need no lease, which all other session work waits on.
+	// Most refusals need no lease, which work on the checkout waits on.
 	if _, err := git.CheckRemovableWorktree(checkCtx, project, req.Path); err != nil {
 		return git.Worktree{}, err
 	}

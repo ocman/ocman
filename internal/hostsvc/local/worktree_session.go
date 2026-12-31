@@ -95,6 +95,13 @@ func (h *Host) CreateWorktreeSession(ctx context.Context, req hostsvc.WorktreeSe
 	if err != nil {
 		return nil, err
 	}
+	if h.deps.WorktreeLease != nil {
+		// Git may reuse any checkout of the project, so keep all of them in place
+		// until the session is recorded in the one it got.
+		releaseProject := release
+		leaseCtx, releaseCheckouts := h.deps.WorktreeLease(ctx, filepath.Dir(git.WorktreePathFor(repoRoot, req.Branch)))
+		ctx, release = leaseCtx, func() { releaseCheckouts(); releaseProject() }
+	}
 	defer release()
 
 	// The instance probe and the checkout are independent; overlap them.

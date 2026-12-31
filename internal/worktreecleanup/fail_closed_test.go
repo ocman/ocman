@@ -73,7 +73,11 @@ func rememberFixture(t *testing.T, f *fixture) {
 func assertActivityLeaseReleased(t *testing.T, f *fixture) {
 	t.Helper()
 	done := make(chan struct{})
-	go func() { _, release := f.store.WorktreeMaintenance(t.Context()); release(); close(done) }()
+	go func() {
+		_, release := f.store.WorktreeMaintenance(t.Context(), state.WorktreeScope{})
+		release()
+		close(done)
+	}()
 	select {
 	case <-done:
 	case <-time.After(time.Second):

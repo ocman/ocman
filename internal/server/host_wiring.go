@@ -96,7 +96,7 @@ func (s *Server) newLocalHost() hostsvc.Host {
 		AdmitWorktreeRollback: s.admitWorktreeRollback,
 		AdmitWorktreeRemoval:  s.admitWorktreeRemoval,
 		RecordWorktreeRemoval: s.recordWorktreeRemoval,
-		WorktreeLease:         s.stateDB.WorktreeActivity,
+		WorktreeLease:         s.worktreeDirectoryLease,
 		StateDir:              stateDirOrEmpty(s.stateDB),
 	})
 	return host

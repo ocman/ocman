@@ -26,11 +26,11 @@ func leaseHooks(t *testing.T, deps Deps) Deps {
 	}
 	t.Cleanup(func() { _ = store.Close() })
 	deps.WorktreeActivity = func(ctx context.Context, _ string) (context.Context, func(), error) {
-		ctx, release := store.WorktreeActivity(ctx)
+		ctx, release := store.WorktreeActivity(ctx, state.WorktreeScope{})
 		return ctx, release, nil
 	}
 	deps.AdmitWorktreeRollback = func(ctx context.Context, _ string) (context.Context, func(), error) {
-		return store.TryWorktreeMaintenance(ctx)
+		return store.TryWorktreeMaintenance(ctx, state.WorktreeScope{})
 	}
 	return deps
 }
@@ -152,7 +152,7 @@ func TestWorktreeLaunchRestoresACleanedProjectDirectory(t *testing.T) {
 	m := worktreecleanup.New(worktreecleanup.Deps{Store: store, Router: func() *hostsvc.Router { return router },
 		Entries: func() []platforms.RegistryEntry { return nil }})
 	h := New(Deps{Runtime: &fakeRuntime{endpoint: "http://127.0.0.1:4242"},
-		WorktreeLease: store.WorktreeActivity, WorktreeActivity: m.BeginDirectory, AdmitWorktreeRollback: m.AdmitRollback,
+		WorktreeLease: directoryLease(store), WorktreeActivity: m.BeginDirectory, AdmitWorktreeRollback: m.AdmitRollback,
 		CreatePlatformSession: func(context.Context, string, platforms.CreateSessionRequest, []platforms.PermissionRule) (*platforms.CreateSessionResponse, error) {
 			return &platforms.CreateSessionResponse{ID: "ses"}, nil
 		}})
@@ -163,5 +163,59 @@ func TestWorktreeLaunchRestoresACleanedProjectDirectory(t *testing.T) {
 	}
 	if !isDir(cleaned.Path) || !isDir(res.WorktreePath) {
 		t.Fatal("launch succeeded without its checkouts")
+	}
+}
+
+func directoryLease(store *state.DB) func(context.Context, string) (context.Context, func()) {
+	return func(ctx context.Context, dir string) (context.Context, func()) {
+		return store.WorktreeActivity(ctx, state.DirectoryScope(state.LocalRemoteID, dir))
+	}
+}
+
+// Git may hand a launch any checkout of its project that has the branch, so none
+// of them may be removed until its session exists.
+func TestWorktreeLaunchKeepsTheProjectsCheckouts(t *testing.T) {
+	repo := initRepo(t)
+	store, err := state.Open(statetest.Path(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	removable := func(path string) bool {
+		ctx, cancel := context.WithTimeout(t.Context(), 30*time.Millisecond)
+		defer cancel()
+		_, release, err := store.TryWorktreeMaintenance(ctx, state.DirectoryScope(state.LocalRemoteID, path))
+		if err == nil {
+			release()
+		}
+		return err == nil
+	}
+	sibling := git.WorktreePathFor(repo, "sibling")
+	h := New(Deps{Runtime: &fakeRuntime{endpoint: "http://127.0.0.1:4242"}, WorktreeLease: directoryLease(store),
+		WorktreeActivity: func(ctx context.Context, dir string) (context.Context, func(), error) {
+			ctx, release := directoryLease(store)(ctx, dir)
+			return ctx, release, nil
+		},
+		AdmitWorktreeRollback: func(ctx context.Context, path string) (context.Context, func(), error) {
+			return store.TryWorktreeMaintenance(ctx, state.DirectoryScope(state.LocalRemoteID, path))
+		},
+		CreatePlatformSession: func(_ context.Context, _ string, req platforms.CreateSessionRequest, _ []platforms.PermissionRule) (*platforms.CreateSessionResponse, error) {
+			if removable(req.Directory) || removable(sibling) {
+				t.Error("a checkout of the project could be removed during the launch")
+			}
+			if !removable(git.WorktreePathFor(filepath.Join(filepath.Dir(repo), "other"), "sibling")) {
+				t.Error("the launch held back another project's cleanup")
+			}
+			return nil, errors.New("creation failed")
+		}})
+	if _, err := h.CreateWorktreeSession(t.Context(), hostsvc.WorktreeSessionRequest{ProjectDir: repo, Branch: "feature", NewBranch: true}); err == nil {
+		t.Fatal("launch succeeded")
+	}
+	// Rolling back needs the launch's own leases gone.
+	if isDir(git.WorktreePathFor(repo, "feature")) {
+		t.Error("the failed launch left its checkout behind")
+	}
+	if !removable(sibling) {
+		t.Error("the launch leaked a lease")
 	}
 }

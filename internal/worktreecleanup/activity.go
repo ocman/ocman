@@ -15,7 +15,7 @@ func (m *Module) BeginSession(ctx context.Context, p platforms.Platform, id stri
 	if m.d.Store == nil {
 		return ctx, func() {}, nil
 	}
-	ctx, release := m.d.Store.WorktreeActivity(ctx)
+	ctx, release := m.d.Store.WorktreeActivity(ctx, state.SessionScope(id))
 	if err := m.touch(ctx, state.Key{Platform: string(p.ID()), SessionID: id}); err != nil {
 		release()
 		return ctx, nil, err
@@ -35,6 +35,11 @@ func (m *Module) BeginSession(ctx context.Context, p platforms.Platform, id stri
 	// session's history is still importing, which would refuse its first message.
 	session, err := platforms.ReadSessionMetadata(ctx, p, id)
 	if err == nil && session != nil {
+		// Cleanup knows a session by its latest directory, which can differ from
+		// the one it resumes in. Wait for a removal of that one too.
+		directoryCtx, releaseDirectory := m.d.Store.WorktreeActivity(ctx, state.DirectoryScope(owner, session.Directory))
+		releaseSession := release
+		ctx, release = directoryCtx, func() { releaseDirectory(); releaseSession() }
 		err = m.restore(ctx, owner, session.Directory)
 	} else if err == nil {
 		err = fmt.Errorf("cannot resolve session checkout for recovery")
@@ -60,7 +65,7 @@ func (m *Module) BeginOwnerDirectory(ctx context.Context, owner, dir string) (co
 	if m.d.Store == nil {
 		return ctx, func() {}, nil
 	}
-	ctx, release := m.d.Store.WorktreeActivity(ctx)
+	ctx, release := m.d.Store.WorktreeActivity(ctx, state.DirectoryScope(owner, dir))
 	if err := m.restore(ctx, owner, dir); err != nil {
 		release()
 		return ctx, nil, err

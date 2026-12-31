@@ -99,7 +99,7 @@ func TestIneligibleCheckoutsDoNotWaitForTheMaintenanceLease(t *testing.T) {
 	if err := f.store.UnarchiveSession(t.Context(), "fake", "s1"); err != nil {
 		t.Fatal(err)
 	}
-	_, release := f.store.WorktreeActivity(t.Context())
+	_, release := f.store.WorktreeActivity(t.Context(), state.WorktreeScope{})
 	done := make(chan error, 1)
 	go func() { done <- f.m.Sweep(t.Context()) }()
 	select {

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/ocman/ocman/internal/db"
+	"github.com/ocman/ocman/internal/state"
 )
 
 func TestAdmitRollback(t *testing.T) {
@@ -28,7 +29,7 @@ func TestAdmitRollback(t *testing.T) {
 		t.Fatalf("unused checkout: %v", err)
 	}
 	// Another session's admitted work wins, and waiting for it blocks nobody.
-	_, release := f.store.WorktreeActivity(t.Context())
+	_, release := f.store.WorktreeActivity(t.Context(), state.WorktreeScope{})
 	if err := admit(); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("active work: %v", err)
 	}
@@ -37,7 +38,7 @@ func TestAdmitRollback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, nested, err := f.store.TryWorktreeMaintenance(ctx); err != nil {
+	if _, nested, err := f.store.TryWorktreeMaintenance(ctx, state.WorktreeScope{}); err != nil {
 		t.Fatalf("nested lease: %v", err)
 	} else {
 		nested()

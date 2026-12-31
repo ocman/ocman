@@ -8,14 +8,20 @@ import (
 	"time"
 )
 
+// holdsWorktreeLease reports whether ctx carries a lease of this kind.
+func (d *DB) holdsWorktreeLease(ctx context.Context, exclusive bool) bool {
+	lease, _ := ctx.Value(worktreeLeaseKey{}).(*worktreeLease)
+	return lease != nil && lease.active.Load() && (!exclusive || lease.exclusive)
+}
+
 func TestWorktreeMaintenanceLeaseAndArchiveRecords(t *testing.T) {
 	d, err := Open(filepath.Join(t.TempDir(), "state.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer d.Close()
-	ctx, release := d.WorktreeMaintenance(t.Context())
-	nested, done := d.WorktreeActivity(ctx)
+	ctx, release := d.WorktreeMaintenance(t.Context(), WorktreeScope{})
+	nested, done := d.WorktreeActivity(ctx, WorktreeScope{})
 	if !d.holdsWorktreeLease(nested, true) {
 		t.Fatal("nested activity lost exclusive lease")
 	}
@@ -65,7 +71,7 @@ func TestWorktreeMaintenanceLeaseAndArchiveRecords(t *testing.T) {
 	started, acquired := make(chan struct{}), make(chan struct{})
 	go func() {
 		close(started)
-		_, finish := d.WorktreeActivity(t.Context())
+		_, finish := d.WorktreeActivity(t.Context(), WorktreeScope{})
 		close(acquired)
 		finish()
 	}()
@@ -85,7 +91,7 @@ func TestWorktreeMaintenanceLeaseAndArchiveRecords(t *testing.T) {
 	if d.holdsWorktreeLease(ctx, false) {
 		t.Fatal("escaped context retained a released lease")
 	}
-	ctx, release = d.WorktreeActivity(ctx)
+	ctx, release = d.WorktreeActivity(ctx, WorktreeScope{})
 	if !d.holdsWorktreeLease(ctx, false) || d.holdsWorktreeLease(ctx, true) {
 		t.Fatal("activity lease is not shared")
 	}

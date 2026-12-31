@@ -38,7 +38,7 @@ func ProjectRootForDirectory(directory string) string {
 // ArchiveSession records a session as archived at its current update
 // timestamp for the given platform.
 func (d *DB) ArchiveSession(ctx context.Context, platform, sessionID string, sessionTimeUpdated int64) error {
-	ctx, release := d.WorktreeActivity(ctx)
+	ctx, release := d.WorktreeActivity(ctx, SessionScope(sessionID))
 	defer release()
 	_, err := d.db.ExecContext(ctx, `
 		INSERT INTO archived_session (platform, session_id, session_time_updated, archived_at)
@@ -68,7 +68,7 @@ func (d *DB) AutoArchiveConversation(ctx context.Context, platform, sessionID st
 }
 
 func (d *DB) autoArchive(ctx context.Context, platform, sessionID string, sessionTimeUpdated, cutoff int64, advance bool) (bool, error) {
-	ctx, release := d.WorktreeActivity(ctx)
+	ctx, release := d.WorktreeActivity(ctx, SessionScope(sessionID))
 	defer release()
 	result, err := d.db.ExecContext(ctx, `INSERT INTO archived_session
 		(platform, session_id, session_time_updated, archived_at) SELECT ?, ?, ?, ?
@@ -88,7 +88,7 @@ func (d *DB) autoArchive(ctx context.Context, platform, sessionID string, sessio
 // and records the user's intent so auto-archive does not immediately
 // re-hide it.
 func (d *DB) UnarchiveSession(ctx context.Context, platform, sessionID string) error {
-	ctx, release := d.WorktreeActivity(ctx)
+	ctx, release := d.WorktreeActivity(ctx, SessionScope(sessionID))
 	defer release()
 	_, err := d.db.ExecContext(ctx,
 		`DELETE FROM archived_session WHERE platform = ? AND session_id = ?`,
@@ -104,7 +104,7 @@ func (d *DB) UnarchiveSession(ctx context.Context, platform, sessionID string) e
 // Record the unarchive in the same transaction so a concurrent auto-archive
 // scan cannot re-hide the session before its new message appears in history.
 func (d *DB) UnarchiveAfterUserMessage(ctx context.Context, platform, sessionID string) (bool, error) {
-	ctx, release := d.WorktreeActivity(ctx)
+	ctx, release := d.WorktreeActivity(ctx, SessionScope(sessionID))
 	defer release()
 	return withTxResult(ctx, d.db, func(tx *sql.Tx) (bool, error) {
 		result, err := tx.ExecContext(ctx, `DELETE FROM archived_session

@@ -73,7 +73,8 @@ type Deps struct {
 	// AdmitWorktreeRollback fences a failed launch's checkout and refuses when
 	// a session uses it. Nil means nothing else can.
 	AdmitWorktreeRollback func(context.Context, string) (context.Context, func(), error)
-	WorktreeLease         func(context.Context) (context.Context, func())
+	// WorktreeLease keeps removals in a directory out, without recording activity.
+	WorktreeLease func(ctx context.Context, dir string) (context.Context, func())
 	// AdmitWorktreeRemoval fences a checkout someone asked to remove and refuses
 	// when a session needs it. RecordWorktreeRemoval runs the removal it is given
 	// between writing and settling the receipt that lets idle sessions resume.
