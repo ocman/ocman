@@ -10,7 +10,7 @@ import (
 
 func TestGrokKindMigrationPreservesConnections(t *testing.T) {
 	previous := Schema
-	previous.Migrations = previous.Migrations[:len(previous.Migrations)-1]
+	previous.Migrations = previous.Migrations[:9] // those before migrateGrokKind
 	path := filepath.Join(t.TempDir(), "state.db")
 	core, err := state.Open(path, previous)
 	if err != nil {
