@@ -26,6 +26,30 @@ func codexExecutable() string {
 
 // commandVersion returns the x.y.z version `bin --version` ends with, or "".
 func commandVersion(ctx context.Context, bin string) string {
+	version := versionOutput(ctx, bin)
+	if _, ok := parseVersion(version); !ok {
+		return ""
+	}
+	return version
+}
+
+// codexVersion returns the version of a Codex CLI, or "" when it cannot be
+// read, and whether the pinned adapter supports it. A prerelease comes before
+// its own release, so one of the minimum version is too old.
+func codexVersion(ctx context.Context, bin string) (version string, supported bool) {
+	version = versionOutput(ctx, bin)
+	release, _, prerelease := strings.Cut(version, "-")
+	if _, ok := parseVersion(release); !ok {
+		return "", false
+	}
+	if prerelease && release == adapterMinCodex {
+		return version, false
+	}
+	return version, !olderVersion(release, adapterMinCodex)
+}
+
+// versionOutput returns the last word `bin --version` prints, or "".
+func versionOutput(ctx context.Context, bin string) string {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin, "--version")
@@ -35,11 +59,7 @@ func commandVersion(ctx context.Context, bin string) string {
 	if err != nil || len(fields) == 0 {
 		return ""
 	}
-	version := fields[len(fields)-1]
-	if _, ok := parseVersion(version); !ok {
-		return ""
-	}
-	return version
+	return fields[len(fields)-1]
 }
 
 // olderVersion compares x.y.z versions. Anything else, such as a

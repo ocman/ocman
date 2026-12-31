@@ -14,7 +14,7 @@ func setupBins(t *testing.T, version string) string {
 	dir := t.TempDir()
 	t.Setenv("PATH", dir)
 	t.Setenv("CODEX_PATH", "")
-	for name, script := range map[string]string{"codex": "exit 0", "node": "echo " + version, "pnpm": "exit 0"} {
+	for name, script := range map[string]string{"codex": "echo codex-cli 0.180.0", "node": "echo " + version, "pnpm": "exit 0"} {
 		writeSetupBin(t, dir, name, script)
 	}
 	return dir
@@ -194,15 +194,19 @@ func TestPlatformSetupRequiresCodexForPinnedAdapter(t *testing.T) {
 		codex, adapter     string // adapter "" is not installed
 		ready, installable bool
 	}{
-		"old Codex, first install":    {codex: "0.165.9"},
-		"minimum, first install":      {codex: "0.166.0", installable: true},
-		"old Codex, pinned adapter":   {codex: "0.164.0", adapter: adapterVersion},
-		"old Codex, newer adapter":    {codex: "0.164.0", adapter: "3.0.0"},
-		"old Codex, older adapter":    {codex: "0.164.0", adapter: "2.5.0", ready: true, installable: true},
-		"old Codex, unknown adapter":  {codex: "0.164.0", adapter: "custom", ready: true, installable: true},
-		"minimum, pinned adapter":     {codex: "0.166.0", adapter: adapterVersion, ready: true, installable: true},
-		"unknown Codex, pinned":       {codex: "nightly", adapter: adapterVersion, ready: true, installable: true},
-		"prerelease of newer version": {codex: "0.181.0-alpha.1", adapter: adapterVersion, ready: true, installable: true},
+		"old Codex, first install":        {codex: "0.165.9"},
+		"minimum, first install":          {codex: "0.166.0", installable: true},
+		"unreadable Codex, first install": {codex: "nightly"},
+		"minimum prerelease, first":       {codex: "0.166.0-alpha.1"},
+		"newer prerelease, first install": {codex: "0.181.0-alpha.1", installable: true},
+		"old Codex, pinned adapter":       {codex: "0.164.0", adapter: adapterVersion},
+		"minimum prerelease, pinned":      {codex: "0.166.0-alpha.1", adapter: adapterVersion},
+		"old Codex, newer adapter":        {codex: "0.164.0", adapter: "3.0.0"},
+		"old Codex, older adapter":        {codex: "0.164.0", adapter: "2.5.0", ready: true},
+		"old Codex, unknown adapter":      {codex: "0.164.0", adapter: "custom", ready: true},
+		"minimum, pinned adapter":         {codex: "0.166.0", adapter: adapterVersion, ready: true, installable: true},
+		"unreadable Codex, pinned":        {codex: "nightly", adapter: adapterVersion, ready: true},
+		"newer prerelease, pinned":        {codex: "0.181.0-alpha.1", adapter: adapterVersion, ready: true, installable: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := setupBins(t, "v22.0.0")
@@ -220,7 +224,7 @@ func TestPlatformSetupRequiresCodexForPinnedAdapter(t *testing.T) {
 			if tc.ready || tc.installable {
 				return
 			}
-			if c := status.Checks[0]; c.OK || !strings.Contains(c.Detail, tc.codex) || !strings.Contains(c.Detail, adapterMinCodex) || c.Hint == "" {
+			if c := status.Checks[0]; c.OK || (tc.codex != "nightly" && !strings.Contains(c.Detail, tc.codex)) || !strings.Contains(c.Detail, adapterMinCodex) || c.Hint == "" {
 				t.Fatalf("Codex check = %+v", c)
 			}
 			if _, err := h.InstallPlatformSetup(t.Context(), "codex"); err == nil {
@@ -230,5 +234,19 @@ func TestPlatformSetupRequiresCodexForPinnedAdapter(t *testing.T) {
 				t.Fatalf("ran pnpm: %v", err)
 			}
 		})
+	}
+}
+
+func TestPlatformSetupNeedsRunnableCodexToInstall(t *testing.T) {
+	dir := setupBins(t, "v22.0.0")
+	marker := filepath.Join(dir, "installed")
+	writeSetupBin(t, dir, "pnpm", "echo > '"+marker+"'")
+	writeSetupBin(t, dir, "codex", "echo codex-cli 0.180.0; exit 1")
+	status, err := New(Deps{}).InstallPlatformSetup(t.Context(), "codex")
+	if err == nil || status.Installable || status.Checks[0].OK {
+		t.Fatalf("status = %+v, %v", status, err)
+	}
+	if _, err := os.Stat(marker); !os.IsNotExist(err) {
+		t.Fatalf("ran pnpm: %v", err)
 	}
 }

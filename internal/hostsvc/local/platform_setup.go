@@ -77,30 +77,38 @@ func (h *Host) CheckPlatformSetup(ctx context.Context, id string) (hostsvc.Platf
 			checks[1].Hint = "Upgrade Node.js on the machine running Ocman."
 		}
 	}
-	requireAdapterCodex(ctx, &checks[0], checks[2])
+	supported := requireAdapterCodex(ctx, &checks[0], checks[2])
 	return hostsvc.PlatformSetup{Ready: checks[0].OK && checks[1].OK && checks[2].OK,
-		Installable: checks[0].OK && checks[1].OK && checks[3].OK,
+		Installable: supported && checks[1].OK && checks[3].OK,
 		Command:     "pnpm add -g " + adapterPackage, Notes: codexSetupNotes, Checks: checks}, nil
 }
 
-// requireAdapterCodex fails the Codex check when the CLI is known to be too
-// old for the pinned adapter. An older adapter that already works stays usable.
-func requireAdapterCodex(ctx context.Context, codex *hostsvc.DoctorCheck, adapter hostsvc.DoctorCheck) {
+// requireAdapterCodex reports whether the CLI is verified to support the pinned
+// adapter, which installing it requires. An adapter that is already installed
+// needs less: its Codex check fails only when the two are known not to match.
+func requireAdapterCodex(ctx context.Context, codex *hostsvc.DoctorCheck, adapter hostsvc.DoctorCheck) (supported bool) {
 	if !codex.OK {
-		return
+		return false
 	}
-	version := commandVersion(ctx, codex.Detail)
-	if !olderVersion(version, adapterMinCodex) {
-		return
+	version, supported := codexVersion(ctx, codex.Detail)
+	if supported {
+		return true
 	}
 	if adapter.OK {
-		if installed := commandVersion(ctx, adapter.Detail); installed == "" || olderVersion(installed, adapterVersion) {
-			return
+		installed := commandVersion(ctx, adapter.Detail)
+		if version == "" || installed == "" || olderVersion(installed, adapterVersion) {
+			return false
 		}
 	}
 	codex.OK = false
+	if version == "" {
+		codex.Detail = "The version could not be read; the adapter needs " + adapterMinCodex + " or newer"
+		codex.Hint = "Check that codex --version works on the machine running Ocman, then check again."
+		return false
+	}
 	codex.Detail = "Version " + version + " is installed; the adapter needs " + adapterMinCodex + " or newer"
 	codex.Hint = "Update the Codex CLI on the machine running Ocman, then check again."
+	return false
 }
 
 var codexSetupNotes = []string{

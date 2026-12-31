@@ -41,8 +41,11 @@ reads, stores or refreshes your Codex credentials.
    enabling its toggle. Missing dependencies open a setup modal with a copyable
    command, **Install**, **Check again** and **Close**. Install runs the pinned
    adapter command as Ocman's user on the machine running Ocman; it requires
-   Node.js 22+, pnpm and Codex CLI 0.166.0+ already installed. An older Codex
-   CLI is accepted only with an adapter older than 2.18.0. Every modal dismissal
+   Node.js 22+, pnpm and Codex CLI 0.166.0+ already installed. **Install** stays
+   unavailable when the Codex CLI version is older or cannot be read. An adapter
+   that is already installed is refused only when both versions are known and do
+   not match: an older Codex CLI with adapter 2.18.0 or newer. If either version
+   cannot be read, setup accepts the installed adapter. Every modal dismissal
    checks again and leaves Codex off unless dependencies are available. Click
    **Save** to apply the selection. Login is separate and is not verified by
    the dependency check. If pnpm has no global bin directory,
