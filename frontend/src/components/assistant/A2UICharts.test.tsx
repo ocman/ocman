@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { A2UIResult } from './A2UIResult';
 import { chartResult } from '../../test/a2uiFixture';
 import styles from './A2UIResult.module.css';
@@ -21,7 +21,12 @@ beforeAll(() => {
   PALETTE.forEach((hex, i) => document.documentElement.style.setProperty(`--series-${i + 1}`, hex));
   document.documentElement.style.setProperty('--series-other', '#7f849c');
 });
-beforeEach(() => { charts.length = 0; });
+beforeEach(() => {
+  charts.length = 0;
+  // Timestamps show the year outside the current one, so pin the clock to the fixture's year.
+  vi.setSystemTime(Date.UTC(2026, 10, 3));
+});
+afterEach(() => { vi.useRealTimers(); });
 
 const last = (label: string) => charts.findLast(c => String(c.props['aria-label']).startsWith(`${label}.`))!;
 const tooltip = (chart: Captured) => chart.props.options.plugins.tooltip;
