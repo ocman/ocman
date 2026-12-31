@@ -144,7 +144,12 @@ never asks.
 Each request Codex makes is decided by ocman like any other platform's: the
 session's permission mode, "Allow always" replies, then the
 auto-approve reviewer or you. Command approvals match the exact command and
-file approvals the exact paths. Rulesets live in
+file approvals the exact paths. MCP tool approvals match the tool by name,
+`mcp__<server>__<tool>`, so "Allow always" covers every later call of that tool
+in the session. Ocman cannot name the tool when Codex asks while calls to
+different tools of one server are waiting, or when a subagent asks. Such a
+request appears as `acp_tool`, and rules for a single tool do not match it.
+Rulesets live in
 `~/.local/share/ocman/codex-rules.json`; nothing is written to Codex's
 configuration. Questions Codex asks (`request_user_input`) appear as ocman
 questions. A request Codex withdraws, for example on interrupt, disappears.

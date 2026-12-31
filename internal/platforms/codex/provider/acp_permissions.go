@@ -18,10 +18,14 @@ func (a *acpExecution) permission(ctx context.Context, req acp.RequestPermission
 	if !active {
 		return cancelled, nil
 	}
+	tool := a.nameMCPApproval(&req)
 	id := "per_" + uuid.NewString()
 	props := acpexec.PermissionProperties(req, acpexec.PermissionPropsOptions{
 		MergeRawInput: true, AllowEditLocations: true, FallbackToCallID: true,
 	})
+	if tool != "" {
+		props["permission"], props["patterns"], props["always"] = tool, []string{"*"}, []string{"*"}
+	}
 	props["id"], props["sessionID"] = id, sessionID
 	responses := make(chan acp.RequestPermissionResponse, 1)
 	pr := &providersupervisor.Prompt{

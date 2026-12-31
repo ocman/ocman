@@ -45,6 +45,7 @@ type Config struct {
 	Hang       bool
 	Exit       bool
 	Question   bool
+	MCP        string // MCP approval scenario, see mcpApproval
 	Reply      string
 }
 
@@ -239,6 +240,9 @@ func (a *agent) prompt(ctx context.Context, req acp.PromptRequest) (any, *acp.Re
 		if err != nil || result.Outcome.Cancelled != nil || result.Outcome.Selected.OptionId == "reject" {
 			stop = "cancelled"
 		}
+	}
+	if a.config.MCP != "" && !a.mcpApproval(ctx, req.SessionId, a.config.MCP) {
+		stop = "cancelled"
 	}
 	if holdFirstUpdate {
 		update(message[:middle])

@@ -27,7 +27,7 @@ func TestMain(m *testing.M) {
 	}
 	switch {
 	case len(os.Args) == 1 && os.Getenv("FAKE_CODEX_ACP_STATE") != "":
-		acptest.Serve(os.Stdin, os.Stdout, acptest.Config{State: os.Getenv("FAKE_CODEX_ACP_STATE"), Permission: os.Getenv("FAKE_CODEX_APPROVAL") != "", Hang: os.Getenv("FAKE_CODEX_ACP_HANG") != "", Exit: os.Getenv("FAKE_CODEX_ACP_EXIT") != "", Question: os.Getenv("FAKE_CODEX_ACP_QUESTION") != ""})
+		acptest.Serve(os.Stdin, os.Stdout, acptest.Config{State: os.Getenv("FAKE_CODEX_ACP_STATE"), Permission: os.Getenv("FAKE_CODEX_APPROVAL") != "", Hang: os.Getenv("FAKE_CODEX_ACP_HANG") != "", Exit: os.Getenv("FAKE_CODEX_ACP_EXIT") != "", Question: os.Getenv("FAKE_CODEX_ACP_QUESTION") != "", MCP: os.Getenv("FAKE_CODEX_ACP_MCP")})
 	case len(os.Args) > 1 && os.Args[1] == "--version":
 		fmt.Println("codex-cli 9.9.9")
 	case len(os.Args) > 1 && os.Args[1] == "app-server":
