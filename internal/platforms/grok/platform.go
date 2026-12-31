@@ -1,39 +1,58 @@
-// Package grok imports the sessions of an installed Grok CLI as read-only
-// history. It always uses the user's own Grok configuration and sign-in.
+// Package grok runs an installed Grok CLI over ACP and imports its sessions. It
+// always uses the user's own Grok configuration and sign-in.
 package grok
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"io"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 
-	acp "github.com/coder/acp-go-sdk"
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/platforms"
 	acpexec "github.com/ocman/ocman/internal/platforms/acp"
+	acpexecution "github.com/ocman/ocman/internal/platforms/acp/execution"
+	"github.com/ocman/ocman/internal/state"
 )
 
 const ID = "grok"
 
+// supervisorIdentity replaces older supervisors; see acpexecution.Config.
+const supervisorIdentity = "1"
+
 // Platform reads history over ACP, because Grok's own files are undocumented.
-// It cannot run sessions, so every method that would is unsupported.
+// Only sessions Ocman started accept turns.
 type Platform struct {
 	*acpexec.HistoryReader
-	cli string
+	*acpexecution.Runtime
+	catalog *modelCatalog
+	gate    sessionGate
 }
 
 var (
-	_ platforms.Integration          = (*Platform)(nil)
-	_ platforms.HistoryReader        = (*Platform)(nil)
-	_ platforms.SessionIdentityProbe = (*Platform)(nil)
-	_ platforms.LifecycleReader      = (*Platform)(nil)
-	_ platforms.SessionAccessReader  = (*Platform)(nil)
-	_ platforms.ConnectionInspector  = (*Platform)(nil)
+	_ platforms.Integration                = (*Platform)(nil)
+	_ platforms.HistoryReader              = (*Platform)(nil)
+	_ platforms.HistoryCommitObserver      = (*Platform)(nil)
+	_ platforms.SessionIdentityProbe       = (*Platform)(nil)
+	_ platforms.LifecycleReader            = (*Platform)(nil)
+	_ platforms.SessionAccessReader        = (*Platform)(nil)
+	_ platforms.LiveDirectoryCatalogReader = (*Platform)(nil)
+	_ platforms.CachedSessionObserver      = (*Platform)(nil)
+	_ platforms.CachedSessionAvailability  = (*Platform)(nil)
+	_ platforms.ReloadIdleReader           = (*Platform)(nil)
+	_ platforms.ConnectionInspector        = (*Platform)(nil)
+	_ platforms.ModelCatalogRefresher      = (*Platform)(nil)
+	_ platforms.WorktreeRuntimeReader      = (*Platform)(nil)
 )
+
+type Config struct {
+	// Root is the Grok home, which must be the one the user's own CLI uses.
+	Root, DataDir, Version string
+	State                  *state.DB
+	WaitForMCP             bool // server publishes the final listener outcome via SetMCPAddr
+}
 
 // DefaultHome is the directory the Grok CLI itself would use.
 func DefaultHome() string {
@@ -47,136 +66,110 @@ func DefaultHome() string {
 	return filepath.Join(home, ".grok")
 }
 
-// New opens the Grok home at root, which must be the one the CLI uses: the
-// child inherits Ocman's environment unchanged so the user's settings apply.
-func New(root, version string) (*Platform, error) {
+func NewManaged(ctx context.Context, cfg Config) (*Platform, error) {
 	cli := "grok"
 	if path, err := exec.LookPath(cli); err == nil {
 		cli = path
 	}
-	return newPlatform(root, cli, acpexec.Options{
-		Command: acpexec.Command{Executable: cli, Args: []string{"--no-auto-update", "agent", "--no-leader", "stdio"}},
-		Version: version,
-	})
+	return newPlatform(ctx, cfg, cli, acpexec.Options{Command: launchCommand(cli), Version: cfg.Version, Env: childEnv(filepath.Clean(cfg.Root))})
 }
 
-func newPlatform(root, cli string, options acpexec.Options) (*Platform, error) {
-	if !filepath.IsAbs(root) {
-		return nil, errors.New("an absolute Grok home directory is required")
+func newPlatform(ctx context.Context, cfg Config, cli string, history acpexec.Options) (*Platform, error) {
+	if cfg.State == nil || !filepath.IsAbs(cfg.DataDir) || !filepath.IsAbs(cfg.Root) {
+		return nil, errors.New("owner state and absolute Grok home and Ocman data directories are required for Grok")
 	}
-	return &Platform{cli: cli, HistoryReader: acpexec.NewHistoryReader(acpexec.HistoryConfig{
+	home, stateDir := filepath.Clean(cfg.Root), filepath.Join(cfg.DataDir, ID)
+	// The home is the user's own, so Ocman never creates it.
+	root, err := filepath.EvalSymlinks(home)
+	if err != nil {
+		return nil, fmt.Errorf("opening the Grok home (run Grok once to create it): %w", err)
+	}
+	if err := os.MkdirAll(stateDir, 0o700); err != nil {
+		return nil, fmt.Errorf("preparing Grok state: %w", err)
+	}
+	p := &Platform{catalog: newModelCatalog(home), HistoryReader: acpexec.NewHistoryReader(acpexec.HistoryConfig{
 		PlatformID: ID,
-		SourceKey:  filepath.Clean(root),
+		SourceKey:  home,
 		Name:       platforms.DisplayName(ID),
-		Options:    options,
+		Options:    history,
 		Prepare:    signIn,
 		Busy:       heldElsewhere,
 		Origin:     origin,
-	})}, nil
-}
-
-// signIn selects the user's saved login, or their API key. Grok lists sessions
-// without it but refuses to load them.
-func signIn(ctx context.Context, c *acpexec.Client) error {
-	for _, method := range []acp.AuthMethodId{"cached_token", "xai.api_key"} {
-		_, err := c.Authenticate(ctx, acp.AuthenticateRequest{MethodId: method, Meta: acp.Meta{"headless": json.RawMessage("true")}})
-		if !errors.Is(err, platforms.ErrUnsupported) {
-			return err
-		}
+	})}
+	p.Runtime, err = acpexecution.New(ctx, acpexecution.Config{
+		ID: ID, Name: platforms.DisplayName(ID), Identity: supervisorIdentity, CLI: cli, Root: root,
+		StateDir: stateDir, DataDir: cfg.DataDir, Catalog: p.catalog, State: cfg.State, WaitForMCP: cfg.WaitForMCP,
+		Args: func(cli string) []string { return providerCommand().Args(cli, home, stateDir) },
+	})
+	if err != nil {
+		return nil, err
 	}
-	return errors.New("not signed in to Grok; run grok login on the machine running Ocman")
-}
-
-// heldElsewhere recognizes the refusal for a session open in another Grok.
-func heldElsewhere(err error) bool {
-	var rpc *acp.RequestError
-	var data struct {
-		Code string `json:"code"`
-	}
-	return errors.As(err, &rpc) && json.Unmarshal(rpc.Data, &data) == nil && data.Code == "held_by_other_process"
-}
-
-// origin reads the message ID and time Grok reports in _meta.
-func origin(p acp.SessionNotification) (string, int64) {
-	id := ""
-	if u := p.Update.UserMessageChunk; u != nil {
-		_ = json.Unmarshal(u.Meta["messageId"], &id)
-	}
-	at := int64(0)
-	_ = json.Unmarshal(p.Meta["agentTimestampMs"], &at)
-	return id, max(at, 0)
+	return p, nil
 }
 
 func (*Platform) ID() platforms.ID    { return ID }
 func (*Platform) DisplayName() string { return platforms.DisplayName(ID) }
+
+// Available needs only the CLI: without tmux, history still imports.
 func (p *Platform) Available(context.Context) bool {
-	_, err := exec.LookPath(p.cli)
+	_, err := exec.LookPath(p.CLI)
 	return err == nil
 }
-func (*Platform) Capabilities() platforms.Capabilities { return platforms.Capabilities{} }
 
-// Close stops the history process.
-func (p *Platform) Close() { _ = p.HistoryReader.Close() }
-
-// Sessions is the runtime inventory, and Ocman runs no Grok sessions.
-func (*Platform) Sessions(context.Context, string, int64) ([]db.Session, error) { return nil, nil }
-
-func (*Platform) SessionLifecycle(context.Context, string) (*platforms.SessionLifecycle, error) {
-	return &platforms.SessionLifecycle{ReadOnly: true, Status: db.StatusDone}, nil
-}
-func (*Platform) SessionAccess(context.Context, string) (platforms.SessionAccess, error) {
-	return platforms.SessionReadOnly, nil
+// Close detaches from the supervisor and stops the history process.
+func (p *Platform) Close() {
+	p.Runtime.Close()
+	_ = p.HistoryReader.Close()
 }
 
-func (*Platform) ProxyEvents(context.Context, string, io.Writer, func()) error {
-	return platforms.ErrUnsupported
+// SessionIdentityMetadata prefers Ocman's own record: Grok does not list a
+// session before its first prompt.
+func (p *Platform) SessionIdentityMetadata(ctx context.Context, id string) (*db.Session, error) {
+	row, err := p.managedSession(id)
+	if row != nil || err != nil {
+		return row, err
+	}
+	return p.HistoryReader.SessionIdentityMetadata(ctx, id)
 }
-func (*Platform) LiveStatus(string) *platforms.LiveState { return nil }
-func (*Platform) ListPermissions(context.Context, string) ([]platforms.LivePrompt, error) {
-	return nil, nil
+
+func (p *Platform) SessionLifecycle(ctx context.Context, id string) (*platforms.SessionLifecycle, error) {
+	if life, err := p.LiveLifecycle(ctx, id); life != nil || err != nil {
+		return life, err
+	}
+	managed, err := p.Managed(id)
+	if err != nil {
+		return nil, err
+	}
+	return &platforms.SessionLifecycle{ReadOnly: !managed, Status: db.StatusDone}, nil
 }
-func (*Platform) ListQuestions(context.Context, string) ([]platforms.LivePrompt, error) {
-	return nil, nil
+
+func (p *Platform) HistoryCommitted(ctx context.Context, id string, snapshot *db.HistorySnapshot) error {
+	if snapshot == nil {
+		return nil
+	}
+	managed, err := p.Managed(id)
+	if err != nil || !managed {
+		return err
+	}
+	return p.ConfirmHistory(ctx, id, snapshot)
 }
-func (*Platform) SendMessage(context.Context, platforms.SendMessageRequest) error {
-	return platforms.ErrUnsupported
+
+// HistorySnapshot and SendMessage take turns per session: Grok lets one
+// process open a session, so a read would refuse a prompt sent meanwhile.
+func (p *Platform) HistorySnapshot(ctx context.Context, id string) (*db.HistorySnapshot, error) {
+	release, err := p.gate.acquire(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+	return p.HistoryReader.HistorySnapshot(ctx, id)
 }
-func (*Platform) ExecuteCommand(context.Context, platforms.ExecuteCommandRequest) error {
-	return platforms.ErrUnsupported
-}
-func (*Platform) RunShell(context.Context, platforms.RunShellRequest) error {
-	return platforms.ErrUnsupported
-}
-func (*Platform) RespondPermission(context.Context, platforms.RespondPermissionRequest) error {
-	return platforms.ErrNotFound
-}
-func (*Platform) RespondQuestion(context.Context, platforms.RespondQuestionRequest) error {
-	return platforms.ErrNotFound
-}
-func (*Platform) RejectQuestion(context.Context, platforms.RejectQuestionRequest) error {
-	return platforms.ErrNotFound
-}
-func (*Platform) Abort(context.Context, platforms.AbortRequest) error {
-	return platforms.ErrUnsupported
-}
-func (*Platform) RenameSession(context.Context, platforms.RenameSessionRequest) error {
-	return platforms.ErrUnsupported
-}
-func (*Platform) PermissionRules(context.Context, string) ([]platforms.PermissionRule, error) {
-	return nil, platforms.ErrUnsupported
-}
-func (*Platform) SetPermissionRules(context.Context, platforms.SetPermissionRulesRequest) error {
-	return platforms.ErrUnsupported
-}
-func (*Platform) Compact(context.Context, platforms.CompactRequest) error {
-	return platforms.ErrUnsupported
-}
-func (*Platform) ForkSession(context.Context, platforms.ForkSessionRequest) (*platforms.CreateSessionResponse, error) {
-	return nil, platforms.ErrUnsupported
-}
-func (*Platform) MoveSession(context.Context, platforms.MoveSessionRequest) error {
-	return platforms.ErrUnsupported
-}
-func (*Platform) CreateSession(context.Context, platforms.CreateSessionRequest) (*platforms.CreateSessionResponse, error) {
-	return nil, errors.Join(platforms.ErrCreationRejected, platforms.ErrUnsupported)
+
+func (p *Platform) SendMessage(ctx context.Context, req platforms.SendMessageRequest) error {
+	release, err := p.gate.acquire(ctx, req.SessionID)
+	if err != nil {
+		return err
+	}
+	defer release()
+	return p.Runtime.SendMessage(ctx, req)
 }

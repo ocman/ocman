@@ -76,6 +76,7 @@ type session struct {
 	retained     []settledTurn
 	receipt      providerprotocol.HistoryConfirmation
 	cost         snapshotCost // guarded by backend.mu
+	replay       replayState  // guarded by backend.mu, used only with Agent.Replay
 }
 
 // Run serves a private Unix socket until ctx is cancelled. Listing and probing
@@ -94,6 +95,24 @@ func Run(ctx context.Context, opts Options, socket string) error {
 	return err
 }
 
+// openRoot makes sure the agent's data directory exists. A replaying agent runs
+// on the user's own directory, which only the agent itself may create.
+func openRoot(opts Options) error {
+	if opts.Agent.Replay == nil {
+		return os.MkdirAll(opts.Root, 0700)
+	}
+	info, err := os.Stat(opts.Root)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		return fmt.Errorf("%s data directory %s does not exist; run %s once to create it", opts.Agent.Name, opts.Root, opts.Agent.Name)
+	case err != nil:
+		return fmt.Errorf("reading %s data directory: %w", opts.Agent.Name, err)
+	case !info.IsDir():
+		return fmt.Errorf("%s data directory %s is not a directory", opts.Agent.Name, opts.Root)
+	}
+	return nil
+}
+
 func open(ctx context.Context, opts Options) (*backend, *os.File, error) {
 	if opts.CLI == "" || !filepath.IsAbs(opts.Root) || !filepath.IsAbs(opts.Dir) || !filepath.IsAbs(opts.Spool) || !filepath.IsAbs(opts.StateDir) {
 		return nil, nil, errors.New("CLI and absolute root, workspace, state and spool paths are required")
@@ -104,12 +123,15 @@ func open(ctx context.Context, opts Options) (*backend, *os.File, error) {
 	if opts.Root == filepath.VolumeName(opts.Root)+string(filepath.Separator) {
 		return nil, nil, errors.New("root must name an application data directory")
 	}
-	if err := os.MkdirAll(opts.Root, 0700); err != nil {
+	if err := openRoot(opts); err != nil {
 		return nil, nil, err
 	}
-	index, err := opts.Agent.OpenHistory(opts.Root)
-	if err != nil {
-		return nil, nil, err
+	var index History = noHistory{}
+	if opts.Agent.Replay == nil {
+		var err error
+		if index, err = opts.Agent.OpenHistory(opts.Root); err != nil {
+			return nil, nil, err
+		}
 	}
 	opened := false
 	defer func() {
@@ -170,6 +192,9 @@ func (b *backend) enter() bool {
 func (b *backend) stop() {
 	b.mu.Lock()
 	b.closing = true
+	b.mu.Unlock()
+	b.closeIdleReplays()
+	b.mu.Lock()
 	var clients []*acpexec.Client
 	for _, s := range b.sessions {
 		if s.client != nil {
@@ -192,10 +217,14 @@ func (b *backend) stop() {
 }
 
 func (b *backend) launch(ctx context.Context, s *session) (*acpexec.Client, error) {
-	return acpexec.Start(ctx, acpexec.Options{
+	options := acpexec.Options{
 		MCP:     b.opts.MCP,
 		Command: b.opts.Agent.Command(b.opts), Dir: s.dir, Stderr: os.Stderr,
-	}, acpexec.Handlers{
+	}
+	if b.opts.Agent.Env != nil {
+		options.Env = b.opts.Agent.Env(b.opts)
+	}
+	client, err := acpexec.Start(ctx, options, acpexec.Handlers{
 		Update: func(ctx context.Context, p acp.SessionNotification) error { return b.update(s, p) },
 		Notice: func(n acpexec.NoticeNotification) {
 			b.mu.Lock()
@@ -230,6 +259,14 @@ func (b *backend) launch(ctx context.Context, s *session) (*acpexec.Client, erro
 			return b.elicit(ctx, s, p)
 		},
 	})
+	if err != nil || b.opts.Agent.Prepare == nil {
+		return client, err
+	}
+	if err := b.opts.Agent.Prepare(ctx, client); err != nil {
+		_ = client.Close()
+		return nil, err
+	}
+	return client, nil
 }
 
 func validID(id string) bool {

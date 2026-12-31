@@ -3,8 +3,10 @@ package grok
 import (
 	"bufio"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,7 +15,18 @@ import (
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/platforms"
 	acpexec "github.com/ocman/ocman/internal/platforms/acp"
+	"github.com/ocman/ocman/internal/state"
+	"github.com/ocman/ocman/internal/testutil"
 )
+
+const managedID = "bc587aa5-f234-4b1e-9d04-3a1f8c2b9e41"
+
+func TestMain(m *testing.M) {
+	restore := testutil.IsolateHost()
+	code := m.Run()
+	restore()
+	os.Exit(code)
+}
 
 // TestGrokAgentProcess replays the shapes recorded from Grok 2.0.31. It is a
 // disposable stdio peer, never a real installed agent.
@@ -21,7 +34,7 @@ func TestGrokAgentProcess(t *testing.T) {
 	if os.Getenv("OCMAN_GROK_TEST_PROCESS") != "1" {
 		return
 	}
-	mode, signedIn := os.Args[len(os.Args)-1], false
+	mode, signedIn, prompted := os.Args[len(os.Args)-1], false, false
 	out := bufio.NewWriter(os.Stdout)
 	raw := func(line string) { _, _ = out.WriteString(line + "\n"); _ = out.Flush() }
 	scanner := bufio.NewScanner(os.Stdin)
@@ -51,6 +64,16 @@ func TestGrokAgentProcess(t *testing.T) {
 			reply(`{}`)
 		case "session/list":
 			reply(`{"sessions":[{"sessionId":"held","cwd":"/work","title":"Open elsewhere","updatedAt":"2026-12-30T22:40:00Z"},{"sessionId":"done","cwd":"/work","title":"Echo","updatedAt":"2026-12-30T22:34:00Z"}]}`)
+		case "session/new":
+			if !signedIn {
+				fail(`{"code":-32000,"message":"Authentication required"}`)
+				continue
+			}
+			reply(`{"sessionId":"` + managedID + `"}`)
+		case "session/prompt":
+			prompted = true
+			update(`{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"done"}}`, `{"agentTimestampMs":4000}`)
+			reply(`{"stopReason":"end_turn"}`)
 		case "session/load":
 			if !signedIn {
 				fail(`{"code":-32000,"message":"Authentication required"}`)
@@ -58,6 +81,14 @@ func TestGrokAgentProcess(t *testing.T) {
 			}
 			if m.Params.SessionID == "held" {
 				fail(`{"code":-32600,"message":"Invalid request","data":{"code":"held_by_other_process","heldBy":"other_window"}}`)
+				continue
+			}
+			if m.Params.SessionID == managedID {
+				if prompted {
+					update(`{"sessionUpdate":"user_message_chunk","content":{"type":"text","text":"hi"},"_meta":{"messageId":"prompt-1"}}`, `{"agentTimestampMs":3000}`)
+					update(`{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"done"}}`, `{"agentTimestampMs":4000}`)
+				}
+				reply(`{}`)
 				continue
 			}
 			update(`{"sessionUpdate":"user_message_chunk","content":{"type":"text","text":"first"},"_meta":{"messageId":"prompt-1"}}`, `{"agentTimestampMs":1000}`)
@@ -73,9 +104,24 @@ func TestGrokAgentProcess(t *testing.T) {
 	os.Exit(0)
 }
 
+func testConfig(t *testing.T) Config {
+	t.Helper()
+	dir := testutil.ShortTempDir(t, "gk-")
+	storage, err := state.Open(filepath.Join(dir, "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = storage.Close() })
+	home := filepath.Join(dir, "home")
+	if err := os.Mkdir(home, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return Config{Root: home, DataDir: dir, State: storage}
+}
+
 func fakeGrok(t *testing.T, mode string) *Platform {
 	t.Helper()
-	p, err := newPlatform(t.TempDir(), os.Args[0], acpexec.Options{
+	p, err := newPlatform(t.Context(), testConfig(t), os.Args[0], acpexec.Options{
 		Command: acpexec.Command{Executable: os.Args[0], Args: []string{"-test.run=TestGrokAgentProcess", "--", mode}},
 		Env:     append(os.Environ(), "OCMAN_GROK_TEST_PROCESS=1"),
 	})
@@ -84,6 +130,18 @@ func fakeGrok(t *testing.T, mode string) *Platform {
 	}
 	t.Cleanup(p.Close)
 	return p
+}
+
+// bindSession records managedID as started by Ocman.
+func bindSession(t *testing.T, p *Platform, binding string) {
+	t.Helper()
+	dir := filepath.Join(p.StateDir, fmt.Sprintf("managed-%x", sha256.Sum256([]byte(p.Root))))
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, managedID+".json"), []byte(binding), 0o600); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestImportsHistoryWithNativeMessageBoundariesAndTimes(t *testing.T) {
@@ -142,23 +200,41 @@ func TestUsesTheGrokHomeOfTheCLI(t *testing.T) {
 	if got := DefaultHome(); got != "/elsewhere" {
 		t.Fatalf("GROK_HOME ignored: %q", got)
 	}
-	if _, err := New("relative", ""); err == nil {
-		t.Fatal("accepted a relative home")
+	cfg := testConfig(t)
+	for name, broken := range map[string]Config{
+		"relative home": {Root: "relative", DataDir: cfg.DataDir, State: cfg.State},
+		"no data dir":   {Root: cfg.Root, State: cfg.State},
+		"no state":      {Root: cfg.Root, DataDir: cfg.DataDir},
+		"missing home":  {Root: filepath.Join(home, "missing"), DataDir: cfg.DataDir, State: cfg.State},
+	} {
+		if _, err := NewManaged(t.Context(), broken); err == nil {
+			t.Errorf("accepted %s", name)
+		}
+	}
+	real := t.TempDir()
+	cfg.Root = filepath.Join(home, "link")
+	if err := os.Symlink(real, cfg.Root); err != nil {
+		t.Fatal(err)
 	}
 	t.Setenv("PATH", t.TempDir())
-	p, err := New(home, "")
+	p, err := NewManaged(t.Context(), cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer p.Close()
-	if id, err := p.HistoryIdentity(t.Context()); err != nil || id.SourceKey != home || p.Available(t.Context()) {
+	// The source key keeps the configured path, so imported history keeps its
+	// identity; bindings follow the directory itself.
+	if id, err := p.HistoryIdentity(t.Context()); err != nil || id.SourceKey != cfg.Root || p.Available(t.Context()) {
 		t.Fatalf("identity = %+v, %v", id, err)
+	}
+	if resolved, err := filepath.EvalSymlinks(real); err != nil || p.Root != resolved {
+		t.Fatalf("root = %q, want %q", p.Root, resolved)
 	}
 }
 
-func TestSessionsAreReadOnly(t *testing.T) {
+func TestSessionsStartedInTheCLIAreReadOnly(t *testing.T) {
 	p, ctx := fakeGrok(t, "signed-in"), t.Context()
-	if p.ID() != ID || p.DisplayName() != "Grok" || !p.Available(ctx) || p.Capabilities().Composer {
+	if p.ID() != ID || p.DisplayName() != "Grok" || !p.Available(ctx) {
 		t.Fatal("unexpected platform description")
 	}
 	if life, err := p.SessionLifecycle(ctx, "done"); err != nil || !life.ReadOnly || life.Status != db.StatusDone {
@@ -167,46 +243,124 @@ func TestSessionsAreReadOnly(t *testing.T) {
 	if access, err := p.SessionAccess(ctx, "done"); err != nil || access != platforms.SessionReadOnly {
 		t.Fatalf("access = %v, %v", access, err)
 	}
-	sessions, err := p.Sessions(ctx, "", 0)
-	permissions, permissionsErr := p.ListPermissions(ctx, "done")
-	questions, questionsErr := p.ListQuestions(ctx, "done")
-	if len(sessions)+len(permissions)+len(questions) != 0 || errors.Join(err, permissionsErr, questionsErr) != nil || p.LiveStatus("done") != nil {
-		t.Fatal("reported runtime state for history")
+	if row, err := p.SessionIdentityMetadata(ctx, "done"); err != nil || row.Title != "Echo" || row.Directory != "/work" {
+		t.Fatalf("metadata = %+v, %v", row, err)
 	}
-	_, createErr := p.CreateSession(ctx, platforms.CreateSessionRequest{})
-	if !errors.Is(createErr, platforms.ErrCreationRejected) {
-		t.Fatalf("create = %v, want a definite rejection", createErr)
+	if err := p.SendMessage(ctx, platforms.SendMessageRequest{SessionID: "done", Message: "hi"}); !errors.Is(err, platforms.ErrUnsupported) {
+		t.Fatalf("send = %v, want unsupported", err)
 	}
-	_, forkErr := p.ForkSession(ctx, platforms.ForkSessionRequest{})
-	_, rulesErr := p.PermissionRules(ctx, "done")
-	for name, err := range map[string]error{
-		"create": createErr, "fork": forkErr, "rules": rulesErr,
-		"send":      p.SendMessage(ctx, platforms.SendMessageRequest{}),
-		"command":   p.ExecuteCommand(ctx, platforms.ExecuteCommandRequest{}),
-		"shell":     p.RunShell(ctx, platforms.RunShellRequest{}),
-		"abort":     p.Abort(ctx, platforms.AbortRequest{}),
-		"rename":    p.RenameSession(ctx, platforms.RenameSessionRequest{}),
-		"set rules": p.SetPermissionRules(ctx, platforms.SetPermissionRulesRequest{}),
-		"compact":   p.Compact(ctx, platforms.CompactRequest{}),
-		"move":      p.MoveSession(ctx, platforms.MoveSessionRequest{}),
-		"events":    p.ProxyEvents(ctx, "done", nil, nil),
-	} {
-		if !errors.Is(err, platforms.ErrUnsupported) {
-			t.Errorf("%s = %v, want unsupported", name, err)
-		}
+	if err := p.HistoryCommitted(ctx, "done", &db.HistorySnapshot{}); err != nil {
+		t.Fatal(err)
 	}
-	for name, err := range map[string]error{
-		"permission": p.RespondPermission(ctx, platforms.RespondPermissionRequest{}),
-		"question":   p.RespondQuestion(ctx, platforms.RespondQuestionRequest{}),
-		"reject":     p.RejectQuestion(ctx, platforms.RejectQuestionRequest{}),
-	} {
-		if !errors.Is(err, platforms.ErrNotFound) {
-			t.Errorf("%s = %v, want not found", name, err)
-		}
+	if p.Current() != nil {
+		t.Fatal("reading history started a supervisor")
 	}
 }
 
-func TestInspectionReportsTheInstalledCLI(t *testing.T) {
+func TestSessionsStartedByOcmanAreWritableBeforeGrokListsThem(t *testing.T) {
+	p, ctx := fakeGrok(t, "signed-out"), t.Context()
+	if caps := p.Capabilities(); !caps.Composer || !caps.AutoApprove || !caps.ModelCatalog {
+		t.Fatalf("capabilities = %+v", caps)
+	}
+	bindSession(t, p, `{"directory":"/work","created":7}`)
+	if row, err := p.SessionIdentityMetadata(ctx, managedID); err != nil || row.ID != managedID || row.Directory != "/work" || row.TimeCreated != 7 {
+		t.Fatalf("metadata = %+v, %v", row, err)
+	}
+	if life, err := p.SessionLifecycle(ctx, managedID); err != nil || life.ReadOnly {
+		t.Fatalf("lifecycle = %+v, %v", life, err)
+	}
+	if !p.SupportsSessionPermissionRules(managedID) {
+		t.Fatal("no permission rules for a session Ocman started")
+	}
+	for _, snapshot := range []*db.HistorySnapshot{nil, {}} {
+		if err := p.HistoryCommitted(ctx, managedID, snapshot); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rows, err := p.WorktreeRuntimeSessions(ctx)
+	if err != nil || len(rows) != 1 || rows[0].Directory != "/work" {
+		t.Fatalf("checkout inventory = %+v, %v", rows, err)
+	}
+	if life, err := p.WorktreeRuntimeLifecycle(ctx, managedID); err != nil || life.Directory != "/work" || life.Status != db.StatusDone {
+		t.Fatalf("checkout lifecycle = %+v, %v", life, err)
+	}
+	if _, err := p.WorktreeRuntimeLifecycle(ctx, "done"); !errors.Is(err, platforms.ErrNotFound) {
+		t.Fatalf("unknown checkout session = %v", err)
+	}
+}
+
+// An unreadable record or home must never look like an unused checkout.
+func TestUnreadableRuntimeStateFailsClosed(t *testing.T) {
+	p, ctx := fakeGrok(t, "signed-in"), t.Context()
+	bindSession(t, p, `{`)
+	check := func(name string) {
+		t.Helper()
+		if _, err := p.WorktreeRuntimeSessions(ctx); err == nil {
+			t.Errorf("%s: checkout inventory succeeded", name)
+		}
+		if _, err := p.WorktreeRuntimeLifecycle(ctx, managedID); err == nil {
+			t.Errorf("%s: checkout lifecycle succeeded", name)
+		}
+	}
+	check("broken record")
+	if _, err := p.SessionLifecycle(ctx, managedID); err == nil {
+		t.Error("broken record: lifecycle succeeded")
+	}
+	if _, err := p.SessionIdentityMetadata(ctx, managedID); err == nil {
+		t.Error("broken record: metadata succeeded")
+	}
+	if err := p.HistoryCommitted(ctx, managedID, &db.HistorySnapshot{}); err == nil {
+		t.Error("broken record: history confirmed")
+	}
+	if err := os.Remove(p.Root); err != nil {
+		t.Fatal(err)
+	}
+	check("missing home")
+}
+
+func TestReadingAndSendingTakeTurnsPerSession(t *testing.T) {
+	p := fakeGrok(t, "signed-in")
+	release, err := p.gate.acquire(t.Context(), "done")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	read, sent := make(chan error, 1), make(chan error, 1)
+	go func() { _, err := p.HistorySnapshot(ctx, "done"); read <- err }()
+	go func() { sent <- p.SendMessage(ctx, platforms.SendMessageRequest{SessionID: "done"}) }()
+	if _, err := p.HistorySnapshot(t.Context(), "held"); !errors.Is(err, db.ErrHistoryChanged) {
+		t.Fatalf("another session waited: %v", err)
+	}
+	select {
+	case err := <-read:
+		t.Fatalf("read did not wait: %v", err)
+	case err := <-sent:
+		t.Fatalf("send did not wait: %v", err)
+	default:
+	}
+	cancel()
+	if err := errors.Join(<-read, <-sent); !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled wait = %v", err)
+	}
+	go func() { _, err := p.HistorySnapshot(t.Context(), "done"); read <- err }()
+	release()
+	if err := <-read; err != nil {
+		t.Fatalf("read after release = %v", err)
+	}
+	if len(p.gate.held) != 0 {
+		t.Fatal("gate kept a released session")
+	}
+}
+
+// Grok has no switch that removes every tool. Read .agents/platforms.md before
+// adding a helper here.
+func TestToolFreeHelperIsNotOffered(t *testing.T) {
+	if _, ok := any((*Platform)(nil)).(platforms.ToolFreeHelper); ok {
+		t.Fatal("this platform can't guarantee a helper without tools")
+	}
+}
+
+func TestInspectionRequiresTheCLIAndTmux(t *testing.T) {
 	previous := runVersion
 	t.Cleanup(func() { runVersion = previous })
 	dir := t.TempDir()
@@ -214,17 +368,15 @@ func TestInspectionReportsTheInstalledCLI(t *testing.T) {
 	if got, err := InspectConfiguration(t.Context()); err != nil || got.Ready || !strings.Contains(got.Prerequisites[0].Detail, "not found") {
 		t.Fatalf("missing CLI = %+v, %v", got, err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "grok"), []byte("#!/bin/sh\necho 'grok 9.9.9 (test)'\n"), 0o700); err != nil {
-		t.Fatal(err)
+	testutil.WriteScript(t, filepath.Join(dir, "grok"), "#!/bin/sh\necho 'grok 9.9.9 (test)'\n")
+	if got, err := InspectConfiguration(t.Context()); err != nil || got.Ready || !got.Prerequisites[0].OK || !strings.Contains(got.Prerequisites[1].Detail, "Install tmux") {
+		t.Fatalf("missing tmux = %+v, %v", got, err)
 	}
+	testutil.WriteScript(t, filepath.Join(dir, "tmux"), "#!/bin/sh\nexit 0\n")
 	if got, err := InspectConfiguration(t.Context()); err != nil || !got.Ready || got.NativeVersion != "9.9.9" {
 		t.Fatalf("installed CLI = %+v, %v", got, err)
 	}
-	p, err := New(t.TempDir(), "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer p.Close()
+	p := fakeGrok(t, "signed-in")
 	runVersion = func(context.Context, string) ([]byte, error) { return []byte("cursor 1.0"), nil }
 	if got, err := p.InspectConnection(t.Context()); err != nil || got.Ready {
 		t.Fatalf("another program named grok = %+v, %v", got, err)

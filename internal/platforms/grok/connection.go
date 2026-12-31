@@ -9,7 +9,7 @@ import (
 	"github.com/ocman/ocman/internal/platforms"
 )
 
-const connectionMessage = "Uses the Grok configuration and sign-in of the machine running Ocman. Sessions are imported as read-only history. Run grok login there first."
+const connectionMessage = "Uses the Grok configuration and sign-in of the machine running Ocman. Run grok login there before starting a session. Sessions started in the Grok CLI are read-only here."
 
 // runVersion is a seam so tests never launch a real grok.
 var runVersion = func(ctx context.Context, cli string) ([]byte, error) {
@@ -25,7 +25,7 @@ func InspectConfiguration(ctx context.Context) (platforms.ConnectionInspection, 
 }
 
 func (p *Platform) InspectConnection(ctx context.Context) (platforms.ConnectionInspection, error) {
-	return inspect(ctx, p.cli)
+	return inspect(ctx, p.CLI)
 }
 
 func inspect(ctx context.Context, cli string) (platforms.ConnectionInspection, error) {
@@ -46,6 +46,10 @@ func inspect(ctx context.Context, cli string) (platforms.ConnectionInspection, e
 			check.OK, out.NativeVersion, check.Detail = true, fields[1], "grok "+fields[1]
 		}
 	}
-	out.Ready, out.Prerequisites = check.OK, []platforms.ConnectionPrerequisite{check}
+	tmux := platforms.ConnectionPrerequisite{Label: "tmux", Detail: "tmux not found on PATH. Install tmux on the machine running Ocman."}
+	if path, err := exec.LookPath("tmux"); err == nil {
+		tmux.OK, tmux.Detail = true, path
+	}
+	out.Ready, out.Prerequisites = check.OK && tmux.OK, []platforms.ConnectionPrerequisite{check, tmux}
 	return out, nil
 }

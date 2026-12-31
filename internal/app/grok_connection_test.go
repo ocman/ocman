@@ -8,6 +8,7 @@ import (
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/platforms/grok"
 	"github.com/ocman/ocman/internal/state/statetest"
+	"github.com/ocman/ocman/internal/testutil"
 )
 
 func TestGrokConnectionUsesTheMachineConfiguration(t *testing.T) {
@@ -26,13 +27,17 @@ func TestGrokConnectionUsesTheMachineConfiguration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, err := (connectionFactory{state: core}).build(t.Context(), c)
+	if p, err := (connectionFactory{state: core}).build(t.Context(), c); err == nil || p != nil {
+		t.Fatalf("built without a data directory: %v, %v", p, err)
+	}
+	f := connectionFactory{state: core, dataDir: testutil.ShortTempDir(t, "gkc-")}
+	p, err := f.build(t.Context(), c)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(p.(interface{ Close() }).Close)
-	if p.ID() != grok.ID {
-		t.Fatalf("built %s", p.ID())
+	if p.ID() != grok.ID || !p.Capabilities().Composer {
+		t.Fatalf("built %s with %+v", p.ID(), p.Capabilities())
 	}
 
 	previous := inspectGrokConfiguration
@@ -43,7 +48,7 @@ func TestGrokConnectionUsesTheMachineConfiguration(t *testing.T) {
 		return platforms.ConnectionInspection{}, nil
 	}
 	c.Enabled = false // an enabled connection that failed to build is not probed
-	lifecycle := connectionLifecycle(connectionFactory{state: core}, platformconnections.NewRouter(store), nil, nil)
+	lifecycle := connectionLifecycle(f, platformconnections.NewRouter(store), nil, nil)
 	if _, err := lifecycle.Inspect(t.Context(), c); err != nil || !inspected {
 		t.Fatalf("connection check skipped the Grok CLI: %v", err)
 	}

@@ -78,7 +78,11 @@ func (f connectionFactory) buildNamed(ctx context.Context, c platformconnections
 		// store and sign-in. Its private execution store stays under dataDir.
 		return managedAntigravity(ctx, f.state, c.Directory, f.dataDir)
 	case grok.ID:
-		return grok.New(c.Directory, version)
+		p, err := grok.NewManaged(ctx, grok.Config{Root: c.Directory, DataDir: f.dataDir, State: f.state, Version: version, WaitForMCP: true})
+		if err != nil {
+			return nil, err
+		}
+		return p, nil
 	default:
 		return nil, platformconnections.ErrInvalid
 	}

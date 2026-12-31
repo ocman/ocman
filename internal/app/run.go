@@ -27,6 +27,7 @@ import (
 	"github.com/ocman/ocman/internal/platforms/antigravity"
 	"github.com/ocman/ocman/internal/platforms/claude/transport"
 	codextransport "github.com/ocman/ocman/internal/platforms/codex/transport"
+	"github.com/ocman/ocman/internal/platforms/grok"
 	"github.com/ocman/ocman/internal/platforms/opencode/api"
 	opencodeplatform "github.com/ocman/ocman/internal/platforms/opencode/provider"
 	"github.com/ocman/ocman/internal/pricing"
@@ -60,7 +61,7 @@ func applicationAddrs(guiMode bool, http, mcp, remoteListen string) []string {
 }
 
 func run() {
-	if antigravity.RunProviderCommand(os.Args[1:]) || codextransport.RunProviderCommand(os.Args[1:]) || claudecode.RunProviderCommand(os.Args[1:]) || claudecode.RunHookCommand(os.Args[1:], os.Stdin) {
+	if antigravity.RunProviderCommand(os.Args[1:]) || codextransport.RunProviderCommand(os.Args[1:]) || claudecode.RunProviderCommand(os.Args[1:]) || grok.RunProviderCommand(os.Args[1:]) || claudecode.RunHookCommand(os.Args[1:], os.Stdin) {
 		return
 	}
 	// Wails's binding generator runs the binary with WAILS_BINDINGS set to

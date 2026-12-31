@@ -34,7 +34,9 @@ type messageView struct {
 	images                                           []liveImage
 	created, completed                               int64
 	native                                           bool
-	covered                                          bool // committed while ACP is still running
+	covered                                          bool        // committed while ACP is still running
+	stable                                           bool        // id is the one ingestion stores, see Agent.Replay
+	parts                                            []*livePart // replaces text and thought in a stable answer
 	// Streaming appends to these buffers; text and thought alias them.
 	textBuf, thoughtBuf *strings.Builder
 }
@@ -102,6 +104,9 @@ func (m messageView) upserts(s *session) []providerprotocol.Event {
 	if m.thought != "" {
 		out = append(out, m.part(s, "reasoning", m.thought))
 	}
+	for _, p := range m.parts {
+		out = p.upsert(out, s, m.id)
+	}
 	return out
 }
 
@@ -121,7 +126,7 @@ func removals(s *session, view []messageView) []providerprotocol.Event {
 func (b *backend) retractedView(s *session, t *turn) []providerprotocol.Event {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	view := []messageView{{id: t.prefix + ":user"}}
+	view := []messageView{{id: b.userID(s, t)}}
 	for _, m := range s.view {
 		if m.id != view[0].id {
 			view = append(view, m)
@@ -131,7 +136,7 @@ func (b *backend) retractedView(s *session, t *turn) []providerprotocol.Event {
 }
 
 func (b *backend) publishUser(s *session, t *turn, text string, images ...liveImage) error {
-	m := messageView{id: t.prefix + ":user", role: "user", text: text, images: images, created: time.Now().UnixMilli()}
+	m := messageView{id: b.userID(s, t), role: "user", text: text, images: images, created: time.Now().UnixMilli(), stable: b.opts.Agent.Replay != nil}
 	cost := m.cost(s)
 	b.mu.Lock()
 	fits := b.fitsLocked(s, t, cost)
@@ -151,6 +156,9 @@ func (b *backend) publishUser(s *session, t *turn, text string, images ...liveIm
 }
 
 func (b *backend) update(s *session, p acp.SessionNotification) error {
+	if b.loadReplayed(s, p) {
+		return nil
+	}
 	b.mu.Lock()
 	// This also suppresses session/load replay before a turn is admitted.
 	t := s.turn
@@ -165,6 +173,9 @@ func (b *backend) update(s *session, p acp.SessionNotification) error {
 	}
 	if t == nil || !match {
 		return nil
+	}
+	if b.opts.Agent.Replay != nil {
+		return b.replayUpdate(s, t, p.Update)
 	}
 	text, id, thought, ok := acpexec.TextChunk(p.Update)
 	if !ok || text == "" {
@@ -365,6 +376,9 @@ func (m messageView) cost(s *session) int {
 		jsonStringSize(text) + jsonStringSize(thought) + settleCost
 	for _, item := range images {
 		size += encodedSize([]providerprotocol.Event{m.imagePart(s, item)})
+	}
+	for _, p := range m.parts {
+		size += p.cost(s, m.id)
 	}
 	return size
 }

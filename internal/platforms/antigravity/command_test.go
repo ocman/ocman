@@ -33,7 +33,7 @@ func TestProviderCommandProbesCLIWithoutStartingACP(t *testing.T) {
 			if tc.script != "" {
 				testutil.WriteScript(t, cli, tc.script)
 			}
-			if err := runProvider(t.Context(), tc.args); err == nil || !strings.Contains(err.Error(), tc.want) {
+			if err := providerCommand().Serve(t.Context(), tc.args); err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("error = %v; want %s", err, tc.want)
 			}
 		})
@@ -42,7 +42,7 @@ func TestProviderCommandProbesCLIWithoutStartingACP(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	done := make(chan error, 1)
-	go func() { done <- runProvider(ctx, args) }()
+	go func() { done <- providerCommand().Serve(ctx, args) }()
 	for {
 		a, err := provider.New(ctx, socket)
 		if err == nil {

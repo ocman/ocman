@@ -39,9 +39,10 @@ func (h *Host) CheckPlatformSetup(ctx context.Context, id string) (hostsvc.Platf
 	}
 	if id == "grok" {
 		grok := grokCLICheck()
-		return hostsvc.PlatformSetup{Ready: grok.OK, Checks: []hostsvc.DoctorCheck{grok}, Notes: []string{
-			"Grok uses the existing configuration and sign-in on the machine running Ocman. Run grok login first. This check only verifies that grok is on PATH.",
-			"Ocman imports Grok sessions as read-only history. Continue them in the Grok CLI.",
+		tmux := binCheck("tmux", "tmux", true, "Install tmux on the machine running Ocman.")
+		return hostsvc.PlatformSetup{Ready: grok.OK && tmux.OK, Checks: []hostsvc.DoctorCheck{grok, tmux}, Notes: []string{
+			"Grok uses the existing configuration and sign-in on the machine running Ocman. Run grok login first. This check only verifies that grok and tmux are on PATH.",
+			"Sessions started in the Grok CLI are imported as read-only history. Continue them in the Grok CLI.",
 		}}, nil
 	}
 	if id != "codex" {

@@ -150,7 +150,7 @@ execution, helper commands and recovery use the selected account consistently.
 | Codex | Explicit canonical `CODEX_HOME`; scoped rules and supervisor state | Codex 0.164.0 or newer stable release that passes account inspection; file-stored native ChatGPT login |
 | OpenCode | Explicit database and separate config/data/state/cache/runtime paths; private native server and API authentication | OpenCode 2.x with verifiable active saved key/OAuth metadata |
 | Antigravity | None. Only the existing configuration at the native store; `agy` cannot pin an account | `agy` and tmux on PATH and the `agy` version; no account verification or isolation |
-| Grok | None. Only the user's own Grok home and settings | `grok` on PATH and its version; no account verification or isolation |
+| Grok | None. Only the user's own Grok home and settings | `grok` and tmux on PATH and the `grok` version; no account verification or isolation |
 
 Unrecognized version strings, versions outside the listed ranges, and
 unsupported authentication modes or configuration overrides fail closed. A
@@ -273,15 +273,27 @@ flowchart LR
 flowchart LR
     Worker[Conversation importer] --> Reader[platforms/grok<br/>shared ACP history reader]
     Reader -->|session/list, session/load| CLI[grok agent stdio]
+    UI[Existing session views] -->|create or send| Supervisor[Owner-local supervisor]
+    Supervisor <-->|ACP over stdio| Managed[Managed grok agent stdio]
     CLI --> Home[User's Grok home]
+    Managed --> Home
 ```
 
-- History only: nothing can start or continue a session. The connection uses
-  the CLI's own home (`GROK_HOME` or `~/.grok`) and inherits Ocman's
-  environment unchanged, so the user's settings apply as they are.
-- The reader selects the saved sign-in, or `XAI_API_KEY`, before loading.
-- Grok lets one process hold a session. A session open in another Grok is
-  deferred and read on a later pass, without affecting other sessions.
+- Both processes use the CLI's own home (`GROK_HOME` or `~/.grok`). Ocman sets
+  only `GROK_HOME`, because tmux can hold an older environment, and changes no
+  setting, so the user's own approval rules apply.
+- They select the saved sign-in, or `XAI_API_KEY`, before opening a session.
+- Only sessions Ocman started accept turns. It records each one under its data
+  directory, which also resolves a session Grok does not list yet and keeps its
+  worktree from being removed.
+- Grok lets one process hold a session. The supervisor loads a session before a
+  turn, reads it back afterwards and closes it. Live messages carry the IDs that
+  the importer stores.
+- A session open in another Grok is deferred and read on a later pass, without
+  affecting other sessions. A prompt to it is refused as busy. An import and a
+  send of the same session take turns inside Ocman.
+- `grok models` lists the models without using quota. The list is cached until
+  the next connection check.
 - Loading a session makes Grok start the MCP servers the user configured. The
   reader closes each session right after its replay and exits when idle.
 

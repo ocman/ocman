@@ -2,8 +2,8 @@
 
 ## Terminology and adapters
 
-- A platform is the tool producing a session: OpenCode, Claude Code, Codex
-  or Antigravity.
+- A platform is the tool producing a session: OpenCode, Claude Code, Codex,
+  Antigravity or Grok.
 - A backend serves a platform through the internal socket protocol.
 - A model provider is an LLM service, such as Anthropic or OpenAI.
 - An agent is a composer-level role, such as `build`, `plan` or a user subagent.
@@ -45,8 +45,8 @@ fake before enabling it.
   event lists zero tools. It leads its own process group; stopping and cleanup end
   the whole group, and the slot stays taken while any of it runs. Unreaped zombies
   don't count.
-- Codex and Antigravity have no switch that removes every tool, so they don't
-  implement it.
+- Codex, Antigravity and Grok don't implement it: no switch is known to remove
+  every tool.
 - `owned.Adapter` records helper usage through `statev2.RecordHelperUsage`,
   attributed to the conversation. It adds tokens and cost, never a session, a
   request, latency or an outcome.
@@ -170,8 +170,9 @@ sandbox (`acp_mode.go`). Tests use
 
 `internal/platforms/antigravity` allows one connection per machine.
 `antigravity/history` indexes the native `agy` store read-only, without starting
-the CLI. One owner-local tmux supervisor runs `antigravity/backend`, which drives
-`agy acp` through the `internal/platforms/acp` transport it shares with Codex.
+the CLI. One owner-local tmux supervisor runs `agy acp`: `platforms/acp/backend` is the
+supervisor side and `platforms/acp/execution` the owner side, both shared with
+Grok, on the `platforms/acp` transport that Codex also uses.
 Only sessions ocman creates in its private store can be resumed; standalone
 conversations stay read-only. It uses the machine user's current `agy` sign-in
 and cannot pin or isolate an account.
@@ -182,12 +183,23 @@ See `docs/platforms/antigravity.md`.
 
 ## Grok
 
-`internal/platforms/grok` is history only. It reads through `grok agent stdio`
-with the shared `platforms/acp` history reader, never Grok's files, whose layout
-is undocumented and differs from its docs. It runs with the user's own home,
-settings and sign-in: never override them. Grok refuses to load a session open in
-another process (`held_by_other_process`); that session is deferred, not failed.
-Tests replay recorded shapes from a fake agent and never run `grok`.
+`internal/platforms/grok` reads history through `grok agent stdio` with the shared
+`platforms/acp` history reader, never Grok's files, whose layout is undocumented
+and differs from its docs. It runs turns with the shared `platforms/acp/backend`
+and `platforms/acp/execution`. Both use the user's own home, settings and
+sign-in: never override them. Only sessions ocman started accept turns.
+
+Grok refuses a session open in another process (`held_by_other_process`). An
+import defers that session, and a send is refused as busy. `Agent.Replay` makes
+the backend load the session around each turn and close it afterwards; close it
+with `session/close`, because ending the process can leave it locked for seconds.
+The adapter makes imports and sends of one session take turns, as each opens it in
+its own process.
+
+Grok does not list a session before its first prompt, so identity lookups use
+ocman's binding first. RPC errors can contain prompt text: `failure` passes on only
+known reasons. Tests replay recorded shapes from a fake agent and never run `grok`.
+See `docs/platforms/grok.md`.
 
 ## OpenCode v2
 

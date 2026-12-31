@@ -51,7 +51,7 @@ Everything external that the ocman process touches.
 flowchart LR
     Browser[Browser SPA<br/>REST + SSE] --> Ocman[ocman<br/>Go binary :8228<br/>embedded public assets]
     Agent[Local MCP clients] -->|/mcp| Ocman
-    Ocman -->|HTTP/SSE or CLI protocols| Platforms[Local OpenCode, Claude Code,<br/>Codex and Antigravity]
+    Ocman -->|HTTP/SSE or CLI protocols| Platforms[Local OpenCode, Claude Code,<br/>Codex, Antigravity and Grok]
     Platforms --> Native[(Native databases,<br/>transcripts and rollouts)]
     Native -->|owner-local ingestion| Ocman
     Ocman --> Stores[(state.db + state_conv.db<br/>runtime state, encrypted secrets and history)]
@@ -69,7 +69,7 @@ flowchart LR
 
 - MCP session creation resolves hidden per-call caller context from the local
   session catalogue, separately from destination routing. OpenCode supplies native
-  request metadata; managed Claude, Codex and Antigravity sessions use session-specific MCP
+  request metadata; managed Claude, Codex, Antigravity and Grok sessions use session-specific MCP
   headers. Indexed identity reads avoid conversation scans and runtime probes.
   Unproven context blocks creation. See [MCP caller provenance](../features/mcp.md#sessions).
   Every MCP tool call passes one middleware that accepts only Ocman session IDs
@@ -347,9 +347,10 @@ flowchart LR
   owner-local tmux supervisor runs `agy acp` for sessions Ocman creates in its
   private store; standalone conversations stay read-only. It uses the machine
   user's current `agy` sign-in and cannot pin or isolate an account.
-- **Grok** (one connection per machine, history only).
+- **Grok** (one connection per machine).
   `grok agent stdio` lists and replays the user's sessions over ACP with their
-  own settings and sign-in. Ocman cannot start or continue them.
+  own settings and sign-in. An owner-local tmux supervisor runs the sessions
+  Ocman starts in the same Grok home; other sessions stay read-only.
 - **Provider usage.** `/api/provider-usage` asks enabled platform adapters for their
   account and quota windows. Codex reads its installed app-server; Claude reads
   its own CLI account and observed rate-limit events. OpenCode V2 reads its own
@@ -874,10 +875,11 @@ flowchart TD
     Supervisor --> Codex[platforms/codex/provider + appserver<br/>ACP execution, native history + converter]
     Registry --> AntigravityPlatform[platforms/antigravity<br/>read-only native index + owner-local supervisor]
     AntigravityPlatform -->|execute through agy acp| Provider
-    Provider -->|Codex and Antigravity| ManagedACP[Shared ACP session setup]
+    Provider -->|Codex, Antigravity and Grok| ManagedACP[Shared ACP session setup]
     ManagedACP -->|Bearer token and caller headers| OwnerMCP[Owner-local MCP listener]
     AntigravityPlatform -->|history only| Readers[History readers without MCP credentials]
     Registry --> GrokPlatform[platforms/grok] -->|history only| Readers
+    GrokPlatform -->|execute through grok agent stdio| Provider
     CodexPlatform -->|history only| Readers
     Registry -->|SessionEventSink: status + idle| Server
     Modules -->|routine usage via platforms.UsageReader| OC
@@ -954,10 +956,11 @@ flowchart TD
   into v1 messages and parts through one converter shared by stored and live
   items. Its supervisor drives a shared installed `codex-acp` process through
   `platforms/acp` by default, which also hosts the shared ACP-to-v1 elicitation,
-  permission, and tool/text update translation used by Codex and Antigravity.
-  Both adapters use `platforms/acp` to sync embedded skills into their agent's
-  skill directory and supply the owner's MCP listener to execution clients.
-  Antigravity waits for the listener to bind or report that it is disabled
+  permission, and tool/text update translation used by Codex, Antigravity
+  and Grok.
+  `platforms/acp` supplies the owner's MCP listener to all their execution
+  clients, and syncs embedded skills into the skill directory of Codex and
+  Antigravity. Antigravity and Grok wait for the listener to bind or report that it is disabled
   before checking a surviving supervisor's launch identity. The client reads
   the bearer token for each session setup and sends the draft
   ID on creation or the native ID on resume. History clients omit MCP setup.
@@ -1323,7 +1326,7 @@ flowchart TD
 - **providersupervisor / ocruntime.BackendRuntime.** A supervisor wraps a
   platform backend and serves it on a private unix socket. `PromptStore` in
   `providersupervisor` owns shared pending-prompt bookkeeping across Claude,
-  Codex, and Antigravity backends. It refuses an answer too large to record
+  Codex, Antigravity and Grok backends. It refuses an answer too large to record
   before delivering it. No backend retries a publish: the spool refuses only an
   event it would refuse again. Claude
   browsing runs inside the ocman process, one per machine. Sessions ocman launches run
@@ -1739,11 +1742,11 @@ flowchart LR
     App[Application] --> Claude[claude/transport]
     App --> OpenCode[opencode/provider]
     App --> CodexT[codex/transport]
-    App --> Agy[antigravity]
+    App --> Agy[antigravity and grok]
     Claude --> Socket[platforms/provider]
     CodexT --> Socket
-    Agy --> Socket
-    Supervisor --> AgyB[antigravity/backend]
+    Agy --> Execution[acp/execution] --> Socket
+    Supervisor --> ACPB[acp/backend]
     Supervisor --> CodexB[codex/provider]
     CodexB --> AppServer[codex/appserver]
     Socket -->|Unix socket| Supervisor[providersupervisor]
@@ -1779,7 +1782,7 @@ temporary native session that the platform itself keeps from using tools.
   discards the run unless its first event lists no tools. The process has its own
   process group, and keeps its helper slot until nothing in that group runs
   (`internal/procgroup`).
-- Codex and Antigravity can't guarantee this, so they don't offer it.
+- Codex, Antigravity and Grok can't guarantee this, so they don't offer it.
 - `owned.Adapter` stores the helper's tokens and cost, but not how it ended, in
   `statev2` under a separate source, linked to the conversation that asked.
   Analytics adds that usage to tokens and spend only, never to sessions, requests,
@@ -1844,9 +1847,10 @@ flowchart LR
   are `claudecode`, `codex`, `opencode`, `antigravity` and `grok`; persisted identities, commands and wire formats
   are unchanged.
 - Antigravity's package reads native history through `antigravity/history`
-  and runs one owner-local supervisor whose `antigravity/backend` drives
-  `agy acp` through `platforms/acp`. Its connection inspector checks only `agy`,
-  its version and tmux.
+  and Grok's through the `platforms/acp` history reader. Both run one
+  owner-local supervisor: `acp/execution` launches it and routes to it, and
+  `acp/backend` drives the agent through `platforms/acp`. Antigravity's connection inspector checks only `agy`,
+  its version and tmux; Grok's checks the same for `grok`.
 - Codex's transport has no per-project routing: one supervisor serves every
   directory, and its history reads go to Codex directly, not through the socket.
 - Claude's transport selects the owning backend and retains session routing,
@@ -1883,7 +1887,7 @@ flowchart LR
 
 - `platforms/acp` launches an explicit executable, negotiates capabilities and
   supports new/load/resume, prompts and cancellation. It preserves native IDs.
-- Codex and Antigravity publish ACP usage, plans, and compaction observations
+- Codex, Antigravity and Grok publish ACP usage, plans, and compaction observations
   through the provider spool. The owner stores them separately from messages
   and per-turn accounting. Provider clients opt in to live notices so legacy
   clients continue receiving only sequenced frames. Notices are not replayed.

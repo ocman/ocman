@@ -32,9 +32,10 @@ type replayMessage struct {
 }
 
 type replayPart struct {
-	kind string // "text", "reasoning", "tool"
+	kind string // "text", "reasoning", "tool", "image"
 	text strings.Builder
 	tool acp.SessionUpdateToolCall
+	mime string // image; text holds the data URL
 }
 
 // NewReplayConverter creates a converter for one session's replayed updates.
@@ -59,11 +60,21 @@ func (c *ReplayConverter) SetOrigin(messageID string, created int64) {
 func (c *ReplayConverter) Apply(u acp.SessionUpdate) {
 	switch {
 	case u.UserMessageChunk != nil:
-		text := contentBlockText(u.UserMessageChunk.Content)
+		content := u.UserMessageChunk.Content
+		text := contentBlockText(content)
+		if text == "" && content.Text != nil {
+			return
+		}
+		// A prompt without text still separates the answers around it.
+		m := c.ensureMessage("user", derefString((*string)(u.UserMessageChunk.MessageId)))
+		if image := content.Image; image != nil && image.Data != "" {
+			p := &replayPart{kind: "image", mime: image.MimeType}
+			p.text.WriteString("data:" + image.MimeType + ";base64," + image.Data)
+			m.parts = append(m.parts, p)
+		}
 		if text == "" {
 			return
 		}
-		m := c.ensureMessage("user", derefString((*string)(u.UserMessageChunk.MessageId)))
 		c.appendTextPart(m, "text", text)
 	case u.AgentMessageChunk != nil:
 		text := contentBlockText(u.AgentMessageChunk.Content)
@@ -154,6 +165,39 @@ func (c *ReplayConverter) appendTextPart(m *replayMessage, kind, text string) {
 	m.parts = append(m.parts, p)
 }
 
+// Len is the number of messages so far, including ones Build leaves out for
+// having no content. The next message gets MessageID(sessionID, Len()).
+func (c *ReplayConverter) Len() int { return len(c.messages) }
+
+// MessageID is the stored ID of the message at index in a session's replay.
+func MessageID(sessionID string, index int) string {
+	return fmt.Sprintf("%s:acp:%d", sessionID, index)
+}
+
+// PartID is the stored ID of a message's nth non-empty part of kind "text" or
+// "reasoning".
+func PartID(messageID, kind string, n int) string {
+	if n == 0 {
+		return messageID + ":" + kind
+	}
+	return fmt.Sprintf("%s:%s:%d", messageID, kind, n)
+}
+
+// ImagePartID is the stored ID of a message's nth image.
+func ImagePartID(messageID string, n int) string {
+	return fmt.Sprintf("%s:image:%d", messageID, n)
+}
+
+// ToolPartID returns the stored ID and call ID of a tool call at position in a
+// message, counting every part.
+func ToolPartID(messageID string, call acp.ToolCallId, position int) (partID, callID string) {
+	callID = string(call)
+	if callID == "" {
+		callID = fmt.Sprintf("%s:tool:%d", messageID, position)
+	}
+	return fmt.Sprintf("%s:tool:%s", messageID, callID), callID
+}
+
 // Build materializes the replayed updates into canonical v1 messages and parts,
 // along with any updated title or timestamp reported via SessionInfoUpdate.
 func (c *ReplayConverter) Build() ([]db.Message, []db.Part, string, int64) {
@@ -183,9 +227,9 @@ func (c *ReplayConverter) Build() ([]db.Message, []db.Part, string, int64) {
 		// Times order messages, so equal or reversed ones must still increase.
 		ts = max(ts, previous+1)
 		previous = ts
-		msgID := fmt.Sprintf("%s:acp:%d", c.sessionID, i)
+		msgID := MessageID(c.sessionID, i)
 		builtParts := make([]db.Part, 0, len(m.parts))
-		textCount, reasonCount := 0, 0
+		textCount, reasonCount, imageCount := 0, 0, 0
 		for j, p := range m.parts {
 			switch p.kind {
 			case "text":
@@ -196,10 +240,7 @@ func (c *ReplayConverter) Build() ([]db.Message, []db.Part, string, int64) {
 				if text == "" {
 					continue
 				}
-				partID := msgID + ":text"
-				if textCount > 0 {
-					partID = fmt.Sprintf("%s:text:%d", msgID, textCount)
-				}
+				partID := PartID(msgID, "text", textCount)
 				textCount++
 				data, err := json.Marshal(map[string]any{"type": "text", "text": text})
 				if err != nil {
@@ -211,22 +252,23 @@ func (c *ReplayConverter) Build() ([]db.Message, []db.Part, string, int64) {
 				if strings.TrimSpace(text) == "" {
 					continue
 				}
-				partID := msgID + ":reasoning"
-				if reasonCount > 0 {
-					partID = fmt.Sprintf("%s:reasoning:%d", msgID, reasonCount)
-				}
+				partID := PartID(msgID, "reasoning", reasonCount)
 				reasonCount++
 				data, err := json.Marshal(map[string]any{"type": "reasoning", "text": text, "time": map[string]any{"start": ts, "end": ts}})
 				if err != nil {
 					continue
 				}
 				builtParts = append(builtParts, db.Part{ID: partID, MessageID: msgID, SessionID: c.sessionID, TimeCreated: ts, Data: data})
-			case "tool":
-				callID := string(p.tool.ToolCallId)
-				if callID == "" {
-					callID = fmt.Sprintf("%s:tool:%d", msgID, j)
+			case "image":
+				partID := ImagePartID(msgID, imageCount)
+				imageCount++
+				data, err := json.Marshal(map[string]any{"type": "file", "mime": p.mime, "url": p.text.String()})
+				if err != nil {
+					continue
 				}
-				partID := fmt.Sprintf("%s:tool:%s", msgID, callID)
+				builtParts = append(builtParts, db.Part{ID: partID, MessageID: msgID, SessionID: c.sessionID, TimeCreated: ts, Data: data})
+			case "tool":
+				partID, callID := ToolPartID(msgID, p.tool.ToolCallId, j)
 				data, err := json.Marshal(ToolCallPart(p.tool, callID, ts))
 				if err != nil {
 					continue

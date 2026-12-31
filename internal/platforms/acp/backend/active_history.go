@@ -27,7 +27,7 @@ type replacedView struct {
 func (b *backend) confirmActive(ctx context.Context, s *session, receipt providerprotocol.HistoryConfirmation) error {
 	b.mu.Lock()
 	t := s.turn
-	if t == nil || len(s.view) == 0 || s.view[len(s.view)-1].covered || len(receipt.Entries) == 0 {
+	if b.opts.Agent.Replay != nil || t == nil || len(s.view) == 0 || s.view[len(s.view)-1].covered || len(receipt.Entries) == 0 {
 		b.mu.Unlock()
 		return nil
 	}

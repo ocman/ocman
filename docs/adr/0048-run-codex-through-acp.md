@@ -8,7 +8,7 @@ Ocman runs Codex through the Agent Client Protocol (ACP), using the `codex-acp` 
 
 - **ACP is the only way to run a turn.** If it fails, ocman reports the error and does not try the native protocol.
 - **Reading still uses Codex's own server.** A separate, read-only connection supplies history, models, skills and account details. It cannot start or change a turn.
-- **The transport is shared.** Antigravity runs through the same ACP code.
+- **The transport is shared.** Antigravity and Grok run through the same ACP code.
 - **One supervisor per machine** runs the adapter, so a turn and a waiting prompt survive a restart of ocman.
 - **Both sides use the same Codex.** The adapter gets the same executable and home directory as the reader.
 - **Codex asks ocman, not its own reviewer.** The adapter sets the approval policy and sandbox of every turn from its own mode, which overrides the user's `config.toml`. Its default mode has Codex's reviewer answer requests, so ocman's rules, reviewer and user would not see them. Ocman therefore starts it in `workspace-write` mode, unless the user's environment names another mode.

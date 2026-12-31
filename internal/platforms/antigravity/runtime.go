@@ -122,9 +122,7 @@ func NewManaged(ctx context.Context, cfg Config) (*Platform, error) {
 	execution, err := acpexecution.New(ctx, acpexecution.Config{
 		ID: ID, Name: "Antigravity", Identity: supervisorIdentity, CLI: cli, Root: source.SourceKey,
 		StateDir: stateDir, DataDir: cfg.DataDir, Catalog: p.catalog, State: cfg.State, WaitForMCP: cfg.WaitForMCP,
-		Args: func(cli string) []string {
-			return []string{"--agy", cli, "--agy-root", source.SourceKey, "--agy-state", stateDir}
-		},
+		Args: func(cli string) []string { return providerCommand().Args(cli, source.SourceKey, stateDir) },
 	})
 	if err != nil {
 		return nil, err

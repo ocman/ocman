@@ -79,7 +79,7 @@ func TestAntigravitySetupOnlyChecksExecutablePaths(t *testing.T) {
 	}
 }
 
-func TestGrokSetupChecksOnlyTheCLI(t *testing.T) {
+func TestGrokSetupRequiresTheCLIAndTmux(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("PATH", dir)
 	h := New(Deps{PlatformEnabled: func(id string) bool { return id == "grok" }})
@@ -87,7 +87,11 @@ func TestGrokSetupChecksOnlyTheCLI(t *testing.T) {
 		t.Fatalf("setup=%+v err=%v", setup, err)
 	}
 	writeSetupBin(t, dir, "grok", "exit 1")
-	if setup, err := h.CheckPlatformSetup(t.Context(), "grok"); err != nil || !setup.Ready || len(setup.Checks) != 1 {
+	if setup, err := h.CheckPlatformSetup(t.Context(), "grok"); err != nil || setup.Ready || len(setup.Checks) != 2 {
+		t.Fatalf("setup without tmux=%+v err=%v", setup, err)
+	}
+	writeSetupBin(t, dir, "tmux", "exit 0")
+	if setup, err := h.CheckPlatformSetup(t.Context(), "grok"); err != nil || !setup.Ready {
 		t.Fatalf("setup=%+v err=%v", setup, err)
 	}
 	if _, err := h.InstallPlatformSetup(t.Context(), "grok"); err == nil {

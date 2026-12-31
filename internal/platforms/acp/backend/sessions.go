@@ -186,7 +186,7 @@ func (b *backend) create(ctx context.Context, req platforms.CreateSessionRequest
 	}()
 	response, err := client.CreateSession(ctx, s.dir, req.Creation)
 	if err != nil {
-		return nil, err
+		return nil, b.busyError(err)
 	}
 	id := string(response.SessionId)
 	if !validID(id) {
@@ -195,7 +195,7 @@ func (b *backend) create(ctx context.Context, req platforms.CreateSessionRequest
 	now := time.Now()
 	s.client, s.used, s.freshUntil = client, now, now.Add(30*time.Second)
 	b.mu.Lock()
-	s.id = id
+	s.id, s.replay.open = id, true
 	b.mu.Unlock()
 	if err := b.bind(s); err != nil {
 		return nil, fmt.Errorf("recording %s session %s: %w", b.opts.Agent.Name, id, err)
@@ -230,13 +230,15 @@ func (b *backend) ensureClient(ctx context.Context, s *session) (*acpexec.Client
 	if err != nil {
 		return nil, err
 	}
-	_, err = c.ResumeSession(ctx, acp.ResumeSessionRequest{SessionId: acp.SessionId(s.id), Cwd: s.dir})
+	if b.opts.Agent.Replay == nil {
+		_, err = c.ResumeSession(ctx, acp.ResumeSessionRequest{SessionId: acp.SessionId(s.id), Cwd: s.dir})
+	} // otherwise openReplay loads the session
 	if err != nil {
 		_ = c.Close()
 		return nil, fmt.Errorf("resuming %s session: %w", b.opts.Agent.Name, err)
 	}
 	b.mu.Lock()
-	s.client, s.activeModel, s.used = c, "", time.Now()
+	s.client, s.activeModel, s.used, s.replay.open = c, "", time.Now(), false
 	b.mu.Unlock()
 	b.scheduleReap(time.Now(), s)
 	return c, nil
@@ -489,6 +491,7 @@ func (b *backend) stopIdle(s *session) bool {
 	if c == nil {
 		return false
 	}
+	b.closeReplay(s, c)
 	_ = c.Close()
 	return true
 }

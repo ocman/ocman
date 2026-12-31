@@ -309,6 +309,12 @@ func HistoryConfirmation(snapshot *db.HistorySnapshot) providerprotocol.HistoryC
 
 func matchesReceipt(view []messageView, req providerprotocol.HistoryConfirmation) bool {
 	for _, m := range view {
+		if m.stable {
+			if req.Entries["m:"+m.id] != "present" {
+				return false
+			}
+			continue
+		}
 		if !m.native || req.Entries["m:"+m.id] != "present" {
 			return false
 		}
@@ -366,6 +372,12 @@ func (b *backend) reconcile(ctx context.Context, s *session, req providerprotoco
 		var snapshot *db.HistorySnapshot
 		var natives [][]messageView
 		for i, turn := range turns {
+			if turn.view[0].stable {
+				if released, err := b.reconcileReplay(s, turn, req); !released || err != nil {
+					return err
+				}
+				continue
+			}
 			native := turn.view
 			if !native[0].native {
 				if natives == nil {

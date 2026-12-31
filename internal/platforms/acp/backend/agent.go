@@ -24,6 +24,10 @@ type Agent struct {
 	// Prepare optionally runs on each new agent process before it is used, for
 	// example to select the agent's saved sign-in.
 	Prepare func(context.Context, *acpexec.Client) error
+	// Failure optionally gives a short reason for a failed prompt, which the
+	// user sees in the conversation. It is empty when there is nothing to show.
+	// Errors can quote the prompt, so it must not pass them on unread.
+	Failure func(error) string
 	// OpenHistory opens the native history under root, which outlives turns.
 	// Unused with Replay.
 	OpenHistory func(root string) (History, error)

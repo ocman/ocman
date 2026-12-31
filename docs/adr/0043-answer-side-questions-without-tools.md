@@ -6,7 +6,7 @@ While an agent works, the user may want to ask something about the conversation.
 
 `/btw` answers a question from a copy of the conversation, in a separate helper run. The main agent sees neither the question nor the answer.
 
-- **The helper has no tools, and the platform must enforce that.** An instruction in the prompt is not enforcement. Ocman discards an answer if it cannot confirm that tools were off. Codex and Antigravity cannot turn every tool off, so side questions are not available there.
+- **The helper has no tools, and the platform must enforce that.** An instruction in the prompt is not enforcement. Ocman discards an answer if it cannot confirm that tools were off. Codex and Antigravity cannot turn every tool off, and Grok has no known way to, so side questions are not available there.
 - **It does not touch the session.** It uses neither the send path nor the queue, and does not wait for the running turn.
 - **The conversation is passed on as quoted data,** never as instructions.
 - **Sharing is a deliberate act.** The user can include a side question in a normal message by its name, and can see exactly what is sent. The same text in a message from a webhook or another agent shares nothing.

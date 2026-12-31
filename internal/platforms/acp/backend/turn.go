@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -33,6 +34,7 @@ type turn struct {
 	messages     int         // assistant messages started, guarded by backend.mu
 	reasoned     string      // last native message that replaced live reasoning, guarded by backend.mu
 	recheck      *time.Timer // pending confirmLater, guarded by backend.mu
+	first        int         // stored index of the user message, with Agent.Replay
 }
 
 // maxRetainedTurns bounds the settled turns awaiting native history.
@@ -122,7 +124,7 @@ func (b *backend) send(ctx context.Context, s *session, req platforms.SendMessag
 	// Refuse here a prompt publishUser would refuse after admission. If inline
 	// image previews exceed the snapshot budget, omit them from the live spool
 	// so the prompt still reaches the agent.
-	prompt := messageView{id: t.prefix + ":user", role: "user", text: text, images: liveImages, created: time.Now().UnixMilli()}
+	prompt := messageView{id: b.userID(s, t), role: "user", text: text, images: liveImages, created: time.Now().UnixMilli()}
 	b.mu.Lock()
 	fits := b.fitsLocked(s, t, prompt.cost(s))
 	if !fits && len(liveImages) != 0 {
@@ -144,7 +146,19 @@ func (b *backend) send(ctx context.Context, s *session, req platforms.SendMessag
 	// An unknown baseline is not an empty history. Admit such a turn only
 	// behind a known one: a retained turn hands over its native end when
 	// released, and otherwise the latest native message is the anchor.
-	t.baseline = b.historyBaseline(ctx, s)
+	admitted := false
+	if b.opts.Agent.Replay != nil {
+		if err := b.openReplay(ctx, s, c, t); err != nil {
+			return err
+		}
+		defer func() {
+			if !admitted {
+				b.closeReplay(s, c)
+			}
+		}()
+	} else {
+		t.baseline = b.historyBaseline(ctx, s)
+	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -172,6 +186,7 @@ func (b *backend) send(ctx context.Context, s *session, req platforms.SendMessag
 		t.cancel()
 		return providersupervisor.WithStatus(http.StatusConflict, err)
 	}
+	admitted = true
 	b.mu.Lock()
 	needModel := t.model != "" && s.activeModel != t.model
 	if needModel {
@@ -190,6 +205,7 @@ func (b *backend) send(ctx context.Context, s *session, req platforms.SendMessag
 				s.activeModel = ""
 			}
 			b.mu.Unlock()
+			b.closeReplay(s, c)
 			_ = c.Close()
 			t.cancel()
 			t.returnMu.Lock()
@@ -292,10 +308,17 @@ func (b *backend) run(c *acpexec.Client, s *session, t *turn, text string, liveI
 	// A prompt never sent cannot reach native history, so nothing is retained.
 	var events []providerprotocol.Event
 	var view []messageView
-	if sent {
+	if b.opts.Agent.Replay != nil {
+		events, view = b.settleReplay(c, s, t, sent, status == db.StatusError, string(response.StopReason))
+	} else if sent {
 		events, view = b.settledView(s, t, response.StopReason, status != db.StatusDone)
 	} else {
 		events = b.retractedView(s, t)
+	}
+	if status == db.StatusError && b.opts.Agent.Failure != nil {
+		if reason := b.opts.Agent.Failure(err); reason != "" {
+			events = append(events, event("session.error", map[string]any{"sessionID": s.id, "error": map[string]string{"message": reason}}))
+		}
 	}
 	b.publishSettlement(s, t, events, status, func(published db.SessionStatus) {
 		b.mu.Lock()
@@ -319,15 +342,19 @@ func (b *backend) run(c *acpexec.Client, s *session, t *turn, text string, liveI
 // publishSettlement publishes a settled turn's content, status and idle edge,
 // then applies idle with that status. A refused event cannot be sent again, so
 // the turn then ends as failed without the rest of its content, which native
-// history still holds.
+// history still holds. Only the reason of a failed turn is stored nowhere else.
 func (b *backend) publishSettlement(s *session, t *turn, content []providerprotocol.Event, status db.SessionStatus, idle func(db.SessionStatus)) {
+	explained := false
 	end := func(content []providerprotocol.Event, status db.SessionStatus) error {
 		_, err := b.sup.PublishIf(func() bool {
 			b.mu.Lock()
 			defer b.mu.Unlock()
 			return s.turn == t
 		}, func(e providerprotocol.Event) {
-			if e.Type == "session.idle" {
+			switch e.Type {
+			case "session.error":
+				explained = true
+			case "session.idle":
 				idle(status)
 			}
 		}, append(content, statusEvent(s.id, status), event("session.idle", map[string]any{"sessionID": s.id}))...)
@@ -337,7 +364,10 @@ func (b *backend) publishSettlement(s *session, t *turn, content []providerproto
 	defer s.ack.Unlock()
 	if err := end(content, status); err != nil {
 		slog.Error("Agent turn content was refused; failing the turn", "platform", b.opts.Agent.ID, "native_session_id", s.id, "error", err)
-		if err := end(nil, db.StatusError); err != nil {
+		reason := slices.DeleteFunc(slices.Clone(content), func(e providerprotocol.Event) bool {
+			return explained || e.Type != "session.error"
+		})
+		if err := end(reason, db.StatusError); err != nil {
 			slog.Error("Agent turn end was refused", "platform", b.opts.Agent.ID, "native_session_id", s.id, "error", err)
 		}
 	}
