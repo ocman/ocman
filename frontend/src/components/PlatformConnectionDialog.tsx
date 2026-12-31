@@ -165,7 +165,12 @@ function ConnectionFields({ input, platform, platforms, editing, duplicate, busy
   const pinned = editing || !!input.reservationId;
   const folder = pinned ? input.directory : platform?.existingDirectory;
   return <>
-    <div className={styles.field}>
+    {editing ? <label className={styles.field}>Platform
+      <SelectField value={input.kind} disabled>
+        <option value="" disabled>Choose a platform</option>
+        {platforms.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+      </SelectField>
+    </label> : <div className={styles.field}>
       <span>Platform</span>
       <SearchSelect
         ariaLabel="Platform"
@@ -174,13 +179,13 @@ function ConnectionFields({ input, platform, platforms, editing, duplicate, busy
         floating
         autoFocus={!input.kind}
         value={input.kind}
-        disabled={editing || busy}
+        disabled={busy}
         options={platforms.map(({ id, label }) => ({ value: id, label, icon: <PlatformLogo platform={id} /> }))}
         onChange={kind => {
           if (kind !== input.kind) update({ kind, configuration: 'existing', directory: '' });
         }}
       />
-    </div>
+    </div>}
     <label className={styles.field}>Name
       <TextField data-autofocus={input.kind ? true : undefined} value={input.name} placeholder={platform ? `${platform.label} Work` : 'Work account'} maxLength={80} required disabled={busy}
         onChange={event => update({ name: event.target.value })} aria-invalid={duplicate || undefined} aria-describedby="connection-name-help" />

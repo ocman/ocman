@@ -168,7 +168,9 @@ describe('PlatformConnections', () => {
   it('keeps the stable connection ID and source when renaming or disabling', async () => {
     const { user, props } = mount();
     await user.click(screen.getByRole('button', { name: 'Edit Claude Work' }));
-    expect(screen.getByRole('combobox', { name: 'Platform' })).toBeDisabled();
+    const platform = screen.getByRole('combobox', { name: 'Platform' });
+    expect(platform).toBeDisabled();
+    expect(platform).toHaveDisplayValue('Claude Code');
     expect(screen.getByRole('combobox', { name: 'Configuration' })).toBeDisabled();
     await user.clear(screen.getByRole('textbox', { name: 'Name' }));
     await user.type(screen.getByRole('textbox', { name: 'Name' }), 'Company Claude');

@@ -43,7 +43,8 @@ test('onboarding: reuse the add flow, create isolated OpenCode, and choose a pro
   await mkdir(screenshots, { recursive: true });
   await page.screenshot({ path: path.join(screenshots, 'onboarding-desktop.png'), fullPage: true });
   await page.getByRole('button', { name: 'Add connection', exact: true }).click();
-  await page.getByRole('combobox', { name: 'Platform' }).selectOption('opencode');
+  await page.getByRole('combobox', { name: 'Platform' }).click();
+  await page.getByRole('option', { name: 'OpenCode', exact: true }).click();
   await page.getByRole('textbox', { name: 'Name', exact: true }).fill('OpenCode Work');
   await page.getByRole('combobox', { name: 'Configuration', exact: true }).selectOption('isolated');
   await page.screenshot({ path: path.join(screenshots, 'add-opencode-desktop.png'), fullPage: true });
@@ -60,7 +61,8 @@ test('onboarding: reuse the add flow, create isolated OpenCode, and choose a pro
 test('incomplete setup: show sign-in, save for later, and block project launch', async ({ page }) => {
   await page.goto(`${entry}?onboarding&sign-in`);
   await page.getByRole('button', { name: 'Add connection', exact: true }).click();
-  await page.getByRole('combobox', { name: 'Platform', exact: true }).selectOption('codex');
+  await page.getByRole('combobox', { name: 'Platform', exact: true }).click();
+  await page.getByRole('option', { name: 'Codex', exact: true }).click();
   await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Codex Work');
   await page.getByRole('combobox', { name: 'Configuration', exact: true }).selectOption('isolated');
   await page.getByRole('button', { name: 'Check setup', exact: true }).click();
@@ -85,8 +87,18 @@ test('phone: stacked rows and keyboard setup without horizontal overflow', async
   await page.keyboard.press('Enter');
   const picker = page.getByRole('combobox', { name: 'Platform' });
   await expect(picker).toBeFocused();
-  await expect(picker).toHaveValue('');
-  await picker.selectOption('opencode');
+  await expect(picker).toHaveText('Choose a platform');
+  await page.keyboard.press('Enter');
+  const search = page.getByRole('textbox', { name: 'Search platforms' });
+  await expect(search).toBeFocused();
+  await page.keyboard.type('OpenCode');
+  const option = page.getByRole('option', { name: 'OpenCode', exact: true });
+  await page.keyboard.press('Tab');
+  await expect(option).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(picker).toHaveText('OpenCode');
+  await expect(picker).toBeFocused();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.getByRole('textbox', { name: 'Name', exact: true }).fill('OpenCode Personal');
   await page.getByRole('button', { name: 'Check setup', exact: true }).focus();
   await page.keyboard.press('Enter');
@@ -97,7 +109,8 @@ test('phone: stacked rows and keyboard setup without horizontal overflow', async
 test('save failures preserve the editor and never show a saved connection', async ({ page }) => {
   await page.goto(`${entry}?onboarding&save-error`);
   await page.getByRole('button', { name: 'Add connection', exact: true }).click();
-  await page.getByRole('combobox', { name: 'Platform' }).selectOption('opencode');
+  await page.getByRole('combobox', { name: 'Platform' }).click();
+  await page.getByRole('option', { name: 'OpenCode', exact: true }).click();
   await page.getByRole('textbox', { name: 'Name', exact: true }).fill('OpenCode Work');
   await page.getByRole('button', { name: 'Check setup', exact: true }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Add connection', exact: true }).click();
