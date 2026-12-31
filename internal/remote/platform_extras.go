@@ -59,12 +59,20 @@ func (p *remotePlatform) SessionSummary(ctx context.Context, id string) (*db.Ses
 	return p.sessionSummaryCall(ctx, "SessionSummary", id)
 }
 
+func (p *remotePlatform) StoredSessionSummary(ctx context.Context, id string) (*db.Session, error) {
+	return p.sessionSummaryCall(ctx, "StoredSessionSummary", id)
+}
+
 func (p *remotePlatform) SessionMetadata(ctx context.Context, id string) (*db.Session, error) {
 	return p.sessionSummaryCall(ctx, "SessionMetadata", id)
 }
 
 func (s *Server) SessionSummary(ctx context.Context, req *pb.CallReq) (*pb.JsonResp, error) {
 	return handleSessionIdentityRead("platform has no summary read", platforms.SummaryReader.SessionSummary)(s, ctx, req)
+}
+
+func (s *Server) StoredSessionSummary(ctx context.Context, req *pb.CallReq) (*pb.JsonResp, error) {
+	return handleSessionIdentityRead("platform has no stored summary read", platforms.StoredSummaryReader.StoredSessionSummary)(s, ctx, req)
 }
 
 func (s *Server) SessionMetadata(ctx context.Context, req *pb.CallReq) (*pb.JsonResp, error) {

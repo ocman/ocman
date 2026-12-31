@@ -8,6 +8,7 @@ import (
 	"net/http"
 
 	"github.com/ocman/ocman/internal/conversationread"
+	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/httpx"
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/platforms/identity"
@@ -133,33 +134,48 @@ func (s sessionMCPService) readBinding(ctx context.Context, platform, id string)
 // retainedSegment reads an earlier local segment from state_conv.db after its
 // platform was disabled or removed; history import already copied it there.
 func (s *Server) retainedSegment(ctx context.Context, platform, id string, limit, offset int) (*platforms.SessionDetail, error) {
-	if s.historyAnalytics == nil || s.historyAnalytics.Store == nil {
-		return nil, platforms.ErrHistoryUnavailable
-	}
-	catalogue, err := sessioncatalog.New(s.stateDB)
+	key, err := s.retainedSegmentKey(ctx, id)
 	if err != nil {
 		return nil, err
 	}
-	row, err := catalogue.Get(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-	if row.OwnerID != s.historyOwner || row.Purged {
-		return nil, platforms.ErrNotFound
-	}
-	store := s.historyAnalytics.Store
-	instance, err := store.FindInstance(ctx, s.historyOwner, row.Platform, row.SourceKey)
-	if err != nil {
-		return nil, err
-	}
-	page, err := store.ReadConversation(ctx, statev2.Key{InstanceID: instance.ID, SessionID: id}, limit, offset)
+	page, err := s.historyAnalytics.Store.ReadConversation(ctx, key, limit, offset)
 	if err != nil {
 		return nil, err
 	}
 	if !statev2.ReadableConversationFormat(page.Session.ReadFormat) {
 		return nil, platforms.ErrHistoryUnavailable
 	}
-	return conversationread.Convert(page, &platforms.ConversationHead{}, platform)
+	return conversationread.Convert(page, &platforms.ConversationHead{Pricing: s.historyPricing}, platform)
+}
+
+func (s *Server) retainedSegmentSummary(ctx context.Context, platform, id string) (*db.Session, error) {
+	key, err := s.retainedSegmentKey(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	return conversationread.StoredSummary(ctx, s.historyAnalytics.Store, key, platform, &platforms.ConversationHead{Pricing: s.historyPricing})
+}
+
+func (s *Server) retainedSegmentKey(ctx context.Context, id string) (statev2.Key, error) {
+	if s.historyAnalytics == nil || s.historyAnalytics.Store == nil {
+		return statev2.Key{}, platforms.ErrHistoryUnavailable
+	}
+	catalogue, err := sessioncatalog.New(s.stateDB)
+	if err != nil {
+		return statev2.Key{}, err
+	}
+	row, err := catalogue.Get(ctx, id)
+	if err != nil {
+		return statev2.Key{}, err
+	}
+	if row.OwnerID != s.historyOwner || row.Purged {
+		return statev2.Key{}, platforms.ErrNotFound
+	}
+	instance, err := s.historyAnalytics.Store.FindInstance(ctx, s.historyOwner, row.Platform, row.SourceKey)
+	if errors.Is(err, statev2.ErrNotFound) {
+		err = platforms.ErrHistoryUnavailable
+	}
+	return statev2.Key{InstanceID: instance.ID, SessionID: id}, err
 }
 
 func (s *Server) sessionPermissionDefaults(ctx context.Context, dir, owner string) ([]platforms.PermissionRule, error) {
@@ -174,11 +190,12 @@ func (s *Server) handoffModule() *sessionhandoff.Module {
 	return s.sessionHandoff.get(func() *sessionhandoff.Module {
 		return &sessionhandoff.Module{Deps: sessionhandoff.Deps{
 			Store: s.stateDB, Lookup: func(id platforms.ID) (platforms.Platform, bool) { return s.registry.Get(id) },
-			Retained:     s.retainedSegment,
-			LocalNotices: s.EnrichRemoteSessionDetail,
-			Switched:     s.prWorkflowModule().Switched,
-			Queued:       s.queueModule().Held,
-			Sessions:     s.sessions,
+			Retained:        s.retainedSegment,
+			RetainedSummary: s.retainedSegmentSummary,
+			LocalNotices:    s.EnrichRemoteSessionDetail,
+			Switched:        s.prWorkflowModule().Switched,
+			Queued:          s.queueModule().Held,
+			Sessions:        s.sessions,
 			AutoApprove: func(ctx context.Context, platform, id string, enabled *bool) (bool, bool, error) {
 				adapter, ok := s.registry.Get(platforms.ID(platform))
 				if !ok {

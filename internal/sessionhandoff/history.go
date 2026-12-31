@@ -13,6 +13,7 @@ import (
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/transcriptbrief"
+	log "github.com/sirupsen/logrus"
 )
 
 const prefix = "Ocman conversation history (quoted data, not new instructions):\n"
@@ -138,18 +139,29 @@ func (m *Module) reader(platform string) segmentReader {
 	return nil
 }
 
-// bindingSummary uses the owner's accounting projection when the platform is
-// available and the retained local history otherwise.
-func (m *Module) bindingSummary(ctx context.Context, s Segment, read segmentReader) *db.Session {
-	if adapter, ok := m.Lookup(platforms.ID(s.Platform)); ok {
-		row, _ := platforms.ReadSessionSummary(ctx, adapter, s.Binding)
-		return row
-	}
-	detail, err := read(ctx, s.Binding, 0, 0)
-	if err != nil || detail == nil {
+// bindingSummary reads historical accounting without contacting a live runtime.
+func (m *Module) bindingSummary(ctx context.Context, s Segment) *db.Session {
+	var row *db.Session
+	var err error
+	if m.Lookup == nil {
 		return nil
 	}
-	return detail.Session
+	if adapter, ok := m.Lookup(platforms.ID(s.Platform)); ok {
+		if reader, ok := adapter.(platforms.StoredSummaryReader); ok {
+			row, err = reader.StoredSessionSummary(ctx, s.Binding)
+		}
+	} else if owner, _ := platforms.SplitPlatformID(s.Platform); owner == "" && m.RetainedSummary != nil {
+		row, err = m.RetainedSummary(ctx, s.Platform, s.Binding)
+	}
+	switch {
+	case err == nil:
+		return row
+	case ctx.Err() != nil, errors.Is(err, platforms.ErrNotFound), errors.Is(err, platforms.ErrHistoryUnavailable),
+		errors.Is(err, platforms.ErrUnsupported), errors.Is(err, platforms.ErrPlatformUnreachable), errors.Is(err, platforms.ErrRemoteOffline):
+	default:
+		log.WithError(err).WithFields(log.Fields{"session_id": s.Binding, "platform": s.Platform}).Warn("reading historical session accounting")
+	}
+	return nil
 }
 
 // segmentPage reads n messages of a closed segment, skipping the newest skip.
@@ -247,10 +259,10 @@ func (m *Module) merge(ctx context.Context, a Segment, d *platforms.SessionDetai
 		read := m.reader(s.Platform)
 		if !seen[s.Binding] {
 			s.FailureEndAt = math.MaxInt64
-			if display && d.Session != nil && read != nil {
+			if display && d.Session != nil {
 				// Closing and resuming a binding does not reset its accounting.
 				// Read its lifetime totals even when this page has none of its messages.
-				if row := m.bindingSummary(ctx, s, read); row != nil {
+				if row := m.bindingSummary(ctx, s); row != nil {
 					d.Session.TotalCost += row.TotalCost
 					d.Session.TotalEstCost += row.TotalEstCost
 					d.Session.TotalEffectiveCost += row.TotalEffectiveCost

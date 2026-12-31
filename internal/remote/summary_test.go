@@ -23,13 +23,17 @@ func (f *summaryFakePlatform) SessionSummary(_ context.Context, id string) (*db.
 	return &f.row, nil
 }
 
+func (f *summaryFakePlatform) StoredSessionSummary(ctx context.Context, id string) (*db.Session, error) {
+	return f.SessionSummary(ctx, id)
+}
+
 func (f *summaryFakePlatform) Session(context.Context, string, int, int) (*platforms.SessionDetail, error) {
 	f.detailCalls++
 	return nil, errors.New("detail must not be read")
 }
 
 func TestRemoteSessionSummary(t *testing.T) {
-	fp := &summaryFakePlatform{fakePlatform: &fakePlatform{id: "opencode"}, row: db.Session{ID: testSessionID, Title: "Old pinned", Status: db.StatusInterrupted}}
+	fp := &summaryFakePlatform{fakePlatform: &fakePlatform{id: "opencode"}, row: db.Session{ID: testSessionID, Title: "Old pinned", Status: db.StatusInterrupted, TotalEstCost: 2}}
 	reg := platforms.NewRegistry()
 	reg.Register(fp)
 	conn := NewRemoteConn(startRealRemote(t, "tok", "rid", reg), "tok")
@@ -43,6 +47,10 @@ func TestRemoteSessionSummary(t *testing.T) {
 	}
 	if row.Title != fp.row.Title || row.Status != fp.row.Status || row.Platform != string(rp.ID()) || row.RemoteID != rp.remoteID() || row.RemoteName != "Box" || fp.detailCalls != 0 {
 		t.Fatalf("summary = %+v; detail calls=%d", row, fp.detailCalls)
+	}
+	stored, err := rp.StoredSessionSummary(t.Context(), testSessionID)
+	if err != nil || stored.TotalEstCost != fp.row.TotalEstCost || stored.Platform != string(rp.ID()) || fp.detailCalls != 0 {
+		t.Fatalf("stored summary = %+v, %v; detail calls=%d", stored, err, fp.detailCalls)
 	}
 	if _, err := rp.SessionSummary(t.Context(), "deleted"); err == nil {
 		t.Fatal("missing session returned a row")

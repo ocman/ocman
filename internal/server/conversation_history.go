@@ -7,11 +7,18 @@ import (
 
 	"github.com/ocman/ocman/internal/analytics"
 	"github.com/ocman/ocman/internal/conversationingest"
+	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/sessioncatalog"
 	"github.com/ocman/ocman/internal/statev2"
 	log "github.com/sirupsen/logrus"
 )
+
+// WithHistoryPricing configures pricing for retained history with no registered adapter.
+func (s *Server) WithHistoryPricing(prices db.CostCalculator) *Server {
+	s.historyPricing = prices
+	return s
+}
 
 // WithConversationHistory installs owner-local ingestion before modules
 // are built. The caller owns the database lifetime and closes it only after

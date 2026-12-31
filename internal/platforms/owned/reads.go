@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/ocman/ocman/internal/conversationread"
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/sessioncatalog"
@@ -36,6 +37,14 @@ func (a *Adapter) Sessions(ctx context.Context, directory string, since int64) (
 
 func (a *Adapter) SessionSummary(ctx context.Context, id string) (*db.Session, error) {
 	return a.storedSummary(ctx, id)
+}
+
+func (a *Adapter) StoredSessionSummary(ctx context.Context, id string) (*db.Session, error) {
+	key, err := a.storedKey(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	return conversationread.StoredSummary(ctx, a.history, key, string(a.ID()), a.storedConfig(""))
 }
 
 func (a *Adapter) SessionMetadata(ctx context.Context, id string) (*db.Session, error) {

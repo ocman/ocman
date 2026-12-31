@@ -70,6 +70,7 @@ type Server struct {
 	historyIngest            *conversationingest.Module
 	historyAnalytics         *analytics.HistoryAnalytics
 	historyOwner             string
+	historyPricing           db.CostCalculator
 	historyCommits           *historyCommits
 	cleanupNative            worktreecleanup.NativeSessions
 	db                       *db.DB

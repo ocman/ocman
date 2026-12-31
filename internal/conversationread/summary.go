@@ -1,11 +1,26 @@
 package conversationread
 
 import (
+	"context"
 	"encoding/json"
+
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/statev2"
 )
+
+// StoredSummary reads one binding’s persisted and priced accounting.
+func StoredSummary(ctx context.Context, store *statev2.DB, key statev2.Key, platform string, head *platforms.ConversationHead) (*db.Session, error) {
+	rows, err := store.SessionSummaries(ctx, key.InstanceID, "", key.SessionID)
+	if err != nil {
+		return nil, err
+	}
+	if len(rows) == 0 || !statev2.ReadableConversationFormat(rows[0].ReadFormat) {
+		return nil, platforms.ErrHistoryUnavailable
+	}
+	row := Summary(rows[0], platform, head)
+	return &row, nil
+}
 
 // Metadata restores only stored identity/display fields, with no accounting or
 // current runtime authority. It is safe for notifications and owner routing.

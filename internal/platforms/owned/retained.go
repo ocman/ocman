@@ -4,6 +4,7 @@ import (
 	"context"
 	"sort"
 
+	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/sessioncatalog"
 	"github.com/ocman/ocman/internal/statev2"
@@ -11,11 +12,11 @@ import (
 
 // NewRetained constructs a canonical read boundary without touching native
 // configuration, credentials or a runtime. All mutations fail source checks.
-func NewRetained(catalogue *sessioncatalog.Store, history *statev2.DB, owner string, source platforms.HistoryIdentity) (*Adapter, error) {
+func NewRetained(catalogue *sessioncatalog.Store, history *statev2.DB, owner string, source platforms.HistoryIdentity, prices db.CostCalculator) (*Adapter, error) {
 	if catalogue == nil || history == nil || owner == "" || source.Platform == "" || source.SourceKey == "" {
 		return nil, sessioncatalog.ErrInvalid
 	}
-	native := &retainedNative{source: source}
+	native := &retainedNative{source: source, prices: prices}
 	return newAdapter(native, catalogue, history, owner, source, nil, platforms.ErrPlatformUnreachable).WithSourceScope(), nil
 }
 
@@ -56,11 +57,16 @@ func (a *Adapter) ReadSourceKeys() []string {
 type retainedNative struct {
 	platforms.Integration
 	source platforms.HistoryIdentity
+	prices db.CostCalculator
 }
 
 func (p *retainedNative) ID() platforms.ID                   { return platforms.ID(p.source.Platform) }
 func (p *retainedNative) DisplayName() string                { return p.source.Name }
 func (*retainedNative) Available(context.Context) bool       { return false }
 func (*retainedNative) Capabilities() platforms.Capabilities { return platforms.Capabilities{} }
+
+func (p *retainedNative) StoredReadConfig(string) *platforms.ConversationHead {
+	return &platforms.ConversationHead{Pricing: p.prices, DirectoryDefaults: true}
+}
 
 func (*retainedNative) ReloadIdle(context.Context) (bool, error) { return true, nil }

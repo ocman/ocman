@@ -17,6 +17,7 @@ import (
 	"github.com/ocman/ocman/internal/platforms/junie"
 	opencode "github.com/ocman/ocman/internal/platforms/opencode/provider"
 	"github.com/ocman/ocman/internal/platforms/owned"
+	"github.com/ocman/ocman/internal/pricing"
 	"github.com/ocman/ocman/internal/sessioncatalog"
 	"github.com/ocman/ocman/internal/state"
 	"github.com/ocman/ocman/internal/statev2"
@@ -42,7 +43,7 @@ func registerRetainedConnections(ctx context.Context, core *state.DB, history *s
 		if _, exists := registry.Get(platforms.ID(c.ID)); exists {
 			continue
 		}
-		adapter, err := owned.NewRetained(catalogue, history, owner, platforms.HistoryIdentity{Platform: c.Kind, SourceKey: row.SourceKey, Name: c.Name})
+		adapter, err := owned.NewRetained(catalogue, history, owner, platforms.HistoryIdentity{Platform: c.Kind, SourceKey: row.SourceKey, Name: c.Name}, pricing.SharedCalculator{})
 		if err != nil {
 			return err
 		}

@@ -12,6 +12,11 @@ type SummaryReader interface {
 	SessionSummary(context.Context, string) (*db.Session, error)
 }
 
+// StoredSummaryReader reads persisted accounting for one binding without live observations.
+type StoredSummaryReader interface {
+	StoredSessionSummary(context.Context, string) (*db.Session, error)
+}
+
 // ReadSessionSummary keeps adapters and older remotes without summary support usable.
 func ReadSessionSummary(ctx context.Context, p Platform, id string) (*db.Session, error) {
 	if reader, ok := p.(SummaryReader); ok {

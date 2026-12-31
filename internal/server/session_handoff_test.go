@@ -17,6 +17,7 @@ import (
 	"github.com/ocman/ocman/internal/sessionhandoff"
 	"github.com/ocman/ocman/internal/state"
 	"github.com/ocman/ocman/internal/state/statetest"
+	"github.com/ocman/ocman/internal/statev2"
 	"github.com/ocman/ocman/internal/statev2/statev2test"
 )
 
@@ -206,6 +207,15 @@ func TestSwitchedConversationSendCarriesContextOnce(t *testing.T) {
 	}
 }
 
+type retainedTestPrices struct{}
+
+func (retainedTestPrices) CalcCost(model string, input, _, _, _ int64) float64 {
+	if model == "test-model" {
+		return float64(input)
+	}
+	return 0
+}
+
 // A segment whose platform was disabled still reads from state_conv.db.
 func TestRetainedSegmentReadsStoredHistory(t *testing.T) {
 	core := statetest.Open(t, ModuleSchemas()...)
@@ -224,10 +234,26 @@ func TestRetainedSegmentReadsStoredHistory(t *testing.T) {
 	if err := reg.EnableCanonicalSessions(); err != nil {
 		t.Fatal(err)
 	}
-	s := New(nil, core, "127.0.0.1:0", reg, nil).WithConversationHistory(history, "owner")
+	s := New(nil, core, "127.0.0.1:0", reg, nil).WithConversationHistory(history, "owner").WithHistoryPricing(retainedTestPrices{})
 	ingestHistory(t, s, history, 1)
 	row, err := cat.FindBinding(t.Context(), sessioncatalog.Binding{OwnerID: "owner", Platform: "opencode", SourceKey: "source", NativeID: "native"})
 	if err != nil {
+		t.Fatal(err)
+	}
+	instance, err := history.FindInstance(t.Context(), "owner", "opencode", "source")
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := statev2.Key{InstanceID: instance.ID, SessionID: row.ID}
+	before, err := history.ReadConversation(t.Context(), key, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := history.Commit(t.Context(), statev2.Batch{
+		ExpectedRevision: before.Session.Revision,
+		Session:          statev2.Session{Key: statev2.Key{InstanceID: instance.ID, SessionID: row.ID}, Directory: "/repo", ReadFormat: statev2.ConversationReadFormat},
+		Messages:         []statev2.Message{{ID: "priced", Role: "assistant", Model: "test-model", TokensInput: 2, ConversationVisible: true, Extensions: []byte(`{"role":"assistant","modelID":"test-model","tokens":{"input":2}}`)}},
+	}); err != nil {
 		t.Fatal(err)
 	}
 	if s.handoffModule().Retained == nil {
@@ -236,6 +262,23 @@ func TestRetainedSegmentReadsStoredHistory(t *testing.T) {
 	d, err := s.retainedSegment(t.Context(), "cnx_disabled", row.ID, 10, 0)
 	if err != nil || d.Session.ID != row.ID || d.Session.Platform != "cnx_disabled" || d.ConversationSource != "statev2" {
 		t.Fatalf("retained read: %+v %v", d, err)
+	}
+	retained, err := owned.NewRetained(cat, history, "owner", platforms.HistoryIdentity{Platform: "opencode", SourceKey: "source"}, retainedTestPrices{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fallback, err := s.retainedSegmentSummary(t.Context(), "cnx_disabled", row.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	registered, err := retained.StoredSessionSummary(t.Context(), row.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, totals := range []*db.Session{d.Session, fallback, registered} {
+		if totals.TotalCost != 0 || totals.TotalEstCost != 2 || totals.TotalEffectiveCost != 2 {
+			t.Fatalf("retained costs: %+v", totals)
+		}
 	}
 	if _, err := s.retainedSegment(t.Context(), "cnx_disabled", "ocm_00000000-0000-4000-8000-000000000009", 10, 0); err == nil {
 		t.Fatal("unknown session read")

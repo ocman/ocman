@@ -72,6 +72,13 @@ func New(client *http.Client, url string) *Table {
 // Tests should prefer [New] + [Table.LoadCtx] for isolated state.
 func Load() *Table { return defaultTable() }
 
+// SharedCalculator uses the default price table when pricing is first requested.
+type SharedCalculator struct{}
+
+func (SharedCalculator) CalcCost(model string, input, output, cacheRead, cacheWrite int64) float64 {
+	return Load().CalcCost(model, input, output, cacheRead, cacheWrite)
+}
+
 var defaultTable = sync.OnceValue(func() *Table {
 	t := New(&http.Client{
 		Timeout:   15 * time.Second,

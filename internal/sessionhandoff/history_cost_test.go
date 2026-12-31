@@ -1,6 +1,7 @@
 package sessionhandoff
 
 import (
+	"context"
 	"testing"
 
 	"github.com/ocman/ocman/internal/db"
@@ -9,6 +10,14 @@ import (
 	"github.com/ocman/ocman/internal/state"
 	"github.com/ocman/ocman/internal/state/statetest"
 )
+
+type accountingPlatform struct {
+	*platformtest.Fake
+}
+
+func (accountingPlatform) StoredSessionSummary(_ context.Context, id string) (*db.Session, error) {
+	return &db.Session{ID: id, TotalCost: 2, TotalEstCost: 3, TotalEffectiveCost: 4}, nil
+}
 
 func TestMergeCostAcrossResumedBindings(t *testing.T) {
 	ctx := t.Context()
@@ -20,9 +29,10 @@ func TestMergeCostAcrossResumedBindings(t *testing.T) {
 
 	first := Segment{Root: "root", Binding: "root", Platform: "first"}
 	second := Segment{Binding: "second", Platform: "second"}
-	other := &platformtest.Fake{PlatformID: "second", SessionFn: func(id string) (*platforms.SessionDetail, error) {
-		return &platforms.SessionDetail{Session: &db.Session{ID: id, TotalCost: 2, TotalEstCost: 3, TotalEffectiveCost: 4}}, nil
-	}}
+	other := accountingPlatform{&platformtest.Fake{PlatformID: "second", SessionFn: func(id string) (*platforms.SessionDetail, error) {
+		t.Fatalf("cost read loaded conversation %s", id)
+		return nil, nil
+	}}}
 	m := &Module{Deps: Deps{Store: store, Lookup: func(id platforms.ID) (platforms.Platform, bool) {
 		return other, id == "second"
 	}}}

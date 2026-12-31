@@ -690,6 +690,8 @@ flowchart LR
     H --> A[Active catalogue binding]
     H --> P[Previous bindings]
     P --> R[Canonical history]
+    P --> T[Stored accounting]
+    T --> R
     A --> R
     A --> E[Owner execution and stream]
 ```
@@ -715,6 +717,10 @@ flowchart LR
   thread shows the readable recent messages and a retry warning. The response
   preserves the total and reports `historyRetryOffset` at the first unreadable
   range. Older-page failures never advance the offset.
+- For composer costs, the hub reads a stored summary for each earlier binding
+  from its owner. The summary uses persisted usage without contacting a runtime.
+  Retained local bindings use the shared pricing table. Remote historical costs
+  require an owner that supports stored summaries.
 - Scheduled and deferred archives use the original conversation key. Only the
   active execution supplies the inactivity timestamp or completes an idle request.
 - `internal/sessionhandoff` pages history within the target's byte budget,

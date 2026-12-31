@@ -43,7 +43,7 @@ func TestNamedSourceScopesReadsAndRetainsOfflineBrowsing(t *testing.T) {
 	if _, err := a.SessionMetadata(t.Context(), other.ID); !errors.Is(err, platforms.ErrNotFound) {
 		t.Fatal(err)
 	}
-	retained, err := NewRetained(a.store, a.history, "owner", a.source)
+	retained, err := NewRetained(a.store, a.history, "owner", a.source, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

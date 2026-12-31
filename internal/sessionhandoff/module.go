@@ -16,7 +16,8 @@ type Deps struct {
 	Lookup func(platforms.ID) (platforms.Platform, bool)
 	// Retained reads a local segment from stored history when its platform is
 	// no longer registered.
-	Retained func(ctx context.Context, platform, id string, limit, offset int) (*platforms.SessionDetail, error)
+	Retained        func(ctx context.Context, platform, id string, limit, offset int) (*platforms.SessionDetail, error)
+	RetainedSummary func(ctx context.Context, platform, id string) (*db.Session, error)
 	// LocalNotices supplies the same state overlay that remote Session reads carry.
 	LocalNotices func(context.Context, string, string, *platforms.SessionDetail)
 	Queued       func(context.Context, string, string) (bool, error)

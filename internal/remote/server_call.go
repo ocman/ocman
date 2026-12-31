@@ -122,6 +122,7 @@ var callHandlers = map[string]callHandler{
 	"SessionLifecycle":        handleSessionOptRead("platform has no bounded lifecycle read", false, platforms.LifecycleReader.SessionLifecycle),
 	"WorktreeSessions":        (*Server).WorktreeSessions,
 	"SessionSummary":          (*Server).SessionSummary,
+	"StoredSessionSummary":    (*Server).StoredSessionSummary,
 	"SessionMetadata":         (*Server).SessionMetadata,
 	"RunningSessionCount":     (*Server).RunningSessionCount,
 	"SessionChanges":          handleSessionRead(platforms.Platform.SessionChanges),

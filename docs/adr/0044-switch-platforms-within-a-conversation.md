@@ -13,7 +13,7 @@ Choosing another platform's model moves the conversation to that platform when t
 - **Stopping is not undone.** Ocman stops the confirmed work one item at a time. If one item cannot be stopped, the conversation stays on the old platform, but what was already stopped stays stopped. That is acceptable, because the user sees it happen.
 - **The old platform receives nothing more.** Messages, pull request notices and plugin prompts go to the active one.
 - **It stays on the same machine.**
-- **The composer cost follows the conversation.** It sums available billed and estimated costs across platform sessions. Returning to a previous platform session counts that session once. The active platform’s reported cost in its own units appears separately.
+- **The composer cost follows the conversation.** It sums available billed and estimated costs across platform sessions. Returning to a previous platform session counts that session once. Historical costs come from binding-scoped stored accounting on the owner, with the shared pricing table for retained local history. The active platform’s reported cost in its own units appears separately.
 
 ## Considered and left out
 

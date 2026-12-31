@@ -339,6 +339,7 @@ func run() {
 			WithPlatformConnections(connectionRouter, connections, ident.InstanceID, lifecycle, configs).
 			WithSessionPreparation(preparation).
 			WithConversationHistory(historyDB, ident.InstanceID).
+			WithHistoryPricing(pricing.SharedCalculator{}).
 			WithOpenCodeAuth(opencodeAuth).
 			WithAutoApproveDefault(*autoApprove).
 			WithPublicBaseURL(resolvedBaseURL).
