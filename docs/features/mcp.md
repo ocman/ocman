@@ -63,12 +63,12 @@ and writes it on every start to `mcp-token` in the state directory
   If neither is available, Ocman returns a retryable launch error without
   allocating a session or submitting a prompt.
 - Ocman passes the token to Claude Code through a private `--mcp-config` file
-  and to Codex, Antigravity and Grok through ACP session setup. The token stays off
+  and to Codex, Antigravity, Grok and Junie through ACP session setup. The token stays off
   the command line. History readers receive no MCP credentials.
 - Ocman installs its bundled skills in `$CODEX_HOME/skills`, in the `skills`
-  directory of your Grok home and in the private
+  directory of your Grok and Junie homes and in the private
   `antigravity/native/config/skills` directory under Ocman's data directory.
-  Standalone Codex and Grok sessions using the same home can also see these skills.
+  Standalone Codex, Grok and Junie sessions using the same home can also see these skills.
   Ocman updates or removes only unmodified copies that it installed.
 - The Claude hook plugin's `ocman hook` command reads the token from the file
   named by `--token-file` (default: the state directory's `mcp-token`).
@@ -168,7 +168,7 @@ in `tools.ocman` calls; variables and computed values are not evaluated for disp
 A session's [permission rules](../session-permissions/#rule-behavior) also apply
 to ocman's own tools and plugin agent tools. A rule that denies
 `mcp__ocman__<tool>` or `ocman_<tool>` works for Claude Code, Codex,
-Antigravity and Grok sessions alike, even when the platform never asks ocman before the
+Antigravity, Grok and Junie sessions alike, even when the platform never asks ocman before the
 call. Such a tool is refused when called, and left out when the session lists its
 tools. A client that listed them before the rules changed still sees it, but
 cannot use it. If the rules cannot be read, calls are refused. OpenCode enforces
@@ -558,7 +558,7 @@ changing its held queue. The response
 `get` to inspect replies. Do not blindly retry a failed request whose delivery is
 uncertain, since that can send the same prompt twice.
 
-A session from the Grok CLI that the user has not continued in ocman yet refuses
+A session from the Grok or Junie CLI that the user has not continued in ocman yet refuses
 `send`, with or without `queue`. The user has to send it a message first.
 
 ### Queued messages
@@ -603,7 +603,7 @@ through the connection. All three actions fail when that machine is disconnected
 
 `create` sends `prompt` to the new session. OpenCode supplies the invoking session
 through its per-call `_meta["ai.opencode/sessionID"]`, including in Code Mode.
-Managed Claude, Codex, Antigravity and Grok sessions receive caller headers through their MCP
+Managed Claude, Codex, Antigravity, Grok and Junie sessions receive caller headers through their MCP
 configuration when launched or resumed. The agent does not need to discover or
 repeat its identity. No prompt injection, extra process or polling is involved.
 
@@ -682,7 +682,7 @@ are not backfilled.
 ```mermaid
 flowchart LR
     OC[OpenCode per-call metadata] --> Resolve[Catalogue caller lookup]
-    Managed[Claude / Codex / Antigravity / Grok session headers] --> Resolve
+    Managed[Claude / Codex / Antigravity / Grok / Junie session headers] --> Resolve
     Resolve -->|unique local owner and source| Caller[Canonical caller and account]
     Resolve -->|unresolved or conflicting| Refuse[Refuse before launch]
     Caller --> Selection[Validate explicit selection]
@@ -965,6 +965,7 @@ skill discovery:
 - **Codex:** the connection's `CODEX_HOME`.
 - **Antigravity:** Ocman's private execution config directory.
 - **Grok:** your Grok home, `GROK_HOME` or `~/.grok`.
+- **Junie:** your Junie home, `JUNIE_HOME` or `~/.junie`.
 
 The catalog lives in `internal/mcpskills/skills/`. Repository-only agent
 guidance belongs in `.agents/` and isn't shipped to these runtimes.

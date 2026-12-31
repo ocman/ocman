@@ -3,7 +3,7 @@
 ## Terminology and adapters
 
 - A platform is the tool producing a session: OpenCode, Claude Code, Codex,
-  Antigravity or Grok.
+  Antigravity, Grok or Junie.
 - A backend serves a platform through the internal socket protocol.
 - A model provider is an LLM service, such as Anthropic or OpenAI.
 - An agent is a composer-level role, such as `build`, `plan` or a user subagent.
@@ -45,7 +45,7 @@ fake before enabling it.
   event lists zero tools. It leads its own process group; stopping and cleanup end
   the whole group, and the slot stays taken while any of it runs. Unreaped zombies
   don't count.
-- Codex, Antigravity and Grok don't implement it: no switch is known to remove
+- Codex, Antigravity, Grok and Junie don't implement it: no switch is known to remove
   every tool.
 - `owned.Adapter` records helper usage through `statev2.RecordHelperUsage`,
   attributed to the conversation. It adds tokens and cost, never a session, a
@@ -172,7 +172,7 @@ sandbox (`acp_mode.go`). Tests use
 `antigravity/history` indexes the native `agy` store read-only, without starting
 the CLI. One owner-local tmux supervisor runs `agy acp`: `platforms/acp/backend` is the
 supervisor side and `platforms/acp/execution` the owner side, both shared with
-Grok, on the `platforms/acp` transport that Codex also uses.
+Grok and Junie, on the `platforms/acp` transport that Codex also uses.
 Only sessions ocman creates in its private store can be resumed; standalone
 conversations stay read-only. It uses the machine user's current `agy` sign-in
 and cannot pin or isolate an account.
@@ -201,7 +201,7 @@ Set `SendMessageRequest.Automatic` on every send that no user wrote: the platfor
 then refuses with `ErrUserMustContinue` instead of claiming. The queue holds
 agents' messages for such a session, but still delivers the user's own.
 
-`WorktreeRuntimeSessions` adds Grok's own `session/list` to ocman's records, using
+`WorktreeRuntimeSessions` adds the agent's own `session/list` to ocman's records, using
 a separate process that opens no session. `HistoryCommitted` saves the latest
 message's identity for `SessionLifecycle`, because a restarted supervisor does not
 know it; never load a session to find it.
@@ -220,6 +220,28 @@ Grok does not list a session before its first prompt, so identity lookups use
 ocman's binding first. RPC errors can contain prompt text: `failure` passes on only
 known reasons. Tests replay recorded shapes from a fake agent and never run `grok`.
 See `docs/platforms/grok.md`.
+
+## Junie
+
+`internal/platforms/junie` works like Grok, with `junie --acp=true` and
+`acpexecution.Platform`. What differs was found with Junie 26.12.2 and is
+undocumented by JetBrains:
+
+- Nothing locks a session. `checkOpen` reads `$JUNIE_HOME/processes/*.json` before a
+  turn and fails open, so a changed format silently removes the protection.
+- `session/load` of an unknown ID creates an empty session in the user's home.
+  Always check that the session directory exists first (`checkExists`).
+- `--trust-project` is a user decision; pass it only for turns.
+- `session/prompt` answers `cancelled` for failures too (`CancelledIsFailure`).
+- `junie list-models` lists models the account can't use, under other IDs. Use the
+  `model` option of a new session and delete that session.
+- Model values can contain `/` and `:`, so `ResolveModel` keeps the `junie/`
+  prefix. The reasoning level travels as `@effort=<level>`.
+- Every command writes a log to the Junie home, even `--version`, so always set
+  `JUNIE_HOME`. Never call `authenticate`: it opens a browser.
+
+Tests use the fake agent in `agent_test.go` and never run `junie`.
+See `docs/platforms/junie.md`.
 
 ## OpenCode v2
 

@@ -32,7 +32,7 @@ flowchart LR
 ```
 
 - `cnx_<uuid>` is an immutable owner-local connection ID. Names are presentation
-  only. Native kinds are `opencode`, `claudecode`, `codex`, `antigravity` and `grok`.
+  only. Native kinds are `opencode`, `claudecode`, `codex`, `antigravity`, `grok` and `junie`.
 - Registry entries retain their connection key separately from `Platform.ID()`.
   Remote routing keys are owner-qualified, such as `r-owner:cnx_<uuid>`. Saved
   model choices can use `cnx_<uuid>:provider/model` to select an account. Native
@@ -151,13 +151,15 @@ execution, helper commands and recovery use the selected account consistently.
 | OpenCode | Explicit database and separate config/data/state/cache/runtime paths; private native server and API authentication | OpenCode 2.x with verifiable active saved key/OAuth metadata |
 | Antigravity | None. Only the existing configuration at the native store; `agy` cannot pin an account | `agy` and tmux on PATH and the `agy` version; no account verification or isolation |
 | Grok | None. Only the user's own Grok home and settings | `grok` and tmux on PATH and the `grok` version; no account verification or isolation |
+| Junie | None. Only the user's own Junie home and settings | `junie` and tmux on PATH and the `junie` version; no account verification or isolation |
 
 Unrecognized version strings, versions outside the listed ranges, and
 unsupported authentication modes or configuration overrides fail closed. A
 newer stable Codex release can proceed to inspection without being on a version
 allowlist, but it still must pass the native home, configuration and account checks.
-Antigravity and Grok have no version range. Grok accepts any version, as long as
-`grok --version` prints `grok <version>`. Antigravity accepts any
+Antigravity, Grok and Junie have no version range. Grok accepts any version, as long as
+`grok --version` prints `grok <version>`, and Junie as long as
+`junie --version` prints `Junie version: <version>`. Antigravity accepts any
 version text on the first line of `agy --version`, up to 64 characters.
 
 ### Claude Code
@@ -308,6 +310,44 @@ flowchart LR
   the next connection check.
 - Loading a session makes Grok start the MCP servers the user configured. The
   reader closes each session right after its replay and exits when idle.
+
+### Junie
+
+```mermaid
+flowchart LR
+    Worker[Conversation importer] --> Reader[platforms/junie<br/>shared ACP history reader]
+    Reader -->|session/list, session/load| CLI[junie --acp=true]
+    UI[Existing session views] -->|create or send| Supervisor[Owner-local supervisor]
+    Supervisor <-->|ACP over stdio| Managed[Managed junie --acp=true]
+    Supervisor -->|which sessions are open| Registry[processes directory]
+    CLI --> Home[User's Junie home]
+    Managed --> Home
+    Registry --- Home
+```
+
+Junie works as described for Grok, with these differences:
+
+- Both processes use the CLI's own home (`JUNIE_HOME` or `~/.junie`). They pass
+  `--skip-update-check`. The one that runs turns also passes `--trust-project`,
+  so a project's own hooks and MCP servers can run without a question.
+- Ocman never calls Junie's ACP sign-in, which opens a browser. A signed-out
+  Junie still lists and replays sessions, but refuses to create one.
+- Junie doesn't lock a session, and two processes can write to the same one. Before a
+  turn, the supervisor reads the files Junie keeps in `processes/`, one per open
+  session, and refuses the prompt if a live process has the session open. Junie
+  doesn't document these files. A missing or unreadable file counts as not open.
+- The importer reads a session that is open in the CLI, and defers only a
+  session that Ocman runs.
+- Junie answers a load of an unknown session by creating an empty one, so Ocman
+  first checks that the session's directory exists.
+- Junie reports no message times. Ocman reads the time of a prompt from its
+  message ID, and orders the answer directly after it.
+- Junie sends its current state after the replayed history, such as the error of
+  a failed turn. The replay ends at the first `available_commands_update`.
+- Junie answers a failed prompt as cancelled. When nobody stopped the turn, Ocman
+  shows it as failed, with Junie's last message as the reason.
+- The model list comes from a new session, which is deleted right after. It is
+  cached until the next connection check.
 
 ## Suggested prompts
 

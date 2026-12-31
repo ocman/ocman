@@ -79,7 +79,7 @@ enableGitInfo = false
     weight = 3
 
 [params]
-  description = "Manage OpenCode, Claude Code, Codex, Antigravity and Grok sessions across projects, worktrees and machines from one dashboard."
+  description = "Manage OpenCode, Claude Code, Codex, Antigravity, Grok and Junie sessions across projects, worktrees and machines from one dashboard."
   # Preview-card image (og:image / twitter:image); mounted from docs/ above.
   images = ["sessions.png"]
   # Leave room for both sidebars without stretching content across large screens.
