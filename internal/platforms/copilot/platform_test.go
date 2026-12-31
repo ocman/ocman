@@ -20,6 +20,8 @@ import (
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/ocruntime"
 	"github.com/ocman/ocman/internal/platforms"
+	acpexec "github.com/ocman/ocman/internal/platforms/acp"
+	acpbackend "github.com/ocman/ocman/internal/platforms/acp/backend"
 	"github.com/ocman/ocman/internal/platforms/provider"
 	"github.com/ocman/ocman/internal/state"
 	"github.com/ocman/ocman/internal/testutil"
@@ -377,6 +379,11 @@ func TestShowsWhyATurnFailed(t *testing.T) {
 		return strings.Contains(events.String(), "session.error") && strings.Contains(events.String(), "You have no quota left.")
 	})
 	equal(t, transcript(t, p, id), "0 user text fail")
+	// Copilot answers it without a record, so the failure stays the last one there.
+	send(t, p, platforms.SendMessageRequest{SessionID: id, Message: "/usage"}, db.StatusDone)
+	if n := strings.Count(events.String(), "You have no quota left."); n != 1 {
+		t.Fatalf("the reason was shown %d times", n)
+	}
 	send(t, p, platforms.SendMessageRequest{SessionID: id, Message: "hello"}, db.StatusDone)
 }
 
@@ -446,6 +453,24 @@ func TestTheFirstMessageContinuesACLISession(t *testing.T) {
 		}
 	}
 	checkManaged(t, p, false)
+
+	// Also while Ocman sets the model. The refused message claims nothing.
+	late := filepath.Join(p.Root, "late-intruder")
+	appendTo(late, "")
+	err = p.SendMessage(ctx, platforms.SendMessageRequest{SessionID: cliID, Message: "refused", Model: "copilot/gpt-5.6"})
+	if !errors.Is(err, platforms.ErrBusy) || len(calls(t, p, "session/set_config_option")) != 1 || len(calls(t, p, "session/prompt")) != 0 {
+		t.Fatalf("send to a session opened during the model change = %v", err)
+	}
+	for _, path := range []string{late, filepath.Join(sessionDir(p.Root, cliID), "inuse.1.lock"), filepath.Join(p.Root, "calls")} {
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	checkManaged(t, p, false)
+	err = p.SendMessage(ctx, platforms.SendMessageRequest{SessionID: cliID, Message: "refused", Automatic: true})
+	if !errors.Is(err, platforms.ErrUserMustContinue) {
+		t.Fatalf("automatic message after a refused one = %v", err)
+	}
 
 	life := send(t, p, platforms.SendMessageRequest{SessionID: cliID, Message: "two"}, db.StatusDone)
 	if life.LatestMessageID != cliID+":acp:3" || life.External {
@@ -560,4 +585,17 @@ type acpError = acp.RequestError
 
 func bindingDir(p *Platform) string {
 	return filepath.Join(p.StateDir, fmt.Sprintf("managed-%x", sha256.Sum256([]byte(p.Root))))
+}
+
+func TestAModelChangeTellsWhetherItStoppedHalfway(t *testing.T) {
+	cli, cfg := fakePath(t), testConfig(t)
+	for ref, halfway := range map[string]bool{"copilot/unknown": false, "copilot/gpt-5.6#unknown": true} {
+		err := withoutPrompt(t.Context(), cli, cfg.Root, cfg.Root, func(c *acpexec.Client, created acp.NewSessionResponse) error {
+			return configure(t.Context(), c, string(created.SessionId), ref)
+		})
+		var partial *acpbackend.PartialConfigError
+		if errorCode(err) == 0 || errors.As(err, &partial) != halfway {
+			t.Errorf("%s = %v, halfway %v", ref, err, partial != nil)
+		}
+	}
 }

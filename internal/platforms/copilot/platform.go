@@ -28,6 +28,7 @@ const supervisorIdentity = "1"
 type Platform struct {
 	*acpexecution.Platform
 	catalog *modelCatalog
+	history *historyReader
 }
 
 var (
@@ -45,6 +46,7 @@ var (
 	_ platforms.ModelCatalogRefresher      = (*Platform)(nil)
 	_ platforms.WorktreeRuntimeReader      = (*Platform)(nil)
 	_ platforms.ToolFreeHelper             = (*Platform)(nil)
+	_ platforms.OpenCheckoutReader         = (*Platform)(nil)
 )
 
 type Config struct {
@@ -88,13 +90,14 @@ func NewManaged(ctx context.Context, cfg Config) (*Platform, error) {
 		log.WithError(err).Warn("installing GitHub Copilot skills")
 	}
 	catalog := newModelCatalog(root)
+	history := &historyReader{home: home, root: root, stateDir: stateDir}
 	p, err := acpexecution.NewPlatformWithHistory(ctx, acpexecution.Config{
 		ID: ID, Name: platforms.DisplayName(ID), Identity: supervisorIdentity, CLI: cli, Root: root,
 		StateDir: stateDir, DataDir: cfg.DataDir, Catalog: catalog, State: cfg.State, WaitForMCP: cfg.WaitForMCP,
-		Args: func(cli string) []string { return providerCommand().Args(cli, home, stateDir) },
-	}, &historyReader{home: home, root: root, stateDir: stateDir})
+		Args: func(cli string) []string { return providerCommand().Args(cli, root, stateDir) },
+	}, history)
 	if err != nil {
 		return nil, err
 	}
-	return &Platform{Platform: p, catalog: catalog}, nil
+	return &Platform{Platform: p, catalog: catalog, history: history}, nil
 }

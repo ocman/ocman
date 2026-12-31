@@ -25,7 +25,7 @@ type record struct {
 	cwd, title       string
 	// failure is why the last turn failed. Copilot ends such a turn as if it
 	// had finished.
-	failure string
+	failure, failureID string
 
 	running  []acp.ToolCallId
 	lastKind string // of the last part, to keep two answers in a row apart
@@ -142,7 +142,7 @@ func (r *record) apply(id string, e recordEvent, assets map[string]string) {
 	case "session.error":
 		var data struct{ Message string }
 		_ = json.Unmarshal(e.Data, &data)
-		r.failure = data.Message
+		r.failure, r.failureID = data.Message, e.ID
 		r.stopTools()
 	case "abort", "session.shutdown":
 		r.stopTools()

@@ -36,6 +36,7 @@ type turn struct {
 	recheck      *time.Timer // pending confirmLater, guarded by backend.mu
 	prompted     bool        // the prompt was sent, guarded by content; used only with Agent.Replay
 	first        int         // stored index of the user message, with Agent.Replay
+	failure      string      // Stored.FailureID before the turn
 }
 
 // maxRetainedTurns bounds the settled turns awaiting native history.
@@ -120,6 +121,12 @@ func (b *backend) send(ctx context.Context, s *session, req platforms.SendMessag
 	if err != nil {
 		return err
 	}
+	b.mu.Lock()
+	mixed := s.modelMixed && model == ""
+	b.mu.Unlock()
+	if mixed {
+		return refused("the last model change stopped halfway; choose a model for this message")
+	}
 	t := &turn{returned: make(chan struct{}), prefix: b.opts.Agent.LivePrefix + uuid.NewString(), model: model}
 	liveImages := liveImageParts(images)
 	// Refuse here a prompt publishUser would refuse after admission. If inline
@@ -179,7 +186,15 @@ func (b *backend) send(ctx context.Context, s *session, req platforms.SendMessag
 			return providersupervisor.WithStatus(http.StatusConflict, fmt.Errorf("native %s history is temporarily unreadable; retry shortly", b.opts.Agent.Name))
 		}
 	}
-	if s.unclaimed {
+	claiming := s.unclaimed
+	if claiming {
+		// Everything that can refuse the prompt comes before the claim.
+		if err := b.selectModel(ctx, s, c, t.model); err != nil {
+			return err
+		}
+		if err := b.recheck(s, c); err != nil {
+			return b.busyError(err)
+		}
 		if err := b.record(s); err != nil {
 			return err
 		}
@@ -210,45 +225,16 @@ func (b *backend) send(ctx context.Context, s *session, req platforms.SendMessag
 		return providersupervisor.WithStatus(http.StatusConflict, err)
 	}
 	admitted = true
-	b.mu.Lock()
-	needModel := t.model != "" && s.activeModel != t.model
-	if needModel {
-		// Invalidate before mutating so an uncertain/failed acknowledgment
-		// never leaves a stale model cached.
-		s.activeModel = ""
-	}
-	b.mu.Unlock()
-	if needModel {
-		if err := b.configure(ctx, c, s.id, t.model); err != nil {
-			// Discard the child whose model state is now uncertain so a later
-			// model-less send never reuses an unacknowledged override. An
-			// unsaved session would be lost with it, and a refusal is certain.
-			b.mu.Lock()
-			rpc := (*acp.RequestError)(nil)
-			keep := s.replay.unsaved && errors.As(err, &rpc)
-			if s.client == c && !keep {
-				s.client = nil
-				s.activeModel = ""
-			}
-			b.mu.Unlock()
-			if !keep {
-				b.closeReplay(s, c)
-				_ = c.Close()
-			}
+	if !claiming {
+		if err := b.selectModel(ctx, s, c, t.model); err != nil {
 			b.abandon(s, t, db.StatusError)
 			return err
 		}
-		b.mu.Lock()
-		if s.client == c {
-			s.activeModel = t.model
+		if err := b.recheck(s, c); err != nil {
+			b.closeReplay(s, c)
+			b.abandon(s, t, before)
+			return b.busyError(err)
 		}
-		b.mu.Unlock()
-	}
-	// Configuring the model takes time, in which another program can open s.
-	if err := b.recheck(s, c); err != nil {
-		b.closeReplay(s, c)
-		b.abandon(s, t, before)
-		return b.busyError(err)
 	}
 	b.work.Add(1) // the send handler holds a worker reference until return
 	go func() {
@@ -256,6 +242,49 @@ func (b *backend) send(ctx context.Context, s *session, req platforms.SendMessag
 		b.run(c, s, t, text, liveImages, blocks)
 	}()
 	return nil
+}
+
+// selectModel makes c use model for s, unless it is empty or already in use.
+func (b *backend) selectModel(ctx context.Context, s *session, c *acpexec.Client, model string) error {
+	b.mu.Lock()
+	need := model != "" && s.activeModel != model
+	if need {
+		// Invalidate before mutating so an uncertain/failed acknowledgment
+		// never leaves a stale model cached.
+		s.activeModel = ""
+	}
+	b.mu.Unlock()
+	if !need {
+		return nil
+	}
+	err := b.configure(ctx, c, s.id, model)
+	b.mu.Lock()
+	if err == nil {
+		s.modelMixed = false
+		if s.client == c {
+			s.activeModel = model
+		}
+		b.mu.Unlock()
+		return nil
+	}
+	if partial := (*PartialConfigError)(nil); errors.As(err, &partial) {
+		s.modelMixed = true
+	}
+	// Discard the child whose model state is now uncertain so a later
+	// model-less send never reuses an unacknowledged override. An
+	// unsaved session would be lost with it, and a refusal is certain.
+	rpc := (*acp.RequestError)(nil)
+	keep := s.replay.unsaved && errors.As(err, &rpc)
+	if s.client == c && !keep {
+		s.client = nil
+		s.activeModel = ""
+	}
+	b.mu.Unlock()
+	if !keep {
+		b.closeReplay(s, c)
+		_ = c.Close()
+	}
+	return err
 }
 
 // abandon ends an admitted turn whose prompt is not sent.

@@ -112,3 +112,11 @@ func (r worktreeRuntimeReader) GetSessionIdentities(ctx context.Context) ([]db.S
 func (r worktreeRuntimeReader) GetSessionLifecycle(ctx context.Context, id string) (db.SessionLifecycle, error) {
 	return r.WorktreeRuntimeLifecycle(ctx, id)
 }
+
+// OpenCheckouts is empty for an agent that cannot tell.
+func (a *Adapter) OpenCheckouts(ctx context.Context) ([]string, error) {
+	if reader, ok := a.native.(platforms.OpenCheckoutReader); ok {
+		return reader.OpenCheckouts(ctx)
+	}
+	return nil, nil
+}

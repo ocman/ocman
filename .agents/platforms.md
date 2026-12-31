@@ -237,6 +237,8 @@ the ACP replay with the agent's own record, for a replay that leaves content out
 live updates must then number messages as that record does, which `Update` can
 arrange. `Check` refuses a session open elsewhere when the agent would not, and `Recheck`
 repeats that once the session is open and right before the prompt.
+`Configure` must return a `PartialConfigError` when an earlier step of a refused model
+change was applied. The next message then needs an explicit model.
 `Unsaved` keeps a new session open until its first prompt is recorded, because
 closing it would lose it.
 

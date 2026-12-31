@@ -370,6 +370,66 @@ func TestUsesTheCopilotHomeOfTheCLI(t *testing.T) {
 	}
 }
 
+// What an open session uses must not depend on what Ocman thinks of it.
+func TestOpenCheckoutsAreTheOnesInUseNow(t *testing.T) {
+	fakePath(t)
+	p, ctx := newTestPlatform(t, testConfig(t)), t.Context()
+	check := func(want ...string) {
+		t.Helper()
+		got, err := p.OpenCheckouts(ctx)
+		slices.Sort(got)
+		if err != nil || !slices.Equal(got, want) {
+			t.Fatalf("open checkouts = %q, %v; want %q", got, err, want)
+		}
+	}
+	check() // no sessions yet
+	starting, unprompted := uuid.NewString(), uuid.NewString()
+	writeSession(t, p.Root, cliID, "cwd: /work/\n", cliTurn("one", 1)...)
+	writeSession(t, p.Root, starting, "")
+	writeSession(t, p.Root, unprompted, "cwd: /unprompted\n")
+	check()
+	release := hold(sessionDir(p.Root, cliID))
+	defer hold(sessionDir(p.Root, starting))()
+	defer hold(sessionDir(p.Root, unprompted))()
+	check("/unprompted", "/work")
+	// Ocman continued it in one directory, and the CLI opened it in another.
+	bindSession(t, p, `{"directory":"/own","created":7}`)
+	check("/own", "/unprompted", "/work")
+	bindings, _ := filepath.Glob(filepath.Join(p.StateDir, "managed-*"))
+	if err := os.WriteFile(filepath.Join(bindings[0], unprompted+".json"), []byte(`{"directory":"/unprompted","created":7}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	check("/own", "/work")
+	if err := os.WriteFile(filepath.Join(sessionDir(p.Root, cliID), workspaceFile), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := p.OpenCheckouts(ctx); !errors.Is(err, platforms.ErrHistoryUnavailable) {
+		t.Fatalf("an open session in an unknown directory = %q, %v", got, err)
+	}
+	release()
+	check()
+}
+
+func TestTheSupervisorKeepsTheHomeTheReaderUses(t *testing.T) {
+	fakePath(t)
+	cfg := testConfig(t)
+	real, link := cfg.Root, filepath.Join(cfg.DataDir, "link")
+	if err := os.Symlink(real, link); err != nil {
+		t.Fatal(err)
+	}
+	cfg.Root = link
+	p := newTestPlatform(t, cfg)
+	if err := os.Remove(link); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(t.TempDir(), link); err != nil {
+		t.Fatal(err)
+	}
+	if args := p.Manager.Runtime.Args(); !slices.Contains(args, real) || slices.Contains(args, link) {
+		t.Fatalf("supervisor arguments = %q, want the home %s", args, real)
+	}
+}
+
 func TestAddsOcmansSkillsToTheCopilotHome(t *testing.T) {
 	fakePath(t)
 	cfg := testConfig(t)

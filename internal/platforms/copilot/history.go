@@ -202,6 +202,9 @@ func (r *historyReader) SessionIdentityMetadata(ctx context.Context, id string) 
 	if !acpbackend.ValidID(id) {
 		return nil, platforms.ErrNotFound
 	}
+	if helper, err := isHelper(r.root, id); err == nil && helper {
+		return nil, platforms.ErrNotFound
+	}
 	rec, err := readRecord(ctx, r.root, id)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, platforms.ErrNotFound
@@ -217,7 +220,8 @@ func (r *historyReader) SessionIdentityMetadata(ctx context.Context, id string) 
 }
 
 // AgentSessions lists where the sessions in the Copilot home run. One without a
-// record only counts while a Copilot has it open, since it can't be resumed.
+// record only counts while a Copilot has it open, since it can't be resumed. A
+// helper's session is private and runs in a directory of its own.
 func (r *historyReader) AgentSessions(ctx context.Context) ([]db.Session, error) {
 	dirs, err := r.sessionDirs()
 	if err != nil {
@@ -235,6 +239,9 @@ func (r *historyReader) AgentSessions(ctx context.Context) ([]db.Session, error)
 		w, err := readWorkspace(r.root, id)
 		if err != nil {
 			return nil, unavailable(err)
+		}
+		if w.isHelper() {
+			continue
 		}
 		row := db.Session{ID: id, Platform: ID, Title: w.Name, Directory: w.CWD}
 		_, err = os.Stat(filepath.Join(sessionDir(r.root, id), eventsFile))
@@ -258,6 +265,69 @@ func (r *historyReader) AgentSessions(ctx context.Context) ([]db.Session, error)
 	return rows, nil
 }
 
+// OpenCheckouts lists where the sessions run that a Copilot has open now. One
+// that Ocman started and that waits for its first prompt is not in use.
+func (p *Platform) OpenCheckouts(ctx context.Context) ([]string, error) {
+	return p.history.openCheckouts(ctx)
+}
+
+func (r *historyReader) openCheckouts(ctx context.Context) ([]string, error) {
+	dirs, err := os.ReadDir(sessionsDir(r.root))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, unavailable(err)
+	}
+	managed, err := r.managed()
+	if err != nil {
+		return nil, unavailable(err)
+	}
+	var out []string
+	for _, dir := range dirs {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		id := dir.Name()
+		if !dir.IsDir() || !acpbackend.ValidID(id) || !held(r.root, id) {
+			continue
+		}
+		_, err := os.Stat(filepath.Join(sessionDir(r.root, id), eventsFile))
+		own, isOwn := managed[id]
+		if isOwn && errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if isOwn {
+			out = append(out, own.Directory)
+		}
+		cwd, err := workingDirectory(ctx, r.root, id)
+		if err != nil {
+			return nil, unavailable(err)
+		}
+		if cwd != "" {
+			out = append(out, cwd)
+		}
+	}
+	return out, nil
+}
+
+// workingDirectory is where a session runs, or empty when Copilot has not
+// written that yet.
+func workingDirectory(ctx context.Context, root, id string) (string, error) {
+	w, err := readWorkspace(root, id)
+	if err == nil && filepath.IsAbs(w.CWD) {
+		return filepath.Clean(w.CWD), nil
+	}
+	rec, recErr := readRecord(ctx, root, id)
+	if recErr == nil && filepath.IsAbs(rec.cwd) {
+		return filepath.Clean(rec.cwd), nil
+	}
+	if errors.Is(recErr, fs.ErrNotExist) {
+		recErr = nil
+	}
+	return "", errors.Join(err, recErr)
+}
+
 // managed returns the sessions Ocman started or claimed.
 func (r *historyReader) managed() (map[string]db.Session, error) {
 	rows, err := acpbackend.ManagedSessions(ID, r.stateDir, r.root)
@@ -277,7 +347,7 @@ func readStored(ctx context.Context, root, id string) (acpbackend.Stored, error)
 	if err != nil {
 		return acpbackend.Stored{}, err
 	}
-	return acpbackend.Stored{ReplayConverter: rec.conv, Failure: rec.failure}, nil
+	return acpbackend.Stored{ReplayConverter: rec.conv, Failure: rec.failure, FailureID: rec.failureID}, nil
 }
 
 func unavailable(err error) error {

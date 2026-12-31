@@ -284,6 +284,66 @@ exec sleep 60
 	}
 }
 
+func TestAHelpersSessionIsInNoInventory(t *testing.T) {
+	p, ctx := helperPlatform(t, platformtest.HelperAnswers), t.Context()
+	session := uuid.NewString()
+	writeSession(t, p.Root, session, "cwd: "+p.helperDir(platforms.NewHelperID())+"\nname: private question\n", cliTurn("quoted", 1)...)
+	defer hold(sessionDir(p.Root, session))()
+	if rows, err := p.WorktreeRuntimeSessions(ctx); err != nil || len(rows) != 1 || rows[0].ID != cliID {
+		t.Fatalf("inventory = %+v, %v", rows, err)
+	}
+	if row, err := p.SessionIdentityMetadata(ctx, session); !errors.Is(err, platforms.ErrNotFound) {
+		t.Fatalf("metadata = %+v, %v", row, err)
+	}
+}
+
+func TestARunNotesItsSessionForTheCleanup(t *testing.T) {
+	p, req := helperPlatform(t, platformtest.HelperAnswers), helperRequest()
+	appendTo(filepath.Join(p.Root, "keep"), "") // so the cleanup fails and leaves the note
+	if _, err := p.RunToolFreeHelper(t.Context(), req); !errors.Is(err, platforms.ErrHelperNotCleaned) {
+		t.Fatalf("run = %v", err)
+	}
+	ids := helperSessions(p)
+	if note, err := os.ReadFile(filepath.Join(p.helperDir(req.ID), helperSessionFile)); err != nil || len(ids) != 1 || string(note) != ids[0] {
+		t.Fatalf("noted %q, %v; sessions %q", note, err, ids)
+	}
+}
+
+func TestAHelpersSessionIsFoundWithoutItsWorkspaceFile(t *testing.T) {
+	for name, tc := range map[string]struct {
+		named, recorded, kept bool
+	}{
+		"the run named it":      {named: true},
+		"its record has the ID": {recorded: true},
+		"nothing tells":         {kept: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p, id, session := helperPlatform(t, platformtest.HelperAnswers), platforms.NewHelperID(), uuid.NewString()
+			dir := p.helperDir(id)
+			if err := os.MkdirAll(dir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			events := cliTurn("quoted", 1)
+			if tc.recorded {
+				events = append(events, event("session.start", "s", time.Unix(1, 0), map[string]any{"context": map[string]string{"cwd": dir}}))
+			}
+			writeSession(t, p.Root, session, "{", events...)
+			if tc.named {
+				if err := os.WriteFile(filepath.Join(dir, helperSessionFile), []byte(session), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			err := p.CleanToolFreeHelper(t.Context(), id)
+			if errors.Is(err, platforms.ErrHelperNotCleaned) != tc.kept || (err != nil) != tc.kept || gone(p.Root, session) == tc.kept || gone(p.Root, cliID) {
+				t.Fatalf("clean = %v; session gone = %v", err, gone(p.Root, session))
+			}
+			if _, err := os.Stat(dir); os.IsNotExist(err) == tc.kept {
+				t.Fatalf("the helper's directory: %v", err)
+			}
+		})
+	}
+}
+
 func TestOnlyAHelpersOwnSessionIsDeleted(t *testing.T) {
 	p := helperPlatform(t, platformtest.HelperAnswers)
 	for _, id := range []string{"", cliID, "helper_../x"} {

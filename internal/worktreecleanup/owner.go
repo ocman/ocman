@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/git"
@@ -108,7 +109,29 @@ func (m *Module) verifyOwner(ctx context.Context, req hostsvc.CleanupWorktreeReq
 	if seen != len(expected) {
 		return fmt.Errorf("owning sessions disappeared")
 	}
-	return refuseUnknownSessions(native, req.Path, expected)
+	if err := refuseUnknownSessions(native, req.Path, expected); err != nil {
+		return err
+	}
+	return m.refuseOpenCheckout(ctx, req.Path)
+}
+
+// refuseOpenCheckout keeps a checkout that an agent has open in a program Ocman
+// did not start. Such a session can be one Ocman knows and considers finished.
+func (m *Module) refuseOpenCheckout(ctx context.Context, path string) error {
+	for _, entry := range m.d.Entries() {
+		reader, ok := entry.Platform.(platforms.OpenCheckoutReader)
+		if remote, _ := platforms.SplitPlatformID(string(entry.Key)); remote != "" || !ok {
+			continue
+		}
+		dirs, err := reader.OpenCheckouts(ctx)
+		if err != nil {
+			return err
+		}
+		if slices.ContainsFunc(dirs, func(dir string) bool { return usesCheckout(path, dir) }) {
+			return &git.WorktreeRefusal{Guard: git.GuardSessionBusy, Reason: "a session is open in this checkout"}
+		}
+	}
+	return nil
 }
 
 // refuseUnknownSessions catches what ocman's database does not hold: a session

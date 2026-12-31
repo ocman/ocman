@@ -97,7 +97,10 @@ func (m *Module) verifyIdle(ctx context.Context, path string, known []string) er
 		}
 		idle[state.Key{Platform: s.route, SessionID: s.ID}] = activityStamp(s.Session)
 	}
-	return m.verifyRuntimeInventory(ctx, path, idle, usesCheckout)
+	if err := m.verifyRuntimeInventory(ctx, path, idle, usesCheckout); err != nil {
+		return err
+	}
+	return m.refuseOpenCheckout(ctx, path)
 }
 
 // refuseUnsettled names the guard for each way settled can be false.

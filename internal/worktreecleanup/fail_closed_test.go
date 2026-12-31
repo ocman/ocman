@@ -150,6 +150,8 @@ func TestOwnerRejectsUnverifiableWork(t *testing.T) {
 				t.Fatal(err)
 			}
 		}},
+		{"open in the agent's own program", func(_ *testing.T, f *fixture) { f.p.open = []string{testPath} }},
+		{"open sessions unreadable", func(_ *testing.T, f *fixture) { f.p.openErr = errors.New("unreadable") }},
 		{"receipt write failed", func(t *testing.T, f *fixture) { execFixtureSQL(t, f, "DROP TABLE worktree_cleanup_checkout") }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

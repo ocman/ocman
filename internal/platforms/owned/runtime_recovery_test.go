@@ -76,3 +76,20 @@ func TestRuntimeInventoryFailsClosedOnUnattributedInFlightCreation(t *testing.T)
 		t.Fatalf("unattributed creation disappeared from stop fence: %+v %v", rows, err)
 	}
 }
+
+type openCheckoutNative struct{ *nativePlatform }
+
+func (openCheckoutNative) OpenCheckouts(context.Context) ([]string, error) {
+	return []string{"/repo"}, nil
+}
+
+func TestOpenCheckoutsComeFromTheAgent(t *testing.T) {
+	a, p, _ := fixture(t)
+	if dirs, err := a.OpenCheckouts(t.Context()); err != nil || len(dirs) != 0 {
+		t.Fatalf("an agent that cannot tell = %q, %v", dirs, err)
+	}
+	a.native = openCheckoutNative{p}
+	if dirs, err := a.OpenCheckouts(t.Context()); err != nil || len(dirs) != 1 || dirs[0] != "/repo" {
+		t.Fatalf("open checkouts = %q, %v", dirs, err)
+	}
+}

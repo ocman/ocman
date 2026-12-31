@@ -86,9 +86,9 @@ func (b *backend) openReplay(ctx context.Context, s *session, c *acpexec.Client,
 	if err == nil && r.Read != nil {
 		var stored Stored
 		stored, err = r.Read(ctx, b.opts.Root, s.id)
-		replayed = stored.ReplayConverter
+		replayed, t.failure = stored.ReplayConverter, stored.FailureID
 	}
-	if err == nil { // send repeats this, but by then the turn has claimed the session
+	if err == nil { // send repeats this, but by then the turn can have begun
 		err = b.recheck(s, c)
 	}
 	if err == nil {
@@ -314,6 +314,9 @@ func (b *backend) settleReplay(c *acpexec.Client, s *session, t *turn, sent, fai
 		slog.Warn("Reading a finished turn back", "platform", b.opts.Agent.ID, "native_session_id", s.id, "error_type", errorType(err))
 		// A replay that is still arriving must not reach the next load.
 		_ = c.Close()
+	}
+	if replayed.FailureID != "" && replayed.FailureID == t.failure {
+		replayed.Failure = "" // an earlier turn's
 	}
 	b.mu.Lock()
 	live := slices.Clone(s.view)

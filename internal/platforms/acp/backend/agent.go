@@ -88,7 +88,17 @@ type Stored struct {
 	// Failure is why the last turn failed, for agents that answer a failed
 	// prompt as if it finished. The user sees it.
 	Failure string
+	// FailureID tells that failure from an earlier one, which is still the last
+	// in the record after a prompt that the agent answered without recording it.
+	FailureID string
 }
+
+// PartialConfigError reports a refused model change of which an earlier step was
+// applied, so the session's model is no longer the one before it.
+type PartialConfigError struct{ Err error }
+
+func (e *PartialConfigError) Error() string { return e.Err.Error() }
+func (e *PartialConfigError) Unwrap() error { return e.Err }
 
 // StoppedError reports a turn that the agent ended without finishing it.
 type StoppedError struct {

@@ -93,9 +93,12 @@ func modelOptions(ref string) []modelOption {
 
 // configure selects a resolved model in an open session.
 func configure(ctx context.Context, c *acpexec.Client, sessionID, ref string) error {
-	for _, o := range modelOptions(ref) {
+	for i, o := range modelOptions(ref) {
 		if _, err := c.SetConfigOption(ctx, acp.SetSessionConfigOptionRequest{ValueId: &acp.SetSessionConfigOptionValueId{
 			SessionId: acp.SessionId(sessionID), ConfigId: acp.SessionConfigId(o.id), Value: acp.SessionConfigValueId(o.value)}}); err != nil {
+			if i > 0 {
+				return &acpbackend.PartialConfigError{Err: err}
+			}
 			return err
 		}
 	}

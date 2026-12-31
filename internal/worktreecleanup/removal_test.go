@@ -80,6 +80,9 @@ func TestAdmitRemovalGuards(t *testing.T) {
 		{name: "started elsewhere and not continued yet", guard: git.GuardSessionExternal, setup: func(_ *testing.T, f *fixture) {
 			f.p.lifecycle = &platforms.SessionLifecycle{Status: db.StatusDone, External: true}
 		}},
+		{name: "open in the agent's own program", guard: git.GuardSessionBusy, setup: func(_ *testing.T, f *fixture) { f.p.open = []string{testPath + "/sub"} }},
+		{name: "another checkout open", setup: func(_ *testing.T, f *fixture) { f.p.open = []string{testPath + "0"} }},
+		{name: "open sessions unreadable", guard: git.GuardUnverified, setup: func(_ *testing.T, f *fixture) { f.p.openErr = errors.New("unreadable") }},
 		{name: "stale status", guard: git.GuardUnverified, setup: func(_ *testing.T, f *fixture) { f.p.SessionList[0].Stale = true }},
 		{name: "inventory failed", guard: git.GuardUnverified, setup: func(_ *testing.T, f *fixture) { f.p.SessionsErr = errors.New("offline") }},
 		{name: "lifecycle failed", guard: git.GuardUnverified, setup: func(_ *testing.T, f *fixture) { f.p.lifecycleErr = errors.New("offline") }},

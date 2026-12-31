@@ -835,6 +835,8 @@ check apply that watermark under the same fence.
 Native safety probes use `platforms.WorktreeRuntimeReader` through the canonical
 adapter, separately from startup identity migration. Missing native history or
 unreachable supervisors block cleanup without changing fresh-install migration.
+An adapter with `platforms.OpenCheckoutReader`, now GitHub Copilot, also names the
+checkouts its agent has open. Both removal paths ask it right before they remove one.
 The shared provider transport reads persisted runtime handles from state and
 checks liveness through `ocruntime` before omitting an unreadable endpoint.
 Both attached and persisted supervisors are checked; draining owners block

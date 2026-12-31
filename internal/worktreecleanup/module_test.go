@@ -24,7 +24,11 @@ type cleanupPlatform struct {
 	lifecycleErr error
 	native       []platforms.NativeQueuedMessage
 	nativeErr    error
+	open         []string
+	openErr      error
 }
+
+func (p *cleanupPlatform) OpenCheckouts(context.Context) ([]string, error) { return p.open, p.openErr }
 
 func (p *cleanupPlatform) SessionLifecycle(context.Context, string) (*platforms.SessionLifecycle, error) {
 	if p.lifecycleErr != nil {

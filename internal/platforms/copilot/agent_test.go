@@ -157,6 +157,9 @@ func (a *fakeAgent) handle(ctx context.Context, method string, raw json.RawMessa
 		if json.Unmarshal(raw, &p) != nil || p.ValueId == nil || p.ValueId.Value == "unknown" {
 			return nil, acp.NewInvalidParams(nil)
 		}
+		if _, err := os.Stat(filepath.Join(a.home, "late-intruder")); err == nil {
+			_ = os.WriteFile(filepath.Join(a.dir, "inuse.1.lock"), nil, 0o600)
+		}
 		if p.ValueId.ConfigId == "model" {
 			a.model = string(p.ValueId.Value)
 		}

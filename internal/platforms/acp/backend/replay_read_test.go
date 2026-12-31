@@ -306,3 +306,41 @@ func TestLiveUpdatesCanBeChangedOrLeftOut(t *testing.T) {
 		t.Fatalf("parts = %s", live)
 	}
 }
+
+func TestAFailureOfAnEarlierTurnIsNotShownAgain(t *testing.T) {
+	b, _, _ := readSession(t, func(r *Replay, _ Options) {
+		read := r.Read
+		r.Read = func(ctx context.Context, root, id string) (Stored, error) {
+			stored, err := read(ctx, root, id)
+			stored.Failure, stored.FailureID = "quota reached", "first"
+			return stored, err
+		}
+	})
+	sendReplay(t, b, `{"Message":"hello"}`, db.StatusError)
+	sendReplay(t, b, `{"Message":"again"}`, db.StatusDone)
+	if found := failures(replayedEvents(t, b)); len(found) != 1 {
+		t.Fatalf("failures = %+v", found)
+	}
+}
+
+func TestAModelChangeThatStoppedHalfwayNeedsAModel(t *testing.T) {
+	opts := replayOptions(t)
+	r := *opts.Agent.Replay
+	r.Unsaved = true
+	r.Read = func(context.Context, string, string) (Stored, error) { return Stored{}, fs.ErrNotExist }
+	opts.Agent.Replay = &r
+	opts.Agent.Configure = func(_ context.Context, _ *acpexec.Client, _, model string) error {
+		if strings.HasSuffix(model, "half") {
+			return &PartialConfigError{Err: acp.NewInternalError(nil)}
+		}
+		return nil
+	}
+	b, stop := testBackend(t, opts)
+	t.Cleanup(stop)
+	call(t, b, http.MethodPost, "/sessions", `{}`, 200, nil)
+	call(t, b, http.MethodPost, replayPath+"/send", `{"Message":"hello","Model":"replayer/half"}`, 500, nil)
+	waitStatus(t, b, db.StatusError)
+	call(t, b, http.MethodPost, replayPath+"/send", `{"Message":"hello"}`, http.StatusUnprocessableEntity, nil)
+	sendReplay(t, b, `{"Message":"hello","Model":"replayer/whole"}`, db.StatusDone)
+	sendReplay(t, b, `{"Message":"again"}`, db.StatusDone)
+}

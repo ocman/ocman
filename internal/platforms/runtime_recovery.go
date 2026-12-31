@@ -21,3 +21,10 @@ type WorktreeRuntimeReader interface {
 	WorktreeRuntimeSessions(context.Context) ([]db.Session, error)
 	WorktreeRuntimeLifecycle(context.Context, string) (db.SessionLifecycle, error)
 }
+
+// OpenCheckoutReader lists the directories of the sessions that the agent has open
+// right now, also in programs that Ocman did not start. Checkout maintenance asks
+// it while other work waits, so it must be quick and start nothing.
+type OpenCheckoutReader interface {
+	OpenCheckouts(context.Context) ([]string, error)
+}

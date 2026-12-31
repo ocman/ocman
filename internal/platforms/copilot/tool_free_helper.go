@@ -32,6 +32,7 @@ const (
 	helperCleanTimeout = 30 * time.Second
 	helperUsageFile    = "usage.json"
 	helperProcessFile  = "process.json"
+	helperSessionFile  = "session"       // the ID of the session Copilot saves
 	helperStartSlack   = 2 * time.Second // precision of a process's start time
 )
 
@@ -58,12 +59,19 @@ func helperOf(root, id string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	name := filepath.Base(w.CWD)
-	if _, ok := platforms.HelperIDSuffix(name); !ok {
-		return "", nil
-	}
-	return name, nil
+	return helperName(w.CWD), nil
 }
+
+// helperName is the ID of the helper that runs in cwd, or empty.
+func helperName(cwd string) string {
+	name := filepath.Base(cwd)
+	if _, ok := platforms.HelperIDSuffix(name); !ok {
+		return ""
+	}
+	return name
+}
+
+func (w workspace) isHelper() bool { return helperName(w.CWD) != "" }
 
 // RunToolFreeHelper answers one question with a separate Copilot process.
 func (p *Platform) RunToolFreeHelper(ctx context.Context, req platforms.ToolFreeHelperRequest) (_ *platforms.ToolFreeHelperResult, err error) {
@@ -136,7 +144,9 @@ func (p *Platform) runHelper(ctx context.Context, dir string, req platforms.Tool
 		_, _ = io.WriteString(stdin, req.System+"\n\n"+withoutMentions(req.Prompt))
 		_ = stdin.Close()
 	}()
-	run, read := helperRun{}, make(chan error, 1)
+	run, read := helperRun{started: func(session string) error {
+		return os.WriteFile(filepath.Join(dir, helperSessionFile), []byte(session), 0o600)
+	}}, make(chan error, 1)
 	go func() {
 		err := run.read(stdout)
 		if err != nil {
@@ -240,6 +250,7 @@ func endGroup(group int) bool {
 }
 
 type helperRun struct {
+	started     func(session string) error
 	ready, done bool
 	answer      []string
 	failure     string
@@ -269,6 +280,7 @@ func (r *helperRun) event(line []byte) error {
 	var e struct {
 		Type string `json:"type"`
 		Data struct {
+			SessionID    string            `json:"sessionId"`
 			Version      string            `json:"copilotVersion"`
 			Content      string            `json:"content"`
 			ToolRequests []json.RawMessage `json:"toolRequests"`
@@ -280,6 +292,11 @@ func (r *helperRun) event(line []byte) error {
 	}
 	switch {
 	case e.Type == "session.start":
+		if r.started != nil {
+			if err := r.started(e.Data.SessionID); err != nil {
+				return err
+			}
+		}
 		version := versionPattern.FindStringSubmatch(e.Data.Version)
 		if version == nil || !atLeast(version[1:], helperVersion) {
 			return platforms.ErrHelperToolAccess
@@ -354,13 +371,23 @@ func (p *Platform) deleteHelperSessions(ctx context.Context, dir, id string) err
 	if err != nil && !os.IsNotExist(err) {
 		return err
 	}
+	saved, err := os.ReadFile(filepath.Join(dir, helperSessionFile))
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	session := string(saved) // empty when the run stopped before Copilot named it
 	for _, d := range dirs {
 		if !d.IsDir() || !acpbackend.ValidID(d.Name()) {
 			continue
 		}
-		// Another session that can't be read is not a reason to keep this one.
-		if name, err := helperOf(p.Root, d.Name()); err != nil || name != id {
-			continue
+		if d.Name() != session {
+			cwd, err := workingDirectory(ctx, p.Root, d.Name())
+			if err != nil && session == "" {
+				return fmt.Errorf("cannot tell whose session %s is: %w", d.Name(), err)
+			}
+			if err != nil || helperName(cwd) != id {
+				continue
+			}
 		}
 		if held(p.Root, d.Name()) {
 			return errors.New("the helper is still running")
