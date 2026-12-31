@@ -21,7 +21,7 @@ func (a *acpExecution) permission(ctx context.Context, req acp.RequestPermission
 	tool := a.nameMCPApproval(&req)
 	id := "per_" + uuid.NewString()
 	props := acpexec.PermissionProperties(req, acpexec.PermissionPropsOptions{
-		MergeRawInput: true, AllowEditLocations: true, FallbackToCallID: true,
+		MergeRawInput: true, AllowEditLocations: true, FallbackToCallID: true, Unwrap: unwrapShell,
 	})
 	if tool != "" {
 		props["permission"], props["patterns"], props["always"] = tool, []string{"*"}, []string{"*"}

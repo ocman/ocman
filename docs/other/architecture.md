@@ -357,7 +357,7 @@ flowchart LR
   own Junie home. Ocman reads Junie's list of open sessions there, because Junie
   itself lets several processes open one session.
 - **Provider usage.** `/api/provider-usage` asks enabled platform adapters for their
-  account and quota windows. Codex reads its installed app-server; Claude reads
+  account and quota windows. Codex reads its running ACP adapter, or its installed app-server; Claude reads
   its own CLI account and observed rate-limit events. OpenCode V2 reads its own
   Go allowances and Console budgets through the running service's
   `/api/experimental/usage/limits`, including spent and remaining USD.
@@ -1897,6 +1897,9 @@ flowchart LR
   through the provider spool. The owner stores them separately from messages
   and per-turn accounting. Provider clients opt in to live notices so legacy
   clients continue receiving only sequenced frames. Notices are not replayed.
+- `platforms/acp` also reads account quota from agents that advertise it. The
+  Codex, Antigravity, Grok and Junie supervisors serve it on `GET /account`. Codex falls back
+  to its app-server when no adapter runs or the adapter cannot answer.
 - Slash-command catalogs stay owner-routed through the Platform. Codex's existing
   supervisor caches ACP command announcements, scoped to loaded sessions and
   their directory; transport merges these with read-only skills without starting

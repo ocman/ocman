@@ -107,8 +107,8 @@ func (a *agent) handle(ctx context.Context, method string, raw json.RawMessage) 
 		a.state.AgentMode = os.Getenv("INITIAL_AGENT_MODE")
 		a.saveLocked()
 		a.mu.Unlock()
-		return map[string]any{"protocolVersion": 1, "agentInfo": map[string]any{"name": "codex-acp-test", "version": "2.5.0"},
-			"agentCapabilities": map[string]any{"loadSession": true, "sessionCapabilities": map[string]any{"resume": map[string]any{}, "fork": map[string]any{}}, "mcpCapabilities": map[string]any{"http": true}, "promptCapabilities": map[string]any{"image": true}},
+		return map[string]any{"protocolVersion": 1, "agentInfo": map[string]any{"name": "codex-acp-test", "version": "2.18.0"},
+			"agentCapabilities": map[string]any{"quota": quotaCapability(), "loadSession": true, "sessionCapabilities": map[string]any{"resume": map[string]any{}, "fork": map[string]any{}}, "mcpCapabilities": map[string]any{"http": true}, "promptCapabilities": map[string]any{"image": true}},
 			"authMethods":       []any{}, "_meta": map[string]any{"steering": map[string]any{"supported": true}}}, nil
 	case "session/new":
 		var request struct {
@@ -146,6 +146,11 @@ func (a *agent) handle(ctx context.Context, method string, raw json.RawMessage) 
 		return map[string]any{}, nil
 	case "session/fork":
 		return map[string]any{"sessionId": "thr-fork"}, nil
+	case "quota/status":
+		if os.Getenv("FAKE_CODEX_ACP_QUOTA") == "error" {
+			return nil, acp.NewInternalError(nil)
+		}
+		return json.RawMessage(`{"pools":[{"poolId":"codex","meters":[{"meterId":"primary","usedPercent":20,"window":"PT5H"}]},{"poolId":"credits","label":"Credits","meters":[{"meterId":"spend_cap","label":"Monthly spend limit","used":5,"limit":20,"unit":"USD"}]}]}`), nil
 	case "_session/steering":
 		return map[string]any{"outcome": "injected"}, nil
 	case "_session/goal":
@@ -234,7 +239,7 @@ func (a *agent) prompt(ctx context.Context, req acp.PromptRequest) (any, *acp.Re
 	stop := "end_turn"
 	if a.config.Permission {
 		result, err := acp.SendRequest[acp.RequestPermissionResponse](a.conn, ctx, "session/request_permission", acp.RequestPermissionRequest{
-			SessionId: req.SessionId, ToolCall: acp.ToolCallUpdate{ToolCallId: "command", Kind: acp.PatchSet(acp.ToolKindExecute), RawInput: acp.PatchSet(json.RawMessage(`{"command":"ls"}`))},
+			SessionId: req.SessionId, ToolCall: acp.ToolCallUpdate{ToolCallId: "command", Kind: acp.PatchSet(acp.ToolKindExecute), RawInput: acp.PatchSet(json.RawMessage(`{"command":"/bin/zsh -lc 'ls -a'"}`))},
 			Options: []acp.PermissionOption{{OptionId: "allow", Kind: acp.PermissionOptionKindAllowOnce, Name: "Allow"}, {OptionId: "reject", Kind: acp.PermissionOptionKindRejectOnce, Name: "Reject"}},
 		})
 		if err != nil || result.Outcome.Cancelled != nil || result.Outcome.Selected.OptionId == "reject" {
@@ -285,4 +290,13 @@ func (a *agent) prompt(ctx context.Context, req acp.PromptRequest) (any, *acp.Re
 	a.saveLocked()
 	a.mu.Unlock()
 	return map[string]any{"stopReason": stop}, nil
+}
+
+// quotaCapability is absent unless FAKE_CODEX_ACP_QUOTA is set, as in adapters
+// before 2.14.
+func quotaCapability() any {
+	if os.Getenv("FAKE_CODEX_ACP_QUOTA") == "" {
+		return nil
+	}
+	return map[string]any{}
 }

@@ -1,9 +1,11 @@
 package codexprovider
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/ocman/ocman/internal/platforms"
+	acpexec "github.com/ocman/ocman/internal/platforms/acp"
 	codexappserver "github.com/ocman/ocman/internal/platforms/codex/appserver"
 	"github.com/ocman/ocman/internal/providerprotocol"
 )
@@ -53,4 +55,14 @@ func windowName(mins *int64) string {
 		return "weekly"
 	}
 	return fmt.Sprintf("%d_minutes", *mins)
+}
+
+// account reads quota through the running adapter. It never starts one:
+// without an adapter, or with one older than codex-acp 2.14, the caller uses
+// the native reader.
+func (a *acpExecution) account(ctx context.Context) (*providerprotocol.Account, error) {
+	a.mu.Lock()
+	c := a.client
+	a.mu.Unlock()
+	return a.quota.Read(ctx, []*acpexec.Client{c})
 }

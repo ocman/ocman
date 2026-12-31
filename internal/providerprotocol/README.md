@@ -60,7 +60,7 @@ prompts to the user.
 | POST /drain | `DrainState`, stops new turns before reporting whether all sessions are idle |
 | POST /drain-idle?token= | `DrainState`, stops admission only when already idle; active turns, admitted requests, limited sessions and pending prompts refuse culling |
 | POST /resume?token= | `DrainState`, restores admission only for the matching cleanup pause |
-| GET /account | `Account` |
+| GET /account | `Account`; 501 while the platform has no usage to report, 404 when signed out |
 | POST /hooks | `HookEvent`, external-session status and advisory ownership; optional `pid` and `managed` identify the originating process; 204 |
 
 `Account` optionally includes platform-reported `budgets` in USD alongside

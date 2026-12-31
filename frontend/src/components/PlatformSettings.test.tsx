@@ -13,7 +13,7 @@ const platforms = [
   { id: 'claudecode', label: 'Claude Code' },
   { id: 'codex', label: 'Codex', setup: true },
 ];
-const command = 'pnpm add -g @agentclientprotocol/codex-acp@2.5.0';
+const command = 'pnpm add -g @agentclientprotocol/codex-acp@2.18.0';
 const notes = ['Codex requires Node.js 22 or newer.', 'Ensure PNPM_HOME is on PATH.'];
 afterEach(() => vi.useRealTimers());
 
@@ -22,11 +22,11 @@ it('shows adapter installation help when enabling Codex without installing anyth
   render(<PlatformSettings />);
   const codex = await screen.findByRole('checkbox', { name: 'Codex' });
   await waitFor(() => expect(codex).toBeEnabled());
-  expect(screen.queryByText('pnpm add -g @agentclientprotocol/codex-acp@2.5.0')).toBeNull();
+  expect(screen.queryByText('pnpm add -g @agentclientprotocol/codex-acp@2.18.0')).toBeNull();
   fireEvent.click(codex);
   expect(await screen.findByRole('dialog', { name: 'Set up Codex' })).toBeVisible();
   expect(codex).not.toBeChecked();
-  expect(screen.getByText('pnpm add -g @agentclientprotocol/codex-acp@2.5.0')).toBeVisible();
+  expect(screen.getByText('pnpm add -g @agentclientprotocol/codex-acp@2.18.0')).toBeVisible();
   expect(screen.getByText(/Node.js 22/)).toBeVisible();
   expect(screen.getByText(/PNPM_HOME/)).toBeVisible();
   expect(postJSON).not.toHaveBeenCalled();

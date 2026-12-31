@@ -56,7 +56,7 @@ func TestDoctorChecksCodexAdapterOnlyWhenEnabled(t *testing.T) {
 		for _, check := range checks {
 			if check.ID == "codex-acp" {
 				found = true
-				if check.OK || !check.Required || !strings.Contains(check.Hint, "pnpm add -g @agentclientprotocol/codex-acp@2.5.0") {
+				if check.OK || !check.Required || !strings.Contains(check.Hint, "pnpm add -g @agentclientprotocol/codex-acp@2.18.0") {
 					t.Fatalf("adapter check = %+v", check)
 				}
 			}

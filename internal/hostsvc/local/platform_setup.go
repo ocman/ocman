@@ -13,7 +13,7 @@ import (
 	"github.com/ocman/ocman/internal/hostsvc"
 )
 
-const adapterPackage = "@agentclientprotocol/codex-acp@2.5.0"
+const adapterPackage = "@agentclientprotocol/codex-acp@2.18.0"
 
 const antigravityInstallHint = "Install the Antigravity CLI from https://antigravity.google/cli and ensure agy is on Ocman's PATH. On the owning machine, run agy and sign in before starting a session."
 

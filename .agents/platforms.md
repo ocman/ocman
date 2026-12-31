@@ -146,7 +146,9 @@ one machine-wide supervisor (keyed by `<data>/codex-supervisor`) hosting the
 installed `codex-acp` adapter for execution by default. `CODEX_PATH` pins its
 execution CLI to the native reader's CLI and `CODEX_HOME` is shared explicitly.
 Never fall back to native execution after an ACP error. History, models, skills
-and the account use a separate read-only app-server. Command catalogs also read
+and the account use a separate read-only app-server. Usage prefers the running
+adapter's ACP quota and falls back to that app-server. Match permission rules
+against `unwrapShell`, since the adapter sends commands with their shell wrapper. Command catalogs also read
 cached ACP announcements from an already-attached supervisor; browsing never
 launches or resumes execution. Token usage is the one value read from rollout files.
 Native reader connections have no execution handlers or execution mutation helpers.

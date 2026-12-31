@@ -205,6 +205,15 @@ func (r *Runtime) Current() *provider.Adapter { return r.slot().Current() }
 // Serving is the attached supervisor if it accepts turns.
 func (r *Runtime) Serving() *provider.Adapter { return r.slot().Serving() }
 
+// Account reports the sign-in's quota when a running agent offers it over
+// ACP. It never starts the supervisor or an agent.
+func (r *Runtime) Account(ctx context.Context) (*providerprotocol.Account, error) {
+	if a := r.Current(); a != nil {
+		return a.Account(ctx)
+	}
+	return nil, platforms.ErrUnsupported
+}
+
 func (r *Runtime) execute(ctx context.Context, fn func(*provider.Adapter) error) error {
 	if r == nil {
 		return platforms.ErrUnsupported

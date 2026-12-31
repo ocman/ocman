@@ -64,6 +64,15 @@ must be supplied on the owning machine through the child environment.
   `PublishPromptSuggestion` forwards the first suggestion made only of text;
   anything else withdraws the current one. Vendor-specific `_meta` suggestions
   are ignored.
+- `Account` reads account quota with the unstable `quota/status` request, only from
+  an agent that advertises `agentCapabilities.quota`. The SDK does not know either,
+  so `quota.go` defines the wire shape. It maps usage windows to `RateLimits` and
+  dollar limits to `Budgets`; a value the agent leaves out stays unknown.
+  A supervisor passes the clients it already runs to a `QuotaReader` and serves
+  the result on `GET /account`. Reading never starts an agent. Once an agent has
+  advertised quota, having none running is an error instead of unsupported, so
+  the last reading stays visible with its age. `quota/status_update` is ignored
+  because readers poll.
 - `Close` is idempotent, closes the transport and waits up to two seconds before
   killing and reaping an uncooperative adapter process. It is not a replacement
   for platform-specific descendant cleanup and supervisor lifecycle management.

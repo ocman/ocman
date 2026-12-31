@@ -51,6 +51,7 @@ type backend struct {
 	sessions map[string]*session
 	claiming map[string]bool // sessions with a running claim, guarded by mu
 	prompts  *providersupervisor.PromptStore
+	quota    acpexec.QuotaReader
 	// reaperOwned, when set by tests, runs once stopIdle owns a session's op
 	// and before it inspects or closes the child.
 	reaperOwned func(*session)
@@ -167,7 +168,7 @@ func open(ctx context.Context, opts Options) (*backend, *os.File, error) {
 	if err == nil {
 		b.sup = providersupervisor.New(providersupervisor.Backend{
 			Hello: providerprotocol.Hello{ProtocolVersion: providerprotocol.CurrentVersion, PlatformID: opts.Agent.ID,
-				CLIVersion: opts.Version, Capabilities: providerprotocol.Capabilities{Replay: true, HistoryConfirm: true,
+				CLIVersion: opts.Version, Capabilities: providerprotocol.Capabilities{Replay: true, HistoryConfirm: true, Account: true,
 					Capabilities: platforms.Capabilities{Composer: true, Events: true, Abort: true,
 						RespondPermission: true, RespondQuestion: true, ExactPatterns: true, PermissionRules: true,
 						ModelCatalog: true}}},

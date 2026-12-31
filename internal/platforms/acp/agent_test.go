@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -99,8 +100,22 @@ func TestACPAgentProcess(t *testing.T) {
 					"delete": map[string]any{},
 				}
 			}
+			if strings.HasPrefix(mode, "quota") {
+				caps["quota"] = map[string]any{}
+			}
 			reply(map[string]any{"protocolVersion": version, "agentInfo": map[string]any{"name": "fake", "version": "test"},
 				"agentCapabilities": caps, "authMethods": []any{map[string]any{"id": "test-login", "name": "Test login"}}})
+		case "quota/status":
+			switch mode {
+			case "quota":
+				reply(json.RawMessage(`{"pools":[{"poolId":"plan","meters":[{"meterId":"primary","usedPercent":42,"window":"PT5H","resetsAt":"2026-10-06T18:00:00Z"}]}]}`))
+			case "quota-signed-out":
+				rpcError(-32000, "authentication required")
+			case "quota-error":
+				rpcError(-32603, "quota failed")
+			default:
+				os.Exit(1)
+			}
 		case "authenticate":
 			reply(map[string]any{})
 		case "session/set_config_option", "_session/test":

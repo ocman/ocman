@@ -33,9 +33,11 @@ import (
 // ask-ocman/v1: older ones let Codex's own reviewer answer approvals.
 // mcp-approval-names/v1: older ones ask without naming the MCP tool, so rules
 // that allow only one tool reject it.
+// acp-2.18/v1: older ones match rules against the shell wrapper that newer
+// adapters send, and cannot read quota.
 // They outlive ocman updates, so a provider fix that must reach running
 // supervisors needs a new entry here.
-const supervisorIdentity = "codex-supervisor/acp-v1-subagents/mcp-token-v1/command-catalog-v1/project-layers-v1/native-work-v1/prompt-suggestions-v1/cli-upgrade-v1/ask-ocman-v1/mcp-approval-names-v1"
+const supervisorIdentity = "codex-supervisor/acp-v1-subagents/mcp-token-v1/command-catalog-v1/project-layers-v1/native-work-v1/prompt-suggestions-v1/cli-upgrade-v1/ask-ocman-v1/mcp-approval-names-v1/acp-2.18-v1"
 
 type costCalculator interface {
 	CalcCost(string, int64, int64, int64, int64) float64

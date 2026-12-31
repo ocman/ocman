@@ -36,6 +36,9 @@ func TestFakeAgent(t *testing.T) {
 		<-ready
 		switch method {
 		case "initialize":
+			if os.Getenv("OCMAN_FAKE_AGY_QUOTA") == "1" {
+				return json.RawMessage(`{"protocolVersion":1,"agentCapabilities":{"loadSession":true,"quota":{},"sessionCapabilities":{"resume":{}}}}`), nil
+			}
 			if os.Getenv("OCMAN_FAKE_AGY_LOAD_ONLY") == "1" {
 				return json.RawMessage(`{"protocolVersion":1,"agentCapabilities":{"loadSession":true}}`), nil
 			}
@@ -43,6 +46,8 @@ func TestFakeAgent(t *testing.T) {
 				return json.RawMessage(`{"protocolVersion":1,"agentCapabilities":{"loadSession":true,"sessionCapabilities":{"resume":{}}}}`), nil
 			}
 			return json.RawMessage(`{"protocolVersion":1,"agentCapabilities":{"loadSession":true,"promptCapabilities":{"image":true},"sessionCapabilities":{"resume":{}}}}`), nil
+		case "quota/status":
+			return json.RawMessage(`{"pools":[{"poolId":"plan","meters":[{"meterId":"week","usedPercent":30,"window":"P7D"}]}]}`), nil
 		case "session/new", "session/resume":
 			if os.Getenv("OCMAN_FAKE_CHECK_MCP") == "1" {
 				var req struct{ McpServers []acp.McpServer }

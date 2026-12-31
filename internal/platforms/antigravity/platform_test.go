@@ -262,6 +262,9 @@ func TestStandalonePlatformDoesNotOfferExecution(t *testing.T) {
 
 func TestAttachedSupervisorKeepsLiveOperationsScoped(t *testing.T) {
 	p, _ := newTestPlatform(t)
+	if _, err := p.Account(t.Context()); !errors.Is(err, platforms.ErrUnsupported) {
+		t.Fatalf("account without a supervisor = %v", err)
+	}
 	bindTestConversation(t, p)
 	ctx := t.Context()
 	watched := make(chan struct{}, 1)
@@ -276,7 +279,9 @@ func TestAttachedSupervisorKeepsLiveOperationsScoped(t *testing.T) {
 		var data any
 		switch r.Method + " " + r.URL.Path {
 		case "GET /hello":
-			data = providerprotocol.Hello{ProtocolVersion: providerprotocol.CurrentVersion, PlatformID: ID, CLIVersion: "test", Capabilities: providerprotocol.Capabilities{Capabilities: p.Capabilities(), HistoryConfirm: true}}
+			data = providerprotocol.Hello{ProtocolVersion: providerprotocol.CurrentVersion, PlatformID: ID, CLIVersion: "test", Capabilities: providerprotocol.Capabilities{Capabilities: p.Capabilities(), HistoryConfirm: true, Account: true}}
+		case "GET /account":
+			data = providerprotocol.Account{RateLimits: []providerprotocol.RateLimit{{Name: "weekly", Utilization: .3}}}
 		case "GET /sessions":
 			data = []db.Session{{ID: managedID, Directory: "/workspace", TimeUpdated: 12}}
 		case "GET /sessions/" + managedID + "/lifecycle":
@@ -330,6 +335,9 @@ func TestAttachedSupervisorKeepsLiveOperationsScoped(t *testing.T) {
 	}
 	if result, err := p.EnsureRuntime(ctx, "/workspace"); err != nil || result.Endpoint != endpoint || result.RepoRoot != "/workspace" || result.Launched {
 		t.Fatalf("ensure existing supervisor: %+v %v", result, err)
+	}
+	if account, err := p.Account(ctx); err != nil || len(account.RateLimits) != 1 {
+		t.Fatalf("account: %+v %v", account, err)
 	}
 	if created, err := p.CreateSession(ctx, platforms.CreateSessionRequest{Directory: "/workspace"}); err != nil || created.ID != managedID {
 		t.Fatalf("create session: %+v %v", created, err)

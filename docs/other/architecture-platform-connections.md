@@ -262,6 +262,10 @@ flowchart LR
   directory, separate from the standalone CLI store. It resumes them by
   native conversation ID. It uses ACP for live updates and input; canonical
   history comes from native transcript ingestion, not browser replay.
+- The supervisor serves `GET /account` from the quota of an agent it already runs,
+  through the shared `acpexec.QuotaReader`. `acpexecution.Runtime` exposes it for
+  Antigravity, Grok and Junie. It reports nothing until the agent advertises ACP quota
+  support.
 - The native store defaults to `~/.gemini/antigravity-cli`.
   `OCMAN_ANTIGRAVITY_DATA_DIR` can point at a different absolute store path.
 - The history source identity is derived from the private store only. Moving

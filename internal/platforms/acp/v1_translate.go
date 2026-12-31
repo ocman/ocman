@@ -193,6 +193,9 @@ func AcceptElicitation(content map[string]any) (acp.CreateElicitationResponse, e
 
 type PermissionPropsOptions struct {
 	MergeRawInput, AllowEditLocations, FallbackToCallID bool
+	// Unwrap returns the command that rules match, without the agent's own
+	// shell wrapper. It applies with MergeRawInput; nil keeps the command.
+	Unwrap func(string) string
 }
 
 func PermissionProperties(req acp.RequestPermissionRequest, opts PermissionPropsOptions) map[string]any {
@@ -211,6 +214,10 @@ func PermissionProperties(req acp.RequestPermissionRequest, opts PermissionProps
 	locations, _ := req.ToolCall.Locations.Value()
 	if opts.MergeRawInput {
 		if command := extractCommand(metadata); command != "" {
+			if opts.Unwrap != nil {
+				command = opts.Unwrap(command)
+				metadata["command"] = command
+			}
 			kind, patterns = "bash", []string{providerprotocol.ExactPattern(command)}
 		} else if opts.AllowEditLocations && toolKind == acp.ToolKindEdit {
 			kind = "edit"

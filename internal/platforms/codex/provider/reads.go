@@ -22,6 +22,8 @@ func (b *backend) serveRead(ctx context.Context, w http.ResponseWriter, r *http.
 	switch {
 	case path == "/catalog":
 		v = &platforms.DirectoryCatalog{Commands: b.acp.directoryCommands(q.Get("directory"))}
+	case path == "/account":
+		v, err = b.acp.account(ctx)
 	case path == "/sessions" && q.Get("live") != "":
 		v = b.statuses()
 	case path == "/sessions" && q.Get("runtime") != "":

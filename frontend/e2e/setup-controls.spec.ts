@@ -40,7 +40,7 @@ for (const width of [1280, 390]) {
     let checks = 0;
     await page.route('/api/settings/platforms/codex/setup', route => {
       checks++;
-      return route.fulfill({ json: { ready, installable: true, command: 'pnpm add -g @agentclientprotocol/codex-acp@2.5.0', notes: ['Codex requires the Codex CLI, Node.js 22 or newer and the Codex ACP adapter.'], checks: [{ id: 'codex-acp', label: 'Codex ACP adapter', ok: ready, detail: 'Not installed', hint: 'Install the adapter.' }] } });
+      return route.fulfill({ json: { ready, installable: true, command: 'pnpm add -g @agentclientprotocol/codex-acp@2.18.0', notes: ['Codex requires the Codex CLI, Node.js 22 or newer and the Codex ACP adapter.'], checks: [{ id: 'codex-acp', label: 'Codex ACP adapter', ok: ready, detail: 'Not installed', hint: 'Install the adapter.' }] } });
     });
     await page.route('/api/settings/platforms/codex/install', route => {
       ready = true;
@@ -56,7 +56,7 @@ for (const width of [1280, 390]) {
     await codex.click();
     await expect(page.getByRole('dialog', { name: 'Set up Codex' })).toBeVisible();
     await expect(codex).not.toBeChecked();
-    await expect(page.getByText('pnpm add -g @agentclientprotocol/codex-acp@2.5.0', { exact: true })).toBeVisible();
+    await expect(page.getByText('pnpm add -g @agentclientprotocol/codex-acp@2.18.0', { exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Copy install command' })).toBeVisible();
     await expect(page.getByText(/Node.js 22/)).toBeVisible();
     await page.getByRole('button', { name: 'Check again', exact: true }).click();
@@ -74,7 +74,7 @@ for (const width of [1280, 390]) {
     await expect(page.getByText('Platform changes applied.', { exact: true })).toBeVisible();
     expect(enabled).toContain('codex');
     await codex.uncheck();
-    await expect(page.getByText('pnpm add -g @agentclientprotocol/codex-acp@2.5.0', { exact: true })).toBeHidden();
+    await expect(page.getByText('pnpm add -g @agentclientprotocol/codex-acp@2.18.0', { exact: true })).toBeHidden();
   });
 }
 
@@ -84,7 +84,7 @@ for (const width of [1280, 390]) {
     let ready = false;
     const checks: Record<string, unknown>[] = [];
     const saved: Record<string, unknown>[] = [];
-    const command = 'pnpm add -g @agentclientprotocol/codex-acp@2.5.0';
+    const command = 'pnpm add -g @agentclientprotocol/codex-acp@2.18.0';
     const platforms = [{ id: 'codex', label: 'Codex', existingDirectory: '/config/codex', supportsIsolation: true, isolationNote: 'Separate native configuration.' }];
     await page.route('**/api/platform-connections**', route => {
       const request = route.request();

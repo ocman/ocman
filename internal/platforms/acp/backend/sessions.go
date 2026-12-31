@@ -285,6 +285,8 @@ func (b *backend) route(ctx context.Context, r *http.Request) (any, error) {
 		}
 	case "GET /catalog":
 		return b.opts.Agent.Catalog.DirectoryCatalog(ctx, b.opts.CLI)
+	case "GET /account":
+		return b.account(ctx)
 	case "GET /permissions", "GET /questions":
 		return b.pending(r.URL.Query().Get("sessionID"), r.URL.Path == "/questions"), nil
 	case "POST /sessions":

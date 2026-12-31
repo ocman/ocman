@@ -346,9 +346,10 @@ func mergeAdvertisedCommands(base, advertised []platforms.SlashCommandEntry) []p
 	return out
 }
 
-// Account reports the signed-in Codex account and its usage windows for
-// Settings, through the history app-server. Usage windows are best effort:
-// the plan still shows when they cannot be read.
+// Account reports the signed-in Codex account and its usage. The plan comes from
+// the history app-server. Usage comes from the running ACP adapter, or from the
+// app-server when none is running or it cannot report quota. Usage is best
+// effort: the plan still shows when it cannot be read.
 func (p *Platform) Account(ctx context.Context) (*providerprotocol.Account, error) {
 	c, err := p.history.conn(ctx)
 	if err != nil {
@@ -358,9 +359,39 @@ func (p *Platform) Account(ctx context.Context) (*providerprotocol.Account, erro
 	if err != nil {
 		return nil, err
 	}
+	if account != nil && account.Account != nil {
+		if usage := p.adapterUsage(ctx); usage != nil {
+			out, err := codexprovider.Account(account, nil)
+			if err != nil {
+				return nil, err
+			}
+			out.RateLimits, out.Budgets = usage.RateLimits, usage.Budgets
+			return out, nil
+		}
+	}
 	limits, err := timed(ctx, p.history, c, c.ReadRateLimits)
 	if err != nil {
 		limits = nil
 	}
 	return codexprovider.Account(account, limits)
 }
+
+// adapterUsage is the quota the attached supervisor's adapter reports, or nil
+// when the app-server has to answer. It never launches a supervisor.
+func (p *Platform) adapterUsage(ctx context.Context) *providerprotocol.Account {
+	a := p.current()
+	if a == nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, adapterUsageTimeout)
+	defer cancel()
+	usage, err := a.Account(ctx)
+	if err != nil || len(usage.RateLimits)+len(usage.Budgets) == 0 {
+		return nil
+	}
+	return usage
+}
+
+// adapterUsageTimeout leaves the app-server time to answer within the callers'
+// 15 second refresh.
+const adapterUsageTimeout = 5 * time.Second

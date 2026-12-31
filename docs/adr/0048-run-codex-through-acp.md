@@ -7,7 +7,9 @@ Codex has its own server protocol for clients, and the first version of ocman's 
 Ocman runs Codex through the Agent Client Protocol (ACP), using the `codex-acp` adapter. ACP is a standard shared by several agents and gives ocman a more stable contract.
 
 - **ACP is the only way to run a turn.** If it fails, ocman reports the error and does not try the native protocol.
-- **Reading still uses Codex's own server.** A separate, read-only connection supplies history, models, skills and account details. It cannot start or change a turn.
+- **Reading still uses Codex's own server.** A separate, read-only connection supplies history, models, skills and the account's plan. It cannot start or change a turn.
+- **Usage comes through ACP while the adapter runs.** The adapter reports more than the reader, such as a monthly spend limit. Ocman uses the reader when no adapter runs, or when the adapter cannot answer, so usage stays visible without a session.
+- **Rules match the command, not its shell.** The adapter names a command as Codex runs it, inside `zsh -lc`. Ocman removes that wrapper before it applies permission rules, so a rule for `git push` still applies.
 - **The transport is shared.** Antigravity, Grok and Junie run through the same ACP code.
 - **One supervisor per machine** runs the adapter, so a turn and a waiting prompt survive a restart of ocman.
 - **Both sides use the same Codex.** The adapter gets the same executable and home directory as the reader.

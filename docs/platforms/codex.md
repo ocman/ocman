@@ -19,13 +19,19 @@ reads, stores or refreshes your Codex credentials.
 ## Setup
 
 1. Install the Codex CLI and sign in once in a terminal (`codex login`).
-   Recorded protocol fixtures use **0.164.0**.
+   The adapter below needs Codex **0.166.0** or newer. Recorded protocol
+   fixtures use 0.164.0.
 2. Install Node.js 22 or newer and the ACP adapter on every machine that will
    execute Codex sessions:
 
    ```sh
-   pnpm add -g @agentclientprotocol/codex-acp@2.5.0
+   pnpm add -g @agentclientprotocol/codex-acp@2.18.0
    ```
+
+   Run the same command to upgrade an older adapter. A running adapter keeps its
+   version until it restarts, for example after a reboot or a Codex CLI update.
+   Older adapters keep working, but
+   do not report a monthly spend limit or extra usage limits.
 
    `codex-acp` must be on Ocman's PATH. Execution uses ACP automatically; there
    is no separate ACP toggle and no silent native execution fallback. Ocman
@@ -112,7 +118,9 @@ account metadata and token accounting.
 - **Panels and usage.** The session changes panel lists every file Codex
   edited with its diff, and the session info panel shows token totals and how
   full the context was after the latest turn. Analytics counts Codex tokens.
-  Provider usage shows the Codex plan and its usage windows.
+  Provider usage shows the Codex plan and its usage windows. While the ACP
+  adapter runs, usage comes from the adapter and can include a monthly spend
+  limit and extra limits. Otherwise the app-server supplies the usage windows.
 - **Ocman's tools.** When ocman's MCP listener is enabled, Codex sessions ocman
   starts get it as an MCP server named `ocman`.
 

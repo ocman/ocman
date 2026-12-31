@@ -30,6 +30,7 @@ type ElicitationForm struct {
 type wire struct {
 	conn      *acp.Connection
 	callbacks callbacks
+	quota     bool // the agent advertised agentCapabilities.quota
 }
 
 func newWire(cb callbacks, input io.Writer, output io.Reader, logger *slog.Logger) *wire {
@@ -162,9 +163,23 @@ func (w *wire) Initialize(ctx context.Context, p acp.InitializeRequest) (acp.Ini
 			capabilities["session"] = session
 		}
 		request["clientCapabilities"] = capabilities
-		return acp.SendRequest[acp.InitializeResponse](w.conn, ctx, acp.AgentMethodInitialize, request)
+		return w.negotiate(ctx, request)
 	}
-	return acp.SendRequest[acp.InitializeResponse](w.conn, ctx, acp.AgentMethodInitialize, p)
+	return w.negotiate(ctx, p)
+}
+
+// negotiate keeps the capabilities the SDK does not know before decoding.
+func (w *wire) negotiate(ctx context.Context, request any) (acp.InitializeResponse, error) {
+	var info acp.InitializeResponse
+	raw, err := acp.SendRequest[json.RawMessage](w.conn, ctx, acp.AgentMethodInitialize, request)
+	if err != nil {
+		return info, err
+	}
+	if err := json.Unmarshal(raw, &info); err != nil {
+		return info, acp.NewInternalError(map[string]any{"error": err.Error()})
+	}
+	w.quota = advertisesQuota(raw)
+	return info, nil
 }
 
 func (w *wire) Authenticate(ctx context.Context, p acp.AuthenticateRequest) (acp.AuthenticateResponse, error) {

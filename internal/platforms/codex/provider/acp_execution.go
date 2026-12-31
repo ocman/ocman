@@ -30,6 +30,7 @@ const modelCacheTTL = 5 * time.Minute
 // separate native reader; it must never load these threads for execution.
 type acpExecution struct {
 	b            *backend
+	quota        acpexec.QuotaReader
 	usage        rolloutUsageCache
 	startMu      sync.Mutex
 	mu           sync.Mutex
