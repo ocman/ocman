@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -53,7 +54,7 @@ func cliSession(t *testing.T) (*backend, Options) {
 
 func checkUnclaimed(t *testing.T, b *backend, opts Options) {
 	t.Helper()
-	if err := os.Chmod(b.bindings, 0700); err != nil { // a test may have closed it
+	if err := os.MkdirAll(b.bindings, 0700); err != nil { // a test may have removed it
 		t.Fatal(err)
 	}
 	files, err := filepath.Glob(filepath.Join(b.bindings, "*.json"))
@@ -154,14 +155,9 @@ func TestRefusedClaimLeavesNoRecord(t *testing.T) {
 		}, 422, "plain is not available"},
 		"relative directory": {func(*testing.T, Options) string { return "work" }, 400, "must be absolute"},
 		"record not confirmed": {func(t *testing.T, opts Options) string {
-			dir, err := bindingDirectory(opts.StateDir, opts.Root)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := os.Chmod(dir, 0300); err != nil { // writable, but cannot be synced
-				t.Fatal(err)
-			}
-			t.Cleanup(func() { _ = os.Chmod(dir, 0700) })
+			sync := syncDirectory
+			syncDirectory = func(string) error { return errors.New("not synced") }
+			t.Cleanup(func() { syncDirectory = sync })
 			return opts.Dir
 		}, 500, "recording Replayer session"},
 		"record not written": {func(t *testing.T, opts Options) string {
@@ -169,10 +165,9 @@ func TestRefusedClaimLeavesNoRecord(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := os.Chmod(dir, 0500); err != nil {
+			if err := os.RemoveAll(dir); err != nil {
 				t.Fatal(err)
 			}
-			t.Cleanup(func() { _ = os.Chmod(dir, 0700) })
 			return opts.Dir
 		}, 500, "recording Replayer session"},
 	} {
@@ -219,6 +214,35 @@ func TestInterruptedClaimLeavesNoRecord(t *testing.T) {
 		t.Fatalf("claim = %v", err)
 	}
 	checkUnclaimed(t, b, opts)
+}
+
+func TestClaimRefusedByADrainLeavesNoRecord(t *testing.T) {
+	b, opts := cliSession(t)
+	waits := filepath.Join(opts.Dir, "load-waits")
+	if err := os.WriteFile(waits, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	refused := httptest.NewRecorder()
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, replayPath+"/claim", strings.NewReader(claimBody(t, opts.Dir, "two")))
+	done := make(chan struct{})
+	go func() { defer close(done); b.serveHTTP(refused, req) }()
+	eventually(t, "the load", func() bool { _, err := os.Stat(filepath.Join(opts.Dir, "waiting")); return err == nil })
+	var state providerprotocol.DrainState
+	call(t, b, http.MethodPost, "/drain", "", 200, &state)
+	if state.Idle {
+		t.Fatal("the claim was not admitted before the drain")
+	}
+	if err := os.Remove(waits); err != nil {
+		t.Fatal(err)
+	}
+	<-done
+	if refused.Code != http.StatusConflict || !strings.Contains(refused.Body.String(), "draining") {
+		t.Fatalf("claim = %d %s", refused.Code, refused.Body)
+	}
+	checkUnclaimed(t, b, opts)
+	if locked(opts) {
+		t.Fatal("a refused claim kept the session open")
+	}
 }
 
 func TestClaimRejectsMalformedRequests(t *testing.T) {

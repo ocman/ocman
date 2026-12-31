@@ -62,7 +62,7 @@ var (
 	ErrCallerUnverified = errors.New("could not verify the calling session")
 )
 
-var queueRefusals = []error{ErrHeldByOther, ErrNotHeld, ErrHeldUnknown, ErrQueueAfterSwitch, ErrSessionReadOnly, ErrSessionChanging, ErrCallerPending, ErrCallerUnverified}
+var queueRefusals = []error{ErrHeldByOther, ErrNotHeld, ErrHeldUnknown, ErrQueueAfterSwitch, ErrSessionReadOnly, ErrSessionChanging, ErrCallerPending, ErrCallerUnverified, platforms.ErrUserMustContinue}
 
 var (
 	queuedAction = sessionAction{name: "queued", description: "Lists the messages held for a session until its current turn ends, in delivery order, including the user's. text is a preview. cancellable marks those you may cancel. blocked messages were set aside after repeated failures, with the reason in error.", example: `{"action":"queued","session_id":"ocm_recipient"}`, required: []string{"session_id"}, optional: []string{"platform"}, output: "{platform, session_id, messages: {id, text, source: agent|other, cancellable, hasImages?, switchTo?, blocked?, error?, timeCreated}[], incomplete?}"}

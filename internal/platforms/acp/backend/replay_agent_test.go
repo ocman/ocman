@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	acp "github.com/coder/acp-go-sdk"
 	"github.com/ocman/ocman/internal/platforms"
@@ -82,7 +83,10 @@ func TestFakeReplayAgent(t *testing.T) {
 			}
 			if _, err := os.Stat("load-waits"); err == nil {
 				appendLine("waiting", pid)
-				select {}
+				for err == nil {
+					time.Sleep(5 * time.Millisecond)
+					_, err = os.Stat("load-waits")
+				}
 			}
 			var req acp.LoadSessionRequest
 			_ = json.Unmarshal(raw, &req)

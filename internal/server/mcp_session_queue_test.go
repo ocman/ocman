@@ -20,13 +20,14 @@ type queueRecipient struct {
 	status    db.SessionStatus
 	role      string // of the latest message; empty means none
 	readOnly  bool
+	external  bool
 	sent      []string
 	native    []platforms.NativeQueuedMessage
 	nativeErr error
 }
 
 func (r *queueRecipient) SessionLifecycle(context.Context, string) (*platforms.SessionLifecycle, error) {
-	l := &platforms.SessionLifecycle{Status: r.status, LatestMessageRole: r.role, ReadOnly: r.readOnly}
+	l := &platforms.SessionLifecycle{Status: r.status, LatestMessageRole: r.role, ReadOnly: r.readOnly, External: r.external}
 	if r.role != "" {
 		l.LatestMessageID, l.LatestMessageCreated = "m1", 1
 	}
@@ -168,6 +169,33 @@ func TestMCPQueueRefusals(t *testing.T) {
 	}
 	if rows, err := srv.stateDB.ListQueuedMessages(t.Context(), "claudecode", "recipient"); err != nil || len(rows) != 0 || len(r.sent) != 0 {
 		t.Fatalf("refused prompt was kept: %+v, %v, sent %q", rows, err, r.sent)
+	}
+}
+
+// Only the user may continue a session that was started outside ocman.
+func TestMCPNeverContinuesAnExternalSession(t *testing.T) {
+	for _, platform := range []string{"grok", "r-machine:grok"} {
+		t.Run(platform, func(t *testing.T) {
+			srv, r := newQueueRecipient(t, platform)
+			r.status, r.external, r.nativeErr = db.StatusDone, true, platforms.ErrUnsupported
+			svc := sessionMCPService{srv}
+			if _, err := svc.QueueSessionMessage(t.Context(), nil, "", "recipient", "go"); !errors.Is(err, platforms.ErrUserMustContinue) {
+				t.Errorf("queue = %v", err)
+			}
+			if _, err := svc.SendSessionMessage(t.Context(), "", "recipient", "go"); !errors.Is(err, platforms.ErrUserMustContinue) {
+				t.Errorf("send = %v", err)
+			}
+			rows, err := srv.stateDB.ListQueuedMessages(t.Context(), platform, "recipient")
+			if err != nil || len(rows) != 0 || len(r.sent) != 0 {
+				t.Fatalf("held %+v, %v, sent %q", rows, err, r.sent)
+			}
+			// The message the user queues is theirs, so it continues the session.
+			postQueuedMessage(t, srv, platform, "recipient", "mine")
+			srv.queueSvc().Sweep(t.Context())
+			if len(r.sent) != 1 || r.sent[0] != "mine" {
+				t.Fatalf("sent %q", r.sent)
+			}
+		})
 	}
 }
 

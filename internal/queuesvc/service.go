@@ -117,6 +117,12 @@ type completionInferer interface {
 	LatestMessageState(ctx context.Context, platform, sessionID string) (messageID string, createdAt int64, running, completed, ok bool)
 }
 
+// externalReader reports a session that only the user may continue
+// (platforms.SessionLifecycle.External).
+type externalReader interface {
+	External(ctx context.Context, platform, sessionID string) bool
+}
+
 type drainGuard struct {
 	generation uint64
 	messageID  string

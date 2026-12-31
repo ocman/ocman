@@ -159,12 +159,18 @@ func TestTheFirstMessageContinuesACLISession(t *testing.T) {
 		t.Fatal("reading a CLI session attached a supervisor")
 	}
 
+	if err := p.SendMessage(ctx, platforms.SendMessageRequest{SessionID: managedID, Message: "automatic", Automatic: true}); !errors.Is(err, platforms.ErrUserMustContinue) {
+		t.Fatalf("automatic send = %v", err)
+	}
+	checkManaged(t, p, false)
+
 	held := filepath.Join(control, "held")
 	if err := os.WriteFile(held, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
+	automatic := false
 	send := func(text string) error {
-		return p.SendMessage(ctx, platforms.SendMessageRequest{SessionID: managedID, Message: text})
+		return p.SendMessage(ctx, platforms.SendMessageRequest{SessionID: managedID, Message: text, Automatic: automatic})
 	}
 	if err := send("refused"); !errors.Is(err, platforms.ErrBusy) || !strings.Contains(err.Error(), "open in another Grok program") {
 		t.Fatalf("send to a held session = %v", err)
@@ -205,6 +211,7 @@ func TestTheFirstMessageContinuesACLISession(t *testing.T) {
 	if ids := messageIDs(t, p); len(ids) != 6 || ids[3] != managedID+":acp:3" || ids[5] != managedID+":acp:5" {
 		t.Fatalf("imported %q", ids)
 	}
+	automatic = true // allowed now that the user continued it
 	turn("four", 7)
 	if ids := messageIDs(t, p); len(ids) != 8 || strings.Contains(events.String(), managedID+":acp:8") {
 		t.Fatalf("imported %q", ids)

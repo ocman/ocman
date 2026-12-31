@@ -148,7 +148,12 @@ func (b *backend) bind(s *session) error {
 	if err := os.Link(f.Name(), filepath.Join(b.bindings, s.id+".json")); err != nil {
 		return err
 	}
-	dir, err := os.Open(b.bindings)
+	return syncDirectory(b.bindings)
+}
+
+// syncDirectory is a variable so a test can fail it, also as root.
+var syncDirectory = func(path string) error {
+	dir, err := os.Open(path)
 	if err != nil {
 		return err
 	}

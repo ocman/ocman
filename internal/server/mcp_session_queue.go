@@ -38,6 +38,9 @@ func (s sessionMCPService) QueueSessionMessage(ctx context.Context, caller *inte
 	if err := s.server.queueModule().RefuseReadOnly(ctx, platform, id); err != nil {
 		return internalmcp.QueuedSession{}, internalmcp.ErrSessionReadOnly
 	}
+	if s.server.queueModule().External(ctx, platform, id) {
+		return internalmcp.QueuedSession{}, platforms.ErrUserMustContinue
+	}
 	// Status can still read idle just after a direct send. Until that message
 	// is answered, hold this one for the idle edge or the recovery sweep.
 	_, _, _, settled, known := s.server.queueModule().LatestMessageState(ctx, platform, id)

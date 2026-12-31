@@ -36,6 +36,10 @@ var ErrBusy = errors.New("platforms: session is currently processing a prompt")
 // Unlike a generic busy error, it permits verified owner recovery and retry.
 var ErrSessionOwnedElsewhere = errors.New("platforms: session is owned by another process")
 
+// ErrUserMustContinue refuses an automatic message to a session that was started
+// outside ocman and that the user has not continued yet. Its text is shown.
+var ErrUserMustContinue = errors.New("this session was started outside ocman; only the user can continue it, by sending it a message in ocman")
+
 // BusyError carries user-facing recovery instructions for a conflict while
 // retaining ErrBusy classification and an optional underlying cause.
 type BusyError struct {

@@ -77,6 +77,17 @@ func (s *Service) drainHead(ctx context.Context, key sessionKey, trustIdle bool,
 			Warn("queuesvc: reading queue head")
 		return
 	}
+	automatic := head != nil && state.IsAgentQueued(head.QueuedBy)
+	if reader, ok := s.status.(externalReader); ok && automatic && reader.External(ctx, key.Platform, sessionID) {
+		// Only the user may continue this session. Agents' messages wait for
+		// that, and must not keep the user's own message waiting.
+		if head, err = s.userHead(ctx, key); err != nil {
+			log.WithError(err).WithFields(log.Fields{"platform": key.Platform, "session_id": sessionID}).
+				Warn("queuesvc: reading the user's queued message")
+			return
+		}
+		automatic = false
+	}
 	if head == nil {
 		return
 	}
@@ -101,6 +112,7 @@ func (s *Service) drainHead(ctx context.Context, key sessionKey, trustIdle bool,
 		Reasoning:          head.Reasoning,
 		PreserveSelections: head.PreserveSelections,
 		ExpandAsides:       head.ExpandAsides,
+		Automatic:          automatic,
 	}
 	send := func(ctx context.Context) error { return s.sender.SendNow(ctx, head.Platform, req) }
 	var prepareErr error
@@ -150,8 +162,8 @@ func (s *Service) drainHead(ctx context.Context, key sessionKey, trustIdle bool,
 		err = send(ctx)
 	}
 	if err != nil {
-		if errors.Is(err, ErrDeferred) {
-			return // ordering wait, not a delivery failure
+		if errors.Is(err, ErrDeferred) || errors.Is(err, platforms.ErrUserMustContinue) {
+			return // a wait, not a delivery failure
 		}
 		// Count failures so an unsendable head cannot block every later
 		// message forever. The head remains queued for retry until set aside.
@@ -239,6 +251,23 @@ func (s *Service) unsentHead(ctx context.Context, key sessionKey) (*state.Queued
 			return nil, fmt.Errorf("dequeuing delivered message %s: %w", head.ID, err)
 		}
 	}
+}
+
+// userHead returns the oldest message the user queued.
+func (s *Service) userHead(ctx context.Context, key sessionKey) (*state.QueuedMessage, error) {
+	rows, err := s.store.ListQueuedMessages(ctx, key.Platform, key.SessionID)
+	if err != nil {
+		return nil, err
+	}
+	for i := range rows {
+		s.mu.Lock()
+		_, unconfirmed := s.unconfirmed[rows[i].ID]
+		s.mu.Unlock()
+		if !rows[i].Blocked && !state.IsAgentQueued(rows[i].QueuedBy) && !unconfirmed && !s.isDelivered(rows[i].ID) {
+			return &rows[i], nil
+		}
+	}
+	return nil, nil
 }
 
 func (s *Service) dequeueDelivered(ctx context.Context, key sessionKey, id string) error {

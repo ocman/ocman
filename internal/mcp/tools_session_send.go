@@ -49,6 +49,8 @@ func (t *sessionTools) send(ctx context.Context, req mcplib.CallToolRequest) *mc
 		return mcplib.NewToolResultError("session not found")
 	case errors.As(err, &ambiguous):
 		return mcplib.NewToolResultError(ambiguous.Error())
+	case errors.Is(err, platforms.ErrUserMustContinue):
+		return mcplib.NewToolResultError(platforms.ErrUserMustContinue.Error())
 	case err != nil:
 		return sessionRequestFailed(ctx, "send", strings.TrimSpace(platform), id, err)
 	}

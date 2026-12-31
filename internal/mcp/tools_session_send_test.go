@@ -67,6 +67,7 @@ func TestSendSessionTool(t *testing.T) {
 	}{
 		{platforms.ErrNotFound, "session not found"},
 		{internalmcp.AmbiguousSessionError{Platforms: []string{"a", "b"}}, "session_id exists on multiple platforms (a, b); pass platform"},
+		{platforms.ErrUserMustContinue, platforms.ErrUserMustContinue.Error()},
 		{errors.New("private detail"), "session request failed"},
 	} {
 		svc.sendErr = test.err

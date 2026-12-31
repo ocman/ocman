@@ -194,9 +194,12 @@ The first message claims a session from the CLI (`acpexecution.Config.ClaimDirec
 read-only. `Runtime.Managed` means recorded as ocman's own, `Runtime.Writable` also
 covers sessions a message can claim. Reads, rules and streams must not claim. The
 backend writes the record only after the agent loaded the session in its own
-directory, so a session that cannot be opened leaves none. Until then
-`SessionLifecycle.External` stops PR watches and worktree removal, because only the
-user may claim a session and its real status is unknown.
+directory, and takes it back if the turn is not admitted, so a refused message
+leaves none. Until then `SessionLifecycle.External` stops PR watches and worktree
+removal, because only the user may claim a session and its real status is unknown.
+Set `SendMessageRequest.Automatic` on every send that no user wrote: the platform
+then refuses with `ErrUserMustContinue` instead of claiming. The queue holds
+agents' messages for such a session, but still delivers the user's own.
 
 Grok refuses a session open in another process (`held_by_other_process`). An
 import defers that session, and a send is refused as busy. `Agent.Replay` makes

@@ -558,6 +558,9 @@ changing its held queue. The response
 `get` to inspect replies. Do not blindly retry a failed request whose delivery is
 uncertain, since that can send the same prompt twice.
 
+A session from the Grok CLI that the user has not continued in ocman yet refuses
+`send`, with or without `queue`. The user has to send it a message first.
+
 ### Queued messages
 
 Add `queue: true` to `send` to wait for the recipient's current turn to end

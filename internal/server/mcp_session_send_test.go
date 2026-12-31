@@ -30,7 +30,7 @@ func TestMCPSendSessionMessage(t *testing.T) {
 				if err != nil || got != (internalmcp.SentSession{Platform: platform, SessionID: "recipient", Sent: true}) {
 					t.Fatalf("send = %#v, %v", got, err)
 				}
-				if sent.SessionID != "recipient" || sent.Message != wantMCPAgentMessage("Continue the review") || sent.Model != "" || sent.Delivery != "" || sent.Agent != "" {
+				if sent.SessionID != "recipient" || sent.Message != wantMCPAgentMessage("Continue the review") || sent.Model != "" || sent.Delivery != "" || sent.Agent != "" || !sent.Automatic {
 					t.Fatalf("sent = %#v", sent)
 				}
 			}

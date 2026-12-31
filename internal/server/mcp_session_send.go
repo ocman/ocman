@@ -37,7 +37,10 @@ func (s sessionMCPService) SendSessionMessage(ctx context.Context, platform, id,
 	if public == "" {
 		public = id
 	}
-	if err := s.server.sendNow(ctx, platform, platforms.SendMessageRequest{SessionID: id, Message: agentMessage(prompt)}); err != nil {
+	if s.server.queueModule().External(ctx, platform, id) {
+		return internalmcp.SentSession{}, platforms.ErrUserMustContinue
+	}
+	if err := s.server.sendNow(ctx, platform, platforms.SendMessageRequest{SessionID: id, Message: agentMessage(prompt), Automatic: true}); err != nil {
 		return internalmcp.SentSession{}, err
 	}
 	return internalmcp.SentSession{Platform: platform, SessionID: public, Sent: true}, nil

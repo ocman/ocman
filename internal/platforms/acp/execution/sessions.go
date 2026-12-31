@@ -152,6 +152,9 @@ func (r *Runtime) SendMessage(ctx context.Context, req platforms.SendMessageRequ
 	if !managed && !r.claimable(req.SessionID) {
 		return platforms.ErrUnsupported
 	}
+	if !managed && req.Automatic {
+		return platforms.ErrUserMustContinue
+	}
 	model, err := r.catalog.ResolveModel(ctx, r.CLI, req.Model, req.Reasoning)
 	if err != nil {
 		return err

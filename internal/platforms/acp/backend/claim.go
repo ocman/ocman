@@ -50,7 +50,8 @@ func (b *backend) claim(ctx context.Context, id string, req providerprotocol.Cla
 	return err
 }
 
-// record makes a loaded session Ocman's own.
+// record writes down that a loaded session is Ocman's own. Its first turn
+// publishes it, or unrecord takes it back if that turn is not admitted.
 func (b *backend) record(s *session) error {
 	if err := b.bind(s); err != nil {
 		if !errors.Is(err, os.ErrExist) { // the record can exist without being synced
@@ -58,10 +59,13 @@ func (b *backend) record(s *session) error {
 		}
 		return fmt.Errorf("recording %s session %s: %w", b.opts.Agent.Name, s.id, err)
 	}
-	b.mu.Lock()
-	s.unclaimed = false
-	b.sessions[s.id] = s
-	b.mu.Unlock()
+	return nil
+}
+
+func (b *backend) unrecord(s *session) error {
+	if err := os.Remove(filepath.Join(b.bindings, s.id+".json")); err != nil {
+		return fmt.Errorf("removing the record of %s session %s: %w", b.opts.Agent.Name, s.id, err)
+	}
 	return nil
 }
 

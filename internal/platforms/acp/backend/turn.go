@@ -183,6 +183,10 @@ func (b *backend) send(ctx context.Context, s *session, req platforms.SendMessag
 	t.ctx, t.cancel = context.WithCancel(b.ctx)
 	if err := b.sup.BeginTurn(s.id, func() {
 		b.mu.Lock()
+		if s.unclaimed {
+			s.unclaimed = false
+			b.sessions[s.id] = s
+		}
 		s.turn, s.status, s.view = t, db.StatusBusy, nil
 		s.freshUntil = time.Time{}
 		s.updated = time.Now().UnixMilli()
@@ -194,6 +198,9 @@ func (b *backend) send(ctx context.Context, s *session, req platforms.SendMessag
 		b.mu.Unlock()
 	}); err != nil {
 		t.cancel()
+		if s.unclaimed { // a drain can begin while the session loads
+			err = errors.Join(err, b.unrecord(s))
+		}
 		return providersupervisor.WithStatus(http.StatusConflict, err)
 	}
 	admitted = true

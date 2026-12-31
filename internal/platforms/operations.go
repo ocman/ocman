@@ -52,6 +52,10 @@ type SendMessageRequest struct {
 	// webhooks or pull requests must not pull in an aside. The shared send
 	// path expands the message and clears it.
 	ExpandAsides bool `json:",omitempty"`
+	// Automatic marks a message no user sent, from another agent or a routine.
+	// A platform refuses it with ErrUserMustContinue rather than continue a
+	// session that SessionLifecycle.External describes.
+	Automatic bool `json:",omitempty"`
 }
 
 // NativeQueue is implemented by adapters whose platform can hold

@@ -106,6 +106,14 @@ func (i *Module) TurnRunning(ctx context.Context, platform, sessionID string) (b
 	return l.Status == db.StatusBusy || l.Status == db.StatusLimited, true
 }
 
+// External reports a session started outside ocman that only the user may
+// continue. A failed read reports false: the platform itself still refuses an
+// automatic message there.
+func (i *Module) External(ctx context.Context, platform, sessionID string) bool {
+	l, ok := i.lifecycle(ctx, platform, sessionID)
+	return ok && l.External
+}
+
 func (i *Module) LatestMessageState(ctx context.Context, platform, sessionID string) (string, int64, bool, bool, bool) {
 	l, ok := i.lifecycle(ctx, platform, sessionID)
 	if !ok {

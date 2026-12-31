@@ -1136,3 +1136,23 @@ func TestTickInterruptsMissingSession(t *testing.T) {
 		t.Fatalf("run = %+v", runs[0])
 	}
 }
+
+// A run is not a message from the user, so it must not continue a session that
+// was started outside ocman.
+func TestRoutineSendsAreAutomatic(t *testing.T) {
+	h := newHarness(t)
+	h.platform.sendErr = platforms.ErrUserMustContinue
+	input := validInput()
+	input.SessionMode, input.SessionID = SessionExisting, "chosen"
+	routine, err := h.svc.Create(t.Context(), input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := h.svc.RunNow(t.Context(), routine.ID)
+	if err != nil || run.State != RunFailure || !strings.Contains(run.Error, "only the user can continue it") {
+		t.Fatalf("run = %+v, %v", run, err)
+	}
+	if len(h.platform.sent) != 1 || !h.platform.sent[0].Automatic {
+		t.Fatalf("sent = %+v", h.platform.sent)
+	}
+}
