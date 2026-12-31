@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
+	"slices"
 	"sort"
 	"time"
 
@@ -381,7 +383,8 @@ func (s *Service) respondAndPersistSafeApproval(
 // when nothing on the denylist matches. It scans the human-readable
 // permission text, the patterns, and every string-valued entry in the
 // tool metadata (the Bash command, an Edit/Write file path, a Webfetch
-// URL) so the denylist covers non-Bash tools too.
+// URL) so the denylist covers non-Bash tools too. Codex nests an MCP call's
+// input under "arguments", so that entry is scanned at every depth.
 func deniedReason(permission string, patterns []string, metadata map[string]any) string {
 	texts := make([]string, 0, len(patterns)+len(metadata)+1)
 	texts = append(texts, permission)
@@ -397,7 +400,24 @@ func deniedReason(permission string, patterns []string, metadata map[string]any)
 			texts = append(texts, value)
 		}
 	}
-	return safety.DeniedAny(texts...)
+	return safety.DeniedAny(appendStrings(texts, metadata["arguments"])...)
+}
+
+// appendStrings adds every string nested in value, in a stable order.
+func appendStrings(texts []string, value any) []string {
+	switch value := value.(type) {
+	case string:
+		return append(texts, value)
+	case []any:
+		for _, item := range value {
+			texts = appendStrings(texts, item)
+		}
+	case map[string]any:
+		for _, key := range slices.Sorted(maps.Keys(value)) {
+			texts = appendStrings(texts, value[key])
+		}
+	}
+	return texts
 }
 
 // emitFlagged tells connected clients that a permission was left for

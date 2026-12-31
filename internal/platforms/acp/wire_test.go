@@ -4,7 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
+	"log/slog"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	acp "github.com/coder/acp-go-sdk"
 	"github.com/ocman/ocman/internal/platforms"
@@ -112,5 +116,52 @@ func TestSessionConfigForkAndExtensions(t *testing.T) {
 	c = startTestClient(t, "no-capabilities", Handlers{})
 	if _, err := c.ForkSession(testContext(t), acp.UnstableForkSessionRequest{}); !errors.Is(err, platforms.ErrUnsupported) {
 		t.Fatal(err)
+	}
+}
+
+// Codex approvals are named from the calls announced before them, so a request
+// must not overtake an update that is still being recorded.
+func TestPermissionWaitsForEarlierUpdates(t *testing.T) {
+	agentIn, clientOut := io.Pipe()
+	clientIn, agentOut := io.Pipe()
+	t.Cleanup(func() { _ = clientOut.Close(); _ = agentOut.Close() })
+	updating, release := make(chan struct{}), make(chan struct{})
+	var recorded atomic.Bool
+	asked := make(chan bool, 1)
+	newWire(callbacks{handlers: Handlers{
+		Update: func(context.Context, acp.SessionNotification) error {
+			close(updating)
+			<-release
+			recorded.Store(true)
+			return nil
+		},
+		Permission: func(context.Context, acp.RequestPermissionRequest) (acp.RequestPermissionResponse, error) {
+			asked <- recorded.Load()
+			return acp.RequestPermissionResponse{Outcome: acp.NewRequestPermissionOutcomeCancelled()}, nil
+		},
+	}}, clientOut, clientIn, slog.New(slog.DiscardHandler))
+	go func() { _, _ = io.Copy(io.Discard, agentIn) }()
+	for _, message := range []string{
+		`{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"tool_call","toolCallId":"m1","title":"x"}}}`,
+		`{"jsonrpc":"2.0","id":1,"method":"session/request_permission","params":{"sessionId":"s","toolCall":{"toolCallId":"m1"},"options":[]}}`,
+	} {
+		if _, err := io.WriteString(agentOut, message+"\n"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	<-updating
+	select {
+	case <-asked:
+		t.Fatal("the request overtook an unfinished update")
+	case <-time.After(100 * time.Millisecond):
+	}
+	close(release)
+	select {
+	case ok := <-asked:
+		if !ok {
+			t.Fatal("the request ran before the update was recorded")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the request never ran")
 	}
 }

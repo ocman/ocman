@@ -1,10 +1,12 @@
 package codexprovider
 
 import (
+	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
 
+	acp "github.com/coder/acp-go-sdk"
 	"github.com/ocman/ocman/internal/platforms"
 	provider "github.com/ocman/ocman/internal/platforms/provider"
 )
@@ -60,5 +62,24 @@ func TestACPMCPApprovalNamesTheTool(t *testing.T) {
 			}
 			h.next("session.idle", nil)
 		})
+	}
+}
+
+// A waiting call whose name cannot be used still makes the request uncertain,
+// in whichever order the calls are visited.
+func TestMCPApprovalStaysUnnamedNextToAnUnusableName(t *testing.T) {
+	turn := &acpTurn{items: map[string]*acpItem{}}
+	for id, tool := range map[string]string{"m1": "plugin_session_tool", "m2": "plugin_*"} {
+		turn.items[id] = &acpItem{tool: acp.SessionUpdateToolCall{ToolCallId: acp.ToolCallId(id),
+			Meta:     acp.Meta{"is_mcp_tool_call": json.RawMessage("true")},
+			RawInput: json.RawMessage(`{"server":"ocman","tool":"` + tool + `"}`)}}
+	}
+	a := &acpExecution{turns: map[string]*acpTurn{"thr": turn}}
+	for range 64 { // map order varies between passes
+		req := acp.RequestPermissionRequest{SessionId: "thr", Meta: acp.Meta{"is_mcp_tool_approval": json.RawMessage("true")},
+			ToolCall: acp.ToolCallUpdate{ToolCallId: "standalone", RawInput: acp.PatchSet(json.RawMessage(`{"serverName":"ocman"}`))}}
+		if name := a.nameMCPApproval(&req); name != "" {
+			t.Fatalf("named %q", name)
+		}
 	}
 }

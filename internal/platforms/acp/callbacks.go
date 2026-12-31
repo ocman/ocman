@@ -9,6 +9,9 @@ import (
 )
 
 // Handlers receive ordered session updates and concurrent permission requests.
+// A permission request or question starts only after the updates that arrived
+// before it have returned; the SDK guarantees this, and
+// TestPermissionWaitsForEarlierUpdates checks it. Later updates may overlap it.
 // Update must finish recording an event before returning; every session's
 // updates share one goroutine, so it must not block on slow work. An Update
 // error fails only that session's prompt. Permission must honor

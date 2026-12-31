@@ -19,7 +19,9 @@ type mcpCall struct {
 // the server when several calls wait there. It returns "" when the tool is not
 // certain, so no rule for a tool can answer the request.
 //
-// The SDK handles the announcements that precede a request first.
+// The announcements are complete when a request arrives: codex-acp sends its
+// queued updates before it asks, and the SDK runs a request only after the
+// updates before it (see acpexec.Handlers).
 func (a *acpExecution) nameMCPApproval(req *acp.RequestPermissionRequest) string {
 	if !metaFlag(req.Meta, "is_mcp_tool_approval") {
 		return ""
@@ -55,10 +57,11 @@ func (a *acpExecution) nameMCPApproval(req *acp.RequestPermissionRequest) string
 		if !ok || call.Server != input.ServerName || entry.tool.Status == acp.ToolCallStatusCompleted || entry.tool.Status == acp.ToolCallStatusFailed {
 			continue
 		}
-		if name != "" && name != call.permission() {
+		permission := call.permission()
+		if permission == "" || (name != "" && name != permission) {
 			return ""
 		}
-		name = call.permission()
+		name = permission
 	}
 	return name
 }

@@ -54,6 +54,18 @@ func TestDeniedReason(t *testing.T) {
 			want:       "package publish",
 		},
 		{
+			name:       "nested MCP arguments",
+			permission: "mcp__files__write",
+			metadata:   map[string]any{"server": "files", "arguments": map[string]any{"edits": []any{map[string]any{"path": "/repo/.env"}}}},
+			want:       "credential or key path",
+		},
+		{
+			name:       "harmless MCP arguments",
+			permission: "mcp__files__write",
+			metadata:   map[string]any{"server": "files", "arguments": map[string]any{"path": "/repo/a.go", "line": 3}},
+			want:       "",
+		},
+		{
 			name:       "non-string metadata ignored",
 			permission: "Bash command",
 			metadata:   map[string]any{"command": "ls", "timeout": 30},
