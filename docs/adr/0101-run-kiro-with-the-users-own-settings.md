@@ -15,6 +15,7 @@ Kiro works the way [Grok](0098-run-grok-with-the-users-own-settings.md) does, wi
 - **Ocman closes a session after each turn and each read,** so the CLI can use it again.
 - **The answers of one turn are one message.** Kiro stores them as several. Ocman joins them, both live and in the imported history, so that both show the same.
 - **Sessions in Kiro's cloud are left out,** because they do not run on this machine.
+- **Sessions without a message are shown too.** Kiro lists a session as soon as it is created. Ocman does not hide the empty ones, because the user can archive them.
 - **A failed turn shows only the type of the error,** because Kiro's text can contain the prompt. Being signed out and a session open elsewhere have their own message.
 
 ## Consequences
