@@ -117,15 +117,18 @@ func TestBoundedExecutionAndActiveKeyDeduplication(t *testing.T) {
 		t.Fatal("concurrency bound ignored")
 	}
 	close(release)
-	for deadline := time.Now().Add(time.Second); ; {
-		got, err := m.Get(t.Context(), second.ID)
-		if err == nil && got.Status == Succeeded {
-			break
+	// First frees its slot before its receipt is saved, so Second can finish first.
+	for _, id := range []string{first.ID, second.ID} {
+		for deadline := time.Now().Add(5 * time.Second); ; {
+			got, err := m.Get(t.Context(), id)
+			if err == nil && got.Status == Succeeded {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("submitted work never finished")
+			}
+			time.Sleep(time.Millisecond)
 		}
-		if time.Now().After(deadline) {
-			t.Fatal("queued work never ran")
-		}
-		time.Sleep(time.Millisecond)
 	}
 	if !secondCalled.Load() {
 		t.Fatal("work missing")
