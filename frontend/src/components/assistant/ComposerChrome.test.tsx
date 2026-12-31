@@ -27,3 +27,15 @@ it('shows a reported empty context without inventing billed cost', () => {
   expect(screen.getByText('0 / 50,000 (0%)')).toBeVisible();
   expect(screen.queryByText('Reported cost')).not.toBeInTheDocument();
 });
+
+it('keeps the session total visible when the active provider reports credits', () => {
+  render(<ComposerFooter isRunning={false} effectiveAgent="" effectiveModel="" visibleDurationMs={0}
+    tokenStats={tokenStats} estimatedCost={2}
+    sessionTreeStats={{ input: 1, output: 1, totalCost: 0.5, totalEstCost: 2, totalEffectiveCost: 1.5, sessions: 1 }}
+    reportedCost={{ amount: 0, currency: 'credits' }} />);
+
+  fireEvent.click(screen.getByRole('button', { name: '$1.50' }));
+  expect(screen.getByText('0 credits')).toBeVisible();
+  expect(screen.getByText('$0.5000')).toBeVisible();
+  expect(screen.getByText('$2.0000')).toBeVisible();
+});

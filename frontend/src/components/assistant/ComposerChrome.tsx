@@ -115,7 +115,7 @@ export function ComposerFooter({
           <span className="oc-context-usage-wrap" ref={tokenPopoverRef}>
             {(reportedCostLabel || effectiveCost > 0 || !showContext) && (
               <button type="button" className="oc-session-cost" title={reportedCostLabel || billedCost > 0 ? 'Click for cost and token usage details' : `${API_EQUIVALENT_TITLE}. Click for details`} onClick={() => setShowTokenPopover((value) => !value)}>
-                {reportedCostLabel ?? formatCurrency(effectiveCost, 2)}
+                {effectiveCost > 0 || !reportedCostLabel ? formatCurrency(effectiveCost, 2) : reportedCostLabel}
               </button>
             )}
             {showContext && (
@@ -148,7 +148,8 @@ export function ComposerFooter({
                       </div>
                     </>
                   )}
-                  {(reportedCostLabel || tokenStats.totalCost > 0) && <div className="oc-token-popover-row"><span className="oc-token-popover-label">Reported cost</span><span className="oc-token-popover-value">{reportedCostLabel ?? `$${tokenStats.totalCost.toFixed(4)}`}</span></div>}
+                  {tokenStats.totalCost > 0 && <div className="oc-token-popover-row"><span className="oc-token-popover-label">Reported cost</span><span className="oc-token-popover-value">{`$${tokenStats.totalCost.toFixed(4)}`}</span></div>}
+                  {reportedCostLabel && <div className="oc-token-popover-row"><span className="oc-token-popover-label">Active platform cost</span><span className="oc-token-popover-value">{reportedCostLabel}</span></div>}
                   <div className="oc-token-popover-divider" />
                   <div className="oc-token-popover-row oc-token-popover-cost">
                     <span className="oc-token-popover-label" title={API_EQUIVALENT_TITLE}>API-equivalent cost</span>

@@ -138,6 +138,20 @@ func (m *Module) reader(platform string) segmentReader {
 	return nil
 }
 
+// bindingSummary uses the owner's accounting projection when the platform is
+// available and the retained local history otherwise.
+func (m *Module) bindingSummary(ctx context.Context, s Segment, read segmentReader) *db.Session {
+	if adapter, ok := m.Lookup(platforms.ID(s.Platform)); ok {
+		row, _ := platforms.ReadSessionSummary(ctx, adapter, s.Binding)
+		return row
+	}
+	detail, err := read(ctx, s.Binding, 0, 0)
+	if err != nil || detail == nil {
+		return nil
+	}
+	return detail.Session
+}
+
 // segmentPage reads n messages of a closed segment, skipping the newest skip.
 func (m *Module) segmentPage(ctx context.Context, a, s Segment, read segmentReader, activeCount, n, skip int, display bool) (*platforms.SessionDetail, error) {
 	total := activeCount + a.Start
@@ -230,11 +244,23 @@ func (m *Module) merge(ctx context.Context, a Segment, d *platforms.SessionDetai
 		}
 		count := int(s.End.Int64) - s.Start
 		// Until the next resume, late events still belong to this activation.
+		read := m.reader(s.Platform)
 		if !seen[s.Binding] {
 			s.FailureEndAt = math.MaxInt64
+			if display && d.Session != nil && read != nil {
+				// Closing and resuming a binding does not reset its accounting.
+				// Read its lifetime totals even when this page has none of its messages.
+				if row := m.bindingSummary(ctx, s, read); row != nil {
+					d.Session.TotalCost += row.TotalCost
+					d.Session.TotalEstCost += row.TotalEstCost
+					d.Session.TotalEffectiveCost += row.TotalEffectiveCost
+				}
+				if ctx.Err() != nil {
+					return ctx.Err()
+				}
+			}
 		}
 		seen[s.Binding] = true
-		read := m.reader(s.Platform)
 		if read == nil && count > 0 {
 			count = 1
 		}
@@ -313,6 +339,11 @@ func (m *Module) merge(ctx context.Context, a Segment, d *platforms.SessionDetai
 	for i := range d.SessionTree {
 		if d.SessionTree[i].ID == a.Binding {
 			d.SessionTree[i].ID = a.Root
+			if d.Session != nil {
+				d.SessionTree[i].TotalCost = d.Session.TotalCost
+				d.SessionTree[i].TotalEstCost = d.Session.TotalEstCost
+				d.SessionTree[i].TotalEffectiveCost = d.Session.TotalEffectiveCost
+			}
 		}
 		if bindings[d.SessionTree[i].ParentID] {
 			d.SessionTree[i].ParentID = a.Root
