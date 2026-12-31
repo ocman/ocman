@@ -146,3 +146,26 @@ test('a drawer title stays in place while its sessions scroll', async ({ mockedP
   await toggle.click();
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
 });
+
+test('a row focused from the keyboard is not hidden behind the drawer title', async ({ mockedPage: page }) => {
+  const background = Array.from({ length: 20 }, (_, index) => ({
+    ...MOCK_SESSION, id: `background-${index}`, status: 'busy', archived: true, title: `Background work ${index}`,
+  }));
+  await page.route('/api/sessions*', route => route.fulfill({ json: [rows[0], ...background] }));
+  await page.goto(`/session/${MOCK_SESSION.id}`);
+  const drawers = page.getByTestId('session-sidebar').getByRole('group', { name: 'Session drawers' });
+  const toggle = drawers.getByRole('button', { name: 'Background 20', exact: true });
+  await toggle.click();
+  const items = drawers.locator('[data-session-key]');
+  await expect(items).toHaveCount(20);
+  await items.nth(10).focus();
+  // Put the focused row at the top, so the previous one is out of view.
+  await items.nth(10).evaluate(element => {
+    const scroller = element.closest('[role="group"]')!;
+    scroller.scrollTop += element.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 30;
+  });
+  await page.keyboard.press('Shift+Tab');
+  await expect(items.nth(9)).toBeFocused();
+  const title = (await toggle.boundingBox())!;
+  await expect.poll(async () => (await items.nth(9).boundingBox())!.y).toBeGreaterThanOrEqual(title.y + title.height - 1);
+});
