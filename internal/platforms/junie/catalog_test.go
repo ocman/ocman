@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/ocman/ocman/internal/platforms"
 )
@@ -74,6 +75,30 @@ func TestCatalogRetriesAfterAnEmptyList(t *testing.T) {
 	}
 	if err := os.Remove(flag); err != nil {
 		t.Fatal(err)
+	}
+	if got, err := p.catalog.DirectoryCatalog(t.Context(), p.CLI); err != nil || len(got.Models.Models) != 2 {
+		t.Fatalf("list = %+v, %v", got, err)
+	}
+}
+
+// A cancelled listing deletes its session too, and caches no partial list.
+func TestCancelledListDeletesItsSession(t *testing.T) {
+	cfg := testConfig(t)
+	p := fakeJunie(t, cfg)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	go func() {
+		for len(lines(t, cfg.Root, "created")) == 0 {
+			time.Sleep(time.Millisecond)
+		}
+		time.Sleep(fakeModelDelay * 3 / 2) // the first of the two steps
+		cancel()
+	}()
+	if _, err := p.catalog.DirectoryCatalog(ctx, p.CLI); !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled list = %v", err)
+	}
+	if left, err := os.ReadDir(filepath.Join(cfg.Root, "sessions")); err != nil || len(left) != 0 {
+		t.Fatalf("left sessions %v, %v", left, err)
 	}
 	if got, err := p.catalog.DirectoryCatalog(t.Context(), p.CLI); err != nil || len(got.Models.Models) != 2 {
 		t.Fatalf("list = %+v, %v", got, err)

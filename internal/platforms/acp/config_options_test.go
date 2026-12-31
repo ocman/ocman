@@ -1,6 +1,7 @@
 package acpexec
 
 import (
+	"sync"
 	"testing"
 	"time"
 
@@ -44,6 +45,21 @@ func TestConfigOptionsFollowUpdates(t *testing.T) {
 	c.forgetConfigOptions("s")
 	if got := optionID(t, c, "s"); got != "" {
 		t.Fatalf("a closed session kept %q", got)
+	}
+}
+
+// An update can arrive while the answer that opened the session is recorded.
+func TestOpeningNeverReplacesAConcurrentUpdate(t *testing.T) {
+	opened, updated := option("opened"), option("updated")
+	for range 50000 {
+		c := &Client{options: map[acp.SessionId]*configOptions{}}
+		var work sync.WaitGroup
+		work.Go(func() { c.openedConfigOptions("s", opened) })
+		work.Go(func() { c.setConfigOptions("s", updated) })
+		work.Wait()
+		if got := optionID(t, c, "s"); got != "updated" {
+			t.Fatalf("the answer replaced the update: %q", got)
+		}
 	}
 }
 

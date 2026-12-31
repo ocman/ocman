@@ -39,10 +39,9 @@ func (c *Client) setConfigOptions(sessionID acp.SessionId, list []acp.SessionCon
 // unless an update that followed the answer was handled first.
 func (c *Client) openedConfigOptions(sessionID acp.SessionId, list []acp.SessionConfigOption) {
 	c.mu.Lock()
-	o := c.options[sessionID]
-	c.mu.Unlock()
-	if o == nil {
-		c.setConfigOptions(sessionID, list)
+	defer c.mu.Unlock()
+	if c.options[sessionID] == nil {
+		c.options[sessionID] = &configOptions{list: list, changed: make(chan struct{})}
 	}
 }
 

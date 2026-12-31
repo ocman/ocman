@@ -17,6 +17,7 @@ import (
 
 const (
 	catalogTimeout = 30 * time.Second
+	deleteTimeout  = 5 * time.Second
 	modelPrefix    = ID + "/"
 	effortSuffix   = "@effort="
 )
@@ -201,10 +202,13 @@ func (c *modelCatalog) read(ctx context.Context, cli string) ([]platforms.Sessio
 		return nil, err
 	}
 	models := settledModels(ctx, client, session.SessionId)
-	if _, err := client.DeleteSession(ctx, acp.DeleteSessionRequest{SessionId: session.SessionId}); err != nil {
+	// A caller that stops waiting must not leave the session in the user's home.
+	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), deleteTimeout)
+	defer cancel()
+	if _, err := client.DeleteSession(cleanup, acp.DeleteSessionRequest{SessionId: session.SessionId}); err != nil {
 		return nil, fmt.Errorf("deleting the session used to list them: %w", err)
 	}
-	return models, nil
+	return models, ctx.Err() // cancelled, the list can be incomplete
 }
 
 func parseModels(options []acp.SessionConfigOption) []platforms.SessionModel {
