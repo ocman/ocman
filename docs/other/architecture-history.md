@@ -279,9 +279,10 @@ flowchart LR
   matched, drifted, changed and missing sessions as a background task. Each
   drifted session logs at debug level; a completed pass logs one info summary if
   any drifted, and one warning if sessions also drifted in the previous completed
-  pass with the same version. The `verify-drift` source-state value carries the
-  last pass's drifted sessions, and those found by an unfinished pass, across
-  interruptions and restarts. The pass also
+  pass with the same version. The `verify-drift` source-state value holds the
+  last pass's drifted sessions. A marker committed with each repair keeps the
+  drift of an unfinished pass across interruptions and restarts, and completing
+  the pass replaces both in the transaction that sets its time. The pass also
   compares each session's stored accounting with totals recomputed from the
   snapshot it just read; a `usage-mismatch` counter means a normalization or
   column mapping bug.

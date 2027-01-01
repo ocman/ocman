@@ -6,14 +6,19 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
+	"strings"
 	"time"
 
 	log "github.com/sirupsen/logrus"
+
+	"github.com/ocman/ocman/internal/statev2"
 )
 
 const (
-	verifyDriftKey = "verify-drift"
-	driftExamples  = 5
+	verifyDriftKey     = "verify-drift"
+	driftPendingPrefix = "verify-drift-pending/"
+	driftExamples      = 5
 )
 
 // driftEntry is one session that drifted in the last completed verification.
@@ -22,58 +27,57 @@ type driftEntry struct {
 	Passes  int    `json:"passes"` // consecutive passes, including that one
 }
 
-// driftRecord persists under verifyDriftKey. Drift found by an unfinished pass
-// is kept apart: its content is already repaired, so a resumed pass sees a match.
-type driftRecord struct {
-	Previous map[string]driftEntry `json:"previous,omitempty"`
-	Current  map[string]string     `json:"current,omitempty"` // session ID to version
-}
-
 // driftState spans every run of one verification pass, until it completes.
 type driftState struct {
-	driftRecord
+	previous map[string]driftEntry // last completed pass, stored under verifyDriftKey
+	// current maps each session drifted in this pass to its version. Every entry
+	// has a driftPendingPrefix marker, committed with the repair: once repaired,
+	// a session matches, so a restarted pass could not find its drift again.
+	current map[string]string
 	matched map[string]bool // not persisted; a restart rereads every session
-	unsaved bool
 }
 
 // loadDrift treats missing or unreadable data as no previous record.
-func loadDrift(saved string) driftState {
-	var record driftRecord
-	if json.Unmarshal([]byte(saved), &record) != nil {
-		record = driftRecord{}
+func loadDrift(saved map[string]string) driftState {
+	d := driftState{current: map[string]string{}, matched: map[string]bool{}}
+	if json.Unmarshal([]byte(saved[verifyDriftKey]), &d.previous) != nil {
+		d.previous = nil
 	}
-	return driftState{driftRecord: record}
+	for key, version := range saved {
+		if id, ok := strings.CutPrefix(key, driftPendingPrefix); ok {
+			d.current[id] = version
+		}
+	}
+	return d
 }
 
-// note remembers a classified session. Drift wins over a match, because a
+// drifts reports whether committing this version during a verification repairs
+// content that changed under an unchanged hint.
+func (w *sourceWorker) drifts(id, version string) bool {
+	hint, hinted := w.versions[id]
+	return w.verifying && hinted && hint == version
+}
+
+// noteDrift mirrors a committed marker. Drift wins over a match, because a
 // resumed pass can reread a session it already repaired.
-func (d *driftState) note(outcome, sessionID, version string) {
-	switch outcome {
-	case "drifted":
-		if d.Current == nil {
-			d.Current = map[string]string{}
-		}
-		d.Current[sessionID] = version
-		d.unsaved = true
-		delete(d.matched, sessionID)
-	case "matched":
-		if _, drifted := d.Current[sessionID]; drifted {
-			return
-		}
-		if d.matched == nil {
-			d.matched = map[string]bool{}
-		}
-		d.matched[sessionID] = true
+func (d *driftState) noteDrift(id, version string) {
+	d.current[id] = version
+	delete(d.matched, id)
+}
+
+func (d *driftState) noteMatch(id string) {
+	if _, drifted := d.current[id]; !drifted {
+		d.matched[id] = true
 	}
 }
 
-// next returns the record replacing Previous and the sessions that repeated.
+// next returns the record replacing previous and the sessions that repeated.
 func (d *driftState) next() (map[string]driftEntry, []string) {
-	entries := make(map[string]driftEntry, len(d.Current))
+	entries := make(map[string]driftEntry, len(d.current))
 	var repeated []string
-	for id, version := range d.Current {
+	for id, version := range d.current {
 		entry := driftEntry{Version: version, Passes: 1}
-		if before, ok := d.Previous[id]; ok && before.Version == version {
+		if before, ok := d.previous[id]; ok && before.Version == version {
 			entry.Passes = before.Passes + 1
 			repeated = append(repeated, id)
 		}
@@ -83,45 +87,30 @@ func (d *driftState) next() (map[string]driftEntry, []string) {
 	return entries, repeated
 }
 
-func (w *sourceWorker) saveDrift(ctx context.Context, record driftRecord) error {
-	raw, err := json.Marshal(record)
-	if err != nil {
-		return err
-	}
-	if err := w.module.deps.Store.SetSourceState(ctx, w.instance.ID, verifyDriftKey, string(raw)); err != nil {
-		return fmt.Errorf("saving history drift record: %w", err)
-	}
-	return nil
-}
-
-// keepUnfinishedDrift saves what an incomplete pass found, also when shutdown
-// cancelled it. The previous record stays until the pass completes.
-func (w *sourceWorker) keepUnfinishedDrift(ctx context.Context) {
-	if !w.drift.unsaved {
-		return
-	}
-	write, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-	defer cancel()
-	if err := w.saveDrift(write, w.drift.driftRecord); err != nil {
-		log.WithError(err).WithFields(log.Fields{"platform": w.source.AdapterID, "instance_id": w.instance.ID}).
-			Warn("conversation history drift of an unfinished verification was not saved")
-		return
-	}
-	w.drift.unsaved = false
-}
-
-// completeVerification replaces the drift record and reports the pass once.
-// In-memory state changes last, so a failed write repeats with the same result.
+// completeVerification replaces the drift record and reports the pass once. One
+// transaction moves the record, the markers and the verification time, so an
+// interrupted completion repeats with the same result.
 func (w *sourceWorker) completeVerification(ctx context.Context) error {
 	entries, repeated := w.drift.next()
-	if err := w.saveDrift(ctx, driftRecord{Previous: entries}); err != nil {
-		return err
+	state := map[string]string{verifyDriftKey: ""}
+	if len(entries) > 0 {
+		raw, err := json.Marshal(entries)
+		if err != nil {
+			return err
+		}
+		state[verifyDriftKey] = string(raw)
 	}
-	if err := w.markVerified(ctx); err != nil {
-		return err
+	for id := range w.drift.current {
+		state[driftPendingPrefix+id] = ""
 	}
+	now := time.Now()
+	state[verifiedAtKey] = strconv.FormatInt(now.UnixMilli(), 10)
+	if _, err := w.module.deps.Store.ApplySource(ctx, statev2.Key{InstanceID: w.instance.ID}, statev2.SourceUpdate{State: state}); err != nil {
+		return fmt.Errorf("completing history verification: %w", err)
+	}
+	w.verifiedAt = now
 	matched := len(w.drift.matched)
-	w.drift = driftState{driftRecord: driftRecord{Previous: entries}}
+	w.drift = driftState{previous: entries, current: map[string]string{}, matched: map[string]bool{}}
 	if len(entries) == 0 {
 		return nil
 	}

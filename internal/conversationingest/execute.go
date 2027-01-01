@@ -16,9 +16,6 @@ func (w *sourceWorker) execute(ctx context.Context, p pass, report func(tasksvc.
 		progress.Counters["deferred"] = int64(p.deferred)
 	}
 	defer func() { w.last = progress }()
-	if p.verify {
-		defer w.keepUnfinishedDrift(ctx)
-	}
 	if p.skipped > 0 {
 		progress.Counters["skipped"] = p.skipped
 	}
@@ -57,6 +54,7 @@ func (w *sourceWorker) execute(ctx context.Context, p pass, report func(tasksvc.
 			defer release()
 			hint, hinted := w.versions[entry.ID]
 			ticket := w.module.readTicket(w.source.AdapterID, entry.ID)
+			w.verifying = p.verify
 			result, err := w.importSession(ctx, entry, p.verify || p.full)
 			outcome = result.outcome
 			cause := ""
@@ -71,7 +69,9 @@ func (w *sourceWorker) execute(ctx context.Context, p pass, report func(tasksvc.
 			} else {
 				if p.verify {
 					outcome = w.classify(result, hint, hinted, entry.ID)
-					w.drift.note(outcome, entry.ID, hint)
+					if outcome == "matched" {
+						w.drift.noteMatch(entry.ID)
+					}
 				}
 				switch {
 				case result.outcome == "deferred", result.outcome == "source-deleted":

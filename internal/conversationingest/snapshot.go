@@ -133,12 +133,19 @@ func (w *sourceWorker) importSnapshot(ctx context.Context, entry db.HistoryEntry
 			batch.Checkpoint = &statev2.CheckpointUpdate{Stream: snapshotStream(entry.ID), ExpectedCursor: cursor, Cursor: next}
 		}
 		batch.Source = w.sourceUpdate(entry.ID, version, verify, snapshot.SourceState)
+		drifted := w.drifts(entry.ID, version)
+		if drifted {
+			batch.Source.State[driftPendingPrefix+entry.ID] = version
+		}
 		committed, err := store.Commit(ctx, batch)
 		if err != nil {
 			return importResult{}, fmt.Errorf("committing conversation history: %w", err)
 		}
 		if !committed.Duplicate {
 			result.outcome = "imported"
+			if drifted {
+				w.drift.noteDrift(entry.ID, version)
+			}
 			if deferral == nil {
 				if err := w.replayCaptured(ctx, entry.ID, batch.RawReplay != nil); err != nil {
 					return importResult{}, err

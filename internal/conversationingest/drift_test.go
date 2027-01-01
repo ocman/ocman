@@ -2,13 +2,17 @@ package conversationingest
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
+	"path/filepath"
 	"reflect"
 	"testing"
 	"time"
 
 	log "github.com/sirupsen/logrus"
 	logtest "github.com/sirupsen/logrus/hooks/test"
+
+	"github.com/ocman/ocman/internal/statev2"
 )
 
 func captureLogs(t *testing.T) *logtest.Hook {
@@ -94,7 +98,7 @@ func TestDriftLogLevels(t *testing.T) {
 		"example_session_ids": []string{"session"}}); !reflect.DeepEqual(got[log.WarnLevel][0].Data, want) {
 		t.Fatalf("warning fields: %+v", got[log.WarnLevel][0].Data)
 	}
-	if entry := w.drift.Previous["session"]; entry != (driftEntry{Version: "v1", Passes: 2}) {
+	if entry := w.drift.previous["session"]; entry != (driftEntry{Version: "v1", Passes: 2}) {
 		t.Fatalf("consecutive passes: %+v", entry)
 	}
 
@@ -126,7 +130,7 @@ func TestDriftRecordSurvivesRestart(t *testing.T) {
 		warnings     int
 	}{
 		{"kept", "", 1},
-		{"corrupt", `{"previous":{"session":{"version":"v1","passes":1}},"current":7}`, 0},
+		{"corrupt", `{"session":{"version":"v1","passes":1},"other":7}`, 0},
 		{"missing", "-", 0},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -237,7 +241,7 @@ func TestDriftCompletionRetriesAfterFailedWrite(t *testing.T) {
 	f, m, hook := driftSource(t)
 	w := m.workers[0]
 	addSession(f, "session", "v1", "one")
-	w.drift.note("drifted", "session", "v1")
+	w.drift.noteDrift("session", "v1")
 	cancelled, cancel := context.WithCancel(t.Context())
 	cancel()
 	if err := w.completeVerification(cancelled); err == nil {
@@ -250,23 +254,11 @@ func TestDriftCompletionRetriesAfterFailedWrite(t *testing.T) {
 	checkLevels(t, hook, 0, 1, 0)
 }
 
-func TestUnsavedUnfinishedDriftIsReported(t *testing.T) {
-	_, m, hook := driftSource(t)
-	w := m.workers[0]
-	w.drift.note("drifted", "session", "v1")
-	m.deps.Store.Close()
-	w.keepUnfinishedDrift(t.Context())
-	checkLevels(t, hook, 0, 0, 1)
-	if !w.drift.unsaved {
-		t.Fatal("failed save was not kept for a retry")
-	}
-}
-
 func TestDriftExamplesAreLimited(t *testing.T) {
 	_, m, hook := driftSource(t)
 	w := m.workers[0]
 	for i := range driftExamples + 2 {
-		w.drift.note("drifted", fmt.Sprintf("s%d", i), "v1")
+		w.drift.noteDrift(fmt.Sprintf("s%d", i), "v1")
 	}
 	if err := w.completeVerification(t.Context()); err != nil {
 		t.Fatal(err)
@@ -275,4 +267,81 @@ func TestDriftExamplesAreLimited(t *testing.T) {
 	if ids := got[log.InfoLevel][0].Data["example_session_ids"]; !reflect.DeepEqual(ids, []string{"s0", "s1", "s2", "s3", "s4"}) {
 		t.Fatalf("examples: %v", ids)
 	}
+}
+
+// A killed process never unwinds, so the repair itself must record the drift.
+func TestDriftSurvivesCrashAfterRepair(t *testing.T) {
+	f, m, hook := driftSource(t)
+	w := m.workers[0]
+	addSession(f, "session", "v1", "one")
+	verify(t, w)
+	checkLevels(t, hook, 1, 1, 0)
+
+	addSession(f, "session", "v1", "two")
+	before := f.reads
+	var reloaded *sourceWorker
+	f.afterSnapshot = func() {
+		if f.reads == before+2 { // "session" is committed; "other" is being read
+			reloaded = restart(t, m)
+		}
+	}
+	w.verifiedAt = time.Time{}
+	p, err := w.prepare(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := w.execute(t.Context(), p, nil); err != nil {
+		t.Fatal(err)
+	}
+	f.afterSnapshot = nil
+	hook.Reset() // the crashed worker would not have logged its completion
+	repair(t, reloaded, nil)
+	checkLevels(t, hook, 0, 1, 1)
+}
+
+// The record and the verification time must change together: a restart between
+// them would verify again without the drift the record already consumed.
+func TestDriftCompletionIsAtomic(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state_conv.db")
+	store, err := statev2.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { store.Close() })
+	raw, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { raw.Close() })
+	f := fakeSource("first")
+	m := NewModule(Deps{Store: store, OwnerID: "owner", ReadTimeout: time.Second, Sources: []Source{{AdapterID: f.key, Reader: f}}})
+	if err := m.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	w := m.workers[0]
+	repair(t, w, nil)
+	hook := captureLogs(t)
+	addSession(f, "session", "v1", "one")
+	verify(t, w)
+	checkLevels(t, hook, 1, 1, 0)
+
+	addSession(f, "session", "v1", "two")
+	if _, err := raw.ExecContext(t.Context(), `CREATE TRIGGER fail_verified BEFORE INSERT ON source_state
+		WHEN NEW.key='verified-at' BEGIN SELECT RAISE(ABORT,'interrupted'); END`); err != nil {
+		t.Fatal(err)
+	}
+	w.verifiedAt = time.Time{}
+	if err := w.repair(t.Context(), nil); err == nil {
+		t.Fatal("completion without a verification time succeeded")
+	}
+	checkLevels(t, hook, 1, 0, 0)
+	// Once more without execute unwinding, as when the process dies here.
+	if err := w.completeVerification(t.Context()); err == nil {
+		t.Fatal("completion without a verification time succeeded")
+	}
+	if _, err := raw.ExecContext(t.Context(), `DROP TRIGGER fail_verified`); err != nil {
+		t.Fatal(err)
+	}
+	repair(t, restart(t, m), nil)
+	checkLevels(t, hook, 0, 1, 1)
 }

@@ -51,6 +51,7 @@ type sourceWorker struct {
 	scanProgress map[string]string
 	repairing    bool
 	drift        driftState // see drift.go
+	verifying    bool       // the current import belongs to a verification pass
 	lastFailure  string
 	// failing maps each session whose last read failed to its error. It is
 	// independent of version hints, which a failure clears to force a retry,
@@ -325,7 +326,7 @@ func (w *sourceWorker) load(ctx context.Context) error {
 			w.restorePendingReplay(id)
 		}
 	}
-	w.drift = loadDrift(saved[verifyDriftKey])
+	w.drift = loadDrift(saved)
 	if ms, err := strconv.ParseInt(saved[verifiedAtKey], 10, 64); err == nil {
 		w.verifiedAt = time.UnixMilli(ms)
 	} else if err := w.markVerified(ctx); err != nil {

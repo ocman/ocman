@@ -133,9 +133,11 @@ but committed content and incremental checkpoints are not lost.
 
 Drift is content that changed under an unchanged version hint (`drift.go`). The
 `verify-drift` source-state value holds the sessions that drifted in the last
-completed verification, with their version and consecutive pass count, and
-separately those found so far by an unfinished one. Completing a verification
-replaces the record and logs its summary once.
+completed verification, with their version and consecutive pass count. A
+`verify-drift-pending/` marker per session commits with its repair, so an
+unfinished verification keeps its drift even after a crash. One transaction
+completes a verification: it replaces the record, clears the markers and sets
+the verification time. The summary is logged after that commit.
 
 The importer reads the retained revision and checkpoint before taking a source
 snapshot. One statev2 transaction commits normalized content, revision, fingerprint
