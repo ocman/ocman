@@ -2,6 +2,8 @@
 import { createEvent, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vitest';
+import { useRef, useState } from 'react';
+import { Popover } from '../Popover';
 import { Composer } from './Composer';
 
 beforeEach(() => {
@@ -67,5 +69,39 @@ it.each([false, true])('does not count the Escape that closes the model picker (
   await user.keyboard('{Escape}');
   expect(abort).not.toHaveBeenCalled();
   await user.keyboard('{Escape}');
+  expect(abort).toHaveBeenCalledTimes(1);
+});
+
+it('forgets an earlier Escape when a popover swallows the next one', () => {
+  const abort = vi.fn();
+  function Page() {
+    const [open, setOpen] = useState(false);
+    const trigger = useRef<HTMLButtonElement>(null);
+    return <>
+      <Composer isRunning onAbort={abort} />
+      <button ref={trigger} onClick={() => setOpen(true)}>Tasks</button>
+      <Popover open={open} onClose={() => setOpen(false)} triggerRef={trigger} id="tasks" label="Tasks">Body</Popover>
+    </>;
+  }
+  render(<Page />);
+  press(1000);
+  fireEvent.click(screen.getByRole('button', { name: 'Tasks' }));
+  press(1200);
+  expect(screen.queryByText('Body')).not.toBeInTheDocument();
+  press(1400);
+  expect(abort).not.toHaveBeenCalled();
+  press(1500);
+  expect(abort).toHaveBeenCalledTimes(1);
+});
+
+it('does not count an Escape while a phone panel covers the conversation', () => {
+  const abort = vi.fn();
+  const page = (covered: boolean) => <div inert={covered}><Composer isRunning onAbort={abort} /></div>;
+  const { rerender } = render(page(true));
+  press(1000);
+  rerender(page(false));
+  press(1200);
+  expect(abort).not.toHaveBeenCalled();
+  press(1400);
   expect(abort).toHaveBeenCalledTimes(1);
 });

@@ -1,12 +1,14 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
+import type { RefObject } from 'react';
 
 const DOUBLE_ESCAPE_MS = 700;
 
 /**
  * Runs `action` on two Escape presses within 700ms. An Escape that something
- * else handled, such as closing a dialog, does not count.
+ * else handled, or that is pressed while a dialog or phone panel covers the
+ * composer, does not count.
  */
-export function useDoubleEscape(action: (() => void) | undefined, enabled: boolean) {
+export function useDoubleEscape(action: (() => void) | undefined, enabled: boolean, composer: RefObject<HTMLElement | null>) {
   const actionRef = useRef(action);
   useLayoutEffect(() => { actionRef.current = action; });
   const active = enabled && !!action;
@@ -14,12 +16,17 @@ export function useDoubleEscape(action: (() => void) | undefined, enabled: boole
   useEffect(() => {
     if (!active) return;
     let firstPress: number | null = null;
-    const onKey = (event: KeyboardEvent) => {
-      const previous = firstPress;
+    let previous: number | null = null;
+    let covered = false;
+    // Sees every key before an overlay can stop it or close itself, so a key
+    // that an overlay claims always breaks the sequence.
+    const onCapture = () => {
+      previous = firstPress;
       firstPress = null;
-      if (event.key !== 'Escape' || event.defaultPrevented || event.repeat || event.isComposing) return;
-      // An open dialog owns Escape even when its own listener runs after this one.
-      if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
+      covered = !!document.querySelector('[role="dialog"][aria-modal="true"]') || !!composer.current?.closest('[inert]');
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || covered || event.defaultPrevented || event.repeat || event.isComposing) return;
       if (previous === null || event.timeStamp - previous > DOUBLE_ESCAPE_MS) {
         firstPress = event.timeStamp;
         return;
@@ -27,7 +34,11 @@ export function useDoubleEscape(action: (() => void) | undefined, enabled: boole
       event.preventDefault();
       actionRef.current?.();
     };
+    window.addEventListener('keydown', onCapture, true);
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [active]);
+    return () => {
+      window.removeEventListener('keydown', onCapture, true);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [active, composer]);
 }

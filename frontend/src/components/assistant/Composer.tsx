@@ -393,7 +393,7 @@ export function Composer({
     const key = draftKeyRef.current;
     if (key) scheduleDraftSave(key, () => el.value);
   };
-  useDoubleEscape(onAbort, !!isRunning);
+  useDoubleEscape(onAbort, !!isRunning, inputRef);
 
   const effectiveModel = selectedModel || '';
   const { label: modelButtonLabel, unavailable: modelUnavailable, reasoningOptions } = describeModel(effectiveModel, modelEntries);
