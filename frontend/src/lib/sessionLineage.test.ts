@@ -72,4 +72,14 @@ describe('sessionLineage', () => {
     expect(family.root).toMatchObject(prompt);
     expect(family.children.get(lineageKey(current))).toMatchObject([prompt]);
   });
+
+  it.each(['root', 'child'])('keeps the open session’s own state as the %s when the catalog does not list it', (position) => {
+    const parentId = position === 'child' ? 'parent' : undefined;
+    const current = row('current', { parentId, backgroundTaskCount: 1, pendingPermission: true });
+    // The tree copy lacks the watch count that the server adds to the detail.
+    const copy = row('current', { parentId, pendingPermission: false, sourceChild: position === 'child' });
+    const family = sessionLineage(current, [row('parent'), copy], []);
+    const own = position === 'child' ? family.children.get(lineageKey(family.root))?.[0] : family.root;
+    expect(own).toMatchObject({ id: 'current', backgroundTaskCount: 1, pendingPermission: true });
+  });
 });

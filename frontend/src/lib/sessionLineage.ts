@@ -15,6 +15,8 @@ const workCounts = (listed?: Session) => listed && { backgroundTaskCount: listed
 export function sessionLineage(current: Session, nativeTree: readonly Session[], catalog: readonly Session[]) {
   const ownKey = lineageKey(current);
   const sessions = new Map(catalog.map(s => [lineageKey(s), s]));
+  // Read before the tree adds its copy, which lacks counts the open detail has.
+  const listedOwn = sessions.get(ownKey);
   for (const session of nativeTree) {
     const key = lineageKey(session);
     const listed = sessions.get(key);
@@ -22,8 +24,7 @@ export function sessionLineage(current: Session, nativeTree: readonly Session[],
       ? { ...listed, ...session, ...promptFlags(listed) }
       : { ...session, ...listed, ...workCounts(listed), ...(listed && { resetsAt: listed.resetsAt, notice: listed.notice }) });
   }
-  const listed = sessions.get(ownKey);
-  const own = { ...listed, ...current, ...promptFlags(listed), ...workCounts(listed) };
+  const own = { ...sessions.get(ownKey), ...current, ...promptFlags(listedOwn), ...workCounts(listedOwn) };
   sessions.set(ownKey, own);
   const parentKey = lineageParents(sessions.values());
 
