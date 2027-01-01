@@ -25,6 +25,7 @@ Ocman runs Codex through the Agent Client Protocol (ACP), using the `codex-acp` 
 
 ## Considered and left out
 
+- **Using `workspace-write` by default.** Routing approvals through Ocman gave users control over those requests, but scheduled runs began interrupting users for routine tool calls. Restoring native review reduces those prompts while keeping `workspace-write` available as an explicit override.
 - **Running turns through Codex's own protocol.** This was the first version. It was removed so that only one path has to be maintained.
 - **Keeping it as a fallback.** Two programs could then try to write the same thread.
 

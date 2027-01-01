@@ -169,9 +169,9 @@ to `workspace-write` to route approvals to Ocman, `read-only` to restrict writes
 or `agent-full-access` to run without approval requests. A running tmux server
 keeps its existing environment.
 
-Each request Codex makes is decided by ocman like any other platform's: the
-session's permission mode, "Allow always" replies, then the
-auto-approve reviewer or you. Command approvals match the exact command and
+For requests the adapter forwards, Ocman applies the session's permission mode
+and "Allow always" replies, then consults the auto-approve reviewer or asks
+you. Command approvals match the exact command and
 file approvals the exact paths. MCP tool approvals match the tool by name,
 `mcp__<server>__<tool>`, so "Allow always" covers every later call of that tool
 in the session. Ocman cannot name the tool when Codex asks while calls to

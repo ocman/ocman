@@ -1,6 +1,7 @@
 package codexprovider
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/ocman/ocman/internal/platforms/codex/acptest"
@@ -31,13 +32,13 @@ func TestWithAgentMode(t *testing.T) {
 		{"absent", []string{"A=1"}, "agent"},
 		{"empty", []string{"INITIAL_AGENT_MODE="}, "agent"},
 		{"set", []string{"INITIAL_AGENT_MODE=agent-full-access"}, "agent-full-access"},
-		{"last entry wins", []string{"INITIAL_AGENT_MODE=agent", "INITIAL_AGENT_MODE="}, "agent"},
+		{"last entry wins", []string{"INITIAL_AGENT_MODE=read-only", "INITIAL_AGENT_MODE="}, "agent"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got := ""
 			for _, entry := range withAgentMode(tc.env) {
-				if len(entry) > 19 && entry[:19] == "INITIAL_AGENT_MODE=" {
-					got = entry[19:]
+				if value, ok := strings.CutPrefix(entry, "INITIAL_AGENT_MODE="); ok {
+					got = value
 				}
 			}
 			if got != tc.want {
