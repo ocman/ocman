@@ -177,7 +177,7 @@ func (r *BackendRuntime) DrainIdle(ctx context.Context, inst *Instance, token st
 // A supervisor that cannot make that promise is reported busy and keeps running.
 func (r *BackendRuntime) DrainStale(ctx context.Context, inst *Instance, token string) (bool, error) {
 	var hello providerprotocol.Hello
-	if err := providerCall(ctx, inst, "GET", "/hello", &hello); err != nil || !hello.PreserveDrain {
+	if err := providerCall(ctx, inst, "GET", "/hello", &hello); err != nil || !hello.ReplacementDrain {
 		return false, err
 	}
 	return r.drain(ctx, inst, "/drain-idle?preserve=1&token="+url.QueryEscape(token))

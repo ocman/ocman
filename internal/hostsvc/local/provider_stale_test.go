@@ -102,14 +102,15 @@ func TestProviderUntilCurrentRetriesAKeptSupervisor(t *testing.T) {
 	}
 }
 
-// A supervisor from before preserve=1 ignores it and would stop despite
-// schedules or unrecorded turns, so it is never stopped for being old.
-func TestProviderKeepsASupervisorThatCannotPreserveWork(t *testing.T) {
+// A supervisor from before preserve=1 would stop despite schedules or
+// unrecorded turns, and one that only advertises preserveDrain refuses turns
+// without marking them, so neither is stopped for being old.
+func TestProviderKeepsASupervisorWithoutAReplacementDrain(t *testing.T) {
 	dir := providertest.Directory(t)
 	sup := providersupervisor.New(providersupervisor.Backend{})
 	server := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/hello" {
-			_ = json.NewEncoder(w).Encode(providerprotocol.Hello{PlatformID: "fake", ProtocolVersion: providerprotocol.CurrentVersion, CLIVersion: "test"})
+			_ = json.NewEncoder(w).Encode(map[string]any{"providerId": "fake", "protocolVersion": providerprotocol.CurrentVersion, "cliVersion": "test", "preserveDrain": true})
 			return
 		}
 		sup.ServeHTTP(w, r)

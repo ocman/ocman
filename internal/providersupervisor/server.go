@@ -43,7 +43,7 @@ func (s *Supervisor) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
 		hello.IdleDrainToken = s.idleDrainToken
 		s.mu.Unlock()
-		hello.PreserveDrain = true
+		hello.ReplacementDrain = true
 		hello.Capabilities.Replay = true
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(hello)
