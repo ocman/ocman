@@ -620,3 +620,21 @@ func TestAnOlderCopilotIsNotUsed(t *testing.T) {
 		t.Fatalf("an older Copilot was used: %q", got)
 	}
 }
+
+func TestAHalfAppliedModelChangeNeedsAModelThatResolves(t *testing.T) {
+	p, work := runningPlatform(t)
+	id := create(t, p, work)
+	if err := p.SendMessage(t.Context(), platforms.SendMessageRequest{SessionID: id, Message: "one", Model: "copilot/gpt-5.6", Reasoning: "unknown"}); err == nil {
+		t.Fatal("an unknown level was accepted")
+	}
+	settled(t, p, id, db.StatusError)
+	for _, model := range []string{"", "copilot/", "copilot/copilot/"} {
+		if err := p.SendMessage(t.Context(), platforms.SendMessageRequest{SessionID: id, Message: "refused", Model: model}); err == nil || !strings.Contains(err.Error(), "choose a model") {
+			t.Errorf("message with model %q = %v", model, err)
+		}
+	}
+	if sent := calls(t, p, "session/prompt"); len(sent) != 0 {
+		t.Fatalf("prompts = %q", sent)
+	}
+	send(t, p, platforms.SendMessageRequest{SessionID: id, Message: "two", Model: "copilot/gpt-5.6"}, db.StatusDone)
+}

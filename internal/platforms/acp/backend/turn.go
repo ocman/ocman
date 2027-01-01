@@ -1,6 +1,7 @@
 package acpbackend
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -113,16 +114,15 @@ func (b *backend) send(ctx context.Context, s *session, req platforms.SendMessag
 	if b.retainedFull(s) {
 		return providersupervisor.WithStatus(http.StatusConflict, fmt.Errorf("native %s history has not caught up with earlier turns", b.opts.Agent.Name))
 	}
-	model := acpexec.NormalizeModel(req.Model)
-	if model == "" {
-		model = s.defaultModel
-	}
+	chosen := acpexec.NormalizeModel(req.Model)
+	model := cmp.Or(chosen, s.defaultModel)
 	model, err = b.opts.Agent.Catalog.ResolveModel(ctx, b.opts.CLI, model, req.Reasoning)
 	if err != nil {
 		return err
 	}
 	b.mu.Lock()
-	mixed := s.modelMixed && req.Model == "" // the default is no choice for this message
+	// The default is no choice for this message, nor is a reference without a model.
+	mixed := s.modelMixed && (chosen == "" || model == "")
 	b.mu.Unlock()
 	if mixed {
 		return refused("the last model change stopped halfway; choose a model for this message")

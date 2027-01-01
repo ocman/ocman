@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"net/http"
 	"os"
@@ -352,7 +353,9 @@ func stoppedHalfway(t *testing.T, creation string) {
 	call(t, b, http.MethodPost, "/sessions", creation, 200, nil)
 	call(t, b, http.MethodPost, replayPath+"/send", `{"Message":"hello","Model":"replayer/half"}`, 500, nil)
 	waitStatus(t, b, db.StatusError)
-	call(t, b, http.MethodPost, replayPath+"/send", `{"Message":"hello"}`, http.StatusUnprocessableEntity, nil)
+	for _, model := range []string{"", "replayer/", " replayer/ "} {
+		call(t, b, http.MethodPost, replayPath+"/send", fmt.Sprintf(`{"Message":"hello","Model":%q}`, model), http.StatusUnprocessableEntity, nil)
+	}
 	sendReplay(t, b, `{"Message":"hello","Model":"replayer/whole"}`, db.StatusDone)
 	sendReplay(t, b, `{"Message":"again"}`, db.StatusDone)
 }
