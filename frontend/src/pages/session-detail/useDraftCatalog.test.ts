@@ -155,7 +155,8 @@ describe('the cached list shown while a draft is prepared', () => {
     const preparing = deferred<PrepareSessionResponse>();
     let model = 'cached';
     vi.mocked(api.cachedModels).mockImplementation(async () => cachedList(model));
-    vi.mocked(api.prepareSession).mockImplementation((target) => target.modelsOnly ? Promise.reject(new Error('offline')) : preparing.promise);
+    let answer = () => Promise.reject<PrepareSessionResponse>(new Error('offline'));
+    vi.mocked(api.prepareSession).mockImplementation((target) => target.modelsOnly ? answer() : preparing.promise);
     const { result } = renderHook(() => useDraftCatalog({ directory: '/repo' }, 'key', 'request'));
     await waitFor(() => expect(models(result.current.catalog)).toEqual(['cached']));
     expect(result.current.catalog?.models.models[0].isAvailable).toBe(true);
@@ -169,8 +170,14 @@ describe('the cached list shown while a draft is prepared', () => {
 
     await act(async () => preparing.resolve({ ...selected, additionalModels: false }));
     await waitFor(() => expect(result.current.catalogReady).toBe(true));
-    // The cache did not answer again, so the prepared list replaces the preview.
-    await waitFor(() => expect(models(result.current.catalog)).toEqual(['gpt']));
+    // The cache could not be read again: the newer list stays until it can.
+    expect(api.prepareSession).toHaveBeenLastCalledWith(expect.objectContaining({ modelsOnly: true }), expect.any(AbortSignal));
+    expect(models(result.current.catalog)).toEqual(['changed']);
+    expect(models(result.current.defaultCatalog)).toEqual(['gpt']);
+
+    answer = () => Promise.resolve(cachedList('reread'));
+    act(() => { for (const cb of connects) cb(); });
+    await waitFor(() => expect(models(result.current.catalog)).toEqual(['reread']));
   });
 
   it('reads the other platforms again when one of their lists changed', async () => {

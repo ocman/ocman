@@ -77,9 +77,9 @@ type Module struct {
 	mu      sync.Mutex
 	reads   uint64 // platform reads started; each is numbered from it
 	expired uint64 // reads up to this number started before Expire, so are stale
-	// expiring counts Expire calls that have not reached the database, or never
-	// did. Meanwhile the times of saved lists mean nothing.
-	expiring int
+	// expiring is set until an Expire reaches the database. Meanwhile the times
+	// of saved lists mean nothing.
+	expiring bool
 	entries  map[Key]*entry
 }
 
@@ -255,7 +255,7 @@ func (m *Module) Expire() {
 	m.mu.Lock()
 	m.reads++
 	m.expired = m.reads
-	m.expiring++
+	m.expiring = true
 	for _, e := range m.entries {
 		e.fetched, e.retryAt = time.Time{}, time.Time{}
 	}
@@ -267,7 +267,7 @@ func (m *Module) Expire() {
 		return
 	}
 	m.mu.Lock()
-	m.expiring--
+	m.expiring = false
 	m.mu.Unlock()
 }
 
@@ -320,7 +320,7 @@ func (m *Module) finishRefresh(ctx context.Context, k Key, e *entry, read uint64
 // Expire runs is returned as stale.
 func (m *Module) saved(ctx context.Context, platform string) (*savedList, uint64) {
 	m.mu.Lock()
-	expired, expiring := m.expired, m.expiring > 0
+	expired, expiring := m.expired, m.expiring
 	m.mu.Unlock()
 	saved, err := m.store.load(ctx, platform)
 	if err != nil {

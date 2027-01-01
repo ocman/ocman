@@ -54,11 +54,7 @@ export function useDraftCatalog(target: NewSessionTarget, key: string, request: 
           const enriched = { ...catalog, models: prepareDraftCatalog(inventory, settings).models };
           if (enriched.models.models.length > 0) cacheNewSessionCatalog(key, enriched);
           setInventory({ request, models: enriched.models });
-        }).catch(() => {
-          // Without an answer the prepared list stays, or replaces a preview.
-          if (controller.signal.aborted || read !== latest) return;
-          setInventory((shown) => shown?.request === request ? shown : { request, models: catalog.models });
-        });
+        }).catch(() => { /* the list on screen stays until a read succeeds */ });
       };
       reloadInventory.current = loadInventory;
       // A list that changed meanwhile can be newer than the prepared one.

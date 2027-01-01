@@ -204,6 +204,24 @@ func TestFailedExpireKeepsSavedListsStale(t *testing.T) {
 	if k := changed(t, h); k != s1 {
 		t.Fatalf("changed = %+v", k)
 	}
+
+	// Once a later Expire succeeds, lists saved after it are fresh again.
+	if _, err := db.SQL().Exec(`DROP TRIGGER refuse`); err != nil {
+		t.Fatal(err)
+	}
+	h.m.Expire()
+	h.m.Begin()(context.Background(), s1, models("newest"))
+	h.m.mu.Lock()
+	delete(h.m.entries, s1) // as if evicted
+	h.m.mu.Unlock()
+	src := &source{resp: models("unneeded")}
+	if got := names(read(t, h, s1, src)); got[0] != "newest" {
+		t.Fatalf("list = %v, want the newly saved one", got)
+	}
+	h.settle()
+	if src.count() != 0 {
+		t.Fatalf("platform reads = %d, want none for a fresh saved list", src.count())
+	}
 }
 
 func TestReadStartedBeforeExpireIsSavedAsStale(t *testing.T) {
