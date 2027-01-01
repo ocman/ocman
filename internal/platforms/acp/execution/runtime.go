@@ -114,14 +114,20 @@ func New(ctx context.Context, cfg Config) (*Runtime, error) {
 		r.mcp = provider.NewMCPGate()
 	}
 	r.Slot.Go(func() {
-		if r.mcp.Wait(ctx, r.ctx) != nil || r.LockEnsure(ctx) != nil {
+		if r.mcp.Wait(ctx, r.ctx) != nil {
 			return
 		}
-		defer r.UnlockEnsure()
-		result, found, err := r.Manager.Recover(ctx, r.Root)
-		if err == nil && found {
-			_, err = r.Attach(ctx, result.Endpoint, false, true)
-		}
+		err := r.Manager.UntilCurrent(r.ctx, func() (*hostsvc.EnsureRuntimeResult, bool, error) {
+			if err := r.LockEnsure(ctx); err != nil {
+				return nil, false, err
+			}
+			defer r.UnlockEnsure()
+			result, found, err := r.Manager.Recover(ctx, r.Root)
+			if err == nil && found {
+				_, err = r.Attach(ctx, result.Endpoint, false, true)
+			}
+			return result, found, err
+		})
 		if err != nil && ctx.Err() == nil {
 			log.WithError(err).Warnf("recovering %s supervisor", r.name)
 		}

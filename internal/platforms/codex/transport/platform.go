@@ -238,18 +238,18 @@ func (p *Platform) recover() {
 	if p.mcp.Wait(p.ctx, p.ctx) != nil {
 		return
 	}
-	p.ensureMu.Lock()
-	defer p.ensureMu.Unlock()
 	ctx := p.ctx // pending approvals may take longer than a request timeout
-	res, ok, err := p.mgr.Recover(ctx, p.root)
+	err := p.mgr.UntilCurrent(ctx, func() (*hostsvc.EnsureRuntimeResult, bool, error) {
+		p.ensureMu.Lock()
+		defer p.ensureMu.Unlock()
+		res, ok, err := p.mgr.Recover(ctx, p.root)
+		if err == nil && ok {
+			_, err = p.attach(ctx, res.Endpoint)
+		}
+		return res, ok, err
+	})
 	if err != nil {
 		log.WithError(err).Warn("codex: reattaching the supervisor")
-		return
-	}
-	if ok {
-		if _, err := p.attach(ctx, res.Endpoint); err != nil {
-			log.WithError(err).Warn("codex: reattaching the supervisor")
-		}
 	}
 }
 
@@ -286,7 +286,7 @@ func (p *Platform) current() *provider.Adapter { return p.slot.Current() }
 func (p *Platform) do(ctx context.Context, fn func(*provider.Adapter) error) error {
 	a, endpoint, draining, _ := p.slot.State()
 	inst := &ocruntime.Instance{ID: filepath.Base(filepath.Dir(strings.TrimPrefix(endpoint, "unix://")))}
-	current := p.mgr.Runtime.Current(inst) && !p.mgr.Runtime.Stale(inst)
+	current := p.mgr.Runtime.Current(inst) && !p.mgr.Runtime.StaleEndpoint(endpoint)
 	if draining {
 		return platforms.ErrBusy
 	}

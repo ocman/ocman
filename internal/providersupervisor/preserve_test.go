@@ -31,3 +31,19 @@ func TestPreservingDrainKeepsHeldAndUnrecordedWork(t *testing.T) {
 		t.Fatal(w.Body.String())
 	}
 }
+
+// Asking about held work pauses nothing, and a turn that ran meanwhile makes
+// the answer stale.
+func TestPreservingDrainNeverRefusesARacingTurn(t *testing.T) {
+	s := supervisor(t)
+	s.backend.Held = func() bool {
+		if w := request(s, "POST", "/sessions/s/send", ""); w.Code == 409 {
+			t.Error("a send was refused while the drain was being decided")
+		}
+		publish(t, s, "session.status", `{"sessionID":"s","status":{"type":"idle"}}`)
+		return false
+	}
+	if w := request(s, "POST", "/drain-idle?preserve=1&token=build", ""); !strings.Contains(w.Body.String(), `"idle":false`) {
+		t.Fatal(w.Body.String())
+	}
+}

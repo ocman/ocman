@@ -104,7 +104,8 @@ and capabilities, and OpenCode v1 event shapes plus `limited` with `resetsAt`.
   prompts. Dead supervisors relaunch on next send. Protocol or CLI/config
   identity mismatch drains and replaces only when idle. A supervisor from another
   ocman build, on any platform, is stopped only by `/drain-idle?preserve=1` and
-  keeps serving until then; report work held outside turns through
+  keeps serving until then (`ProviderManager.UntilCurrent` retries, and one whose
+  `/hello` lacks `preserveDrain` is never stopped this way); report work held outside turns through
   `providersupervisor.Backend.Held`. While draining, keep
   prompts answerable using `provider.NewDraining`'s version-independent routes;
   new turns return `ErrBusy`.

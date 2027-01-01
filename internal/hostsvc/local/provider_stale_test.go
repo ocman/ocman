@@ -1,14 +1,20 @@
 package local
 
 import (
+	"context"
 	"encoding/json"
+	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strconv"
 	"testing"
+	"time"
 
+	"github.com/ocman/ocman/internal/hostsvc"
 	"github.com/ocman/ocman/internal/ocruntime"
 	"github.com/ocman/ocman/internal/providerprotocol"
+	"github.com/ocman/ocman/internal/providersupervisor"
 	"github.com/ocman/ocman/internal/providersupervisor/providertest"
 	"github.com/ocman/ocman/internal/state"
 )
@@ -52,18 +58,18 @@ func TestProviderReplacesEarlierBuildOnlyWhenIdle(t *testing.T) {
 			t.Fatal("replaced a busy supervisor", got)
 		}
 		event("busy") // still served, so not draining
-		event("idle")
+		resp, err := old.Client.Get("http://provider/test/idle")
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
 		// The finished turn has not been recorded yet.
 		if got := ensure(); got != row.Endpoint {
 			t.Fatal("dropped an unrecorded turn", got)
 		}
-		idle := providertest.Start(t, m.Runtime.Binary, providerprotocol.CurrentVersion)
-		if err := os.WriteFile(filepath.Join(dir, "fake-root-0-000000000000.pid"), []byte(strconv.Itoa(idle.Cmd.Process.Pid)), 0600); err != nil {
-			t.Fatal(err)
-		}
-		row.Endpoint = "unix://" + idle.Socket
-		if err := m.State.UpsertManagedProvider(t.Context(), "fake", root, row); err != nil {
-			t.Fatal(err)
+		// The third event was the idle edge.
+		if code := providertest.Call(t, old.Client, "POST", "/sessions/s/ack", providerprotocol.TurnAck{Sequence: 3}, nil); code != 204 {
+			t.Fatal(code)
 		}
 		got := ensure()
 		if got == row.Endpoint {
@@ -72,5 +78,55 @@ func TestProviderReplacesEarlierBuildOnlyWhenIdle(t *testing.T) {
 		if again := ensure(); again != got {
 			t.Fatal("replaced a supervisor of this build", got, again)
 		}
+	}
+}
+
+// Nothing else may ensure a root after startup, so a kept supervisor is retried.
+func TestProviderUntilCurrentRetriesAKeptSupervisor(t *testing.T) {
+	m := &ProviderManager{Runtime: ocruntime.NewBackendRuntime("fake", os.Args[0], t.TempDir()), StaleRetry: time.Millisecond}
+	stale := &hostsvc.EnsureRuntimeResult{Runtime: ocruntime.Instance{ID: "fake-root-0-000000000000"}}
+	calls := 0
+	err := m.UntilCurrent(t.Context(), func() (*hostsvc.EnsureRuntimeResult, bool, error) {
+		if calls++; calls < 3 {
+			return stale, true, nil
+		}
+		return &hostsvc.EnsureRuntimeResult{Runtime: ocruntime.Instance{ID: "replaced"}}, true, nil
+	})
+	if err != nil || calls != 3 {
+		t.Fatal(calls, err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := m.UntilCurrent(ctx, func() (*hostsvc.EnsureRuntimeResult, bool, error) { return stale, true, nil }); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A supervisor from before preserve=1 ignores it and would stop despite
+// schedules or unrecorded turns, so it is never stopped for being old.
+func TestProviderKeepsASupervisorThatCannotPreserveWork(t *testing.T) {
+	dir := providertest.Directory(t)
+	sup := providersupervisor.New(providersupervisor.Backend{})
+	server := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/hello" {
+			_ = json.NewEncoder(w).Encode(providerprotocol.Hello{PlatformID: "fake", ProtocolVersion: providerprotocol.CurrentVersion, CLIVersion: "test"})
+			return
+		}
+		sup.ServeHTTP(w, r)
+	})}
+	socket := filepath.Join(dir, "s")
+	listener, err := net.Listen("unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() { _ = server.Serve(listener) }()
+	t.Cleanup(func() { _ = server.Close() })
+	runtime := ocruntime.NewBackendRuntime("fake", os.Args[0], dir)
+	idle, err := runtime.DrainStale(t.Context(), &ocruntime.Instance{Endpoint: "unix://" + socket}, "build")
+	if err != nil || idle {
+		t.Fatal(idle, err)
+	}
+	if err := sup.BeginTurn("next", nil); err != nil {
+		t.Fatal("legacy supervisor was paused:", err)
 	}
 }

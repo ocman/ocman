@@ -110,10 +110,13 @@ func (c *claudeProjects) recover(ctx context.Context) {
 	}
 	for _, root := range roots {
 		c.wg.Go(func() {
-			res, ok, err := c.mgr.Recover(ctx, root)
-			if err == nil && ok {
-				_, err = c.attach(ctx, res.RepoRoot, res.Endpoint)
-			}
+			err := c.mgr.UntilCurrent(ctx, func() (*hostsvc.EnsureRuntimeResult, bool, error) {
+				res, ok, err := c.mgr.Recover(ctx, root)
+				if err == nil && ok {
+					_, err = c.attach(ctx, res.RepoRoot, res.Endpoint)
+				}
+				return res, ok, err
+			})
 			if err != nil {
 				c.mu.Lock()
 				c.endDrainLocked(root) // sends may launch again
@@ -162,6 +165,14 @@ func (c *claudeProjects) attach(ctx context.Context, root, endpoint string) (*pr
 	close(c.attached)
 	c.attached = make(chan struct{})
 	return a, nil
+}
+
+// stale reports that root's attached supervisor is from an earlier build.
+func (c *claudeProjects) stale(root string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	p := c.roots[root]
+	return p != nil && c.mgr != nil && c.mgr.Runtime.StaleEndpoint(p.endpoint)
 }
 
 // ensure launches or re-probes dir's project supervisor.

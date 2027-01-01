@@ -32,8 +32,10 @@ type ProviderManager struct {
 	// They must not collapse to a surrounding repository's main checkout or
 	// follow aliases introduced after the owning integration prepared them.
 	CanonicalRoots bool
-	mu             sync.Mutex
-	roots          map[string]*sync.Mutex
+	// StaleRetry is how often UntilCurrent tries again; zero means 30 seconds.
+	StaleRetry time.Duration
+	mu         sync.Mutex
+	roots      map[string]*sync.Mutex
 }
 
 func (m *ProviderManager) Ensure(ctx context.Context, directory string) (*hostsvc.EnsureRuntimeResult, error) {
@@ -82,6 +84,27 @@ func strictRuntimeRoot(directory string) (string, error) {
 		return "", fmt.Errorf("provider runtime directory no longer matches its canonical root")
 	}
 	return root, err
+}
+
+// UntilCurrent runs recover, which recovers a root's supervisor and attaches
+// to it, and repeats it while that supervisor is from an earlier ocman build.
+// A busy one is kept at startup, and nothing else may ever ensure its root.
+func (m *ProviderManager) UntilCurrent(ctx context.Context, recover func() (*hostsvc.EnsureRuntimeResult, bool, error)) error {
+	every := m.StaleRetry
+	if every == 0 {
+		every = 30 * time.Second
+	}
+	for {
+		res, ok, err := recover()
+		if err != nil || !ok || !m.Runtime.Stale(&res.Runtime) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(every):
+		}
+	}
 }
 
 // Recover reattaches a persisted supervisor after a dashboard restart

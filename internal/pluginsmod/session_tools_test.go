@@ -172,7 +172,11 @@ func TestSessionToolPromptDoesNotForbidPassingTheBinding(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(prompt, "put it in tool arguments") || !strings.Contains(prompt, "binding parameter") {
-		t.Fatal(prompt)
+	// The prompt holds the binding, so failures never print it.
+	if strings.Contains(prompt, "put it in tool arguments") {
+		t.Fatal("the prompt still forbids putting the binding in tool arguments")
+	}
+	if !strings.Contains(prompt, "binding parameter") {
+		t.Fatal("the prompt does not say where the binding goes")
 	}
 }

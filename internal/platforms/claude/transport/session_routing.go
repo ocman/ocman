@@ -30,7 +30,7 @@ func (c *claudeProjects) route(ctx context.Context, id string, launch bool) (*pr
 		}
 		// Re-probe before a mutation, retaining dead-supervisor recovery without
 		// letting Ensure pick a different project from the session's directory.
-		if _, err := bound.LiveSessions(ctx); err == nil {
+		if _, err := bound.LiveSessions(ctx); err == nil && !c.stale(root) {
 			return bound, owned, nil
 		} else if ctx.Err() != nil {
 			return nil, owned, ctx.Err()

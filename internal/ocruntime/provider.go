@@ -174,7 +174,12 @@ func (r *BackendRuntime) DrainIdle(ctx context.Context, inst *Instance, token st
 
 // DrainStale is DrainIdle for replacing a supervisor from an earlier build: it
 // also stays available while it holds work that stopping it would lose.
+// A supervisor that cannot make that promise is reported busy and keeps running.
 func (r *BackendRuntime) DrainStale(ctx context.Context, inst *Instance, token string) (bool, error) {
+	var hello providerprotocol.Hello
+	if err := providerCall(ctx, inst, "GET", "/hello", &hello); err != nil || !hello.PreserveDrain {
+		return false, err
+	}
 	return r.drain(ctx, inst, "/drain-idle?preserve=1&token="+url.QueryEscape(token))
 }
 
@@ -247,4 +252,10 @@ func (r *BackendRuntime) Stale(inst *Instance) bool {
 	// Only an ID that Launch could have named says anything about its build.
 	decoded, err := hex.DecodeString(suffix)
 	return err == nil && len(decoded) == 6 && !strings.HasPrefix(suffix, r.build)
+}
+
+// StaleEndpoint is Stale for an instance known only by its socket, which sits
+// in a directory named after the instance.
+func (r *BackendRuntime) StaleEndpoint(endpoint string) bool {
+	return r.Stale(&Instance{ID: filepath.Base(filepath.Dir(strings.TrimPrefix(endpoint, "unix://")))})
 }

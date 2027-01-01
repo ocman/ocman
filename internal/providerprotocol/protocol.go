@@ -39,6 +39,9 @@ type Hello struct {
 	Capabilities Capabilities `json:"capabilities"`
 	// IdleDrainToken lets a new owner recover an interrupted cleanup pause.
 	IdleDrainToken string `json:"idleDrainToken,omitempty"`
+	// PreserveDrain says /drain-idle?preserve=1 keeps held and unrecorded work.
+	// Supervisors without it ignore the parameter.
+	PreserveDrain bool `json:"preserveDrain,omitempty"`
 }
 
 type Capabilities struct {

@@ -43,6 +43,7 @@ func (s *Supervisor) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
 		hello.IdleDrainToken = s.idleDrainToken
 		s.mu.Unlock()
+		hello.PreserveDrain = true
 		hello.Capabilities.Replay = true
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(hello)
@@ -56,8 +57,22 @@ func (s *Supervisor) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		// preserve asks for an idle state in which stopping loses nothing.
 		preserve := r.URL.Path == "/drain-idle" && r.URL.Query().Get("preserve") != ""
+		// Backends publish under s.mu, so ask about held work without it. Only
+		// a turn adds such work and every turn publishes, so an unchanged
+		// sequence means the answer still holds. Nothing pauses meanwhile.
+		var asked uint64
+		var held bool
+		if preserve && s.backend.Held != nil {
+			s.mu.Lock()
+			asked = s.seq
+			s.mu.Unlock()
+			held = s.backend.Held()
+		}
 		s.mu.Lock()
-		idle := s.admitted == 0 && (!preserve || !s.unackedLocked())
+		idle := s.admitted == 0
+		if preserve && (held || s.unackedLocked() || s.backend.Held != nil && s.seq != asked) {
+			idle = false
+		}
 		for _, p := range s.sessions {
 			if p.active || len(p.pending) != 0 {
 				idle = false
@@ -72,16 +87,6 @@ func (s *Supervisor) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			s.draining, s.idleDrainToken = true, token
 		}
 		s.mu.Unlock()
-		// Read outside s.mu, which backends publish under. The pause above
-		// already keeps new turns from adding work.
-		if preserve && idle && s.backend.Held != nil && s.backend.Held() {
-			idle = false
-			s.mu.Lock()
-			if s.idleDrainToken == token {
-				s.draining, s.idleDrainToken = false, ""
-			}
-			s.mu.Unlock()
-		}
 		_ = json.NewEncoder(w).Encode(providerprotocol.DrainState{Idle: idle})
 	case r.Method == http.MethodPost && r.URL.Path == "/resume":
 		s.mu.Lock()
