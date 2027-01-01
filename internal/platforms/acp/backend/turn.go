@@ -122,7 +122,7 @@ func (b *backend) send(ctx context.Context, s *session, req platforms.SendMessag
 		return err
 	}
 	b.mu.Lock()
-	mixed := s.modelMixed && model == ""
+	mixed := s.modelMixed && req.Model == "" // the default is no choice for this message
 	b.mu.Unlock()
 	if mixed {
 		return refused("the last model change stopped halfway; choose a model for this message")

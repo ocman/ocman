@@ -379,6 +379,36 @@ func TestAnUnreadableSessionDoesNotKeepAHelpersSession(t *testing.T) {
 	}
 }
 
+// A conversation in a directory that only has the helper's name is not its own.
+func TestTheNameOfAHelperDoesNotMakeASessionItsOwn(t *testing.T) {
+	for _, noted := range []bool{true, false} {
+		t.Run(fmt.Sprintf("noted %v", noted), func(t *testing.T) {
+			p, id := helperPlatform(t, platformtest.HelperAnswers), platforms.NewHelperID()
+			session, same, unused, other := uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString()
+			dir := p.helperDir(id)
+			if err := os.MkdirAll(dir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			writeSession(t, p.Root, session, "cwd: "+dir+"\n", cliTurn("quoted", 1)...)
+			writeSession(t, p.Root, unused, "cwd: "+dir+"\n")
+			writeSession(t, p.Root, other, "cwd: /elsewhere/"+id+"\n", cliTurn("mine", 1)...)
+			if noted {
+				writeSession(t, p.Root, same, "cwd: "+dir+"\n", cliTurn("not the noted one", 1)...)
+				if err := os.WriteFile(filepath.Join(dir, helperSessionFile), []byte(session), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			// Without a note the other one could still be the helper's, so the retry stays.
+			if err := p.CleanToolFreeHelper(t.Context(), id); (err == nil) != noted {
+				t.Fatalf("clean = %v", err)
+			}
+			if !gone(p.Root, session) || !gone(p.Root, unused) || gone(p.Root, other) || gone(p.Root, same) == noted {
+				t.Fatalf("sessions left: %v", helperSessions(p))
+			}
+		})
+	}
+}
+
 func TestOnlyAHelpersOwnSessionIsDeleted(t *testing.T) {
 	p := helperPlatform(t, platformtest.HelperAnswers)
 	for _, id := range []string{"", cliID, "helper_../x"} {

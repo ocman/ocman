@@ -520,7 +520,7 @@ func TestCheckoutInventoryHasTheSessionsOfTheCLI(t *testing.T) {
 	opened, abandoned, moved := uuid.NewString(), uuid.NewString(), uuid.NewString()
 	writeSession(t, p.Root, cliID, "cwd: /work/\nname: Mine\n", cliTurn("one", 1)...)
 	writeSession(t, p.Root, opened, "cwd: /opened\n")
-	writeSession(t, p.Root, abandoned, "cwd: /abandoned\n")
+	writeSession(t, p.Root, abandoned, "{") // unreadable, but nothing can use it
 	writeSession(t, p.Root, moved, "name: no directory\n", event("session.start", "s", time.Unix(1, 0), map[string]any{"context": map[string]string{"cwd": "/recorded"}}))
 	defer hold(sessionDir(p.Root, opened))()
 	want := map[string]string{cliID: "/work", opened: "/opened", moved: "/recorded"}
@@ -556,6 +556,15 @@ func TestCheckoutInventoryHasTheSessionsOfTheCLI(t *testing.T) {
 	}
 	if rows, err := p.WorktreeRuntimeSessions(ctx); !errors.Is(err, platforms.ErrHistoryUnavailable) {
 		t.Fatalf("unreadable session = %+v, %v", rows, err)
+	}
+	if err := os.RemoveAll(sessionDir(p.Root, moved)); err != nil {
+		t.Fatal(err)
+	}
+	delete(want, moved)
+	check()
+	defer hold(sessionDir(p.Root, abandoned))()
+	if rows, err := p.WorktreeRuntimeSessions(ctx); !errors.Is(err, platforms.ErrHistoryUnavailable) {
+		t.Fatalf("unreadable open session = %+v, %v", rows, err)
 	}
 }
 

@@ -61,6 +61,42 @@ func readRecord(ctx context.Context, root, id string) (*record, error) {
 	return r, nil
 }
 
+// recordedDirectory is where the session started, or empty. It reads the record
+// only up to the event that tells.
+func recordedDirectory(ctx context.Context, root, id string) (string, error) {
+	f, err := os.Open(filepath.Join(sessionDir(root, id), eventsFile))
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	for lines := bufio.NewReader(f); ; {
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
+		line, err := lines.ReadBytes('\n')
+		if errors.Is(err, io.EOF) {
+			return "", nil
+		}
+		if err != nil {
+			return "", err
+		}
+		var e recordEvent
+		if json.Unmarshal(line, &e) == nil && e.Type == "session.start" && e.AgentID == "" && !e.Checkpoint {
+			return startOf(e).Context.CWD, nil
+		}
+	}
+}
+
+type sessionStart struct {
+	StartTime time.Time
+	Context   struct{ CWD string }
+}
+
+func startOf(e recordEvent) (data sessionStart) {
+	_ = json.Unmarshal(e.Data, &data)
+	return data
+}
+
 // readEvents returns the conversation's events without the ones that a rewind
 // removed, and the stored images by ID.
 func readEvents(ctx context.Context, in io.Reader) ([]recordEvent, map[string]string, error) {
@@ -122,11 +158,10 @@ func (r *record) apply(id string, e recordEvent, assets map[string]string) {
 	r.conv.SetOrigin("", at)
 	switch e.Type {
 	case "session.start":
-		var data struct {
-			StartTime time.Time
-			Context   struct{ CWD string }
+		if r.started != 0 { // the first one tells, as in recordedDirectory
+			break
 		}
-		_ = json.Unmarshal(e.Data, &data)
+		data := startOf(e)
 		r.cwd, r.started = data.Context.CWD, at
 		if !data.StartTime.IsZero() {
 			r.started = data.StartTime.UnixMilli()

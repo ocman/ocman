@@ -366,6 +366,10 @@ func (p *Platform) deleteHelperSessions(ctx context.Context, dir, id string) err
 		return err
 	}
 	session := string(saved) // empty when the run stopped before Copilot named it
+	physical, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return err
+	}
 	var unknown []error
 	for _, d := range dirs {
 		if !d.IsDir() || !acpbackend.ValidID(d.Name()) {
@@ -379,12 +383,18 @@ func (p *Platform) deleteHelperSessions(ctx context.Context, dir, id string) err
 			if err != nil || helperName(cwd) != id {
 				continue
 			}
+			if cwd != dir && cwd != physical { // the name alone does not make it the helper's
+				if session == "" {
+					unknown = append(unknown, fmt.Errorf("session %s ran in %s, not in the helper's directory", d.Name(), cwd))
+				}
+				continue
+			}
 		}
 		if held(p.Root, d.Name()) {
 			return errors.New("the helper is still running")
 		}
 		removeUnused(p.Root, d.Name())
-		if gone(p.Root, d.Name()) {
+		if gone(p.Root, d.Name()) || session != "" && d.Name() != session {
 			continue
 		}
 		err := withoutPrompt(ctx, p.CLI, p.Root, dir, func(client *acpexec.Client, created acp.NewSessionResponse) error {

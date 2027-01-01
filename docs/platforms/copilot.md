@@ -14,7 +14,7 @@ Start GitHub Copilot sessions in ocman, and browse the ones from your Copilot CL
 
 Ocman uses your own Copilot settings and sign-in, so you can add one Copilot connection per machine. The one exception is automatic updates: Copilot does not update itself when ocman runs it. Run `copilot update` to update it.
 
-If you change `COPILOT_HOME`, set it in ocman's environment too and restart ocman. A connection keeps the home it was added with, so remove it in **Settings → Platform connections** and add it again.
+If you change `COPILOT_HOME`, set it to an absolute path in ocman's environment too and restart ocman. A connection keeps the home it was added with, so remove it in **Settings → Platform connections** and add it again. Do the same if the connection doesn't start because its home is a link that now leads to another directory.
 
 Ocman adds its [bundled skills](../features/mcp.md#bundled-skills), whose names start with `ocman-`, to the `skills` directory of your Copilot home (`COPILOT_HOME` or `~/.copilot`). Sessions in the Copilot CLI can also see these skills. Ocman updates or removes only unmodified copies that it installed.
 

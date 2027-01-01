@@ -105,8 +105,10 @@ func TestAnUnsavedSessionStaysOpenUntilItsFirstPrompt(t *testing.T) {
 func residentSessions(t *testing.T, b *backend, now time.Time, count int) (sessions []*session) {
 	t.Helper()
 	b.mu.Lock()
+	first := b.sessions[fakeID]
 	delete(b.sessions, fakeID)
 	b.mu.Unlock()
+	_ = first.client.Close()
 	for i := range count {
 		s := &session{id: uuid.NewString(), dir: b.opts.Dir, status: db.StatusDone, created: now.UnixMilli()}
 		c, err := b.launch(t.Context(), s)
@@ -324,6 +326,16 @@ func TestAFailureOfAnEarlierTurnIsNotShownAgain(t *testing.T) {
 }
 
 func TestAModelChangeThatStoppedHalfwayNeedsAModel(t *testing.T) {
+	for name, creation := range map[string]string{
+		"no default":      `{}`,
+		"a default model": `{"Creation":{"Model":"replayer/default"}}`, // not chosen for the message
+	} {
+		t.Run(name, func(t *testing.T) { stoppedHalfway(t, creation) })
+	}
+}
+
+func stoppedHalfway(t *testing.T, creation string) {
+	t.Helper()
 	opts := replayOptions(t)
 	r := *opts.Agent.Replay
 	r.Unsaved = true
@@ -337,7 +349,7 @@ func TestAModelChangeThatStoppedHalfwayNeedsAModel(t *testing.T) {
 	}
 	b, stop := testBackend(t, opts)
 	t.Cleanup(stop)
-	call(t, b, http.MethodPost, "/sessions", `{}`, 200, nil)
+	call(t, b, http.MethodPost, "/sessions", creation, 200, nil)
 	call(t, b, http.MethodPost, replayPath+"/send", `{"Message":"hello","Model":"replayer/half"}`, 500, nil)
 	waitStatus(t, b, db.StatusError)
 	call(t, b, http.MethodPost, replayPath+"/send", `{"Message":"hello"}`, http.StatusUnprocessableEntity, nil)

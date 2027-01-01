@@ -125,7 +125,11 @@ func (a *fakeAgent) handle(ctx context.Context, method string, raw json.RawMessa
 	}
 	switch method {
 	case "initialize":
-		return json.RawMessage(`{"protocolVersion":1,"agentCapabilities":{"loadSession":true,"promptCapabilities":{"image":true,"embeddedContext":true},"mcpCapabilities":{"http":true,"sse":true},"sessionCapabilities":{"list":{},"close":{}}},"authMethods":[{"type":"terminal","id":"copilot-login","name":"Log in with Copilot CLI","args":["login"]}]}`), nil
+		version := "1.0.129"
+		if data, err := os.ReadFile(filepath.Join(a.home, "version")); err == nil {
+			version = string(data)
+		}
+		return json.RawMessage(`{"protocolVersion":1,"agentInfo":{"name":"Copilot","title":"Copilot","version":"` + version + `"},"agentCapabilities":{"loadSession":true,"promptCapabilities":{"image":true,"embeddedContext":true},"mcpCapabilities":{"http":true,"sse":true},"sessionCapabilities":{"list":{},"close":{}}},"authMethods":[{"type":"terminal","id":"copilot-login","name":"Log in with Copilot CLI","args":["login"]}]}`), nil
 	case "session/new":
 		var req acp.NewSessionRequest
 		_ = json.Unmarshal(raw, &req)

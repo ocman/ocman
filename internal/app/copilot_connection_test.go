@@ -2,9 +2,11 @@ package app
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/ocman/ocman/internal/platformconnections"
@@ -77,5 +79,62 @@ func TestCopilotConnectionUsesTheMachineConfiguration(t *testing.T) {
 	lifecycle := connectionLifecycle(f, platformconnections.NewRouter(store), nil, nil)
 	if _, err := lifecycle.Inspect(t.Context(), c); err != nil || !inspected {
 		t.Fatalf("connection check skipped the Copilot CLI: %v", err)
+	}
+}
+
+// The directory behind the same path can change while Ocman is stopped.
+func TestCopilotConnectionRefusesAnotherHomeBehindItsPath(t *testing.T) {
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, second, link := filepath.Join(dir, "first"), filepath.Join(dir, "second"), filepath.Join(dir, "copilot")
+	for _, home := range []string{first, second} {
+		if err := os.Mkdir(home, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	lead := func(to string) {
+		t.Helper()
+		if err := os.Remove(link); err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+		if to == "" {
+			return
+		}
+		if err := os.Symlink(to, link); err != nil {
+			t.Fatal(err)
+		}
+	}
+	lead(first)
+	t.Setenv("COPILOT_HOME", link)
+	core := statetest.Open(t, platformconnections.Schema)
+	store, err := initializeConnections(t.Context(), core, false, nil, connectionConfigurations())
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := store.Create(t.Context(), platformconnections.Input{Kind: copilot.ID, Name: "GitHub Copilot", Configuration: "existing", Directory: link, Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := connectionFactory{state: core, dataDir: testutil.ShortTempDir(t, "cpt-")}
+	for _, to := range []string{second, ""} {
+		lead(to)
+		if p, err := f.build(t.Context(), c); err == nil || p != nil || !strings.Contains(err.Error(), cmp.Or(to, "opening the Copilot home")) {
+			t.Fatalf("built with a path that leads to %q: %v, %v", to, p, err)
+		}
+	}
+	if entries, err := os.ReadDir(second); err != nil || len(entries) != 0 {
+		t.Fatalf("wrote to the other home: %v, %v", entries, err)
+	}
+	lead(first)
+	p, err := f.build(t.Context(), c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.(interface{ Close() }).Close()
+	identity, err := p.(platforms.HistoryReader).HistoryIdentity(t.Context())
+	if err != nil || identity.SourceKey != first {
+		t.Fatalf("history of %+v, %v; want the physical home %s", identity, err, first)
 	}
 }

@@ -2,6 +2,8 @@ package copilot
 
 import (
 	"bytes"
+	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -34,6 +36,7 @@ func agent() acpbackend.Agent {
 		ID: ID, Name: platforms.DisplayName(ID), Catalog: newModelCatalog(""),
 		Command:   func(o acpbackend.Options) acpexec.Command { return launchCommand(o.CLI) },
 		Env:       func(o acpbackend.Options) []string { return childEnv(o.Root) },
+		Prepare:   checkVersion,
 		Failure:   failure,
 		Configure: configure,
 		Replay: &acpbackend.Replay{
@@ -46,6 +49,19 @@ func agent() acpbackend.Agent {
 			Update:  liveUpdate,
 		},
 	}
+}
+
+// checkVersion refuses a process that is older than the connection check allows,
+// because the CLI can change after that check.
+func checkVersion(_ context.Context, c *acpexec.Client) error {
+	name := ""
+	if info := c.Info().AgentInfo; info != nil {
+		name = info.Version
+	}
+	if version := versionPattern.FindStringSubmatch(name); version == nil || !atLeast(version[1:], minVersion) {
+		return fmt.Errorf("copilot %s is too old. Ocman needs 1.0.81 or newer. Run copilot update", cmp.Or(name, "of an unknown version"))
+	}
+	return nil
 }
 
 // launchCommand disables the CLI's own updates, so the version Ocman checked is

@@ -137,6 +137,9 @@ func withoutPrompt(ctx context.Context, cli, home, dir string, fn func(*acpexec.
 		return err
 	}
 	defer client.Close()
+	if err := checkVersion(ctx, client); err != nil {
+		return err
+	}
 	created, err := client.NewSession(ctx, acp.NewSessionRequest{Cwd: dir, McpServers: []acp.McpServer{}})
 	if errorCode(err) == codeAuthRequired {
 		return errSignedOut

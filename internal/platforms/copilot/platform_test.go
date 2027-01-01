@@ -599,3 +599,24 @@ func TestAModelChangeTellsWhetherItStoppedHalfway(t *testing.T) {
 		}
 	}
 }
+
+// The CLI can be replaced after the connection check.
+func TestAnOlderCopilotIsNotUsed(t *testing.T) {
+	p, _ := runningPlatform(t)
+	ctx := t.Context()
+	for version, want := range map[string]string{"1.0.80": "copilot 1.0.80 is too old", "": "unknown version"} {
+		if err := os.WriteFile(filepath.Join(p.Root, "version"), []byte(version), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := p.catalog.DirectoryCatalog(ctx, p.CLI); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("models of version %q: %v", version, err)
+		}
+		if err := p.SendMessage(ctx, platforms.SendMessageRequest{SessionID: cliID, Message: "two"}); err == nil {
+			t.Errorf("version %q got a message", version)
+		}
+	}
+	checkManaged(t, p, false)
+	if got := append(calls(t, p, "session/new"), calls(t, p, "session/load")...); len(got) != 0 {
+		t.Fatalf("an older Copilot was used: %q", got)
+	}
+}

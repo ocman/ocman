@@ -236,23 +236,30 @@ func (r *historyReader) AgentSessions(ctx context.Context) ([]db.Session, error)
 		if !dir.IsDir() || !acpbackend.ValidID(id) {
 			continue
 		}
+		_, err := os.Stat(filepath.Join(sessionDir(r.root, id), eventsFile))
+		recorded := err == nil
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return nil, unavailable(err)
+		}
+		if !recorded {
+			// First, so that nothing an abandoned one left behind is an error.
+			pids, err := holders(r.root, id)
+			if err != nil {
+				return nil, unavailable(err)
+			}
+			if len(pids) == 0 {
+				continue
+			}
+		}
 		w, err := readWorkspace(r.root, id)
 		if err != nil {
 			return nil, unavailable(err)
 		}
 		row := db.Session{ID: id, Platform: ID, Title: w.Name, Directory: w.CWD}
-		_, err = os.Stat(filepath.Join(sessionDir(r.root, id), eventsFile))
-		switch {
-		case err != nil && !errors.Is(err, fs.ErrNotExist):
-			return nil, unavailable(err)
-		case err != nil && !held(r.root, id):
-			continue
-		case err == nil && !filepath.IsAbs(w.CWD): // only the record tells
-			rec, err := readRecord(ctx, r.root, id)
-			if err != nil {
+		if recorded && !filepath.IsAbs(w.CWD) { // only the record tells
+			if row.Directory, err = recordedDirectory(ctx, r.root, id); err != nil {
 				return nil, unavailable(err)
 			}
-			row.Directory = rec.cwd
 		}
 		if filepath.IsAbs(row.Directory) && helperName(row.Directory) == "" {
 			row.Directory = filepath.Clean(row.Directory)
@@ -322,9 +329,9 @@ func workingDirectory(ctx context.Context, root, id string) (string, error) {
 	if err == nil && filepath.IsAbs(w.CWD) {
 		return filepath.Clean(w.CWD), nil
 	}
-	rec, recErr := readRecord(ctx, root, id)
-	if recErr == nil && filepath.IsAbs(rec.cwd) {
-		return filepath.Clean(rec.cwd), nil
+	cwd, recErr := recordedDirectory(ctx, root, id)
+	if recErr == nil && filepath.IsAbs(cwd) {
+		return filepath.Clean(cwd), nil
 	}
 	if errors.Is(recErr, fs.ErrNotExist) {
 		recErr = nil

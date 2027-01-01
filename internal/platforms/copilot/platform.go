@@ -69,6 +69,19 @@ func DefaultHome() string {
 	return filepath.Join(home, ".copilot")
 }
 
+// CheckHome refuses a connection whose directory no longer leads to the physical
+// home it was saved with. Another home has other sessions, settings and sign-in.
+func CheckHome(directory, saved string) error {
+	current, err := filepath.EvalSymlinks(directory)
+	if err != nil {
+		return fmt.Errorf("opening the Copilot home: %w", err)
+	}
+	if current != saved {
+		return fmt.Errorf("%s now leads to %s, but this connection was added for %s; restore it, or remove the connection and add GitHub Copilot again", directory, current, saved)
+	}
+	return nil
+}
+
 func NewManaged(ctx context.Context, cfg Config) (*Platform, error) {
 	cli := "copilot"
 	if path, err := exec.LookPath(cli); err == nil {

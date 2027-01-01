@@ -107,7 +107,15 @@ func (f connectionFactory) buildNamed(ctx context.Context, c platformconnections
 		}
 		return p, nil
 	case copilot.ID:
-		p, err := copilot.NewManaged(ctx, copilot.Config{Root: c.Directory, DataDir: f.dataDir, State: f.state, Skills: skillCatalog, WaitForMCP: true})
+		// As for Kiro, a changed link must not switch the connection to another home.
+		saved, err := platformconnections.New(f.state).NativeDirectory(ctx, c.ID)
+		if err != nil {
+			return nil, err
+		}
+		if err := copilot.CheckHome(c.Directory, saved); err != nil {
+			return nil, err
+		}
+		p, err := copilot.NewManaged(ctx, copilot.Config{Root: saved, DataDir: f.dataDir, State: f.state, Skills: skillCatalog, WaitForMCP: true})
 		if err != nil {
 			return nil, err
 		}

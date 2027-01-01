@@ -401,7 +401,10 @@ flowchart LR
 
 - Ocman uses the CLI's own home (`COPILOT_HOME` or `~/.copilot`). It sets only
   `COPILOT_HOME` and passes `--no-auto-update`, so the version it checked is the
-  one that runs. It syncs its bundled skills into the home's `skills` directory.
+  one that runs. It also checks the version each ACP process reports. It syncs its
+  bundled skills into the home's `skills` directory.
+- The connection runs on the physical home it was added for. If its directory leads
+  to another one later, building the connection fails.
 - History comes from `session-state/<id>/events.jsonl`, and the title and directory
   from `workspace.yaml` next to it. Reading starts no Copilot and needs no sign-in.
   Everything between two prompts becomes one message. Events of a subagent, text
