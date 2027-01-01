@@ -11,6 +11,6 @@ repository contributors should also read [AGENTS.md](AGENTS.md). The
 [Makefile](Makefile) is the authoritative command reference.
 
 In a linked worktree, `make dev` keeps ocman's databases in that checkout
-(`.dev/state.db` and `state_conv.db`). The main checkout keeps conversation
-history in `state_conv.db` but uses the live `~/.local/share/ocman/state.db`. Native platform data, such as OpenCode's database, is not
+(`.dev/state.db` and `state_conv.db`). The main checkout uses the live
+`state.db` and `state_conv.db` in `~/.local/share/ocman/`. Native platform data, such as OpenCode's database, is not
 isolated; see [database isolation](docs/other/contributing.md#database-isolation-before-startup).

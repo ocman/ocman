@@ -274,7 +274,7 @@ flowchart LR
 - **state_conv.db.** `internal/statev2` owns a separate
   conversation schema with immutable platform-instance identities, historical
   sessions/messages/parts, ingestion checkpoints and a change outbox. Storage, ingestion and historical reads are always enabled;
-  development targets in the Makefile use isolated paths. The file sits beside
+  development targets in the Makefile use isolated paths in linked worktrees. The file sits beside
   `state.db` unless `-conversations-db` or `OCMAN_CONVERSATIONS_DB` names another
   path. `-statev2-db` and `OCMAN_STATEV2_DB` remain compatibility aliases.
   Owner-local ingestion supplies settled conversations, project statistics,

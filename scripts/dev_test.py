@@ -31,7 +31,7 @@ class DevDataConfigTest(unittest.TestCase):
         root = Path(__file__).resolve().parent.parent
         makefile = (root / "Makefile").read_text()
         self.assertTrue("$(CURDIR)/state_conv.db)" in makefile,
-                        "dev history must default to the checkout root")
+                        "worktree dev history must default to the checkout root")
         self.assertTrue("$(CURDIR)/tmp/state_conv.db)" not in makefile,
                         "dev history must not default to Air's build directory")
 
@@ -62,9 +62,9 @@ class DevDataConfigTest(unittest.TestCase):
                                     text=True, check=True)
             self.assertIn(f"STATE={root}/custom/state.db", result.stdout)
 
-    def test_main_checkout_keeps_real_state_and_worktrees_isolate_it(self):
+    def test_main_checkout_keeps_real_databases_and_worktrees_isolate_them(self):
         # The main checkout is the daily driver; only linked worktrees (agent
-        # sessions) get a checkout-local state database.
+        # sessions) get checkout-local state and history databases.
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp).resolve()
             main = base / "main"
@@ -72,7 +72,8 @@ class DevDataConfigTest(unittest.TestCase):
             shutil.copy(Path(__file__).resolve().parent.parent / "Makefile", main)
             (base / "bin").mkdir()
             air = base / "bin/air"
-            air.write_text('#!/bin/sh\necho "STATE=[$OCMAN_STATE_DB]"\n')
+            air.write_text('#!/bin/sh\necho "STATE=[$OCMAN_STATE_DB]"\n'
+                           'echo "HISTORY=[$OCMAN_CONVERSATIONS_DB]"\n')
             air.chmod(0o755)
             env = {k: v for k, v in os.environ.items()
                    if k not in ("OCMAN_STATE_DB", "OCMAN_CONVERSATIONS_DB",
@@ -87,13 +88,21 @@ class DevDataConfigTest(unittest.TestCase):
             subprocess.run(git + ["-C", str(main), "worktree", "add", "-q", str(worktree)],
                            check=True, env=env)
 
-            def state(cwd):
+            def databases(cwd):
                 return subprocess.run(["make", "--no-print-directory", "dev-backend"],
                                       cwd=cwd, env=env, capture_output=True,
                                       text=True, check=True).stdout
 
-            self.assertIn("STATE=[]", state(main))
-            self.assertIn(f"STATE=[{worktree}/.dev/state.db]", state(worktree))
+            # Unset or empty: ocman resolves both files to its own data directory.
+            self.assertIn("STATE=[]", databases(main))
+            self.assertIn("HISTORY=[]", databases(main))
+            self.assertIn(f"STATE=[{worktree}/.dev/state.db]", databases(worktree))
+            self.assertIn(f"HISTORY=[{worktree}/state_conv.db]", databases(worktree))
+
+            env["OCMAN_STATEV2_DB"] = str(base / "legacy.db")
+            self.assertIn(f"HISTORY=[{base}/legacy.db]", databases(main))
+            env["OCMAN_CONVERSATIONS_DB"] = str(base / "custom.db")
+            self.assertIn(f"HISTORY=[{base}/custom.db]", databases(main))
 
     def test_air_preserves_conversation_checkpoints_on_exit(self):
         root = Path(__file__).resolve().parent.parent
