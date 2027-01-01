@@ -111,7 +111,7 @@ func TestSnapshotUsage(t *testing.T) {
 	if withTokens != 2 {
 		t.Fatalf("%d replies carry tokens, want the turn and the compaction", withTokens)
 	}
-	// A rollout that cannot be read leaves history without usage.
+	// A rollout that is gone leaves history without usage.
 	thread.Path = filepath.Join(t.TempDir(), "gone.jsonl")
 	if _, err := (&HistoryReader{Client: f}).Snapshot(context.Background(), thread.ID); err != nil {
 		t.Fatalf("snapshot without rollout = %v", err)

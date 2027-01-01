@@ -98,11 +98,11 @@ func (h *HistoryReader) snapshot(ctx context.Context, id string, verify bool) (*
 	}
 	c := &Converter{Messages: []db.Message{}, Parts: []db.Part{}}
 	if after.Path != "" {
-		// Usage is best effort: history without it is still history.
-		if usage, err := h.usage.readMode(after.Path, verify); err == nil {
-			c.Usage = usage
-		} else if errors.Is(err, db.ErrHistoryChanged) {
-			return nil, err
+		// History whose rollout is gone is still history. Any other failure would
+		// replace known usage with zeros, so it fails the read instead.
+		c.Usage, err = h.usage.readMode(after.Path, verify)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return nil, fmt.Errorf("reading codex usage: %w", err)
 		}
 	}
 	c.AddHistory(after, turns, items)
@@ -152,7 +152,7 @@ func notFound(err error) error {
 func threadVersion(t *codexappserver.Thread) string {
 	v := fmt.Sprintf("%d", t.UpdatedAt)
 	if t.Path != "" {
-		if st, err := os.Stat(t.Path); err == nil {
+		if st, err := os.Stat(rolloutFile(t.Path)); err == nil {
 			v += fmt.Sprintf(":%d:%d", st.Size(), st.ModTime().UnixNano())
 		}
 	}

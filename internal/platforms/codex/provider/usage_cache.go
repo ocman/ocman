@@ -34,6 +34,7 @@ func (c *rolloutUsageCache) read(path string) (map[string]TurnUsage, error) {
 func (c *rolloutUsageCache) readMode(path string, force bool) (map[string]TurnUsage, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	path = rolloutFile(path)
 	f, err := os.Open(path)
 	if err != nil {
 		delete(c.files, path)

@@ -36,6 +36,17 @@ func (u rolloutUsage) usage() codexappserver.TokenUsage {
 		CacheWriteInputTokens: u.CacheWriteInput, OutputTokens: u.Output, ReasoningOutputTokens: u.ReasoningOutput}
 }
 
+// rolloutFile returns the file that holds a thread's rollout. Codex compresses
+// cold rollouts to <path>.zst but keeps reporting the uncompressed path.
+func rolloutFile(path string) string {
+	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+		if _, err := os.Stat(path + ".zst"); err == nil {
+			return path + ".zst"
+		}
+	}
+	return path
+}
+
 // ReadRolloutUsage reads per-turn token usage from a thread's rollout file,
 // the only place Codex keeps it: token_usage_record lines carry each model
 // request's usage and the turn's running total, task_started the model's
