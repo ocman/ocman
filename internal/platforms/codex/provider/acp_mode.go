@@ -4,10 +4,9 @@ import "strings"
 
 const agentModeEnv = "INITIAL_AGENT_MODE"
 
-// defaultAgentMode lets Codex edit the workspace and sends every other request
-// to ocman. codex-acp's own default, "agent", has Codex's automatic reviewer
-// answer them first, so ocman's rules, judge and user would not see them.
-const defaultAgentMode = "workspace-write"
+// defaultAgentMode lets Codex's reviewer handle approvals in the workspace
+// sandbox. Ocman handles permission requests the adapter forwards.
+const defaultAgentMode = "agent"
 
 // withAgentMode sets the mode codex-acp opens sessions in, unless the user's
 // environment already names one.

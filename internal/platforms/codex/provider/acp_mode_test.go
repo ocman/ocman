@@ -6,12 +6,10 @@ import (
 	"github.com/ocman/ocman/internal/platforms/codex/acptest"
 )
 
-// The adapter's own default mode lets Codex's reviewer answer approvals, so
-// ocman's rules, judge and user would never see them.
-func TestACPStartsInAModeThatAsksOcman(t *testing.T) {
+func TestACPDefaultsToCodexReview(t *testing.T) {
 	for _, tc := range []struct{ name, set, want string }{
-		{"unset", "", "workspace-write"},
-		{"user's choice", "read-only", "read-only"},
+		{"unset", "", "agent"},
+		{"Ocman review", "workspace-write", "workspace-write"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("INITIAL_AGENT_MODE", tc.set)
@@ -30,10 +28,10 @@ func TestWithAgentMode(t *testing.T) {
 		env  []string
 		want string
 	}{
-		{"absent", []string{"A=1"}, "workspace-write"},
-		{"empty", []string{"INITIAL_AGENT_MODE="}, "workspace-write"},
+		{"absent", []string{"A=1"}, "agent"},
+		{"empty", []string{"INITIAL_AGENT_MODE="}, "agent"},
 		{"set", []string{"INITIAL_AGENT_MODE=agent-full-access"}, "agent-full-access"},
-		{"last entry wins", []string{"INITIAL_AGENT_MODE=agent", "INITIAL_AGENT_MODE="}, "workspace-write"},
+		{"last entry wins", []string{"INITIAL_AGENT_MODE=agent", "INITIAL_AGENT_MODE="}, "agent"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got := ""

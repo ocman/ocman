@@ -157,16 +157,17 @@ app, then retry. Ocman never deletes Codex's writer-lock files.
 
 ## Permissions
 
-Ocman runs Codex in the adapter's `workspace-write` mode: Codex edits files in
-the workspace without asking, and asks before it writes elsewhere or uses the
-network. The adapter sends its mode with every turn, so the `approval_policy`,
+Ocman starts Codex in the adapter's `agent` mode. Codex edits files in the
+workspace and uses its own reviewer for approval requests. Ocman handles
+requests that the adapter forwards. The adapter reports automatic review
+outcomes but does not forward unresolved reviews as approval requests.
+
+The adapter sets the mode for every turn, so the `approval_policy`,
 `approvals_reviewer` and `sandbox_mode` in your `config.toml` do not apply to
-turns ocman starts. To use another mode, set `INITIAL_AGENT_MODE` to
-`read-only`, `agent` or `agent-full-access` in the environment ocman's Codex
-supervisor starts in. The supervisor runs in tmux, so a tmux server that is
-already running keeps its old environment. In `agent` mode Codex's own reviewer
-answers requests before ocman sees them; in `agent-full-access` mode Codex
-never asks.
+turns Ocman starts. Set `INITIAL_AGENT_MODE` in the Codex supervisor's environment
+to `workspace-write` to route approvals to Ocman, `read-only` to restrict writes,
+or `agent-full-access` to run without approval requests. A running tmux server
+keeps its existing environment.
 
 Each request Codex makes is decided by ocman like any other platform's: the
 session's permission mode, "Allow always" replies, then the
