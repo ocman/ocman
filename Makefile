@@ -39,7 +39,9 @@ export OCMAN_RELAY_URL ?= http://localhost:$(RELAY_PORT)
 # outside Air's disposable build directory, at its established path so existing
 # development history is not orphaned.
 DEV_TARGETS := dev dev-prod dev-prod-watch dev-backend dev-remote
-DEV_MAIN_CHECKOUT := $(shell d=$$(git -C '$(CURDIR)' rev-parse --absolute-git-dir 2>/dev/null) && c=$$(git -C '$(CURDIR)' rev-parse --path-format=absolute --git-common-dir 2>/dev/null) && [ "$$d" = "$$c" ] && echo 1)
+# An empty prefix means this directory is the checkout root, not a non-Git copy
+# nested inside another checkout.
+DEV_MAIN_CHECKOUT := $(shell p=$$(git -C '$(CURDIR)' rev-parse --show-prefix 2>/dev/null) && [ -z "$$p" ] && d=$$(git -C '$(CURDIR)' rev-parse --absolute-git-dir 2>/dev/null) && c=$$(git -C '$(CURDIR)' rev-parse --path-format=absolute --git-common-dir 2>/dev/null) && [ "$$d" = "$$c" ] && echo 1)
 $(DEV_TARGETS): export OCMAN_STATE_DB ?= $(if $(DEV_MAIN_CHECKOUT),,$(CURDIR)/.dev/state.db)
 $(DEV_TARGETS): export OCMAN_CONVERSATIONS_DB ?= $(if $(OCMAN_STATEV2_DB),$(OCMAN_STATEV2_DB),$(if $(DEV_MAIN_CHECKOUT),,$(CURDIR)/state_conv.db))
 

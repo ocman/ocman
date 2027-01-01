@@ -6,7 +6,7 @@ Each platform stores conversations in its own way, and may move, compress or del
 
 Each machine imports the history of its own platforms into one ocman database, `state_conv.db`. Browsing, search and analytics read only that.
 
-- **The file sits beside `state.db`.** This includes development runs from the main checkout, which use the live databases. Runs from a linked worktree keep both files in that worktree.
+- **By default the file sits beside `state.db`.** Development runs from the main checkout use this default, and so the live databases. Runs from a linked worktree or a non-Git copy keep history in `state_conv.db` at that checkout's root and state in `.dev/state.db`. An explicit path overrides either location.
 - **There is no second path.** Ocman does not fall back to a platform's files when something is missing, because two sources could give two answers. It repairs the import.
 - **Import follows changes.** Platform events trigger it, and a background pass finds older sessions and anything that was missed.
 - **A manual rename is stored at once.** An import can lag until a running turn ends, and the session list would show the old title until then. Ocman writes the title after the platform accepts the rename, and only if nothing was imported in the meantime. It then requests an import, which has the final say. Automatic titles wait for that import, because the platform may keep the user's own title.

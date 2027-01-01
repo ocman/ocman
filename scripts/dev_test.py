@@ -99,6 +99,14 @@ class DevDataConfigTest(unittest.TestCase):
             self.assertIn(f"STATE=[{worktree}/.dev/state.db]", databases(worktree))
             self.assertIn(f"HISTORY=[{worktree}/state_conv.db]", databases(worktree))
 
+            # A source copy without its own repository must not be mistaken for
+            # the main checkout that happens to contain it.
+            nested = main / "copies/ocman"
+            nested.mkdir(parents=True)
+            shutil.copy(main / "Makefile", nested)
+            self.assertIn(f"STATE=[{nested}/.dev/state.db]", databases(nested))
+            self.assertIn(f"HISTORY=[{nested}/state_conv.db]", databases(nested))
+
             env["OCMAN_STATEV2_DB"] = str(base / "legacy.db")
             self.assertIn(f"HISTORY=[{base}/legacy.db]", databases(main))
             env["OCMAN_CONVERSATIONS_DB"] = str(base / "custom.db")

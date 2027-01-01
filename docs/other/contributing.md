@@ -91,9 +91,44 @@ In a linked Git worktree, backend `make dev*` targets default `OCMAN_STATE_DB`
 to `.dev/state.db` and `OCMAN_CONVERSATIONS_DB` to `state_conv.db` in the
 checkout. The main checkout sets no default and uses the live `state.db` and
 `state_conv.db` in `~/.local/share/ocman/`, so develop in a worktree. Set either
-variable to override. Native platform data is not isolated: point `-db` or `OPENCODE_DB` at
-a disposable OpenCode database when the run may write to it. See
-`.agents/development.md` for the repository's isolation rules.
+variable to override. Native platform data is not isolated: point `-db` or
+`OPENCODE_DB` at a disposable OpenCode database when the run may write to it.
+See `.agents/development.md` for the repository's isolation rules.
+
+#### Move history out of an older main checkout
+
+Dev runs in the main checkout used to keep conversation history in
+`state_conv.db` at the checkout root. Ocman no longer looks there: without the
+steps below it starts a new history, which lacks conversations already deleted
+from their platform. The old file is left alone.
+
+To keep using the old file where it is, start with its path:
+
+```sh
+OCMAN_CONVERSATIONS_DB="$PWD/state_conv.db" make dev
+```
+
+To move it, stop ocman and run this from the main checkout. `lsof` must print
+nothing, and `ls` must find no files:
+
+```sh
+lsof state_conv.db
+ls ~/.local/share/ocman/state_conv.db*
+```
+
+Then copy it with SQLite, which includes data still in the `-wal` file. The
+original stays as the backup, so this needs as much free disk space again:
+
+```sh
+(umask 077 && sqlite3 state_conv.db ".backup '$HOME/.local/share/ocman/state_conv.db'")
+sqlite3 ~/.local/share/ocman/state_conv.db 'PRAGMA quick_check'   # must print ok
+```
+
+Start ocman and check that your older conversations are there before you delete
+the original. If `ls` did find a `state_conv.db`, do not overwrite it or try to
+merge the two. Keep using the old file with the override above, or, with ocman
+stopped, first move the existing `state_conv.db`, `state_conv.db-wal` and
+`state_conv.db-shm` together into another directory.
 
 ### Commands
 
