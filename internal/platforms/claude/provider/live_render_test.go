@@ -291,8 +291,19 @@ func TestRenameDuringTurnWaitsForIdle(t *testing.T) {
 	if err := h.live.idx.Sync(t.Context()); err != nil {
 		t.Fatal(err)
 	}
+	history := &HistoryReader{index: h.live.idx, live: h.live}
+	_, cursor, err := history.Delta(t.Context(), id, "")
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := h.adapter.RenameSession(t.Context(), platforms.RenameSessionRequest{SessionID: id, Title: "Renamed"}); err != nil {
 		t.Fatal(err)
+	}
+	// Imports during the turn carry the title, and do not skip it because the
+	// transcript itself is unchanged.
+	snapshot, renamed, err := history.Delta(t.Context(), id, cursor)
+	if err != nil || snapshot.Session.Title != "Renamed" || renamed == cursor {
+		t.Fatalf("pending title missing from history: %+v, cursor changed = %v, %v", snapshot, renamed != cursor, err)
 	}
 	if strings.Contains(string(must(os.ReadFile(path))), "custom-title") {
 		t.Fatal("rename wrote the transcript while the CLI was writing it")

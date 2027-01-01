@@ -233,7 +233,7 @@ func TestEditAfterValidationInvalidatesNextCursor(t *testing.T) {
 	if err := os.Chtimes(path, st.ModTime(), st.ModTime()); err != nil {
 		t.Fatal(err)
 	}
-	next, err := h.nextCursor(t.Context(), prefix, st, e, children)
+	next, err := h.nextCursor(t.Context(), prefix, st, e, children, "")
 	if err != nil {
 		t.Fatal(err)
 	}

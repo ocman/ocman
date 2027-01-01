@@ -76,6 +76,7 @@ func (h *HistoryReader) Snapshot(ctx context.Context, id string) (*db.HistorySna
 }
 
 func (h *HistoryReader) snapshot(ctx context.Context, id string, resume *transcriptCursor) (*db.HistorySnapshot, error) {
+	title := h.pendingTitle(id) // before the index lock, so the two never nest
 	x := h.index
 	if err := lockHistory(ctx, x); err != nil {
 		return nil, err
@@ -159,6 +160,9 @@ func (h *HistoryReader) snapshot(ctx context.Context, id string, resume *transcr
 	// Compute the cursor inside the same before/after consistency window.
 	snapshot := &db.HistorySnapshot{Session: e.session(time.Time{}), InferredStatus: db.SessionStatus(e.Inferred), Messages: c.Messages, Parts: c.Parts, Version: historyVersion(e),
 		Subagent: e.ID != e.RootID, Partial: partial, MessageOffset: position}
+	if title != "" {
+		snapshot.Session.Title = title
+	}
 	if updated := snapshot.Session.TimeUpdated; rawhistory.ShouldCapture(ctx, updated) && e.End > 0 {
 		snapshot.RawReplay, err = rawhistory.Encode(replayFormat, updated, func(w *gzip.Writer) error {
 			// The first line carries conversion context. Remaining bytes are the exact transcript.
@@ -173,7 +177,7 @@ func (h *HistoryReader) snapshot(ctx context.Context, id string, resume *transcr
 		}
 	}
 	if resume != nil {
-		snapshot.SourceCursor, err = h.nextCursor(ctx, prefix, before, e, children)
+		snapshot.SourceCursor, err = h.nextCursor(ctx, prefix, before, e, children, title)
 		x.hashedBytes.Add(prefix.read)
 		if err != nil {
 			return nil, err
@@ -187,6 +191,18 @@ func (h *HistoryReader) snapshot(ctx context.Context, id string, resume *transcr
 		return nil, db.ErrHistoryChanged
 	}
 	return snapshot, nil
+}
+
+// pendingTitle returns a rename the transcript does not contain yet, because
+// the CLI is still writing it.
+func (h *HistoryReader) pendingTitle(id string) string {
+	if h.live == nil {
+		return ""
+	}
+	if o, ok := h.live.ownedSession(id); ok && o.TitlePending {
+		return o.Title
+	}
+	return ""
 }
 
 func lockHistory(ctx context.Context, index *Index) error {

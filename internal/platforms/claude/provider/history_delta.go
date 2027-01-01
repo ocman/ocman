@@ -18,6 +18,9 @@ type transcriptCursor struct {
 	Prefix, Children                   string
 	// Projection is the historyProjection that produced the published rows.
 	Projection int
+	// Title is the pending rename the published row carries. A rename changes
+	// the cursor, so an unchanged transcript does not hide it from ingestion.
+	Title string `json:",omitempty"`
 }
 
 func (h *HistoryReader) Delta(ctx context.Context, id, cursor string) (*db.HistorySnapshot, string, error) {
@@ -43,8 +46,8 @@ func (c transcriptCursor) valid(prefix *prefixHasher, st os.FileInfo, e *entry, 
 		c.Children == childrenHash(children)
 }
 
-func (h *HistoryReader) nextCursor(ctx context.Context, prefix *prefixHasher, st os.FileInfo, e *entry, children map[string]string) (string, error) {
-	c := transcriptCursor{Projection: historyProjection, Path: e.Path, End: e.End, Mtime: st.ModTime().UnixNano(), Size: st.Size(), Children: childrenHash(children),
+func (h *HistoryReader) nextCursor(ctx context.Context, prefix *prefixHasher, st os.FileInfo, e *entry, children map[string]string, title string) (string, error) {
+	c := transcriptCursor{Title: title, Projection: historyProjection, Path: e.Path, End: e.End, Mtime: st.ModTime().UnixNano(), Size: st.Size(), Children: childrenHash(children),
 		Prefix: prefix.digest(e.End)}
 	if e.Messages > 0 {
 		if err := h.index.db.QueryRowContext(ctx, `SELECT offset,idx FROM message WHERE session_id=? ORDER BY idx DESC LIMIT 1`, e.ID).
