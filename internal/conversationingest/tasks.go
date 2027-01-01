@@ -133,15 +133,19 @@ func (w *sourceWorker) recordTaskFailure(ctx context.Context, spec tasksvc.Spec,
 }
 
 func (w *sourceWorker) taskSpec(kind, title string) tasksvc.Spec {
-	label := w.source.Label
-	if label == "" {
-		label = w.source.AdapterID
+	return tasksvc.Spec{Kind: kind, Key: w.source.AdapterID, Scope: w.source.AdapterID, Title: title + w.sourceLabel()}
+}
+
+func (w *sourceWorker) sourceLabel() string {
+	if w.source.Label == "" {
+		return w.source.AdapterID
 	}
-	return tasksvc.Spec{Kind: kind, Key: w.source.AdapterID, Scope: w.source.AdapterID, Title: title + label}
+	return w.source.Label
 }
 
 // classify names a verify-pass result. Drift is content that changed while
-// the source version hint stayed the same, so normal passes missed it.
+// the source version hint stayed the same, so normal passes missed it. It is
+// already repaired here; completeVerification reports it above debug level.
 func (w *sourceWorker) classify(result importResult, hint string, hinted bool, sessionID string) string {
 	if result.outcome != "imported" {
 		if result.outcome == "unchanged" {
@@ -156,6 +160,6 @@ func (w *sourceWorker) classify(result importResult, hint string, hinted bool, s
 		return "changed"
 	}
 	log.WithFields(log.Fields{"instance_id": w.instance.ID, "session_id": sessionID, "version": hint}).
-		Warn("conversation history drift: content changed without a new source version; repaired")
+		Debug("conversation history drift: content changed without a new source version; repaired")
 	return "drifted"
 }

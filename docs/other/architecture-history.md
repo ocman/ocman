@@ -275,8 +275,13 @@ flowchart LR
   startup to fail without dropping tables or discarding history. Re-syncs
   upsert retained sessions, messages and parts; they never empty the store.
 - For polled sources, every six hours a verification pass rereads all sessions. It counts content
-  that changed under an unchanged hint as drift, logs and repairs it, and reports
-  matched, drifted, changed and missing sessions as a background task. It also
+  that changed under an unchanged hint as drift, repairs it, and reports
+  matched, drifted, changed and missing sessions as a background task. Each
+  drifted session logs at debug level; a completed pass logs one info summary if
+  any drifted, and one warning if sessions also drifted in the previous completed
+  pass with the same version. The `verify-drift` source-state value carries the
+  last pass's drifted sessions, and those found by an unfinished pass, across
+  interruptions and restarts. The pass also
   compares each session's stored accounting with totals recomputed from the
   snapshot it just read; a `usage-mismatch` counter means a normalization or
   column mapping bug.

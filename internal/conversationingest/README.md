@@ -131,6 +131,12 @@ verification timestamp advances only after the scan finishes without failures
 or deferred work. After a restart, unfinished verification can reread sessions,
 but committed content and incremental checkpoints are not lost.
 
+Drift is content that changed under an unchanged version hint (`drift.go`). The
+`verify-drift` source-state value holds the sessions that drifted in the last
+completed verification, with their version and consecutive pass count, and
+separately those found so far by an unfinished one. Completing a verification
+replaces the record and logs its summary once.
+
 The importer reads the retained revision and checkpoint before taking a source
 snapshot. One statev2 transaction commits normalized content, revision, fingerprint
 and invalidation. A concurrent writer cannot be overwritten by a stale

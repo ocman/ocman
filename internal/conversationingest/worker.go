@@ -50,6 +50,7 @@ type sourceWorker struct {
 	// Ordinary commits and version hints are durable; this scan state is not.
 	scanProgress map[string]string
 	repairing    bool
+	drift        driftState // see drift.go
 	lastFailure  string
 	// failing maps each session whose last read failed to its error. It is
 	// independent of version hints, which a failure clears to force a retry,
@@ -324,6 +325,7 @@ func (w *sourceWorker) load(ctx context.Context) error {
 			w.restorePendingReplay(id)
 		}
 	}
+	w.drift = loadDrift(saved[verifyDriftKey])
 	if ms, err := strconv.ParseInt(saved[verifiedAtKey], 10, 64); err == nil {
 		w.verifiedAt = time.UnixMilli(ms)
 	} else if err := w.markVerified(ctx); err != nil {

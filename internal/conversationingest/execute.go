@@ -16,6 +16,9 @@ func (w *sourceWorker) execute(ctx context.Context, p pass, report func(tasksvc.
 		progress.Counters["deferred"] = int64(p.deferred)
 	}
 	defer func() { w.last = progress }()
+	if p.verify {
+		defer w.keepUnfinishedDrift(ctx)
+	}
 	if p.skipped > 0 {
 		progress.Counters["skipped"] = p.skipped
 	}
@@ -68,6 +71,7 @@ func (w *sourceWorker) execute(ctx context.Context, p pass, report func(tasksvc.
 			} else {
 				if p.verify {
 					outcome = w.classify(result, hint, hinted, entry.ID)
+					w.drift.note(outcome, entry.ID, hint)
 				}
 				switch {
 				case result.outcome == "deferred", result.outcome == "source-deleted":
@@ -141,7 +145,7 @@ func (w *sourceWorker) execute(ctx context.Context, p pass, report func(tasksvc.
 		return errDeferred
 	}
 	if p.verify {
-		if err := w.markVerified(ctx); err != nil {
+		if err := w.completeVerification(ctx); err != nil {
 			return err
 		}
 	}
