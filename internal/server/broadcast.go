@@ -64,7 +64,7 @@ var coalescingEvents = map[string]bool{
 	"ocman.session.activity": true,
 	"ocman.projects.changed": true,
 	"ocman.inbox.changed":    true,
-	"ocman.session.models":   true,
+	sessionModelsEvent:       true,
 	asides.Event:             true,
 }
 
@@ -103,6 +103,10 @@ func newBroadcastHub() *broadcastHub {
 // + same session collapses to one pending entry. Falls back to the event
 // name when no session id is present.
 func coalesceKey(event string, data []byte) string {
+	if event == sessionModelsEvent {
+		// The payload is the identity: a session's list or a directory's.
+		return event + "\x00" + string(data)
+	}
 	var p struct {
 		SessionID string `json:"sessionID"`
 		Platform  string `json:"platform"`

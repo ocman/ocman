@@ -12,10 +12,11 @@ import (
 
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/platforms"
+	"github.com/ocman/ocman/internal/sessionmodels"
 )
 
 // The model picker is answered from the cache, while cooldowns stay live and a
-// favorite change makes the next read ask the platform again.
+// favorite change shows at once and makes the next read ask the platform again.
 func TestSessionModelsServedFromCache(t *testing.T) {
 	srv, reg := newSessionsTestServer(t)
 	var reads atomic.Int32
@@ -54,9 +55,16 @@ func TestSessionModelsServedFromCache(t *testing.T) {
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("POST favorite = %d: %s", rec.Code, rec.Body.String())
 	}
-	read()
-	if n := reads.Load(); n != 2 {
-		t.Fatalf("platform reads after favorite = %d, want 2", n)
+	// The star shows at once, before the background read it causes answers.
+	if body := read(); !body.Models[0].IsFavorite {
+		t.Fatal("cached list does not show the new favorite")
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for reads.Load() != 2 {
+		if time.Now().After(deadline) {
+			t.Fatalf("platform reads after favorite = %d, want 2", reads.Load())
+		}
+		time.Sleep(time.Millisecond)
 	}
 }
 
@@ -64,7 +72,7 @@ func TestSessionModelsEventNamesTheSession(t *testing.T) {
 	srv := &Server{broadcastHub: newBroadcastHub()}
 	sub, unsubscribe := srv.broadcastHub.subscribe()
 	defer unsubscribe()
-	srv.broadcastSessionModelsChanged("opencode", "s1")
+	srv.broadcastSessionModelsChanged(sessionmodels.Key{Platform: "opencode", SessionID: "s1", Directory: "/repo"})
 	select {
 	case ev := <-sub.ch:
 		if ev.event != "ocman.session.models" || string(ev.data) != `{"platform":"opencode","sessionID":"s1"}` {
@@ -122,5 +130,71 @@ func TestSessionModelsRefreshBypassesCache(t *testing.T) {
 	refreshed := read("/api/session/s1/models")
 	if refreshed == first || reads.Load() != 2 {
 		t.Fatalf("after refresh: %q with %d platform reads, want the refreshed list from cache", refreshed, reads.Load())
+	}
+}
+
+// Browsing an account answers from its last saved list, even for a directory
+// that was never read, and announces the directory's own list when it differs.
+func TestPrepareModelsOnlyAnswersFromSavedList(t *testing.T) {
+	srv, reg := newSessionsTestServer(t)
+	gate := make(chan struct{})
+	reg.Register(&fakePlatform{
+		PlatformID: "opencode",
+		DirectoryCatalogFn: func(req platforms.DirectoryCatalogRequest) (*platforms.DirectoryCatalog, error) {
+			name := "first"
+			if req.Directory == "/other" {
+				<-gate
+				name = "other"
+			}
+			return &platforms.DirectoryCatalog{Models: &platforms.SessionModelsResponse{HasProviders: true,
+				Models: []platforms.SessionModel{{Provider: "p", Model: name, IsAvailable: true, Reasoning: []string{"high"}}}}}, nil
+		},
+	})
+	sub, unsubscribe := srv.broadcastHub.subscribe()
+	defer unsubscribe()
+	prepare := func(dir string, modelsOnly bool) platforms.SessionModelsResponse {
+		t.Helper()
+		rr := httptest.NewRecorder()
+		srv.sessionLifecycleModule().HandlePrepareSession(rr, httptest.NewRequest(http.MethodPost, "/api/sessions/prepare",
+			strings.NewReader(fmt.Sprintf(`{"directory":%q,"platform":"opencode","remoteId":"local","selectedOnly":true,"modelsOnly":%t}`, dir, modelsOnly))))
+		var body struct {
+			Models platforms.SessionModelsResponse `json:"models"`
+		}
+		if rr.Code != http.StatusOK {
+			t.Fatalf("prepare = %d: %s", rr.Code, rr.Body.String())
+		}
+		mustUnmarshal(t, rr.Body.Bytes(), &body)
+		return body.Models
+	}
+	prepare("/repo", false)
+	borrowed := prepare("/other", true) // the platform has not answered yet
+	if len(borrowed.Models) != 1 || borrowed.Models[0].Model != "first" || borrowed.HasProviders || borrowed.Models[0].Reasoning != nil {
+		t.Fatalf("borrowed list = %+v", borrowed)
+	}
+	close(gate)
+	for {
+		select {
+		case ev := <-sub.ch:
+			if ev.event != sessionModelsEvent {
+				continue
+			}
+			if string(ev.data) != `{"directory":"/other","platform":"opencode"}` {
+				t.Fatalf("event = %s", ev.data)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("no event published")
+		}
+		break
+	}
+	if got := prepare("/other", true); got.Models[0].Model != "other" || !got.HasProviders {
+		t.Fatalf("after refresh = %+v", got)
+	}
+}
+
+// Lists of two directories must not replace each other for a slow client.
+func TestModelListEventsCoalescePerList(t *testing.T) {
+	a := coalesceKey(sessionModelsEvent, []byte(`{"directory":"/a","platform":"p"}`))
+	if b := coalesceKey(sessionModelsEvent, []byte(`{"directory":"/b","platform":"p"}`)); a == b {
+		t.Fatalf("both directories share %q", a)
 	}
 }

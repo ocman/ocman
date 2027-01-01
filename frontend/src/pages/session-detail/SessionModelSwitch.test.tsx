@@ -14,7 +14,7 @@ vi.mock('./firstSubmission', () => ({ useSessionFirstSubmission: () => undefined
 vi.mock('./FirstSubmissionNotice', () => ({ FirstSubmissionNotice: () => null }));
 vi.mock('../../lib/api', async importOriginal => ({ ...await importOriginal<typeof import('../../lib/api')>(), postJSON: vi.fn(), api: {
   commands: async () => [], capabilities: async () => ({ platforms: [] }), resolveTargets: async () => ({ candidates: [], remotes: [] }),
-  prepareSession: async () => ({ platform: 'second', models: { hasProviders: true, models: [{ provider: 'provider', model: 'destination', modelName: 'Destination' }] } }),
+  cachedModels: async () => ({ platform: 'second', models: { hasProviders: true, models: [{ provider: 'provider', model: 'destination', modelName: 'Destination' }] } }),
 } }));
 
 const fetchMock = vi.fn<typeof fetch>();

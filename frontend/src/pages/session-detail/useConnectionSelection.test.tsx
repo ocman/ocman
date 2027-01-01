@@ -1,12 +1,19 @@
 // @vitest-environment jsdom
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { queryClient } from '../../lib/queryClient';
 import { ModelPicker } from '../../components/assistant/ModelPicker';
 import { useConnectionSelection } from './useConnectionSelection';
 
-const { machinePlatforms } = vi.hoisted(() => ({ machinePlatforms: vi.fn() }));
+type Change = { platform: string; directory?: string; sessionID?: string };
+const { machinePlatforms, changes, connects } = vi.hoisted(() => ({
+  machinePlatforms: vi.fn(), changes: new Set<(change: Change) => void>(), connects: new Set<() => void>(),
+}));
+vi.mock('../../lib/useGlobalEvents', () => ({
+  onSessionModelsChanged: (cb: (change: Change) => void) => { changes.add(cb); return () => changes.delete(cb); },
+  onSseConnect: (cb: () => void) => { connects.add(cb); return () => connects.delete(cb); },
+}));
 vi.mock('../../lib/useCapabilities', () => ({ useMachinePlatforms: machinePlatforms, useCapabilities: () => undefined }));
 const connections = [
   { id: 'cnx_personal', kind: 'codex', name: 'Personal', enabled: true, status: 'ready' },
@@ -36,6 +43,33 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllGlobals(); queryClient.clear(); });
 
 describe('named platforms in the model picker', () => {
+  it('reads the browsed account again only while it is open and its list changed', async () => {
+    let model = 'cached';
+    const prepare = vi.fn();
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.startsWith('/api/platform-connections')) return json(inventory);
+      const request = JSON.parse(String(init?.body));
+      prepare(request);
+      return json({ platform: request.platform, models: { models: [{ provider: 'p', model }] } });
+    }));
+    render(<Selection />);
+    await userEvent.setup().click(await screen.findByRole('tab', { name: /Claude/ }));
+    expect(await screen.findByRole('option', { name: /cached/ })).toBeVisible();
+    expect(prepare).toHaveBeenLastCalledWith(expect.objectContaining({ platform: 'r-box:cnx_claude', modelsOnly: true }));
+    const announce = (change: Change) => act(() => { for (const cb of changes) cb(change); });
+
+    model = 'changed';
+    announce({ platform: 'r-box:cnx_personal', directory: '/repo' });
+    announce({ platform: 'r-box:cnx_claude', sessionID: 'ses_1' });
+    expect(prepare).toHaveBeenCalledTimes(1);
+    announce({ platform: 'r-box:cnx_claude', directory: '/repo' });
+    expect(await screen.findByRole('option', { name: /changed/ })).toBeVisible();
+
+    model = 'reconnected';
+    act(() => { for (const cb of connects) cb(); });
+    expect(await screen.findByRole('option', { name: /reconnected/ })).toBeVisible();
+  });
+
   it('browses favorites on other accounts without changing the draft connection', async () => {
     vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
       if (url.startsWith('/api/platform-connections')) return json(inventory);

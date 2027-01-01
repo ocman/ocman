@@ -6,6 +6,8 @@ import (
 	"errors"
 	"net/http"
 
+	log "github.com/sirupsen/logrus"
+
 	"github.com/ocman/ocman/internal/httpx"
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/sessionmodels"
@@ -51,7 +53,15 @@ func (s *Server) handleSessionModels(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Query().Get("refresh") == "1" {
 			read = s.sessionModelsModule().Refresh
 		}
-		resp, err := read(r.Context(), string(adapter.ID()), sessionID, fetch)
+		key := sessionmodels.Key{Platform: string(s.sessionPlatformID(adapter)), SessionID: sessionID}
+		if s.stateDB != nil {
+			// A list read for the same directory can be borrowed whole. Without
+			// a catalogue row, only what holds everywhere is borrowed.
+			if row, err := s.canonicalSessionRow(r.Context(), sessionID); err == nil {
+				key.Directory = row.Directory
+			}
+		}
+		resp, err := read(r.Context(), key, fetch)
 		if err != nil {
 			httpx.WritePlatformError(w, "fetching session models", err)
 			return
@@ -59,6 +69,7 @@ func (s *Server) handleSessionModels(w http.ResponseWriter, r *http.Request) {
 		if resp == nil {
 			resp = &platforms.SessionModelsResponse{Models: []platforms.SessionModel{}}
 		}
+		s.markFavoriteModels(r.Context(), key.Platform, resp.Models)
 		if s.sessions != nil {
 			for i := range resp.Models {
 				if t := s.sessions.SessionCooldownUntil(r.Context(), sessionID, resp.Models[i].Provider); !t.IsZero() {
@@ -70,20 +81,69 @@ func (s *Server) handleSessionModels(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// sessionModelsModule caches model picker catalogs per session.
+// sessionModelsEvent tells clients that a cached model list changed.
+const sessionModelsEvent = "ocman.session.models"
+
+// sessionModelsModule caches the model lists pickers show.
 func (s *Server) sessionModelsModule() *sessionmodels.Module {
 	return s.sessionModelsMod.get(func() *sessionmodels.Module {
-		return sessionmodels.New(sessionmodels.Deps{Changed: s.broadcastSessionModelsChanged})
+		return sessionmodels.New(sessionmodels.Deps{DB: s.stateDB, Changed: s.broadcastSessionModelsChanged})
 	})
 }
 
-// broadcastSessionModelsChanged tells clients that a session's cached model
-// list was replaced by a different one, so open pickers read it again.
-// publicSessionEvent renames an execution binding to its conversation.
-func (s *Server) broadcastSessionModelsChanged(platform, sessionID string) {
-	payload, err := json.Marshal(map[string]string{"platform": platform, "sessionID": sessionID})
+// broadcastSessionModelsChanged tells clients that a session's or a new
+// conversation directory's cached model list changed, so open pickers read it
+// again. publicSessionEvent renames an execution binding to its conversation.
+func (s *Server) broadcastSessionModelsChanged(k sessionmodels.Key) {
+	fields := map[string]string{"platform": k.Platform}
+	if k.SessionID != "" {
+		fields["sessionID"] = k.SessionID
+	} else {
+		fields["directory"] = k.Directory
+	}
+	payload, err := json.Marshal(fields)
 	if err == nil {
-		s.broadcastGlobalEvent("ocman.session.models", payload)
+		s.broadcastGlobalEvent(sessionModelsEvent, payload)
+	}
+}
+
+// readDirectoryModels answers a new conversation's model list from the cache.
+func (s *Server) readDirectoryModels(ctx context.Context, platform, directory string, fetch func(context.Context) (*platforms.SessionModelsResponse, error)) (*platforms.SessionModelsResponse, error) {
+	resp, err := s.sessionModelsModule().Get(ctx, sessionmodels.Key{Platform: platform, Directory: directory}, fetch)
+	if err != nil || resp == nil {
+		return resp, err
+	}
+	s.markFavoriteModels(ctx, platform, resp.Models)
+	return resp, nil
+}
+
+// storeDirectoryModels caches a list that was just read for a directory.
+func (s *Server) storeDirectoryModels(ctx context.Context, platform, directory string, resp *platforms.SessionModelsResponse) {
+	s.sessionModelsModule().Put(ctx, sessionmodels.Key{Platform: platform, Directory: directory}, resp)
+	s.markFavoriteModels(ctx, platform, resp.Models)
+}
+
+// markFavoriteModels sets the current favorites on a list that can predate
+// them. A remote's list also carries the favorites saved on that machine.
+func (s *Server) markFavoriteModels(ctx context.Context, platform string, models []platforms.SessionModel) {
+	if s.stateDB == nil || len(models) == 0 {
+		return
+	}
+	favorites, err := s.stateDB.ModelFavorites(ctx, s.sessionStatePlatform(platform))
+	if err != nil {
+		if ctx.Err() == nil {
+			log.WithContext(ctx).WithError(err).WithField("platform", platform).Warn("reading model favorites")
+		}
+		return
+	}
+	type ref struct{ provider, model string }
+	starred := make(map[ref]bool, len(favorites))
+	for _, f := range favorites {
+		starred[ref{f.Provider, f.Model}] = true
+	}
+	owner, _ := platforms.SplitPlatformID(platform)
+	for i := range models {
+		models[i].IsFavorite = starred[ref{models[i].Provider, models[i].Model}] || owner != "" && models[i].IsFavorite
 	}
 }
 

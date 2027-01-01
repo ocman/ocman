@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, expect, it, vi } from 'vitest';
-import { renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { api } from './api';
@@ -8,7 +8,12 @@ import { useMachinePlatforms } from './useCapabilities';
 import { useNamedModelCatalog } from './useNamedModelCatalog';
 import { queryClient } from './queryClient';
 
-vi.mock('./api', () => ({ api: { prepareSession: vi.fn() } }));
+vi.mock('./api', () => ({ api: { cachedModels: vi.fn() } }));
+const { listeners } = vi.hoisted(() => ({ listeners: new Set<(change: { platform: string; directory?: string }) => void>() }));
+vi.mock('./useGlobalEvents', () => ({ onSessionModelsChanged: (cb: (change: { platform: string; directory?: string }) => void) => {
+  listeners.add(cb);
+  return () => listeners.delete(cb);
+} }));
 vi.mock('./useCapabilities', () => ({ useMachinePlatforms: vi.fn() }));
 
 beforeEach(() => { vi.resetAllMocks(); queryClient.clear(); });
@@ -25,7 +30,7 @@ it('loads each named account without merging identical model IDs or using a nati
     { id: 'r-box:cnx_home', kind: 'opencode', displayName: 'Home', available: true, capabilities: { modelCatalog: true } },
     { id: 'r-box:cnx_off', kind: 'opencode', available: false, capabilities: { modelCatalog: true } },
   ] as never);
-  vi.mocked(api.prepareSession).mockResolvedValue({ models: { hasProviders: true, models: [
+  vi.mocked(api.cachedModels).mockResolvedValue({ models: { hasProviders: true, models: [
     { platform: 'opencode', provider: 'p', model: 'same' },
     { provider: 'p', model: 'hidden', hidden: true },
     { provider: 'p', model: 'offline', isAvailable: false },
@@ -36,13 +41,26 @@ it('loads each named account without merging identical model IDs or using a nati
     { platform: 'cnx_work', platformName: 'Work', model: 'same' },
     { platform: 'cnx_home', platformName: 'Home', model: 'same' },
   ]);
-  expect(api.prepareSession).toHaveBeenCalledTimes(2);
-  expect(api.prepareSession).toHaveBeenCalledWith({ directory: '/repo', remoteId: 'box', platform: 'r-box:cnx_work', selectedOnly: true }, expect.any(AbortSignal));
+  expect(api.cachedModels).toHaveBeenCalledTimes(2);
+  expect(api.cachedModels).toHaveBeenCalledWith({ directory: '/repo', remoteId: 'box', platform: 'r-box:cnx_work' }, expect.any(AbortSignal));
 });
 
 it('keeps legacy catalogs when the owner has no named platforms', () => {
   vi.mocked(useMachinePlatforms).mockReturnValue([]);
   expect(catalog().result.current.entries).toEqual([{ provider: 'p', model: 'legacy' }]);
-  expect(api.prepareSession).not.toHaveBeenCalled();
+  expect(api.cachedModels).not.toHaveBeenCalled();
 });
 
+
+it('reads only the account again whose list changed', async () => {
+  vi.mocked(useMachinePlatforms).mockReturnValue([
+    { id: 'r-box:cnx_work', kind: 'opencode', displayName: 'Work', available: true, capabilities: { modelCatalog: true } },
+    { id: 'r-box:cnx_home', kind: 'opencode', displayName: 'Home', available: true, capabilities: { modelCatalog: true } },
+  ] as never);
+  vi.mocked(api.cachedModels).mockResolvedValue({ models: { hasProviders: true, models: [{ provider: 'p', model: 'old' }] } } as never);
+  const { result } = catalog();
+  await waitFor(() => expect(result.current.entries).toHaveLength(2));
+  vi.mocked(api.cachedModels).mockResolvedValue({ models: { hasProviders: true, models: [{ provider: 'p', model: 'new' }] } } as never);
+  act(() => { for (const cb of listeners) cb({ platform: 'r-box:cnx_work', directory: '/repo' }); });
+  await waitFor(() => expect(result.current.entries.map((entry) => entry.model)).toEqual(['new', 'old']));
+});

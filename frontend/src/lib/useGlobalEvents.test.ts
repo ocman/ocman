@@ -153,10 +153,11 @@ describe('useGlobalEvents connection', () => {
     const emit = FakeEventSource.instances.at(-1)!.listeners.get('ocman.session.models')!;
     act(() => {
       emit({ data: '{' });
-      emit({ data: '{"sessionID":""}' });
+      emit({ data: '{"sessionID":"s1"}' });
+      emit({ data: '{"platform":"opencode"}' });
       emit({ data: '{"platform":"opencode","sessionID":"s1"}' });
     });
-    expect(changed).toHaveBeenCalledExactlyOnceWith('s1');
+    expect(changed).toHaveBeenCalledExactlyOnceWith({ platform: 'opencode', sessionID: 's1' });
     unsubscribe();
     emit({ data: '{"platform":"opencode","sessionID":"s1"}' });
     expect(changed).toHaveBeenCalledOnce();

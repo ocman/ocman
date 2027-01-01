@@ -1,9 +1,10 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { api } from '../../lib/api';
 import { fetchJSON } from '../../lib/api.requests';
-import { availabilityUnknown } from '../../lib/modelCatalogCache';
+import { availabilityUnknown } from '../../lib/modelAvailability';
 import { queryClient } from '../../lib/queryClient';
+import { onSessionModelsChanged, onSseConnect } from '../../lib/useGlobalEvents';
 import { useMachinePlatforms } from '../../lib/useCapabilities';
 import type { ConnectionInventory } from '../../components/PlatformConnectionSettings';
 import { InlineAlert } from '../../components/InlineAlert';
@@ -17,9 +18,10 @@ import { basePlatform } from '../../lib/modelRef';
 
 type Target = { directory: string; pendingClone?: boolean; existing?: boolean };
 
-/** One account's own catalog, read without switching the draft to it. */
+/** One account's own catalog, read without switching the draft to it. The
+ *  backend answers from its cache and announces a list that changed. */
 async function accountModels(owner: string, platform: string, target: Target, signal: AbortSignal) {
-  const result = await api.prepareSession({ directory: target.directory, remoteId: owner, platform, selectedOnly: true, ...(target.pendingClone ? { pendingClone: true } : {}) }, signal);
+  const result = await api.cachedModels({ directory: target.directory, remoteId: owner, platform, ...(target.pendingClone ? { pendingClone: true } : {}) }, signal);
   if (result.platform !== platform) throw new Error('Model catalog returned a different connection');
   return result.models.hasProviders ? result.models.models : availabilityUnknown(result.models.models);
 }
@@ -69,6 +71,20 @@ export function useConnectionSelection(owner: string, selected: string | undefin
       retry: false,
     };
   }) }, queryClient);
+  const browsing = !!browsed || viewingFavorites;
+  useEffect(() => {
+    if (!browsing) return;
+    // queryKey[2] is the account. Events missed while the stream was down are
+    // not replayed, so a reconnect reads every open list again.
+    const reread = (platform?: string) => {
+      for (const list of ['picker-catalog', 'picker-favorites']) {
+        void queryClient.invalidateQueries({ queryKey: platform ? [list, owner, platform] : [list, owner] });
+      }
+    };
+    const offChanged = onSessionModelsChanged(({ platform, directory }) => { if (directory !== undefined) reread(platform); });
+    const offConnect = onSseConnect(() => reread());
+    return () => { offChanged(); offConnect(); };
+  }, [browsing, owner]);
   const failed = results.filter(result => result.isError);
   const loadingFavorites = results.some(result => result.isPending);
   const view = viewingFavorites ? {

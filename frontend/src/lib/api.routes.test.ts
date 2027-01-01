@@ -95,6 +95,7 @@ const rows: Array<[string, () => Promise<unknown>, string, string, unknown?]> = 
   ['reconnectRemote', () => api.reconnectRemote(3), 'POST', '/api/remotes/3/reconnect'],
   ['resolveTargets', () => api.resolveTargets('/r', 'r-1'), 'POST', '/api/sessions/resolve-targets', { dir: '/r', remoteId: 'r-1' }],
   ['resolveTargets inferred', () => api.resolveTargets('/r'), 'POST', '/api/sessions/resolve-targets', { dir: '/r' }],
+  ['cachedModels', () => api.cachedModels({ directory: '/r', platform: 'p' }), 'POST', '/api/sessions/prepare', { directory: '/r', platform: 'p', selectedOnly: true, modelsOnly: true }],
   ['prepareSession', () => api.prepareSession({ directory: '/r' } as never), 'POST', '/api/sessions/prepare', { directory: '/r' }],
   ['startSession', () => api.startSession({ directory: '/r', platform: 'claudecode' } as never), 'POST', '/api/sessions/start', { directory: '/r', platform: 'claudecode' }],
   ['listPermissions', () => api.listPermissions('s'), 'GET', '/api/session/s/permissions'],

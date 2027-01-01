@@ -10,6 +10,8 @@ import (
 	"github.com/ocman/ocman/internal/platforms"
 )
 
+var s1 = Key{Platform: "opencode", SessionID: "s1"}
+
 type clock struct {
 	mu  sync.Mutex
 	now time.Time
@@ -70,15 +72,15 @@ func models(names ...string) *platforms.SessionModelsResponse {
 type harness struct {
 	m       *Module
 	clock   *clock
-	changes chan [2]string
+	changes chan Key
 	cancel  context.CancelFunc
 	done    chan struct{}
 }
 
 func newHarness(t *testing.T) *harness {
 	t.Helper()
-	h := &harness{clock: &clock{now: time.Unix(1_700_000_000, 0)}, changes: make(chan [2]string, 8), done: make(chan struct{})}
-	h.m = New(Deps{Now: h.clock.Now, Changed: func(platform, id string) { h.changes <- [2]string{platform, id} }})
+	h := &harness{clock: &clock{now: time.Unix(1_700_000_000, 0)}, changes: make(chan Key, 8), done: make(chan struct{})}
+	h.m = New(Deps{Now: h.clock.Now, Changed: func(k Key) { h.changes <- k }})
 	ctx, cancel := context.WithCancel(context.Background())
 	h.cancel = cancel
 	go func() { h.m.Run(ctx); close(h.done) }()
@@ -102,7 +104,7 @@ func names(resp *platforms.SessionModelsResponse) []string {
 
 func get(t *testing.T, h *harness, src *source) *platforms.SessionModelsResponse {
 	t.Helper()
-	resp, err := h.m.Get(context.Background(), "opencode", "s1", src.fetch)
+	resp, err := h.m.Get(context.Background(), s1, src.fetch)
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}
@@ -137,7 +139,7 @@ func TestStaleReadAnswersCacheAndAnnouncesChangedRefresh(t *testing.T) {
 	}
 	select {
 	case c := <-h.changes:
-		if c != [2]string{"opencode", "s1"} {
+		if c != s1 {
 			t.Fatalf("changed = %v", c)
 		}
 	case <-time.After(5 * time.Second):
@@ -188,23 +190,30 @@ func TestStaleReadsShareOneRefresh(t *testing.T) {
 	}
 }
 
-func TestFailedRefreshDropsTheList(t *testing.T) {
+func TestFailedRefreshKeepsAnsweringAndTriesAgain(t *testing.T) {
 	h := newHarness(t)
 	src := &source{resp: models("a")}
 	get(t, h, src)
 	src.set(nil, platforms.ErrRemoteOffline)
 	h.clock.advance(DefaultMaxAge)
-	get(t, h, src) // still answered from cache
-	h.settle()
-	if _, err := h.m.Get(context.Background(), "opencode", "s1", src.fetch); !errors.Is(err, platforms.ErrRemoteOffline) {
-		t.Fatalf("after failed refresh err = %v, want the platform's error", err)
+	get(t, h, src)
+	waitFor(t, func() bool { h.m.mu.Lock(); defer h.m.mu.Unlock(); return !h.m.entries[s1].refreshing })
+	src.set(models("b"), nil)
+	if got := names(get(t, h, src)); got[0] != "a" {
+		t.Fatalf("after a failed refresh = %v, want the last known list", got)
+	}
+	if c := <-h.changes; c != s1 {
+		t.Fatalf("changed = %v", c)
+	}
+	if got := names(get(t, h, src)); got[0] != "b" {
+		t.Fatalf("after recovery = %v", got)
 	}
 }
 
 func TestFailedFirstReadIsNotCached(t *testing.T) {
 	h := newHarness(t)
 	src := &source{err: errors.New("boom")}
-	if _, err := h.m.Get(context.Background(), "opencode", "s1", src.fetch); err == nil {
+	if _, err := h.m.Get(context.Background(), s1, src.fetch); err == nil {
 		t.Fatal("want error")
 	}
 	src.set(models("a"), nil)
@@ -213,30 +222,29 @@ func TestFailedFirstReadIsNotCached(t *testing.T) {
 	}
 }
 
-func TestResetDropsListsAndIgnoresEarlierReads(t *testing.T) {
+func TestExpireKeepsAnsweringAndDistrustsEarlierReads(t *testing.T) {
 	h := newHarness(t)
 	src := &source{resp: models("a")}
 	get(t, h, src)
+	gate := make(chan struct{})
 	src.mu.Lock()
-	src.gate = make(chan struct{})
+	src.gate = gate
 	src.mu.Unlock()
-	h.clock.advance(DefaultMaxAge)
-	get(t, h, src) // starts a refresh that finishes after Reset
-	h.m.Reset()
-	src.set(models("b"), nil)
-	close(src.gate)
-	h.settle()
-	select {
-	case c := <-h.changes:
-		t.Fatalf("refresh started before Reset announced %v", c)
-	default:
+	h.m.Expire()
+	if got := names(get(t, h, src)); got[0] != "a" {
+		t.Fatalf("after Expire = %v, want the old list at once", got)
 	}
-	src.mu.Lock()
-	src.gate = nil
-	src.mu.Unlock()
-	src.set(models("c"), nil)
-	if got := names(get(t, h, src)); got[0] != "c" {
-		t.Fatalf("after Reset = %v, want a platform read", got)
+	waitFor(t, func() bool { return src.count() == 2 })
+	h.m.Expire() // the running read may predate this change
+	close(gate)
+	waitFor(t, func() bool { h.m.mu.Lock(); defer h.m.mu.Unlock(); return !h.m.entries[s1].refreshing })
+	src.set(models("b"), nil)
+	get(t, h, src)
+	if c := <-h.changes; c != s1 {
+		t.Fatalf("changed = %v", c)
+	}
+	if got := names(get(t, h, src)); got[0] != "b" {
+		t.Fatalf("after refresh = %v, want b", got)
 	}
 }
 
@@ -276,7 +284,7 @@ func TestLeastRecentlyReadListIsEvictedPastCapacity(t *testing.T) {
 	read := func(id string) {
 		t.Helper()
 		c.advance(time.Second)
-		if _, err := m.Get(context.Background(), "opencode", id, src.fetch); err != nil {
+		if _, err := m.Get(context.Background(), Key{Platform: "opencode", SessionID: id}, src.fetch); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -313,12 +321,12 @@ func TestRefreshAfterEvictionDoesNotRestoreTheList(t *testing.T) {
 	src.mu.Lock()
 	src.gate = nil
 	src.mu.Unlock()
-	if _, err := h.m.Get(context.Background(), "opencode", "s2", src.fetch); err != nil {
+	if _, err := h.m.Get(context.Background(), Key{Platform: "opencode", SessionID: "s2"}, src.fetch); err != nil {
 		t.Fatal(err) // evicts s1
 	}
 	close(gate)
 	h.settle()
-	if _, ok := h.m.entries[key{"opencode", "s1"}]; ok || len(h.m.entries) != 1 {
+	if _, ok := h.m.entries[s1]; ok || len(h.m.entries) != 1 {
 		t.Fatalf("evicted list restored: %v", h.m.entries)
 	}
 }
@@ -349,7 +357,7 @@ func TestRefreshReadsNowAndFencesOlderBackgroundReads(t *testing.T) {
 	src.gate = nil
 	src.mu.Unlock()
 	src.set(models("b"), nil)
-	resp, err := h.m.Refresh(context.Background(), "opencode", "s1", src.fetch)
+	resp, err := h.m.Refresh(context.Background(), s1, src.fetch)
 	if err != nil || names(resp)[0] != "b" {
 		t.Fatalf("Refresh = %v, %v", resp, err)
 	}
@@ -360,30 +368,11 @@ func TestRefreshReadsNowAndFencesOlderBackgroundReads(t *testing.T) {
 		t.Fatalf("after older refresh finished = %v, want the explicit refresh", got)
 	}
 	src.set(nil, errors.New("down"))
-	if _, err := h.m.Refresh(context.Background(), "opencode", "s1", src.fetch); err == nil {
+	if _, err := h.m.Refresh(context.Background(), s1, src.fetch); err == nil {
 		t.Fatal("want error")
 	}
-	if _, ok := h.m.entries[key{"opencode", "s1"}]; ok {
-		t.Fatal("failed explicit refresh kept the list")
-	}
-}
-
-func TestRefreshDuringResetIsNotCached(t *testing.T) {
-	h := newHarness(t)
-	src := &source{resp: models("a")}
-	fetch := func(ctx context.Context) (*platforms.SessionModelsResponse, error) {
-		h.m.Reset()
-		return src.fetch(ctx)
-	}
-	if resp, err := h.m.Refresh(context.Background(), "opencode", "s1", fetch); err != nil || names(resp)[0] != "a" {
-		t.Fatalf("Refresh = %v, %v", resp, err)
-	}
-	if len(h.m.entries) != 0 {
-		t.Fatal("read started before Reset was cached")
-	}
-	src.set(nil, errors.New("down"))
-	if _, err := h.m.Refresh(context.Background(), "opencode", "s1", fetch); err == nil {
-		t.Fatal("want error")
+	if got := names(get(t, h, src)); got[0] != "b" {
+		t.Fatalf("after a failed explicit refresh = %v, want the last known list", got)
 	}
 }
 

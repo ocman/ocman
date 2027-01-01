@@ -47,7 +47,7 @@ vi.mock('../../lib/api', async (original) => {
       ? { worktrees: [{ path: '/repo', branch: 'main', main: true }] }
       : { '/repo': { branch: 'main' } }),
     postJSON: vi.fn(),
-    api: { ...actual.api, prepareSession: vi.fn(), startSession: vi.fn(), sendMessage: vi.fn(), uploadComposerAttachment: vi.fn(),
+    api: { ...actual.api, prepareSession: vi.fn(), cachedModels: vi.fn(), startSession: vi.fn(), sendMessage: vi.fn(), uploadComposerAttachment: vi.fn(),
       resolveTargets: vi.fn(async () => ({ candidates: [], remotes: [] })), commands: vi.fn(async () => []) },
   };
 });
@@ -139,6 +139,7 @@ beforeEach(() => {
   clearDraft('new');
   vi.spyOn(useApiStore.getState(), 'seedNewSession').mockImplementation(() => {});
   vi.mocked(api.prepareSession).mockResolvedValue(prepared);
+  vi.mocked(api.cachedModels).mockResolvedValue(prepared);
   vi.mocked(api.startSession).mockReset().mockResolvedValue(created);
   vi.mocked(api.sendMessage).mockResolvedValue(undefined);
   vi.mocked(postJSON).mockResolvedValue(undefined);

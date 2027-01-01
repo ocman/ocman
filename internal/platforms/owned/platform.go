@@ -44,7 +44,7 @@ func (a *Adapter) DirectoryCatalog(ctx context.Context, req platforms.DirectoryC
 }
 
 func (a *Adapter) AgentCatalog(ctx context.Context, id string) ([]platforms.AgentCatalogEntry, error) {
-	catalog, err := a.storedSessionCatalog(ctx, id)
+	catalog, err := a.storedSessionCatalog(ctx, id, false)
 	if err != nil || catalog == nil {
 		return nil, err
 	}
@@ -52,7 +52,7 @@ func (a *Adapter) AgentCatalog(ctx context.Context, id string) ([]platforms.Agen
 }
 
 func (a *Adapter) SlashCommands(ctx context.Context, id string) ([]platforms.SlashCommandEntry, error) {
-	catalog, err := a.storedSessionCatalog(ctx, id)
+	catalog, err := a.storedSessionCatalog(ctx, id, false)
 	if err != nil || catalog == nil {
 		return nil, err
 	}
@@ -60,7 +60,7 @@ func (a *Adapter) SlashCommands(ctx context.Context, id string) ([]platforms.Sla
 }
 
 func (a *Adapter) SessionModels(ctx context.Context, id string) (*platforms.SessionModelsResponse, error) {
-	catalog, err := a.storedSessionCatalog(ctx, id)
+	catalog, err := a.storedSessionCatalog(ctx, id, true)
 	if err != nil {
 		// Live configuration is optional for browsing retained models. Use only
 		// this canonical identity's history, never another source or directory.

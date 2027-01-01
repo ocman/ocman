@@ -1,9 +1,11 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, type NewSessionTarget, type SessionModelsResponse } from '../../lib/api';
+import { availabilityUnknown } from '../../lib/modelAvailability';
 import { cacheNewSessionCatalog, forgetNewSessionCatalog, getNewSessionCatalog } from '../../lib/newSessionCatalogCache';
 import { loadProjectSettings } from '../../lib/projectSettingsCache';
 import { prepareDraftCatalog, type DraftCatalog } from './draftCatalog';
 import { basePlatform, splitModelRef } from '../../lib/modelRef';
+import { onSessionModelsChanged } from '../../lib/useGlobalEvents';
 
 // Optional model discovery enriches the picker, never the submission gate.
 export function useDraftCatalog(target: NewSessionTarget, key: string, request: string, pendingClone = false): {
@@ -16,6 +18,8 @@ export function useDraftCatalog(target: NewSessionTarget, key: string, request: 
   }, [key]);
   const [prepared, setPrepared] = useState<{ key: string; request: string; catalog: DraftCatalog }>();
   const [inventory, setInventory] = useState<{ request: string; models: SessionModelsResponse }>();
+  const [preview, setPreview] = useState<{ key: string; catalog: DraftCatalog }>();
+  const reloadInventory = useRef<(() => void) | undefined>(undefined);
   const [failure, setFailure] = useState<{ request: string; message: string }>();
   useEffect(() => {
     const controller = new AbortController();
@@ -35,22 +39,42 @@ export function useDraftCatalog(target: NewSessionTarget, key: string, request: 
       if (result.additionalModels === false) return;
       // The existing full inventory remains available to the picker. Its
       // failures cannot invalidate a successfully prepared selected platform.
-      void api.prepareSession({ ...target, platform: result.platform }, controller.signal).then((inventory) => {
+      const loadInventory = () => void api.prepareSession({ ...target, platform: result.platform }, controller.signal).then((inventory) => {
         if (controller.signal.aborted || inventory.platform !== result.platform) return;
         const enriched = { ...catalog, models: prepareDraftCatalog(inventory, settings).models };
         if (enriched.models.models.length > 0) cacheNewSessionCatalog(key, enriched);
         setInventory({ request, models: enriched.models });
       }).catch(() => {});
+      reloadInventory.current = loadInventory;
+      loadInventory();
     }).catch((err) => {
       if (controller.signal.aborted) return;
       setFailure({ request, message: err instanceof Error ? err.message : String(err) });
     });
-    return () => controller.abort();
+    return () => { controller.abort(); reloadInventory.current = undefined; };
   }, [directory, remoteId, platform, key, request, pendingClone]);
   const selected = prepared?.key === key ? prepared.catalog : cached;
+  // Preparing waits for the platform. Until then the picker shows the list the
+  // backend has cached, which never decides defaults or allows submission.
+  const waiting = !selected;
+  useEffect(() => {
+    const controller = new AbortController();
+    const loadPreview = () => void api.cachedModels({ directory, remoteId, platform, ...(pendingClone ? { pendingClone } : {}) }, controller.signal).then((result) => {
+      if (controller.signal.aborted || result.models.models.length === 0) return;
+      setPreview({ key, catalog: { ...result, models: { ...result.models, models: result.models.hasProviders ? result.models.models : availabilityUnknown(result.models.models) } } });
+    }).catch(() => { /* preparing reports the failure */ });
+    if (waiting) loadPreview();
+    // The backend announces a cached list that turned out to be different.
+    const off = onSessionModelsChanged((change) => {
+      if (change.directory !== (pendingClone ? '' : directory)) return;
+      if (waiting) loadPreview();
+      else reloadInventory.current?.();
+    });
+    return () => { off(); controller.abort(); };
+  }, [waiting, directory, remoteId, platform, key, pendingClone]);
   const catalog = useMemo(() => selected && inventory?.request === request ? { ...selected, models: inventory.models } : selected, [selected, inventory, request]);
   return {
-    catalog,
+    catalog: catalog ?? (preview?.key === key ? preview.catalog : undefined),
     defaultCatalog: selected,
     catalogReady: prepared?.request === request,
     catalogError: failure?.request === request ? failure.message : '',

@@ -9,9 +9,6 @@ import { renderHook, act, waitFor } from '@testing-library/react';
 import { useSessionCapabilities } from './useSessionCapabilities';
 import { api } from '../../lib/api';
 import { queryClient } from '../../lib/queryClient';
-import {
-  clearModelCatalogCache, mergeWithCatalog, readModelCatalog, writeModelCatalog,
-} from '../../lib/modelCatalogCache';
 
 // The state object must be stable across renders: an unstable
 // getModels would re-create refreshModels and re-run the fetch effect
@@ -33,9 +30,7 @@ vi.mock('../../lib/api', () => ({
 }));
 
 beforeEach(() => {
-  clearModelCatalogCache();
   queryClient.removeQueries({ queryKey: ['session-agents'] });
-  queryClient.removeQueries({ queryKey: ['session-models'] });
 });
 
 describe('useSessionCapabilities.reloadCapabilities', () => {
@@ -74,7 +69,7 @@ describe('useSessionCapabilities.reloadCapabilities', () => {
     expect(result.current.modelEntries[0].isFavorite).toBe(false);
   });
 
-  it('fetches models per session, reuses cached agents per [platform, directory], and reuses cached session-models on return', async () => {
+  it('fetches models per session, and reuses cached agents per [platform, directory]', async () => {
     vi.mocked(api.sessionModels).mockClear();
     vi.mocked(api.sessionModels).mockResolvedValueOnce({ hasProviders: false, models: [{ provider: 'p', model: 'm' }] });
     vi.mocked(api.agents).mockClear();
@@ -98,16 +93,16 @@ describe('useSessionCapabilities.reloadCapabilities', () => {
     rerender({ id: 'b', live: true, loaded: true, dir: '/repo' });
     await waitFor(() => expect(calls()).toEqual(['a', 'a', 'b']));
     expect(vi.mocked(api.agents)).toHaveBeenCalledTimes(1);
-    // Returning to session 'a' reuses its fresh TanStack Query model cache.
+    // Returning to session 'a' asks the backend, which owns the cache.
     rerender({ id: 'a', live: true, loaded: true, dir: '/repo' });
-    expect(calls()).toEqual(['a', 'a', 'b']);
+    expect(calls()).toEqual(['a', 'a', 'b', 'a']);
     expect(vi.mocked(api.agents)).toHaveBeenCalledTimes(1);
     // Switching to a different directory fetches fresh agents.
     rerender({ id: 'b', live: true, loaded: true, dir: '/other' });
     await waitFor(() => expect(vi.mocked(api.agents)).toHaveBeenCalledTimes(2));
   });
 
-  it('rejects superseded model responses before writing the TanStack Query cache', async () => {
+  it('rejects superseded model responses', async () => {
     let resolveFirst!: (v: { hasProviders: boolean; models: { provider: string; model: string; isFavorite?: boolean }[] }) => void;
     let resolveSecond!: (v: { hasProviders: boolean; models: { provider: string; model: string; isFavorite?: boolean }[] }) => void;
     vi.mocked(api.sessionModels).mockClear();
@@ -133,13 +128,9 @@ describe('useSessionCapabilities.reloadCapabilities', () => {
       resolveFirst({ hasProviders: true, models: [{ provider: 'p', model: 'm', isFavorite: false }] });
     });
     expect(result.current.modelEntries[0]?.isFavorite).toBe(true);
-
-    // A subsequent non-forced refresh must read the newer cached state, not the stale one.
-    act(() => result.current.refreshModels());
-    expect(result.current.modelEntries[0]?.isFavorite).toBe(true);
   });
 
-  it('invalidates sibling session model caches when a favorite is toggled (A -> B -> A)', async () => {
+  it('reads the stars of a sibling session again after a favorite is toggled (A -> B -> A)', async () => {
     vi.mocked(api.sessionModels).mockClear();
     vi.mocked(api.sessionModels)
       .mockResolvedValueOnce({ hasProviders: true, models: [{ provider: 'p', model: 'm', isFavorite: false }] })
@@ -205,27 +196,16 @@ describe('useSessionCapabilities.reloadCapabilities', () => {
     expect(vi.mocked(api.sessionModels).mock.calls.filter((c) => c[0] === 'sess-b')).toHaveLength(2);
   });
 
-  it('revalidates a live session historical fallback on refresh and does not overwrite newer shared catalogs on cache hit', async () => {
-    vi.mocked(api.sessionModels).mockClear();
+  it('treats availability as unknown until the backend has provider data', async () => {
     vi.mocked(api.sessionModels)
-      .mockResolvedValueOnce({ hasProviders: false, models: [{ provider: 'hist', model: 'm1' }] })
-      .mockResolvedValueOnce({ hasProviders: true, models: [{ provider: 'live', model: 'm2', isAvailable: true }] });
-
+      .mockResolvedValueOnce({ hasProviders: false, models: [{ provider: 'hist', model: 'm1', isAvailable: false }] })
+      .mockResolvedValueOnce({ hasProviders: true, models: [{ provider: 'live', model: 'm2', isAvailable: false }] });
     const { result } = renderHook(() => useSessionCapabilities({
       id: 'degraded-sess', platform: 'opencode', liveConnection: true, directory: '/degraded', sessionLoaded: true,
     }));
-    await waitFor(() => expect(result.current.modelOptions).toEqual(['hist/m1']));
-
-    // A non-forced refresh on a live session with a historical-only fallback must
-    // still fetch fresh provider data rather than serving the degraded cache.
+    await waitFor(() => expect(result.current.modelEntries).toEqual([{ provider: 'hist', model: 'm1', isAvailable: true }]));
     act(() => result.current.refreshModels());
-    await waitFor(() => expect(result.current.modelOptions).toEqual(['live/m2']));
-
-    // Returning to session A on a cache hit must not overwrite a newer shared
-    // directory catalog written afterwards.
-    writeModelCatalog('opencode', [{ provider: 'newer', model: 'm3', isAvailable: true }], '/degraded');
-    act(() => result.current.refreshModels());
-    expect(readModelCatalog('opencode', '/degraded')?.[0]?.model).toBe('m3');
+    await waitFor(() => expect(result.current.modelEntries).toEqual([{ provider: 'live', model: 'm2', isAvailable: false }]));
   });
 
   it('drops the previous session catalog when the route changes before the next loads', async () => {
@@ -270,7 +250,6 @@ it.each([
   { platform: 'r-owner:opencode', directory: '/initial' },
   { platform: 'opencode', directory: '/moved' },
 ])('replaces pending model reads when the same session changes scope to $platform:$directory', async (next) => {
-  clearModelCatalogCache();
   let resolveOld!: (value: { hasProviders: boolean; models: { provider: string; model: string }[] }) => void;
   vi.mocked(api.sessionModels).mockClear();
   vi.mocked(api.sessionModels).mockImplementationOnce(() => new Promise((resolve) => { resolveOld = resolve; }));
@@ -286,72 +265,15 @@ it.each([
   expect(result.current.modelOptions).toEqual(['p/fresh']);
 });
 
-describe('useSessionCapabilities model catalog cache', () => {
-  const live = {
-    hasProviders: true,
-    models: [
-      { provider: 'anthropic', model: 'opus', modelName: 'Opus', isAvailable: true, isFavorite: true, isProviderDefault: true, reasoning: ['high'] },
-      { provider: 'openai', model: 'gpt', isAvailable: true },
-    ],
-  };
-  const render = (id: string, directory = '/proj') => renderHook(() => useSessionCapabilities({
-    id, platform: 'opencode', liveConnection: true, directory, sessionLoaded: true,
-  }));
-
-  it('merges fresh rows first and keeps cached-only rows without stale pins', () => {
-    const merged = mergeWithCatalog([{ provider: 'new', model: 'x', recentRank: 1 }], live.models);
-    expect(merged.map((e) => [e.provider, e.isAvailable, e.isFavorite ?? false])).toEqual([
-      ['new', true, false], ['anthropic', true, false], ['openai', true, false],
-    ]);
-  });
-
-  it.each([false, true])('does not borrow provider metadata from another directory with availability %s', async (isAvailable) => {
-    clearModelCatalogCache();
-    const catalogA = { ...live, models: live.models.map((e) => ({ ...e, isAvailable })) };
-    vi.mocked(api.sessionModels).mockResolvedValueOnce(catalogA);
-    const first = render('a', '/a');
-    await waitFor(() => expect(first.result.current.modelEntries).toEqual(catalogA.models));
-    first.unmount();
-    let resolve!: (v: unknown) => void;
-    vi.mocked(api.sessionModels).mockReturnValueOnce(new Promise((r) => { resolve = r; }) as never);
-    const second = render('b', '/b');
-    const check = () => {
-      expect(second.result.current.modelOptions).toContain('anthropic/opus');
-      const opus = second.result.current.modelEntries.find((e) => e.model === 'opus');
-      expect(opus?.isAvailable).toBe(true);
-      expect(opus?.isProviderDefault).toBeUndefined();
-      expect(opus?.reasoning).toBeUndefined();
-    };
-    check();
-    await act(async () => { resolve({ hasProviders: false, models: [{ provider: 'anthropic', model: 'opus' }] }); });
-    check();
-  });
-
-  it('replaces borrowed metadata with the current directory catalog and strips it on a move', async () => {
-    clearModelCatalogCache();
-    writeModelCatalog('opencode', live.models.map((e) => ({ ...e, isAvailable: false })), '/a');
-    vi.mocked(api.sessionModels).mockResolvedValueOnce(live);
-    const { result, rerender } = renderHook(({ directory }) => useSessionCapabilities({
-      id: 'moving', platform: 'opencode', liveConnection: true, directory, sessionLoaded: true,
-    }), { initialProps: { directory: '/b' } });
-    await waitFor(() => expect(result.current.modelEntries).toEqual(live.models));
-    vi.mocked(api.sessionModels).mockRejectedValueOnce(new Error('offline'));
-    rerender({ directory: '/a' });
-    await act(async () => {});
-    expect(result.current.modelEntries[0]).toMatchObject({ provider: 'anthropic', isAvailable: true });
-    expect(result.current.modelEntries[0].reasoning).toBeUndefined();
-    expect(result.current.modelEntries[0].isProviderDefault).toBeUndefined();
-  });
-
-  it('does not restore another directory metadata from storage after a reload', () => {
-    clearModelCatalogCache();
-    writeModelCatalog('opencode', live.models, '/a');
-    clearModelCatalogCache(true);
-    expect(readModelCatalog('opencode', '/a')).toEqual([live.models[0]]);
-    const borrowed = readModelCatalog('opencode', '/b')![0];
-    expect(borrowed).toMatchObject({ provider: 'anthropic', model: 'opus', isFavorite: true, isAvailable: true });
-    expect(borrowed.reasoning).toBeUndefined();
-    expect(borrowed.isProviderDefault).toBeUndefined();
-  });
-
+it('keeps the list on screen for a session of the same platform only', async () => {
+  vi.mocked(api.sessionModels).mockResolvedValueOnce({ hasProviders: true, models: [{ provider: 'p', model: 'm' }] });
+  const { result, rerender } = renderHook((props) => useSessionCapabilities({
+    ...props, liveConnection: true, directory: '/repo', sessionLoaded: true,
+  }), { initialProps: { id: 'a', platform: 'opencode' } });
+  await waitFor(() => expect(result.current.modelOptions).toEqual(['p/m']));
+  vi.mocked(api.sessionModels).mockReturnValue(new Promise(() => {}));
+  rerender({ id: 'b', platform: 'opencode' });
+  expect(result.current.modelOptions).toEqual(['p/m']);
+  rerender({ id: 'c', platform: 'claudecode' });
+  expect(result.current.modelOptions).toEqual([]);
 });

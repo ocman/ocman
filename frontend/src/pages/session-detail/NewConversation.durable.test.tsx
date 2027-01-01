@@ -25,7 +25,7 @@ vi.mock('../../lib/useCapabilities', () => ({
 vi.mock('../../lib/remoteLog', () => ({ remoteLog: { error: vi.fn(), warn: vi.fn() } }));
 vi.mock('../../lib/api', async (original) => {
   const actual = await original<typeof import('../../lib/api')>();
-  return { ...actual, fetchJSON: vi.fn(), api: { ...actual.api, prepareSession: vi.fn(), startSession: vi.fn() } };
+  return { ...actual, fetchJSON: vi.fn(), api: { ...actual.api, prepareSession: vi.fn(), cachedModels: vi.fn().mockRejectedValue(new Error('nothing cached')), startSession: vi.fn() } };
 });
 
 const id = 'ocm_01234567-89ab-4cde-8fab-0123456789ab';

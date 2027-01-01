@@ -57,6 +57,9 @@ export const sessionApi = {
     fetchJSON<SessionModelsResponse>(`/api/session/${encodeURIComponent(sessionId)}/models${queryString({ platform, refresh: refresh ? 1 : undefined })}`),
   resolveTargets: (dir: string, remoteId?: string) =>
     postJSON<ResolveTargetsResponse>('/api/sessions/resolve-targets', { dir, ...(remoteId ? { remoteId } : {}) }),
+  /** One account's model list, answered from the backend's cache without preparing a session. */
+  cachedModels: (target: NewSessionTarget & { pendingClone?: boolean }, signal?: AbortSignal) =>
+    postJSON<PrepareSessionResponse>('/api/sessions/prepare', { ...target, selectedOnly: true, modelsOnly: true }, { signal }),
   prepareSession: (target: NewSessionTarget & { selectedOnly?: boolean; pendingClone?: boolean }, signal?: AbortSignal) =>
     postJSON<PrepareSessionResponse>('/api/sessions/prepare', target, { signal }),
   startSession: (req: StartSessionRequest) => postJSON<StartSessionResponse>('/api/sessions/start', req, { message: true }),

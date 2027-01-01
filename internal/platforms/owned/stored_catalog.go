@@ -115,10 +115,10 @@ func historicalCatalog(recents []db.RecentModel, defaults db.SessionDefaults) *p
 	return &platforms.DirectoryCatalog{DefaultAgent: defaults.Agent, DefaultModel: defaults.Model, Models: models, Agents: []platforms.AgentCatalogEntry{}, Commands: []platforms.SlashCommandEntry{}}
 }
 
-func (a *Adapter) storedSessionCatalog(ctx context.Context, id string) (*platforms.DirectoryCatalog, error) {
+func (a *Adapter) storedSessionCatalog(ctx context.Context, id string, modelsOnly bool) (*platforms.DirectoryCatalog, error) {
 	row, err := a.storedMetadata(ctx, id)
 	if err != nil {
 		return nil, err
 	}
-	return a.storedDirectoryCatalog(ctx, platforms.DirectoryCatalogRequest{Directory: row.Directory}, id)
+	return a.storedDirectoryCatalog(ctx, platforms.DirectoryCatalogRequest{Directory: row.Directory, ModelsOnly: modelsOnly}, id)
 }

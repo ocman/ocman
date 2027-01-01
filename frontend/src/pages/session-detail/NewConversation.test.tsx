@@ -15,19 +15,20 @@ import { transact } from '../../lib/draftDb';
 import { queryClient } from '../../lib/queryClient';
 
 const mocks = vi.hoisted(() => ({
-  prepare: vi.fn(), start: vi.fn(), info: vi.fn(), worktrees: vi.fn(), baseRef: vi.fn(), post: vi.fn(), seed: vi.fn(),
+  prepare: vi.fn(), cachedModels: vi.fn(async () => { throw new Error('nothing cached'); }), start: vi.fn(), info: vi.fn(), worktrees: vi.fn(), baseRef: vi.fn(), post: vi.fn(), seed: vi.fn(),
   openWorktreeForm: vi.fn(), addFavorite: vi.fn(), removeFavorite: vi.fn(), settings: vi.fn(), caps: { shellExec: true },
   progress: new Set<(id: string, step: string, state: string) => void>(),
   namedPlatforms: false, showModelPicker: false,
 }));
 vi.mock('../../lib/useGlobalEvents', () => ({
+  onSessionModelsChanged: () => () => {}, onSseConnect: () => () => {},
   onSessionStartProgress: (cb: (id: string, step: string, state: string) => void) => {
     mocks.progress.add(cb);
     return () => mocks.progress.delete(cb);
   },
 }));
 vi.mock('../../lib/api', () => ({
-  api: { prepareSession: mocks.prepare, startSession: mocks.start, addFavorite: mocks.addFavorite, removeFavorite: mocks.removeFavorite },
+  api: { prepareSession: mocks.prepare, cachedModels: mocks.cachedModels, startSession: mocks.start, addFavorite: mocks.addFavorite, removeFavorite: mocks.removeFavorite },
   fetchJSON: (url: string, signal?: AbortSignal) => url.startsWith('/api/project/settings') ? mocks.settings(url) : url.startsWith('/api/worktree/list') ? mocks.worktrees(url, signal) : url.startsWith('/api/worktree/default-base-ref') ? mocks.baseRef(url, signal) : mocks.info(url, signal),
   postJSON: mocks.post,
 }));

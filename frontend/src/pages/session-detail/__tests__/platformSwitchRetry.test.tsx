@@ -27,7 +27,7 @@ it('keeps the draft, image and delivery error when a committed switch remounts t
       session: getSession,
       commands: async () => [],
       resolveTargets: async () => ({ candidates: [], remotes: [] }),
-      prepareSession: async () => ({ platform: 'second', models: { hasProviders: true, models: [{ provider: 'provider', model: 'destination', modelName: 'Destination' }] } }),
+      cachedModels: async () => ({ platform: 'second', models: { hasProviders: true, models: [{ provider: 'provider', model: 'destination', modelName: 'Destination' }] } }),
     },
   });
   await flushPromises();

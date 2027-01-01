@@ -1,5 +1,5 @@
 import type { PrepareSessionResponse, SessionModelEntry } from '../../lib/api';
-import { availabilityUnknown } from '../../lib/modelCatalogCache';
+import { availabilityUnknown } from '../../lib/modelAvailability';
 import type { CachedProjectSettings, ProjectDefaults } from '../../lib/projectSettingsCache';
 import { formatModelRef } from '../../lib/sessionStatus';
 import { basePlatform, qualifyModelRef, splitModelRef } from '../../lib/modelRef';

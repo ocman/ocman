@@ -55,12 +55,19 @@ type Deps struct {
 	InvestigationParent func(ctx context.Context, id, project string, caller *internalmcp.SessionCaller) (DraftParent, error)
 	RecordDraftCreator  func(ctx context.Context, platform, id string, parent DraftParent) error
 	Platforms           func() []platforms.Platform
-	SendNow             func(context.Context, string, platforms.SendMessageRequest) error
-	Broadcast           func(string, []byte)
-	WithSessionAdapter  func(http.ResponseWriter, *http.Request, func(http.ResponseWriter, *http.Request, string, platforms.Platform))
-	Privileged          func(*http.Request) bool
-	Router              func() *hostsvc.Router
-	UploadReadTimeout   func() time.Duration
+	// PlatformKey names an adapter's registration, which tells accounts apart.
+	PlatformKey func(platforms.Platform) string
+	// ReadModels answers a directory's model list from the cache and calls
+	// fetch when it has none or an old one. StoreModels caches a list just
+	// read. Nil reads the platform every time.
+	ReadModels         func(ctx context.Context, platform, directory string, fetch func(context.Context) (*platforms.SessionModelsResponse, error)) (*platforms.SessionModelsResponse, error)
+	StoreModels        func(ctx context.Context, platform, directory string, models *platforms.SessionModelsResponse)
+	SendNow            func(context.Context, string, platforms.SendMessageRequest) error
+	Broadcast          func(string, []byte)
+	WithSessionAdapter func(http.ResponseWriter, *http.Request, func(http.ResponseWriter, *http.Request, string, platforms.Platform))
+	Privileged         func(*http.Request) bool
+	Router             func() *hostsvc.Router
+	UploadReadTimeout  func() time.Duration
 }
 
 type Module struct {

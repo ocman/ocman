@@ -1108,20 +1108,27 @@ flowchart TD
   `internal/state`, shared with manual archive and unarchive operations.
 - **Favorites** (`internal/favorites`). Owns `/api/favorites`, the per-platform
   favorite models. The platform registry check is injected from core; the
-  `model_favorite` rows remain in `internal/state`. A favorite change clears
-  the session model cache.
-- **Session models** (`internal/sessionmodels`). An in-memory cache behind
-  `GET /api/session/{id}/models`, so reopening the model picker does not wait
-  for the platform. The first read of a session, and the first after a reset,
-  still waits. Five minutes is a staleness threshold, not a schedule: the next
-  read of an older list is answered from the cache and starts one background
-  read; a different result is announced as `ocman.session.models` under the
-  conversation ID, and open pickers read again, also after an event-stream
-  reconnect. `?refresh=1`, sent after `/reload` and `/restart`, reads the
-  platform now. Favorite changes reset the cache, a failed refresh drops the
-  entry so a disconnected remote fails on the next read, and at most 256
-  sessions are kept (least recently read evicted). Cooldowns are applied per
-  request, outside the cache.
+  `model_favorite` rows remain in `internal/state`. A favorite change makes
+  the cached model lists stale.
+- **Session models** (`internal/sessionmodels`). The cache behind every model
+  picker: `GET /api/session/{id}/models`, and `POST /api/sessions/prepare` with
+  `modelsOnly` for an account without a session. The browser keeps no list of
+  its own, apart from the last prepared catalog of a new conversation
+  (`lib/newSessionCatalogCache`). Memory holds up to 256 lists, one per session or directory (least
+  recently read evicted). `platform_model_list` in state.db holds the last
+  complete list of each platform connection. A session or directory not read
+  before borrows that saved list, without another session's default and recent
+  models or another directory's reasoning levels and availability, while its own
+  is read. Only a platform without any list makes the request wait.
+  Five minutes is a staleness threshold, not a schedule: the next read of an
+  older list is answered from the cache and starts one background read. A
+  different result is announced as `ocman.session.models` with the session ID or
+  the directory, and open pickers read again, also after an event-stream
+  reconnect. A failed background read keeps the list, and the next read tries
+  again. `?refresh=1`, sent after `/reload` and `/restart`, reads the platform
+  now. A favorite change or a connection check makes every list stale. Favorites
+  and cooldowns are applied per request, outside the cache. Checks that decide
+  whether a model can run, such as routine launches, never use the cache.
 - **Auto-archive** (`internal/autoarchive`). Owns `/api/settings/auto-archive`
   and a joined daily worker, started with the other session consumers, that
   archives sessions and local projects inactive beyond the configured TTL. A
@@ -2339,6 +2346,8 @@ flowchart LR
   gate, then loads the full model inventory independently. Optional failures
   cannot block submission, and late inventory only enriches the picker, never
   replaces the prepared defaults. Changing owner or directory cancels both reads.
+  Until the first answer, a directory not prepared before shows the backend's cached model list, which never
+  decides defaults or opens the gate.
   `POST /api/session-drafts` creates a child draft for Option/Alt+Shift+C. The
   parent is stored apart from editable metadata, so autosaves and machine switches
   keep it, and it becomes a `creator` link before the first prompt is delivered.

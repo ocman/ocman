@@ -6,7 +6,14 @@ import { cacheNewSessionCatalog, getNewSessionCatalog } from '../../lib/newSessi
 import { useDraftCatalog } from './useDraftCatalog';
 import { loadProjectSettings } from '../../lib/projectSettingsCache';
 
-vi.mock('../../lib/api', () => ({ api: { prepareSession: vi.fn() } }));
+vi.mock('../../lib/api', () => ({ api: { prepareSession: vi.fn(), cachedModels: vi.fn() } }));
+const { listeners } = vi.hoisted(() => ({ listeners: new Set<(change: { platform: string; directory?: string }) => void>() }));
+vi.mock('../../lib/useGlobalEvents', () => ({
+  onSessionModelsChanged: (cb: (change: { platform: string; directory?: string }) => void) => {
+    listeners.add(cb);
+    return () => listeners.delete(cb);
+  },
+}));
 vi.mock('../../lib/projectSettingsCache', () => ({ loadProjectSettings: vi.fn(async () => ({ models: [], off: false })) }));
 
 const selected: PrepareSessionResponse = {
@@ -24,7 +31,7 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
-beforeEach(() => { vi.clearAllMocks(); localStorage.clear(); vi.mocked(loadProjectSettings).mockResolvedValue({ models: [], off: false, defaultAgent: '' }); });
+beforeEach(() => { vi.clearAllMocks(); localStorage.clear(); vi.mocked(api.cachedModels).mockRejectedValue(new Error('nothing cached')); vi.mocked(loadProjectSettings).mockResolvedValue({ models: [], off: false, defaultAgent: '' }); });
 
 describe('independent draft catalogs', () => {
   it.each([undefined, 'local', 'box'])('prepares a saved named-account default on its owner: %s', async (remoteId) => {
@@ -131,4 +138,53 @@ describe('independent draft catalogs', () => {
     expect(getNewSessionCatalog('opt-key')?.models.models).toHaveLength(1);
   });
 
+});
+
+describe('the cached list shown while a draft is prepared', () => {
+  const cachedList = (model: string): PrepareSessionResponse => ({
+    platform: 'opencode', agents: [], commands: [], liveConnection: false, defaultModel: '',
+    models: { hasProviders: false, models: [{ provider: 'openai', model, platform: 'opencode', isAvailable: false }] },
+  });
+  const models = (catalog?: PrepareSessionResponse) => catalog?.models.models.map((m) => m.model);
+
+  it('fills the picker without opening the submission gate, and follows a changed list', async () => {
+    const preparing = deferred<PrepareSessionResponse>();
+    let model = 'cached';
+    vi.mocked(api.cachedModels).mockImplementation(async () => cachedList(model));
+    vi.mocked(api.prepareSession).mockReturnValue(preparing.promise);
+    const { result } = renderHook(() => useDraftCatalog({ directory: '/repo' }, 'key', 'request'));
+    await waitFor(() => expect(models(result.current.catalog)).toEqual(['cached']));
+    expect(result.current.catalog?.models.models[0].isAvailable).toBe(true);
+    expect(result.current.catalogReady).toBe(false);
+    expect(result.current.defaultCatalog).toBeUndefined();
+
+    model = 'changed';
+    act(() => { for (const cb of listeners) cb({ platform: 'opencode', directory: '/elsewhere' }); });
+    act(() => { for (const cb of listeners) cb({ platform: 'opencode', directory: '/repo' }); });
+    await waitFor(() => expect(models(result.current.catalog)).toEqual(['changed']));
+
+    await act(async () => preparing.resolve({ ...selected, additionalModels: false }));
+    await waitFor(() => expect(result.current.catalogReady).toBe(true));
+    expect(models(result.current.catalog)).toEqual(['gpt']);
+  });
+
+  it('reads the other platforms again when one of their lists changed', async () => {
+    let inventory = selected;
+    vi.mocked(api.prepareSession).mockImplementation((target) => Promise.resolve(target.selectedOnly ? selected : inventory));
+    const { result } = renderHook(() => useDraftCatalog({ directory: '/repo' }, 'key', 'request'));
+    await waitFor(() => expect(result.current.catalogReady).toBe(true));
+    expect(result.current.catalog?.models.models).toHaveLength(1);
+    inventory = full;
+    act(() => { for (const cb of listeners) cb({ platform: 'claudecode', directory: '/repo' }); });
+    await waitFor(() => expect(result.current.catalog?.models.models).toHaveLength(2));
+  });
+
+  it('stays empty when the backend cannot answer', async () => {
+    vi.mocked(api.prepareSession).mockReturnValue(new Promise(() => {}));
+    const { result, unmount } = renderHook(() => useDraftCatalog({ directory: '/repo' }, 'key', 'request'));
+    await act(async () => {});
+    expect(result.current.catalog).toBeUndefined();
+    unmount();
+    expect(listeners.size).toBe(0);
+  });
 });

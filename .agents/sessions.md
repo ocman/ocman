@@ -19,6 +19,10 @@ Read `internal/sessionlifecycle` for prepare/start and first delivery, and
   The composer requests `selectedOnly` for this gate, then loads the full model
   inventory independently. Optional results enrich the picker without changing
   the prepared defaults or blocking submission; owner changes cancel both reads.
+- Model pickers read the backend cache (`internal/sessionmodels`), through
+  `/api/session/{id}/models` or prepare's `modelsOnly`, and read again on
+  `ocman.session.models`. Add no model list cache to the browser. Never use the cache
+  to decide defaults, submission or whether a model can run.
 - Worktree eligibility reads git info, the owner's worktrees and verified base
   ref. Linked worktrees, non-repositories and repositories without a usable
   commit use the current checkout. Prefer the remote-tracking default, then its

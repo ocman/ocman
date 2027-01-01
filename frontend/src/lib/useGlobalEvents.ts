@@ -167,20 +167,24 @@ function handleSessionActivity(raw: string): void {
   } catch { /* Ignore malformed SSE payloads. */ }
 }
 const inboxChangedListeners = new Set<() => void>();
-const sessionModelsListeners = new Set<(sessionId: string) => void>();
+const sessionModelsListeners = new Set<(change: ModelListChange) => void>();
 
-/** Register a callback fired when the backend's background refresh replaced a
- *  session's cached model list with a different one. */
-export function onSessionModelsChanged(cb: (sessionId: string) => void): () => void {
+/** A model list the backend read again: a session's, or that of a directory
+ *  for a new conversation. */
+export interface ModelListChange { platform: string; sessionID?: string; directory?: string }
+
+/** Register a callback fired when a background refresh found a different
+ *  model list than the one the backend answered with. */
+export function onSessionModelsChanged(cb: (change: ModelListChange) => void): () => void {
   sessionModelsListeners.add(cb);
   return () => sessionModelsListeners.delete(cb);
 }
 
 function handleSessionModels(raw: string): void {
   try {
-    const { sessionID } = JSON.parse(raw);
-    if (typeof sessionID !== 'string' || !sessionID) return;
-    for (const cb of sessionModelsListeners) cb(sessionID);
+    const { platform, sessionID, directory } = JSON.parse(raw);
+    if (typeof platform !== 'string' || (typeof sessionID !== 'string' && typeof directory !== 'string')) return;
+    for (const cb of sessionModelsListeners) cb({ platform, sessionID, directory });
   } catch { /* Ignore malformed SSE payloads. */ }
 }
 

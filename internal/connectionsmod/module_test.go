@@ -55,10 +55,14 @@ func TestOwnerRequiredAndDisconnectedFailsClosed(t *testing.T) {
 
 func TestConnectionAPIKeepsFailedSetupReceipt(t *testing.T) {
 	o := &owner{}
-	m := moduletest.Mount(NewModule(Deps{ResolveOwner: func(*http.Request) (hostsvc.Host, error) { return o, nil }}))
+	checked := 0
+	m := moduletest.Mount(NewModule(Deps{ResolveOwner: func(*http.Request) (hostsvc.Host, error) { return o, nil }, Checked: func() { checked++ }}))
 	resp := moduletest.Do(m, "POST", "/api/platform-connections/check?remoteId=local", `{"kind":"codex","configuration":"isolated"}`, "")
 	if resp.Code != 409 || resp.Body.String() != `{"error":"Setup check failed. Retry with this reservation.","reservationId":"stp_kept"}`+"\n" {
 		t.Fatalf("%d %s", resp.Code, resp.Body.String())
+	}
+	if checked != 1 {
+		t.Fatalf("Checked ran %d times after a check", checked)
 	}
 	resp = moduletest.Do(m, "PATCH", "/api/platform-connections/cnx_actual?remoteId=local", `{"id":"cnx_other","enabled":false}`, "")
 	if resp.Code != 200 || o.updated.ID != "cnx_actual" || o.updated.Enabled == nil || *o.updated.Enabled {

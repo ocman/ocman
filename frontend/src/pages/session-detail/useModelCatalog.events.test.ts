@@ -2,14 +2,12 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { api, type SessionModelsResponse } from '../../lib/api';
-import { clearModelCatalogCache } from '../../lib/modelCatalogCache';
-import { queryClient } from '../../lib/queryClient';
 import { useModelCatalog } from './useModelCatalog';
 
-const { listeners, connects } = vi.hoisted(() => ({ listeners: new Set<(sessionId: string) => void>(), connects: new Set<() => void>() }));
+const { listeners, connects } = vi.hoisted(() => ({ listeners: new Set<(change: { platform: string; sessionID?: string; directory?: string }) => void>(), connects: new Set<() => void>() }));
 vi.mock('../../lib/api', () => ({ api: { models: vi.fn(), sessionModels: vi.fn(), addFavorite: vi.fn(), removeFavorite: vi.fn() } }));
 vi.mock('../../lib/useGlobalEvents', () => ({
-  onSessionModelsChanged: (cb: (sessionId: string) => void) => {
+  onSessionModelsChanged: (cb: (change: { platform: string; sessionID?: string; directory?: string }) => void) => {
     listeners.add(cb);
     return () => listeners.delete(cb);
   },
@@ -19,12 +17,10 @@ vi.mock('../../lib/useGlobalEvents', () => ({
   },
 }));
 const catalog = (model: string): SessionModelsResponse => ({ hasProviders: true, models: [{ provider: 'p', model }] });
-const announce = (sessionId: string) => { for (const cb of listeners) cb(sessionId); };
+const announce = (sessionId: string) => { for (const cb of listeners) cb({ platform: 'opencode', sessionID: sessionId }); };
 
 beforeEach(() => {
   vi.mocked(api.sessionModels).mockReset();
-  clearModelCatalogCache();
-  queryClient.clear();
 });
 
 it('re-reads the picker when the backend announces a changed list for its session', async () => {
@@ -33,10 +29,8 @@ it('re-reads the picker when the backend announces a changed list for its sessio
   act(() => result.current.refreshModels());
   await waitFor(() => expect(result.current.modelOptions).toEqual(['p/cached']));
 
-  // Inside the client cache's freshness window, only the event re-reads.
   vi.mocked(api.sessionModels).mockResolvedValue(catalog('refreshed'));
   act(() => announce('other-session'));
-  act(() => result.current.refreshModels());
   expect(api.sessionModels).toHaveBeenCalledTimes(1);
 
   act(() => announce('s1'));
@@ -97,7 +91,7 @@ it('keeps a reload authoritative when a reconnect re-reads while it is in flight
   expect(api.sessionModels).toHaveBeenCalledTimes(calls);
 
   // Once settled, ordinary reads use the backend cache again.
-  act(() => result.current.refreshModels(undefined, { force: true }));
+  act(() => result.current.refreshModels());
   expect(api.sessionModels).toHaveBeenLastCalledWith('s1', 'opencode');
 });
 
@@ -125,6 +119,6 @@ it('clears a pending reload that was aborted', async () => {
   act(() => result.current.refreshModels(controller.signal, { reload: true }));
   controller.abort();
   await act(async () => { await Promise.resolve(); });
-  act(() => result.current.refreshModels(undefined, { force: true }));
+  act(() => result.current.refreshModels());
   expect(api.sessionModels).toHaveBeenLastCalledWith('s1', 'opencode');
 });

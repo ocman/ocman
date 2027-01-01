@@ -19,6 +19,9 @@ type Deps struct {
 	// ResolveOwner must fail closed for a disconnected explicit remote.
 	ResolveOwner func(*http.Request) (hostsvc.Host, error)
 	Privileged   func(*http.Request) bool
+	// Checked runs after an explicit check, which may follow a new sign-in, so
+	// cached model lists can be read again. Nil skips it.
+	Checked func()
 }
 type Module struct{ d Deps }
 
@@ -96,6 +99,9 @@ func (m *Module) check(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v, err := h.CheckPlatformConnection(r.Context(), req)
+	if m.d.Checked != nil {
+		m.d.Checked()
+	}
 	if err != nil {
 		// A receipt survives a failed probe/preparation. Return it without exposing
 		// native error text, so retry cannot allocate a different configuration.

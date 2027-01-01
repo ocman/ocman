@@ -47,8 +47,11 @@ func (s *Server) sessionLifecycleModule() *sessionlifecycle.Module {
 				}
 				return s.registry.Platforms()
 			},
-			SendNow:   s.sendNow,
-			Broadcast: s.broadcastGlobalEvent,
+			PlatformKey: func(p platforms.Platform) string { return string(s.sessionPlatformID(p)) },
+			ReadModels:  s.readDirectoryModels,
+			StoreModels: s.storeDirectoryModels,
+			SendNow:     s.sendNow,
+			Broadcast:   s.broadcastGlobalEvent,
 			WithSessionAdapter: func(w http.ResponseWriter, r *http.Request, fn func(http.ResponseWriter, *http.Request, string, platforms.Platform)) {
 				s.withSessionAdapter(w, r, fn)
 			},

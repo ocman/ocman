@@ -32,6 +32,7 @@ import (
 	"github.com/ocman/ocman/internal/sessioncatalog"
 	"github.com/ocman/ocman/internal/sessionhandoff"
 	"github.com/ocman/ocman/internal/sessionlifecycle"
+	"github.com/ocman/ocman/internal/sessionmodels"
 	"github.com/ocman/ocman/internal/sharing"
 	"github.com/ocman/ocman/internal/sourcecontrol"
 	"github.com/ocman/ocman/internal/state"
@@ -55,7 +56,7 @@ func (s *Server) modules() []module.Module {
 		Sessions:     s.resourceSessions,
 		Machines:     s.machineTargets,
 	})
-	mods = append(mods, &keybindings.Module{}, s.sourceControlModule(), s.prWorkflowModule(), connectionsmod.NewModule(connectionsmod.Deps{ResolveOwner: s.resolveConnectionOwner, Privileged: s.isPrivilegedRequest}))
+	mods = append(mods, &keybindings.Module{}, s.sourceControlModule(), s.prWorkflowModule(), connectionsmod.NewModule(connectionsmod.Deps{ResolveOwner: s.resolveConnectionOwner, Privileged: s.isPrivilegedRequest, Checked: s.sessionModelsModule().Expire}))
 	mods = append(mods, s.worktreeCleanupModule())
 	mods = append(mods, s.handoffModule())
 	if m := s.asidesModule(); m != nil {
@@ -131,7 +132,7 @@ func (s *Server) remotesModule() *remotesmod.Module {
 // them to state.Open, which migrates them in this order. A module that adds
 // a table declares a state.ModuleSchema in its package and appends it here.
 func ModuleSchemas() []state.ModuleSchema {
-	return []state.ModuleSchema{notifications.Schema, pluginsmod.Schema, analytics.Schema, usagecollection.Schema, tasksvc.Schema, sessioncatalog.Schema, owned.ReferenceSchema, sourcecontrol.Schema, prworkflow.Schema, worktreecleanup.Schema, sessionlifecycle.Schema, platformconnections.Schema, sessionhandoff.Schema, asides.Schema}
+	return []state.ModuleSchema{notifications.Schema, pluginsmod.Schema, analytics.Schema, usagecollection.Schema, tasksvc.Schema, sessioncatalog.Schema, owned.ReferenceSchema, sourcecontrol.Schema, prworkflow.Schema, worktreecleanup.Schema, sessionlifecycle.Schema, platformconnections.Schema, sessionhandoff.Schema, asides.Schema, sessionmodels.Schema}
 }
 
 // projectForgeModule exists without a state DB too: templates then serve

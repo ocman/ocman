@@ -29,6 +29,7 @@ const repository = { host: 'github.com', repo: 'acme/viewer' };
 const list = vi.spyOn(pullRequestsApi, 'list');
 const handle = vi.spyOn(upstream, 'postHandle');
 const prepare = vi.spyOn(api, 'prepareSession');
+const cached = vi.spyOn(api, 'cachedModels');
 const capabilities = vi.spyOn(api, 'capabilities');
 const rows = (...pullRequests: PullRequestRow[]) => list.mockResolvedValue({ pullRequests, unavailableMachines: [], refreshing: false });
 const models = (...names: string[]) => ({ platform: 'opencode', agents: [], commands: [], models: { hasProviders: true, models: names.map((model) => ({ provider: 'acme', model, platform: 'opencode', isAvailable: true, reasoning: ['low', 'high'] })) } }) as never;
@@ -43,7 +44,7 @@ async function choose(label: string) {
 }
 const start = () => userEvent.click(screen.getByRole('button', { name: 'Start session' }));
 
-beforeEach(() => { vi.clearAllMocks(); queryClient.clear(); mocks.updated.length = 0; capabilities.mockResolvedValue({ platforms: [] }); prepare.mockResolvedValue(models('fast', 'smart')); handle.mockResolvedValue(started); });
+beforeEach(() => { vi.clearAllMocks(); queryClient.clear(); mocks.updated.length = 0; capabilities.mockResolvedValue({ platforms: [] }); prepare.mockResolvedValue(models('fast', 'smart')); cached.mockResolvedValue(models('fast', 'smart')); handle.mockResolvedValue(started); });
 
 describe('fixing a PR from the list', () => {
   it.each([
@@ -145,7 +146,8 @@ describe('fixing a PR from the list', () => {
     expect(screen.getByText('Loading models…')).toBeInTheDocument();
     resolveCapabilities({ platforms: [{ id: 'cnx_work', kind: 'opencode', displayName: 'Work', available: true, capabilities: { modelCatalog: true } } as CapabilitiesResponse['platforms'][number]] });
     await waitFor(() => expect(model).toBeEnabled());
-    expect(prepare).toHaveBeenCalledExactlyOnceWith({ directory: '/code/viewer', remoteId: 'local', platform: 'cnx_work', selectedOnly: true }, expect.anything());
+    expect(prepare).not.toHaveBeenCalled();
+    expect(cached).toHaveBeenCalledExactlyOnceWith({ directory: '/code/viewer', remoteId: 'local', platform: 'cnx_work' }, expect.anything());
     await userEvent.click(model);
     await userEvent.click(screen.getByRole('option', { name: /fast/ }));
     await start();

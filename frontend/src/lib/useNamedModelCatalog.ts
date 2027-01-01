@@ -1,8 +1,10 @@
+import { useEffect } from 'react';
 import { useQueries } from '@tanstack/react-query';
 import { api, type SessionModelEntry } from './api';
 import { basePlatform } from './modelRef';
 import { useMachinePlatforms } from './useCapabilities';
 import { queryClient } from './queryClient';
+import { onSessionModelsChanged } from './useGlobalEvents';
 
 /** Load each account separately. Prepared catalogs deliberately exclude sibling accounts. */
 export function useNamedModelCatalog(directory: string | string[], owner: string, fallback: SessionModelEntry[]) {
@@ -13,10 +15,13 @@ export function useNamedModelCatalog(directory: string | string[], owner: string
   const targets = directories.flatMap((directory) => available.map((platform) => ({ directory, platform })));
   const catalogs = useQueries({ queries: targets.map(({ directory, platform }) => ({
     queryKey: ['named-model-catalog', owner, directory, platform.id],
-    queryFn: ({ signal }: { signal: AbortSignal }) => api.prepareSession({ directory, remoteId: owner, platform: platform.id, selectedOnly: true }, signal),
-    staleTime: 60_000,
+    queryFn: ({ signal }: { signal: AbortSignal }) => api.cachedModels({ directory, remoteId: owner, platform: platform.id }, signal),
     retry: false,
   })) }, queryClient);
+  // The backend answers from its cache and announces a list that changed.
+  useEffect(() => named ? onSessionModelsChanged(({ platform, directory }) => {
+    if (directory !== undefined) void queryClient.invalidateQueries({ queryKey: ['named-model-catalog', owner, directory, platform] });
+  }) : undefined, [named, owner]);
   const entries = named ? catalogs.flatMap((catalog, index) => (catalog.data?.models.models ?? []).filter((model) =>
     !model.hidden && (!catalog.data?.models.hasProviders || model.isAvailable !== false)).map((model) => ({
     ...model, platform: basePlatform(targets[index].platform.id), platformName: targets[index].platform.displayName,
