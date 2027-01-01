@@ -1938,9 +1938,9 @@ flowchart LR
   platform catalogs. Terminal-only commands are not synthesized.
 - Its event callback must finish recording each update before returning. A failed
   callback disconnects execution; permissions fail closed without a handler.
-- When an agent exits during a prompt, the prompt ends only after the updates
-  that arrived before the exit are handled, or after five seconds. Its last text
-  stays visible.
+- When an agent exits during a prompt, the prompt waits until the updates that
+  arrived before the exit are handled, its context is canceled or five seconds
+  pass. Updates still unhandled after a cancellation or timeout can be lost.
 - The wire dispatcher retains session/tool fields on form elicitation requests
   that the SDK's generated form union omits. Questions cannot borrow another
   session's context. Only supported, non-secret form fields reach the UI.
