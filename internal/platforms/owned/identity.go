@@ -46,6 +46,7 @@ type Adapter struct {
 	sidebarGeneration  string
 	sidebarArchiveMode func(context.Context) (string, error)
 	background         backgroundState
+	renames            sync.Map // Ocman ID -> *semaphore.Weighted, one per renamed session
 	// now is the clock for creation age; nil means time.Now.
 	now func() time.Time
 }

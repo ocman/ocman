@@ -8,6 +8,7 @@ Each machine imports the history of its own platforms into one ocman database, `
 
 - **There is no second path.** Ocman does not fall back to a platform's files when something is missing, because two sources could give two answers. It repairs the import.
 - **Import follows changes.** Platform events trigger it, and a background pass finds older sessions and anything that was missed.
+- **A manual rename is stored at once.** An import can lag until a running turn ends, and the session list would show the old title until then. Ocman writes the title after the platform accepts the rename, and only if nothing was imported in the meantime. It then requests an import, which has the final say. Automatic titles wait for that import, because the platform may keep the user's own title.
 - **Hooks write to a journal.** They add a line to a file and do not need ocman to be running. Ocman reads what arrived while it was away.
 - **History can outlive its source.** When a platform deletes a conversation, ocman keeps its copy. Only an explicit purge removes it.
 - **A missing session must be confirmed.** A failed or partial read of a source never counts as a deletion.

@@ -1,6 +1,7 @@
 package claudeprovider
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,7 +15,8 @@ import (
 // every project supervisor (AD-3): each one drives only its own sessions,
 // but all of them list, title and route every session ocman launched.
 // Writers serialize on an flock and replace the file atomically; readers
-// reload the shared snapshot so reused inodes or coarse mtimes cannot hide writes.
+// reread the shared snapshot so reused inodes or coarse mtimes cannot hide writes,
+// and decode it only when its content changed.
 
 // syncOwnedLocked reloads ownership written by another supervisor.
 func (l *live) syncOwnedLocked() {
@@ -26,9 +28,13 @@ func (l *live) syncOwnedLocked() {
 	if err != nil {
 		return
 	}
+	// Comparing content, not file metadata, still notices every write.
+	if l.ownedData != nil && bytes.Equal(data, l.ownedData) {
+		return
+	}
 	owned := map[string]*owned{}
 	if json.Unmarshal(data, &owned) == nil {
-		l.owned = owned
+		l.owned, l.ownedData = owned, data
 	}
 }
 
@@ -69,7 +75,7 @@ func (l *live) updateOwnedLocked(change func()) error {
 		return fmt.Errorf("session ownership: %w", err)
 	}
 	// change runs on a private copy: memory follows only a durable write.
-	l.owned = latest
+	l.owned, l.ownedData = latest, nil
 	data, _ := json.Marshal(latest)
 	change()
 	updated, _ := json.Marshal(l.owned)

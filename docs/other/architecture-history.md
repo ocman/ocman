@@ -87,6 +87,8 @@ flowchart LR
     Import -->|first complete fresh import callback| Archive[autoarchive<br/>one-time session selection]
     Adapters -->|canonical observation snapshot<br/>after status, prompt and background bootstrap| Archive
     Archive -->|archive rows + connection receipt atomically| State[(state.db)]
+    Rename[Accepted manual rename] -->|title only, revision guarded| Commit
+    Rename -->|request import| Import
     History --> Reader[conversationread<br/>read-only WAL snapshots]
     Adapters -->|indexed metadata, status inputs,<br/>bounded lifecycle and version| Reader
     Reader -->|bounded priority wait for initial import or a stale sequence| Import
@@ -116,6 +118,14 @@ flowchart LR
 - Content and ingestion progress commit together before upstream acknowledgment
   or outward publication. Conflicting repair writes fail instead of overwriting
   another ingestion revision.
+- A manual rename is the one title write that does not come from an import. The
+  canonical adapter (`internal/platforms/owned`) handles one rename per session
+  at a time. It reads the stored revision, lets the platform accept the rename,
+  then commits the title against that revision. If an import committed in
+  between, the write is skipped. Either way it requests an import, which
+  reconciles the title. Automatic titles only request the import. Claude
+  snapshots and their resume cursor include a rename that is still waiting to
+  be written to the transcript, so an import during the turn keeps it.
 - Historical imports share one active background slot and default to a 20%
   work/rest duty cycle. They yield between snapshots without holding database
   transactions during the pause. Requested conversation reads interrupt the

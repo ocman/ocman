@@ -56,3 +56,30 @@ func TestOwnershipBatchOverlaysIndexedAndPendingSessions(t *testing.T) {
 		t.Fatalf("standalone pending: %+v", pending)
 	}
 }
+
+// History imports read ownership once per session, so an unchanged registry
+// must not be decoded again for each of them.
+func TestOwnershipDecodesOnlyChangedContent(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "owned.json")
+	if err := os.WriteFile(path, []byte(`{"first":{"directory":"/one"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	l := &live{opts: Options{StatePath: path}}
+	l.syncOwnedLocked()
+	before := l.owned["first"]
+	l.syncOwnedLocked()
+	if l.owned["first"] != before {
+		t.Fatal("unchanged ownership was decoded again")
+	}
+	if err := l.updateOwnedLocked(func() { l.owned["first"].Title = "Mine" }); err != nil {
+		t.Fatal(err)
+	}
+	// Another supervisor restores the exact content this one decoded first.
+	if err := os.WriteFile(path, []byte(`{"first":{"directory":"/one"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	l.syncOwnedLocked()
+	if got := l.owned["first"].Title; got != "" {
+		t.Fatalf("own write left a stale cache: title = %q", got)
+	}
+}

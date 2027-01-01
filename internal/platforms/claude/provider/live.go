@@ -82,6 +82,7 @@ type live struct {
 	mu        sync.Mutex
 	slots     *sync.Cond // signalled when a child exits or a turn ends
 	owned     map[string]*owned
+	ownedData []byte // file content owned was decoded from, nil after a change
 	procs     map[string]*proc
 	status    map[string]db.Session // Status and ResetsAt from the process
 	view      map[string][]viewEntry
