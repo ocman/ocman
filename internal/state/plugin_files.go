@@ -14,9 +14,14 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	plugins "github.com/ocman/ocman/sdk/protocol"
 )
 
-const pluginDataDirectory = "plugin-data"
+const (
+	pluginDataDirectory    = "plugin-data"
+	pluginSecretsDirectory = "plugin-secrets"
+)
 
 // PluginDataRoot returns the canonical parent of private plugin directories.
 // Resolve the state directory, not the plugin data itself, which may have been
@@ -35,18 +40,28 @@ func (d *DB) PluginDataRoot() string {
 	return filepath.Join(root, pluginDataDirectory)
 }
 
+// pluginDirectoryName names id's directory within kind. Data directories carry
+// the plugin ID, so that their owner can be recognized on disk. A valid ID is
+// lowercase and has no path separators, so it is unique and stays within kind.
+func pluginDirectoryName(id, kind string) string {
+	if kind == pluginDataDirectory {
+		return id
+	}
+	sum := sha256.Sum256([]byte(id))
+	return hex.EncodeToString(sum[:])
+}
+
 // Plugin-owned data and host-owned secret snapshots are siblings. A plugin's
 // working directory must never contain the host's secret store.
 func (d *DB) pluginDirectory(id, kind string) (*os.Root, error) {
-	if d.dataDir == "" || id == "" {
+	if d.dataDir == "" || !plugins.ValidPluginID(id) {
 		return nil, ErrPluginState
 	}
 	root, err := os.OpenRoot(d.dataDir)
 	if err != nil {
 		return nil, ErrPluginState
 	}
-	sum := sha256.Sum256([]byte(id))
-	for _, name := range []string{kind, hex.EncodeToString(sum[:])} {
+	for _, name := range []string{kind, pluginDirectoryName(id, kind)} {
 		err := root.Mkdir(name, 0o700)
 		if err != nil && !errors.Is(err, os.ErrExist) {
 			_ = root.Close()
@@ -99,7 +114,7 @@ func (d *DB) readPluginSecrets(id, name string) (map[string]string, error) {
 	if filepath.Base(name) != name || !strings.HasSuffix(name, ".json") {
 		return nil, ErrPluginState
 	}
-	root, err := d.pluginDirectory(id, "plugin-secrets")
+	root, err := d.pluginDirectory(id, pluginSecretsDirectory)
 	if err != nil {
 		return nil, err
 	}
@@ -193,7 +208,7 @@ func (d *DB) SetPluginConfiguration(ctx context.Context, id string, values map[s
 	if err != nil || len(private) > 1<<20 {
 		return ErrPluginInvalid
 	}
-	root, err := d.pluginDirectory(id, "plugin-secrets")
+	root, err := d.pluginDirectory(id, pluginSecretsDirectory)
 	if err != nil {
 		return err
 	}
@@ -264,7 +279,7 @@ func (d *DB) DeletePluginPermanently(ctx context.Context, id string) error {
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return ErrPluginState
 	}
-	if enabled || id == "" {
+	if enabled || !plugins.ValidPluginID(id) {
 		return ErrPluginInvalid
 	}
 	if d.dataDir == "" {
@@ -278,9 +293,8 @@ func (d *DB) DeletePluginPermanently(ctx context.Context, id string) error {
 	if _, err := d.db.ExecContext(ctx, `DELETE FROM plugin_registration WHERE id=?`, id); err != nil {
 		return ErrPluginState
 	}
-	sum := sha256.Sum256([]byte(id))
-	for _, kind := range []string{pluginDataDirectory, "plugin-secrets"} {
-		if err := root.RemoveAll(filepath.Join(kind, hex.EncodeToString(sum[:]))); err != nil {
+	for _, kind := range []string{pluginDataDirectory, pluginSecretsDirectory} {
+		if err := root.RemoveAll(filepath.Join(kind, pluginDirectoryName(id, kind))); err != nil {
 			return ErrPluginState
 		}
 	}
@@ -297,7 +311,7 @@ func (d *DB) RedactPluginDiagnostics(id, text string) string {
 	}
 	d.pluginMu.Lock()
 	defer d.pluginMu.Unlock()
-	root, err := d.pluginDirectory(id, "plugin-secrets")
+	root, err := d.pluginDirectory(id, pluginSecretsDirectory)
 	if err != nil {
 		return "[diagnostics unavailable]"
 	}

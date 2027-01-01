@@ -233,7 +233,7 @@ last working configuration. `WithPluginSecrets` is a host-local launch helper;
 never expose it through management or remote reads. Its callback errors are
 replaced with a safe error rather than wrapped.
 
-Files live beside the configured `state.db`, under `plugin-data/<sha256(id)>/`
+Files live beside the configured `state.db`, under `plugin-data/<id>/`
 for plugin-owned files and `plugin-secrets/<sha256(id)>/` for host-owned secret
 snapshots. Directories are `0700`, secrets are `0600`. Snapshot writes are synced
 before SQL commits their references. Old snapshots are retained for rollback and

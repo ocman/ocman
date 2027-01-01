@@ -336,7 +336,8 @@ func TestPluginManagementValidation(t *testing.T) {
 	f.call(t, "GET", base+"/unknown", "", 404)
 	f.call(t, "GET", "/unknown", "", 404)
 	f.call(t, "POST", "/missing/disable", `{}`, 404)
-	f.call(t, "POST", "/missing/remove-data", `{}`, 200)
+	f.call(t, "POST", "/org.example.missing/remove-data", `{}`, 200)
+	f.call(t, "POST", "/missing/remove-data", `{}`, 400)
 	if err := f.s.stateDB.RemovePlugin(t.Context(), f.description.ID); err != nil {
 		t.Fatal(err)
 	}

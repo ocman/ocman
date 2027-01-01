@@ -404,7 +404,7 @@ or constraints that the plugin has not declared.
 
 Configuration and health belong to the installation's owner. Public settings live
 in its `state.db`. Beside that database, ocman stores private plugin files under
-`plugin-data/<sha256(id)>/` and secret snapshots under
+`plugin-data/<id>/`, such as `plugin-data/org.example.notes/`, and secret snapshots under
 `plugin-secrets/<sha256(id)>/`. Directories use mode `0700`; secret files use `0600`.
 These are permission-protected files, not an encrypted secret vault. Historical
 snapshots remain for rollback and diagnostic redaction.

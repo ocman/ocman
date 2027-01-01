@@ -175,6 +175,46 @@ func TestPluginLifecycle(t *testing.T) {
 	}
 }
 
+func TestPluginDataDirectoryIsNamedAfterThePlugin(t *testing.T) {
+	d, desc, _ := pluginFixture(t)
+	path, err := d.PluginDataDir(t.Context(), desc.ID)
+	requirePluginOK(t, err)
+	if want := filepath.Join(d.dataDir, "plugin-data", "io.ocman.test"); path != want {
+		t.Fatalf("data directory = %s, want %s", path, want)
+	}
+	// Secrets keep their own hashed name, outside the plugin's directory.
+	secrets, err := d.pluginDirectory(desc.ID, pluginSecretsDirectory)
+	requirePluginOK(t, err)
+	defer secrets.Close()
+	if strings.Contains(secrets.Name(), desc.ID) {
+		t.Fatalf("secrets directory = %s", secrets.Name())
+	}
+}
+
+// An ID names a directory, and deletion can be retried for a plugin that is no
+// longer registered, so an ID that is a path must never reach the file system.
+func TestPluginIDsCannotNameOtherPaths(t *testing.T) {
+	d, desc, _ := pluginFixture(t)
+	dir, err := d.PluginDataDir(t.Context(), desc.ID)
+	requirePluginOK(t, err)
+	victim := filepath.Join(d.dataDir, "victim")
+	requirePluginOK(t, os.WriteFile(victim, []byte("keep"), 0o600))
+	for _, id := range []string{"", ".", "..", "../victim", desc.ID + "/../../victim", "Io.Ocman.Test"} {
+		if err := d.DeletePluginPermanently(t.Context(), id); !errors.Is(err, ErrPluginInvalid) {
+			t.Errorf("delete %q: %v", id, err)
+		}
+		if root, err := d.pluginDirectory(id, pluginDataDirectory); !errors.Is(err, ErrPluginState) {
+			_ = root.Close()
+			t.Errorf("open %q: %v", id, err)
+		}
+	}
+	for _, path := range []string{victim, dir} {
+		if _, err := os.Stat(path); err != nil {
+			t.Error(err)
+		}
+	}
+}
+
 func TestPluginChangedDiscoveryRevokesApproval(t *testing.T) {
 	for _, change := range []string{"checksum", "path", "description", "instances"} {
 		t.Run(change, func(t *testing.T) {
