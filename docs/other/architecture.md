@@ -1121,6 +1121,8 @@ flowchart TD
   models or another directory's reasoning levels and availability, while its own
   is read. Only a platform without any list makes the request wait, or a session
   ID the platform has not claimed: only the platform can say whether it exists.
+  A remote adapter remembers the IDs its owner confirmed until it reconnects, so
+  a session outside the hub's listing waits once.
   Five minutes is a staleness threshold, not a schedule: the next read of an
   older list is answered from the cache and starts one background read. A
   different result is announced as `ocman.session.models` with the session ID or
@@ -1129,7 +1131,8 @@ flowchart TD
   at least 30 seconds later. `?refresh=1`, sent after `/reload` and `/restart`,
   and preparing a new conversation read the platform now and announce a
   different list too. A favorite change or a connection check makes every list
-  stale, saved ones included. Favorites
+  stale, saved ones included. A read that started before the one behind the
+  current list never replaces it. Favorites
   and cooldowns are applied per request, outside the cache. Checks that decide
   whether a model can run, such as routine launches, never use the cache.
 - **Auto-archive** (`internal/autoarchive`). Owns `/api/settings/auto-archive`

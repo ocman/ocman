@@ -70,17 +70,19 @@ type Module struct {
 	store   store
 	workers module.Workers
 
-	// saveMu keeps Expire from landing between a save's check of gen and its
-	// write. Locked before mu.
+	// saveMu makes Expire's change to memory and the database one step for
+	// reads and writes of saved lists. Locked before mu.
 	saveMu sync.Mutex
 
 	mu      sync.Mutex
-	gen     uint64 // bumped by Expire; reads started earlier are stored as stale
+	reads   uint64 // platform reads started; each is numbered from it
+	expired uint64 // reads up to this number started before Expire, so are stale
 	entries map[Key]*entry
 }
 
 type entry struct {
 	resp       *platforms.SessionModelsResponse
+	read       uint64    // number of the platform read; zero when lent or saved
 	fetched    time.Time // zero when stale
 	retryAt    time.Time // after a failed refresh; zero otherwise
 	used       time.Time // last read, for eviction
@@ -120,12 +122,11 @@ func (m *Module) Get(ctx context.Context, k Key, fetch Fetch) (*platforms.Sessio
 	if resp := m.cached(k, fetch); resp != nil {
 		return resp, nil
 	}
-	gen := m.generation()
-	if saved := m.saved(ctx, k.Platform); saved != nil {
+	if saved, expired := m.saved(ctx, k.Platform); saved != nil {
 		m.mu.Lock()
 		if m.entries[k] == nil {
 			e := &entry{resp: lend(saved, k)}
-			if saved.key == k && m.gen == gen {
+			if saved.key == k && m.expired == expired {
 				e.fetched = saved.fetched
 			}
 			m.insert(k, e)
@@ -149,7 +150,8 @@ func (m *Module) cached(k Key, fetch Fetch) *platforms.SessionModelsResponse {
 	e.used = now
 	if !e.refreshing && now.Sub(e.fetched) >= m.d.MaxAge && !now.Before(e.retryAt) {
 		e.refreshing = true
-		m.refresh(k, e, m.gen, fetch)
+		m.reads++
+		m.refresh(k, e, m.reads, fetch)
 	}
 	return clone(e.resp)
 }
@@ -158,37 +160,45 @@ func (m *Module) cached(k Key, fetch Fetch) *platforms.SessionModelsResponse {
 // reload. Background reads started earlier cannot replace the result. A failed
 // read keeps the list that Get answers with.
 func (m *Module) Refresh(ctx context.Context, k Key, fetch Fetch) (*platforms.SessionModelsResponse, error) {
-	gen := m.generation()
+	read := m.begin()
 	resp, err := fetch(ctx)
 	if err != nil || resp == nil {
 		return resp, err
 	}
-	return clone(m.put(ctx, k, gen, resp)), nil
+	return clone(m.put(ctx, k, read, resp)), nil
 }
 
 // Begin starts a read whose answer holds more than models, so the caller reads
 // the platform itself. The returned function caches the list it found.
 func (m *Module) Begin() func(context.Context, Key, *platforms.SessionModelsResponse) {
-	gen := m.generation()
+	read := m.begin()
 	return func(ctx context.Context, k Key, resp *platforms.SessionModelsResponse) {
-		m.put(ctx, k, gen, clone(resp))
+		m.put(ctx, k, read, clone(resp))
 	}
 }
 
-func (m *Module) generation() uint64 {
+// begin numbers a platform read that starts now.
+func (m *Module) begin() uint64 {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.gen
+	m.reads++
+	return m.reads
 }
 
-func (m *Module) put(ctx context.Context, k Key, gen uint64, resp *platforms.SessionModelsResponse) *platforms.SessionModelsResponse {
+// put caches what a read found and returns it. A list from a read that started
+// later stays: this one is older, however long it took.
+func (m *Module) put(ctx context.Context, k Key, read uint64, resp *platforms.SessionModelsResponse) *platforms.SessionModelsResponse {
 	resp = m.complete(ctx, k, resp)
 	now := m.d.Now()
 	m.mu.Lock()
 	old := m.entries[k]
-	m.insert(k, m.fresh(gen, now, resp))
+	if old != nil && old.read > read {
+		m.mu.Unlock()
+		return resp
+	}
+	m.insert(k, m.fresh(read, now, resp))
 	m.mu.Unlock()
-	m.save(ctx, k, gen, now, resp)
+	m.save(ctx, k, read, now, resp)
 	if old != nil {
 		m.announce(k, old.resp, resp)
 	}
@@ -197,9 +207,9 @@ func (m *Module) put(ctx context.Context, k Key, gen uint64, resp *platforms.Ses
 
 // fresh builds the entry for a completed read. A read started before Expire
 // may predate the change, so it is stale at once. Called with m.mu held.
-func (m *Module) fresh(gen uint64, now time.Time, resp *platforms.SessionModelsResponse) *entry {
-	e := &entry{resp: resp}
-	if m.gen == gen {
+func (m *Module) fresh(read uint64, now time.Time, resp *platforms.SessionModelsResponse) *entry {
+	e := &entry{resp: resp, read: read}
+	if read > m.expired {
 		e.fetched = now
 	}
 	return e
@@ -240,7 +250,8 @@ func (m *Module) Expire() {
 	m.saveMu.Lock()
 	defer m.saveMu.Unlock()
 	m.mu.Lock()
-	m.gen++
+	m.reads++
+	m.expired = m.reads
 	for _, e := range m.entries {
 		e.fetched, e.retryAt = time.Time{}, time.Time{}
 	}
@@ -253,13 +264,13 @@ func (m *Module) Expire() {
 }
 
 // refresh replaces e in the background. Called with m.mu held.
-func (m *Module) refresh(k Key, e *entry, gen uint64, fetch Fetch) {
+func (m *Module) refresh(k Key, e *entry, read uint64, fetch Fetch) {
 	started := m.workers.Go(func(ctx context.Context) {
 		module.RunWithRecover("session models refresh", func() {
 			ctx, cancel := context.WithTimeout(ctx, refreshTimeout)
 			defer cancel()
 			resp, err := fetch(ctx)
-			m.finishRefresh(ctx, k, e, gen, resp, err)
+			m.finishRefresh(ctx, k, e, read, resp, err)
 		})
 	})
 	if !started {
@@ -267,13 +278,13 @@ func (m *Module) refresh(k Key, e *entry, gen uint64, fetch Fetch) {
 	}
 }
 
-func (m *Module) finishRefresh(ctx context.Context, k Key, e *entry, gen uint64, resp *platforms.SessionModelsResponse, err error) {
+func (m *Module) finishRefresh(ctx context.Context, k Key, e *entry, read uint64, resp *platforms.SessionModelsResponse, err error) {
 	if err != nil || resp == nil {
 		// Keep answering with the last known list; a read after retryDelay, or
 		// after Expire, tries again.
 		m.mu.Lock()
 		e.refreshing, e.fetched = false, time.Time{}
-		if m.gen == gen {
+		if read > m.expired {
 			e.retryAt = m.d.Now().Add(retryDelay)
 		}
 		m.mu.Unlock()
@@ -288,29 +299,36 @@ func (m *Module) finishRefresh(ctx context.Context, k Key, e *entry, gen uint64,
 		m.mu.Unlock()
 		return
 	}
-	next := m.fresh(gen, now, resp)
+	next := m.fresh(read, now, resp)
 	next.used = e.used
 	m.insert(k, next)
 	m.mu.Unlock()
-	m.save(ctx, k, gen, now, resp)
+	m.save(ctx, k, read, now, resp)
 	m.announce(k, e.resp, resp)
 }
 
-func (m *Module) saved(ctx context.Context, platform string) *savedList {
+// saved returns the platform's saved list, or nil, and the value of expired its
+// timestamp takes into account.
+func (m *Module) saved(ctx context.Context, platform string) (*savedList, uint64) {
+	m.saveMu.Lock()
+	defer m.saveMu.Unlock()
+	m.mu.Lock()
+	expired := m.expired
+	m.mu.Unlock()
 	saved, err := m.store.load(ctx, platform)
 	if err != nil {
 		if ctx.Err() == nil {
 			log.WithError(err).WithField("platform", platform).Warn("the saved model list is unavailable")
 		}
-		return nil
+		return nil, expired
 	}
-	return saved
+	return saved, expired
 }
 
 // save keeps a complete list for the platform. A list without provider data,
 // from a platform that was not running, would only hide a better one. A read
 // started before Expire is saved as stale.
-func (m *Module) save(ctx context.Context, k Key, gen uint64, fetched time.Time, resp *platforms.SessionModelsResponse) {
+func (m *Module) save(ctx context.Context, k Key, read uint64, fetched time.Time, resp *platforms.SessionModelsResponse) {
 	if !resp.HasProviders || len(resp.Models) == 0 {
 		return
 	}
@@ -319,9 +337,11 @@ func (m *Module) save(ctx context.Context, k Key, gen uint64, fetched time.Time,
 	defer cancel()
 	m.saveMu.Lock()
 	defer m.saveMu.Unlock()
-	if m.generation() != gen {
+	m.mu.Lock()
+	if read <= m.expired {
 		fetched = staleTime
 	}
+	m.mu.Unlock()
 	if err := m.store.save(ctx, k, fetched, resp); err != nil {
 		log.WithError(err).WithField("platform", k.Platform).Warn("the model list was not saved")
 	}
@@ -333,7 +353,7 @@ func (m *Module) complete(ctx context.Context, k Key, resp *platforms.SessionMod
 	if resp.HasProviders {
 		return resp
 	}
-	saved := m.saved(ctx, k.Platform)
+	saved, _ := m.saved(ctx, k.Platform)
 	if saved == nil {
 		return resp
 	}

@@ -221,6 +221,35 @@ describe('the cached list shown while a draft is prepared', () => {
     expect(models(result.current.catalog)).toEqual(['newer']);
   });
 
+  it('keeps the reconnect preview when the first one answers later', async () => {
+    const reads: ((value: PrepareSessionResponse) => void)[] = [];
+    vi.mocked(api.prepareSession).mockReturnValue(new Promise(() => {}));
+    vi.mocked(api.cachedModels).mockImplementation(() => new Promise((resolve) => { reads.push(resolve); }));
+    const { result } = renderHook(() => useDraftCatalog({ directory: '/repo' }, 'key', 'request'));
+    act(() => { for (const cb of connects) cb(); });
+    await act(async () => reads[1](cachedList('newer')));
+    await act(async () => reads[0](cachedList('older')));
+    expect(models(result.current.catalog)).toEqual(['newer']);
+  });
+
+  it('follows a changed list while a saved setup is prepared again', async () => {
+    cacheNewSessionCatalog('key', { ...selected, defaultModel: 'openai/gpt' });
+    const preparing = deferred<PrepareSessionResponse>();
+    vi.mocked(api.prepareSession).mockImplementation((target) => target.modelsOnly ? Promise.resolve(cachedList('changed')) : preparing.promise);
+    const { result } = renderHook(() => useDraftCatalog({ directory: '/repo' }, 'key', 'request'));
+    expect(models(result.current.catalog)).toEqual(['gpt']);
+    act(() => { for (const cb of listeners) cb({ platform: 'opencode', directory: '/repo' }); });
+    await waitFor(() => expect(models(result.current.catalog)).toEqual(['changed']));
+    expect(api.prepareSession).toHaveBeenLastCalledWith({ directory: '/repo', platform: 'opencode', modelsOnly: true }, expect.any(AbortSignal));
+    expect(result.current.catalogReady).toBe(false);
+    expect(models(result.current.defaultCatalog)).toEqual(['gpt']);
+    expect(result.current.catalog?.defaultModel).toBe('openai/gpt');
+
+    await act(async () => preparing.resolve({ ...selected, additionalModels: false }));
+    await waitFor(() => expect(result.current.catalogReady).toBe(true));
+    expect(models(result.current.catalog)).toEqual(['gpt']);
+  });
+
   it('stays empty when the backend cannot answer', async () => {
     vi.mocked(api.prepareSession).mockReturnValue(new Promise(() => {}));
     const { result, unmount } = renderHook(() => useDraftCatalog({ directory: '/repo' }, 'key', 'request'));

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/ocman/ocman/internal/platforms"
+	"github.com/ocman/ocman/internal/state/statetest"
 )
 
 var s1 = Key{Platform: "opencode", SessionID: "s1"}
@@ -242,6 +243,30 @@ func TestStoredReadAnnouncesOnlyADifferentList(t *testing.T) {
 		h.m.Begin()(context.Background(), s1, models(step.name))
 		if got := len(h.changes) == 1; got != step.announce {
 			t.Fatalf("storing %s announced %v, want %v", step.name, got, step.announce)
+		}
+	}
+}
+
+// A slow preparation can finish after one that started later. Its caller gets
+// its own answer, but open pickers keep the newer list.
+func TestReadThatStartedEarlierDoesNotReplaceANewerList(t *testing.T) {
+	for _, expire := range []bool{false, true} {
+		h := newStoredHarness(t, statetest.Open(t, Schema))
+		older := h.m.Begin()
+		if expire {
+			h.m.Expire()
+		}
+		newer := h.m.Begin()
+		newer(context.Background(), s1, models("new"))
+		older(context.Background(), s1, models("old"))
+		if len(h.changes) != 0 {
+			t.Errorf("expire %v: the older list was announced", expire)
+		}
+		if got := names(get(t, h, &source{resp: models("x")})); got[0] != "new" {
+			t.Errorf("expire %v: list = %v, want new", expire, got)
+		}
+		if saved, err := h.m.store.load(context.Background(), s1.Platform); err != nil || names(saved.resp)[0] != "new" {
+			t.Errorf("expire %v: saved = %+v, %v", expire, saved, err)
 		}
 	}
 }

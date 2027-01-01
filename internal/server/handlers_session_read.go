@@ -52,9 +52,9 @@ func (s *Server) handleSessionModels(w http.ResponseWriter, r *http.Request) {
 		read := s.sessionModelsModule().Get
 		// A list may be lent between sessions, so it proves nothing about this
 		// one. Only the platform can answer for an ID it has not claimed: a
-		// missing or wrong session fails there, and a remote session that is
-		// not listed yet still gets its models.
-		if r.URL.Query().Get("refresh") == "1" || !adapter.Owns(r.Context(), sessionID) {
+		// missing or wrong session fails there, and a remote session outside
+		// the listing gets its models.
+		if r.URL.Query().Get("refresh") == "1" || !hasSession(r.Context(), adapter, sessionID) {
 			read = s.sessionModelsModule().Refresh
 		}
 		key := sessionmodels.Key{Platform: string(s.sessionPlatformID(adapter)), SessionID: sessionID}
@@ -83,6 +83,18 @@ func (s *Server) handleSessionModels(w http.ResponseWriter, r *http.Request) {
 		}
 		httpx.WriteJSON(w, resp)
 	})
+}
+
+// hasSession reports whether the adapter knows it has the session, without
+// asking its platform.
+func hasSession(ctx context.Context, adapter platforms.Platform, sessionID string) bool {
+	if adapter.Owns(ctx, sessionID) {
+		return true
+	}
+	remote, ok := adapter.(interface {
+		ConfirmedSession(context.Context, string) bool
+	})
+	return ok && remote.ConfirmedSession(ctx, sessionID)
 }
 
 // sessionModelsEvent tells clients that a cached model list changed.

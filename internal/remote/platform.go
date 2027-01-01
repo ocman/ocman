@@ -40,6 +40,7 @@ type remotePlatform struct {
 	caps      platforms.Capabilities
 	capsSet   bool
 	owned     map[string]struct{} // session IDs last seen owned by this remote
+	confirmed map[string]struct{} // session IDs the remote returned models for
 	lastSess  []db.Session        // last-known sessions for offline stale serving (Phase 5)
 	prSidebar prSidebarCache
 	sink      platforms.SessionEventSink
@@ -270,7 +271,29 @@ func (p *remotePlatform) SlashCommands(ctx context.Context, sessionID string) ([
 }
 
 func (p *remotePlatform) SessionModels(ctx context.Context, sessionID string) (*platforms.SessionModelsResponse, error) {
-	return jsonCall(ctx, p, "SessionModels", sessionID, nil, &platforms.SessionModelsResponse{})
+	resp, err := jsonCall(ctx, p, "SessionModels", sessionID, nil, &platforms.SessionModelsResponse{})
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if err == nil {
+		if p.confirmed == nil {
+			p.confirmed = map[string]struct{}{}
+		}
+		p.confirmed[sessionID] = struct{}{}
+	} else if ctx.Err() == nil {
+		// It may be gone; remotes do not say so in a typed way.
+		delete(p.confirmed, sessionID)
+	}
+	return resp, err
+}
+
+// ConfirmedSession reports whether the connected remote returned models for the
+// session. Owns misses sessions outside the last listing. A reconnect builds a
+// new adapter, so nothing is carried over to another owner.
+func (p *remotePlatform) ConfirmedSession(ctx context.Context, sessionID string) bool {
+	p.mu.RLock()
+	_, ok := p.confirmed[sessionID]
+	p.mu.RUnlock()
+	return ok && p.conn.Client() != nil && p.Available(ctx)
 }
 
 func (p *remotePlatform) DirectoryCatalog(ctx context.Context, req platforms.DirectoryCatalogRequest) (*platforms.DirectoryCatalog, error) {

@@ -78,6 +78,24 @@ it.each([
   expect(result.current.modelEntries).toEqual([lent]);
 });
 
+it('drops directory details when the same session moves to another directory', async () => {
+  vi.mocked(api.sessionModels).mockResolvedValueOnce({ hasProviders: true, models: [
+    { provider: 'p', model: 'm', isSessionDefault: true, reasoning: ['high'], isAvailable: false }] });
+  const { result, rerender } = renderHook((props: { dir?: string }) => useModelCatalog('s1', 'opencode', props.dir, true), {
+    initialProps: { dir: undefined } as { dir?: string },
+  });
+  act(() => result.current.refreshModels());
+  await waitFor(() => expect(result.current.modelEntries).toHaveLength(1));
+  // Learning the directory is not a move.
+  rerender({ dir: '/repo' });
+  expect(result.current.modelEntries[0].reasoning).toEqual(['high']);
+  vi.mocked(api.sessionModels).mockResolvedValueOnce({ hasProviders: true, models: [
+    { provider: 'p', model: 'm', isSessionDefault: true, reasoning: ['high'], isAvailable: false }] });
+  await act(async () => result.current.refreshModels());
+  rerender({ dir: '/renamed' });
+  expect(result.current.modelEntries).toEqual([{ provider: 'p', model: 'm', isSessionDefault: true, isAvailable: true }]);
+});
+
 it('does not read before the session has loaded', () => {
   renderHook(() => useModelCatalog('s1', 'opencode', '/repo', false));
   act(() => { for (const cb of connects) cb(); });

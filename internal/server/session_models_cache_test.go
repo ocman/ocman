@@ -163,6 +163,37 @@ func TestSessionModelsRefusesUnknownSessionWithWarmCache(t *testing.T) {
 	}
 }
 
+// A valid remote session can be missing from the hub's listing. Only its first
+// read waits for the owner.
+func TestSessionModelsReusesCacheForConfirmedUnlistedSession(t *testing.T) {
+	srv, reg := newSessionsTestServer(t)
+	p := &confirmingPlatform{}
+	p.fakePlatform = &fakePlatform{PlatformID: "r-box:opencode", SessionModelsFn: func() *platforms.SessionModelsResponse {
+		p.reads.Add(1)
+		return &platforms.SessionModelsResponse{Models: []platforms.SessionModel{{Provider: "a", Model: "x"}}}
+	}}
+	reg.Register(p)
+	for range 2 {
+		rr := httptest.NewRecorder()
+		serveSessionRoute(srv.handleSessionModels, rr, httptest.NewRequest(http.MethodGet, "/api/session/s1/models?platform=r-box:opencode", nil))
+		if rr.Code != http.StatusOK {
+			t.Fatalf("GET models = %d: %s", rr.Code, rr.Body.String())
+		}
+	}
+	if n := p.reads.Load(); n != 1 {
+		t.Fatalf("owner reads = %d, want 1", n)
+	}
+}
+
+type confirmingPlatform struct {
+	*fakePlatform
+	reads atomic.Int32
+}
+
+func (p *confirmingPlatform) ConfirmedSession(context.Context, string) bool {
+	return p.reads.Load() > 0
+}
+
 // sessionCheckingPlatform fails for sessions it does not have, as adapters do.
 type sessionCheckingPlatform struct{ *fakePlatform }
 

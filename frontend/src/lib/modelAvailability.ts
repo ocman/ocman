@@ -4,9 +4,11 @@ import type { SessionModelEntry } from './api';
  *  entry as usable rather than flagging (and archiving) all of them. */
 export const availabilityUnknown = (entries: SessionModelEntry[]) => entries.map((e) => ({ ...e, isAvailable: true }));
 
-/** Another session's entries without its own picks, and without what another
- *  directory's configuration decides. The backend lends lists the same way. */
-export const lentEntries = (entries: SessionModelEntry[], sameDirectory: boolean) => entries.map((e): SessionModelEntry => ({
-  ...e, isSessionDefault: undefined, recentRank: undefined,
+/** Entries read for another session or directory: without that session's own
+ *  picks, and without what that directory's configuration decides. The backend
+ *  lends lists the same way. */
+export const lentEntries = (entries: SessionModelEntry[], sameSession: boolean, sameDirectory: boolean) => entries.map((e): SessionModelEntry => ({
+  ...e,
+  ...(sameSession ? {} : { isSessionDefault: undefined, recentRank: undefined }),
   ...(sameDirectory ? {} : { isProviderDefault: undefined, reasoning: undefined, isDefaultEligible: undefined, isAvailable: true }),
 }));

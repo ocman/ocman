@@ -151,6 +151,44 @@ func TestExpireMarksSavedListsStale(t *testing.T) {
 	}
 }
 
+// A saved list read while Expire is between memory and the database must not be
+// taken for fresh.
+func TestSavedListReadDuringExpireIsStale(t *testing.T) {
+	db := statetest.Open(t, Schema)
+	read(t, newStoredHarness(t, db), s1, &source{resp: models("old")})
+	h := newStoredHarness(t, db)
+	// Hold the only write connection, so Expire stops before its update.
+	tx, err := db.SQL().Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	expired := make(chan struct{})
+	go func() { h.m.Expire(); close(expired) }()
+	waitFor(t, func() bool { h.m.mu.Lock(); defer h.m.mu.Unlock(); return h.m.expired > 0 })
+	got := make(chan error, 1)
+	src := &source{resp: models("new")}
+	go func() {
+		_, err := h.m.Get(context.Background(), s1, src.fetch)
+		got <- err
+	}()
+	select { // the read either waits for Expire or already answered
+	case err := <-got:
+		got <- err
+	case <-time.After(50 * time.Millisecond):
+	}
+	if err := tx.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+	<-expired
+	if err := <-got; err != nil {
+		t.Fatal(err)
+	}
+	if k := changed(t, h); k != s1 {
+		t.Fatalf("changed = %+v", k)
+	}
+}
+
 func TestReadStartedBeforeExpireIsSavedAsStale(t *testing.T) {
 	db := statetest.Open(t, Schema)
 	h := newStoredHarness(t, db)

@@ -18,7 +18,7 @@ export function useDraftCatalog(target: NewSessionTarget, key: string, request: 
   }, [key]);
   const [prepared, setPrepared] = useState<{ key: string; request: string; catalog: DraftCatalog }>();
   const [inventory, setInventory] = useState<{ request: string; models: SessionModelsResponse }>();
-  const [preview, setPreview] = useState<{ key: string; catalog: DraftCatalog }>();
+  const [preview, setPreview] = useState<{ key: string; request: string; catalog: DraftCatalog }>();
   const reloadInventory = useRef<(() => void) | undefined>(undefined);
   const [failure, setFailure] = useState<{ request: string; message: string }>();
   useEffect(() => {
@@ -65,28 +65,43 @@ export function useDraftCatalog(target: NewSessionTarget, key: string, request: 
   // Preparing waits for the platform. Until then the picker shows the list the
   // backend has cached, which never decides defaults or allows submission.
   const waiting = !selected;
+  const savedPlatform = selected?.platform;
   useEffect(() => {
     const controller = new AbortController();
-    const loadPreview = () => void api.cachedModels({ directory, remoteId, platform, ...(pendingClone ? { pendingClone } : {}) }, controller.signal).then((result) => {
-      if (controller.signal.aborted || result.models.models.length === 0) return;
-      setPreview({ key, catalog: { ...result, models: { ...result.models, models: result.models.hasProviders ? result.models.models : availabilityUnknown(result.models.models) } } });
-    }).catch(() => { /* preparing reports the failure */ });
+    const owner = { directory, remoteId, ...(pendingClone ? { pendingClone } : {}) };
+    let latest = 0;
+    // A saved setup can list the machine's other platforms, so its list is
+    // read with them.
+    const loadPreview = () => {
+      latest += 1;
+      const read = latest;
+      (savedPlatform ? api.prepareSession({ ...owner, platform: savedPlatform, modelsOnly: true }, controller.signal)
+        : api.cachedModels({ ...owner, platform }, controller.signal)).then((result) => {
+        if (controller.signal.aborted || read !== latest || result.models.models.length === 0) return;
+        if (savedPlatform && result.platform !== savedPlatform) return;
+        setPreview({ key, request, catalog: { ...result, models: { ...result.models, models: result.models.hasProviders ? result.models.models : availabilityUnknown(result.models.models) } } });
+      }).catch(() => { /* preparing reports the failure */ });
+    };
     if (waiting) loadPreview();
     // The backend announces a cached list that turned out to be different.
     // Announcements missed while the stream was down are not replayed.
     const reread = () => {
-      if (waiting) loadPreview();
-      else reloadInventory.current?.();
+      if (reloadInventory.current) reloadInventory.current();
+      else loadPreview();
     };
     const offChanged = onSessionModelsChanged((change) => { if (change.directory === (pendingClone ? '' : directory)) reread(); });
     const offConnect = onSseConnect(reread);
     return () => { offChanged(); offConnect(); controller.abort(); };
-  }, [waiting, directory, remoteId, platform, key, pendingClone]);
-  const catalog = useMemo(() => selected && inventory?.request === request ? { ...selected, models: inventory.models } : selected, [selected, inventory, request]);
+  }, [waiting, savedPlatform, directory, remoteId, platform, key, request, pendingClone]);
+  const ready = prepared?.request === request;
+  // A saved setup also follows its list while it is prepared again.
+  const followed = inventory?.request === request ? inventory.models
+    : !ready && preview?.key === key && preview.request === request ? preview.catalog.models : undefined;
+  const catalog = useMemo(() => selected && followed ? { ...selected, models: followed } : selected, [selected, followed]);
   return {
     catalog: catalog ?? (preview?.key === key ? preview.catalog : undefined),
     defaultCatalog: selected,
-    catalogReady: prepared?.request === request,
+    catalogReady: ready,
     catalogError: failure?.request === request ? failure.message : '',
   };
 }

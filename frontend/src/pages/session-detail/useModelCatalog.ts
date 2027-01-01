@@ -51,7 +51,10 @@ export function useModelCatalog(
   const [list, setList] = useState<{ id?: string; platform?: string; directory?: string; entries: SessionModelEntry[] }>({ id, platform, directory, entries: NO_ENTRIES });
   const modelEntries = useMemo(() => {
     if (list.platform !== platform) return NO_ENTRIES;
-    return list.id === id ? list.entries : lentEntries(list.entries, !!directory && list.directory === directory);
+    const sameSession = list.id === id;
+    // A session's directory can be unknown until it has loaded, and can change.
+    const sameDirectory = list.directory === directory ? !!directory || sameSession : sameSession && (!list.directory || !directory);
+    return sameSession && sameDirectory ? list.entries : lentEntries(list.entries, sameSession, sameDirectory);
   }, [list, id, platform, directory]);
   const modelOptions = useMemo(() => refsOf(modelEntries), [modelEntries]);
 
