@@ -47,6 +47,10 @@ func pluginDirectoryName(id, kind string) string {
 	if kind == pluginDataDirectory {
 		return id
 	}
+	return pluginIDHash(id)
+}
+
+func pluginIDHash(id string) string {
 	sum := sha256.Sum256([]byte(id))
 	return hex.EncodeToString(sum[:])
 }
@@ -293,8 +297,13 @@ func (d *DB) DeletePluginPermanently(ctx context.Context, id string) error {
 	if _, err := d.db.ExecContext(ctx, `DELETE FROM plugin_registration WHERE id=?`, id); err != nil {
 		return ErrPluginState
 	}
-	for _, kind := range []string{pluginDataDirectory, pluginSecretsDirectory} {
-		if err := root.RemoveAll(filepath.Join(kind, pluginDirectoryName(id, kind))); err != nil {
+	for _, path := range []string{
+		filepath.Join(pluginDataDirectory, pluginDirectoryName(id, pluginDataDirectory)),
+		// The data directory's earlier name, or a link left there.
+		filepath.Join(pluginDataDirectory, pluginIDHash(id)),
+		filepath.Join(pluginSecretsDirectory, pluginDirectoryName(id, pluginSecretsDirectory)),
+	} {
+		if err := root.RemoveAll(path); err != nil {
 			return ErrPluginState
 		}
 	}

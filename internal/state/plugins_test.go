@@ -191,6 +191,33 @@ func TestPluginDataDirectoryIsNamedAfterThePlugin(t *testing.T) {
 	}
 }
 
+// Data directories used to be named after the ID's hash. Files left there, or a
+// link to the renamed directory, go with the plugin, also when retried after the
+// registration is gone.
+func TestPluginDeletionRemovesEarlierDataDirectory(t *testing.T) {
+	d, desc, _ := pluginFixture(t)
+	path, err := d.PluginDataDir(t.Context(), desc.ID)
+	requirePluginOK(t, err)
+	earlier := filepath.Join(d.dataDir, "plugin-data", "15c057a54f6925284f8bf3833ffc666173386e4eb8bc53859b2ac5a78e12de69")
+	other := filepath.Join(d.dataDir, "plugin-data", "org.example.other")
+	requirePluginOK(t, os.Mkdir(other, 0o700))
+	for _, leave := range []func() error{
+		func() error { return os.Symlink(desc.ID, earlier) },
+		func() error { return os.MkdirAll(filepath.Join(earlier, "private"), 0o700) },
+	} {
+		requirePluginOK(t, leave())
+		requirePluginOK(t, d.DeletePluginPermanently(t.Context(), desc.ID))
+		for _, gone := range []string{path, earlier} {
+			if _, err := os.Lstat(gone); !os.IsNotExist(err) {
+				t.Errorf("%s retained: %v", gone, err)
+			}
+		}
+	}
+	if _, err := os.Stat(other); err != nil {
+		t.Error(err)
+	}
+}
+
 // An ID names a directory, and deletion can be retried for a plugin that is no
 // longer registered, so an ID that is a path must never reach the file system.
 func TestPluginIDsCannotNameOtherPaths(t *testing.T) {
