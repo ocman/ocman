@@ -120,9 +120,11 @@ Then copy it with SQLite, which includes data still in the `-wal` file. The
 original stays as the backup, so this needs as much free disk space again:
 
 ```sh
-(umask 077 && sqlite3 state_conv.db ".backup '$HOME/.local/share/ocman/state_conv.db'")
-sqlite3 ~/.local/share/ocman/state_conv.db 'PRAGMA quick_check'   # must print ok
+(umask 077 && sqlite3 state_conv.db ".backup '$HOME/.local/share/ocman/state_conv.db'") &&
+  sqlite3 -readonly ~/.local/share/ocman/state_conv.db 'PRAGMA quick_check'
 ```
+
+It must print `ok`. Stop here if it prints anything else or nothing.
 
 Start ocman and check that your older conversations are there before you delete
 the original. If `ls` did find a `state_conv.db`, do not overwrite it or try to
