@@ -32,10 +32,15 @@ func (m *Module) finishDraft(ctx context.Context, id string, result []byte, mess
 	return (draftStore{m.d.DB}).finish(write, id, result, message)
 }
 
+// The unary plus keeps SQLite from driving the query by id, which would read every
+// archived session on each sidebar page. Setups in flight are few or none, and
+// the archive is read only when one exists.
+const archivedSetupQuery = `SELECT id FROM conversation_draft WHERE phase IN ('accepted','starting','delivering')
+	AND +id IN (SELECT session_id FROM archived_session)`
+
 // Compact owner reads need the same setup hold without per-row draft queries.
 func (m *Module) ArchivedSetupIDs(ctx context.Context) (map[string]bool, error) {
-	rows, err := m.d.DB.QueryContext(ctx, `SELECT id FROM conversation_draft WHERE phase IN ('accepted','starting','delivering')
-		AND id IN (SELECT session_id FROM archived_session)`)
+	rows, err := m.d.DB.QueryContext(ctx, archivedSetupQuery)
 	if err != nil {
 		return nil, err
 	}

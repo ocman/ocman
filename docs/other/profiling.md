@@ -142,6 +142,62 @@ Home taps by 22–25%. The app entry and conversation JavaScript still
 dominate the cold path. The smaller API byte totals on some cases reflect
 the earlier measurement cutoff, not smaller history responses.
 
+## Draft list and archived setup reads, January 1, 2027
+
+Each visible dashboard lists drafts every five seconds. The list read the
+submitted request of every finished draft, attachments included, and then
+dropped it. On one daily-driver database that was 54 MB of requests in 1,097
+finished drafts per poll. SQL now omits those columns; the response is the same.
+
+`ArchivedSetupIDs` runs for every sidebar page. SQLite drove it from the archive,
+so it read every archived session even with no setup in flight. It now starts
+from the drafts and reads the archive only when one is in flight.
+
+Apple M4 Max, temporary databases, `-benchtime=1s`, one run each while other
+work was running on the machine:
+
+| Read | Data | Before | After |
+|---|---|---:|---:|
+| Draft list | 1,100 finished drafts of 49 kB | 50.6 ms, 110 MB | 14.8 ms, 1.5 MB |
+| Archived setups | 1,100 drafts, 24,000 archived | 7.7 ms | 0.19 ms |
+
+The remaining list time is probably SQLite stepping over the large requests to
+reach the columns stored after them. Cost and plan tests failed before the change.
+These are read timings, not a measured backend CPU reduction.
+
+```sh
+go test ./internal/sessionlifecycle -run 'TestDraftList|TestArchivedSetup' -count=1
+go test ./internal/sessionlifecycle -run '^$' -bench 'DraftList|ArchivedSetupIDs'
+```
+
+## Claude session ownership lookups, January 1, 2027
+
+`readOwnedSession` read and decoded all of `claude-sessions.json` to find one
+session. The sidebar worker does this for every observed Claude session twice a
+second, and session listings do it once per row, so the cost grew with every
+session ocman ever launched.
+
+A lookup now compares the file with the last decoded copy and decodes it only
+when the content differs. It still reads the whole file, because reused inodes
+and coarse mtimes can hide another supervisor's write.
+
+Apple M4 Max, 1,365 synthetic sessions, `-benchtime=1s`, one run each while
+other work was running on the machine:
+
+| Lookup in unchanged ownership | Before | After |
+|---|---:|---:|
+| Time | 923 µs | 43 µs |
+| Allocated | 892 KB, 4,156 allocs | 249 B, 3 allocs |
+
+The allocation test failed before the change, with 1,525 allocations per lookup
+for 500 sessions. These are lookup timings, not a measured backend CPU
+reduction.
+
+```sh
+go test ./internal/platforms/claude/provider -run 'TestOwnedLookup' -count=1
+go test ./internal/platforms/claude/provider -run '^$' -bench '^BenchmarkOwnedProjectRoot$'
+```
+
 ## Sidebar flags read by shown row, December 23, 2026
 
 `state.DB.SidebarFlags` read every row of `seen_session`, `archived_session`,

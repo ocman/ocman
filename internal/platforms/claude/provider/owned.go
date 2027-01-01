@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"sync"
 	"syscall"
 )
 
@@ -107,17 +109,62 @@ func OwnedProjectRoot(statePath, id string) (string, bool) {
 	return o.ProjectRoot, ok
 }
 
+// ownedSnapshot is one decoded ownership file. Neither field changes after it
+// is stored, so lookups share it without a lock.
+type ownedSnapshot struct {
+	data     []byte
+	sessions map[string]owned
+}
+
+// ownedSnapshots holds the last decoded snapshot per ownership file.
+var ownedSnapshots sync.Map // string -> *ownedSnapshot
+
+// readOwnedSession looks up one session. The sidebar asks for every live
+// session twice a second, so unchanged ownership is compared, not decoded.
 func readOwnedSession(statePath, id string) (owned, bool) {
+	if cached, ok := ownedSnapshots.Load(statePath); ok {
+		snapshot := cached.(*ownedSnapshot)
+		if fileEquals(statePath, snapshot.data) {
+			o, ok := snapshot.sessions[id]
+			return o, ok
+		}
+	}
 	data, err := os.ReadFile(statePath)
 	if err != nil {
 		return owned{}, false
 	}
-	var all map[string]owned
-	if json.Unmarshal(data, &all) != nil {
+	snapshot := &ownedSnapshot{data: data}
+	if json.Unmarshal(data, &snapshot.sessions) != nil {
 		return owned{}, false
 	}
-	o, ok := all[id]
+	ownedSnapshots.Store(statePath, snapshot)
+	o, ok := snapshot.sessions[id]
 	return o, ok
+}
+
+// compareBuffers keeps fileEquals from allocating on every lookup.
+var compareBuffers = sync.Pool{New: func() any { return new([64 << 10]byte) }}
+
+// fileEquals reports whether the file holds exactly want. It reads the content
+// because reused inodes or coarse mtimes can hide a write.
+func fileEquals(path string, want []byte) bool {
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	buf := compareBuffers.Get().(*[64 << 10]byte)
+	defer compareBuffers.Put(buf)
+	for {
+		n, err := f.Read(buf[:])
+		if n > len(want) || !bytes.Equal(buf[:n], want[:n]) {
+			return false
+		}
+		want = want[n:]
+		if err != nil {
+			return errors.Is(err, io.EOF) && len(want) == 0
+		}
+	}
 }
 
 // selectEffort returns the effort a turn runs at and stores a new choice for

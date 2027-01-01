@@ -98,15 +98,22 @@ func scanDraft(scan func(...any) error) (d ConversationDraft, err error) {
 }
 
 // Ocman draft IDs are globally allocated, before an owner/native binding exists.
-const draftColumns = `id,metadata,phase,request,result,steps,error,created_at,submitted_at,
+const (
+	draftColumns = `id,metadata,phase,request,result,steps,` + draftStateColumns
+	// The list omits what finished drafts submitted. Attachments make those
+	// requests large, and dashboards poll the list, so they are never read.
+	draftListColumns = `id,metadata,phase,CASE phase WHEN 'ready' THEN '' ELSE request END,
+	CASE phase WHEN 'ready' THEN '' ELSE result END,CASE phase WHEN 'ready' THEN 'null' ELSE steps END,` + draftStateColumns
+	draftStateColumns = `error,created_at,submitted_at,
 	conversation_draft.id IN (SELECT session_id FROM archived_session), error_version, error_version<=archived_error_version, updated_at, parent_session_id`
+)
 
 func (s draftStore) get(ctx context.Context, id string) (ConversationDraft, error) {
 	return scanDraft(s.db.QueryRowContext(ctx, `SELECT `+draftColumns+` FROM conversation_draft WHERE id=?`, id).Scan)
 }
 
 func (s draftStore) list(ctx context.Context) ([]ConversationDraft, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+draftColumns+` FROM conversation_draft ORDER BY created_at,id`)
+	rows, err := s.db.QueryContext(ctx, `SELECT `+draftListColumns+` FROM conversation_draft ORDER BY created_at,id`)
 	if err != nil {
 		return nil, err
 	}
@@ -116,9 +123,6 @@ func (s draftStore) list(ctx context.Context) ([]ConversationDraft, error) {
 		d, err := scanDraft(rows.Scan)
 		if err != nil {
 			return nil, err
-		}
-		if d.Phase == "ready" {
-			d.Request, d.Result, d.Steps = nil, nil, nil
 		}
 		out = append(out, d)
 	}
