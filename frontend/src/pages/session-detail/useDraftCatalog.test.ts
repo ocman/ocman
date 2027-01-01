@@ -155,7 +155,7 @@ describe('the cached list shown while a draft is prepared', () => {
     const preparing = deferred<PrepareSessionResponse>();
     let model = 'cached';
     vi.mocked(api.cachedModels).mockImplementation(async () => cachedList(model));
-    vi.mocked(api.prepareSession).mockReturnValue(preparing.promise);
+    vi.mocked(api.prepareSession).mockImplementation((target) => target.modelsOnly ? Promise.reject(new Error('offline')) : preparing.promise);
     const { result } = renderHook(() => useDraftCatalog({ directory: '/repo' }, 'key', 'request'));
     await waitFor(() => expect(models(result.current.catalog)).toEqual(['cached']));
     expect(result.current.catalog?.models.models[0].isAvailable).toBe(true);
@@ -169,7 +169,8 @@ describe('the cached list shown while a draft is prepared', () => {
 
     await act(async () => preparing.resolve({ ...selected, additionalModels: false }));
     await waitFor(() => expect(result.current.catalogReady).toBe(true));
-    expect(models(result.current.catalog)).toEqual(['gpt']);
+    // The cache did not answer again, so the prepared list replaces the preview.
+    await waitFor(() => expect(models(result.current.catalog)).toEqual(['gpt']));
   });
 
   it('reads the other platforms again when one of their lists changed', async () => {
@@ -234,6 +235,8 @@ describe('the cached list shown while a draft is prepared', () => {
 
   it('follows a changed list while a saved setup is prepared again', async () => {
     cacheNewSessionCatalog('key', { ...selected, defaultModel: 'openai/gpt' });
+    const settings = deferred<Awaited<ReturnType<typeof loadProjectSettings>>>();
+    vi.mocked(loadProjectSettings).mockReturnValue(settings.promise);
     const preparing = deferred<PrepareSessionResponse>();
     vi.mocked(api.prepareSession).mockImplementation((target) => target.modelsOnly ? Promise.resolve(cachedList('changed')) : preparing.promise);
     const { result } = renderHook(() => useDraftCatalog({ directory: '/repo' }, 'key', 'request'));
@@ -245,9 +248,19 @@ describe('the cached list shown while a draft is prepared', () => {
     expect(models(result.current.defaultCatalog)).toEqual(['gpt']);
     expect(result.current.catalog?.defaultModel).toBe('openai/gpt');
 
-    await act(async () => preparing.resolve({ ...selected, additionalModels: false }));
+    // The platform answered before the change, and finishes preparing after it.
+    const reread = deferred<PrepareSessionResponse>();
+    vi.mocked(api.prepareSession).mockReturnValue(reread.promise);
+    await act(async () => { preparing.resolve({ ...selected, defaultModel: 'openai/prepared', additionalModels: false }); });
+    expect(models(result.current.catalog)).toEqual(['changed']);
+    await act(async () => { settings.resolve({ models: [], off: false, defaultAgent: '' }); });
     await waitFor(() => expect(result.current.catalogReady).toBe(true));
-    expect(models(result.current.catalog)).toEqual(['gpt']);
+    expect(models(result.current.catalog)).toEqual(['changed']);
+    expect(result.current.catalog?.defaultModel).toBe('openai/prepared');
+    expect(models(result.current.defaultCatalog)).toEqual(['gpt']);
+
+    await act(async () => reread.resolve(cachedList('newest')));
+    expect(models(result.current.catalog)).toEqual(['newest']);
   });
 
   it('stays empty when the backend cannot answer', async () => {

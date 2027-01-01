@@ -151,8 +151,8 @@ func TestExpireMarksSavedListsStale(t *testing.T) {
 	}
 }
 
-// A saved list read while Expire is between memory and the database must not be
-// taken for fresh.
+// A saved list read while Expire is between memory and the database answers at
+// once, but must not be taken for fresh.
 func TestSavedListReadDuringExpireIsStale(t *testing.T) {
 	db := statetest.Open(t, Schema)
 	read(t, newStoredHarness(t, db), s1, &source{resp: models("old")})
@@ -166,23 +166,40 @@ func TestSavedListReadDuringExpireIsStale(t *testing.T) {
 	expired := make(chan struct{})
 	go func() { h.m.Expire(); close(expired) }()
 	waitFor(t, func() bool { h.m.mu.Lock(); defer h.m.mu.Unlock(); return h.m.expired > 0 })
-	got := make(chan error, 1)
+	got := make(chan *platforms.SessionModelsResponse, 1)
 	src := &source{resp: models("new")}
 	go func() {
-		_, err := h.m.Get(context.Background(), s1, src.fetch)
-		got <- err
+		resp, _ := h.m.Get(context.Background(), s1, src.fetch)
+		got <- resp
 	}()
-	select { // the read either waits for Expire or already answered
-	case err := <-got:
-		got <- err
-	case <-time.After(50 * time.Millisecond):
+	select {
+	case resp := <-got:
+		if resp == nil || names(resp)[0] != "old" {
+			t.Errorf("list during Expire = %+v, want the saved one", resp)
+		}
+	case <-time.After(3 * time.Second):
+		t.Error("the picker waited for the database writer")
 	}
 	if err := tx.Rollback(); err != nil {
 		t.Fatal(err)
 	}
 	<-expired
-	if err := <-got; err != nil {
+	if k := changed(t, h); k != s1 {
+		t.Fatalf("changed = %+v", k)
+	}
+}
+
+// The saved times cannot be trusted when marking them stale failed.
+func TestFailedExpireKeepsSavedListsStale(t *testing.T) {
+	db := statetest.Open(t, Schema)
+	read(t, newStoredHarness(t, db), s1, &source{resp: models("old")})
+	h := newStoredHarness(t, db)
+	if _, err := db.SQL().Exec(`CREATE TRIGGER refuse BEFORE UPDATE ON platform_model_list BEGIN SELECT RAISE(ABORT,'refused'); END`); err != nil {
 		t.Fatal(err)
+	}
+	h.m.Expire()
+	if got := names(read(t, h, s1, &source{resp: models("new")})); got[0] != "old" {
+		t.Fatalf("list = %v, want the saved one at once", got)
 	}
 	if k := changed(t, h); k != s1 {
 		t.Fatalf("changed = %+v", k)

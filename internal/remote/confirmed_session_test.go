@@ -57,3 +57,24 @@ func TestModelReadConfirmsAnUnlistedSessionWhileConnected(t *testing.T) {
 	conn.Close()
 	confirmed(false)
 }
+
+func TestRemovingASessionRevokesItsConfirmation(t *testing.T) {
+	fp := &identityOwnerPlatform{fakePlatform: &fakePlatform{id: "opencode"}}
+	reg := platforms.NewRegistry()
+	reg.Register(fp)
+	conn := NewRemoteConn(startOwnedRemote(t, "tok", "rid", reg, "opencode"), "tok")
+	if err := conn.Connect(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(conn.Close)
+	rp := newRemotePlatform(conn, "opencode", func() string { return "Box" })
+	if _, err := rp.SessionModels(t.Context(), testSessionID); err != nil || !rp.ConfirmedSession(t.Context(), testSessionID) {
+		t.Fatalf("session not confirmed: %v", err)
+	}
+	if err := rp.DisposeSession(t.Context(), platforms.DisposeSessionRequest{SessionID: testSessionID}); err != nil {
+		t.Fatal(err)
+	}
+	if rp.ConfirmedSession(t.Context(), testSessionID) {
+		t.Fatal("a removed session is still confirmed")
+	}
+}

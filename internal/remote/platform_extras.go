@@ -20,7 +20,13 @@ var (
 )
 
 func (p *remotePlatform) DisposeSession(ctx context.Context, req platforms.DisposeSessionRequest) error {
-	return p.mutate(ctx, "DisposeSession", req)
+	err := p.mutate(ctx, "DisposeSession", req)
+	if err == nil {
+		p.mu.Lock()
+		delete(p.confirmed, req.SessionID)
+		p.mu.Unlock()
+	}
+	return err
 }
 
 func (p *remotePlatform) SessionLifecycle(ctx context.Context, sessionID string) (*platforms.SessionLifecycle, error) {

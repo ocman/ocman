@@ -1121,8 +1121,9 @@ flowchart TD
   models or another directory's reasoning levels and availability, while its own
   is read. Only a platform without any list makes the request wait, or a session
   ID the platform has not claimed: only the platform can say whether it exists.
-  A remote adapter remembers the IDs its owner confirmed until it reconnects, so
-  a session outside the hub's listing waits once.
+  A remote adapter remembers the IDs its owner confirmed, so a session outside
+  the hub's listing waits once. It forgets one on reconnect, when the hub removes
+  the session or when a later read fails.
   Five minutes is a staleness threshold, not a schedule: the next read of an
   older list is answered from the cache and starts one background read. A
   different result is announced as `ocman.session.models` with the session ID or

@@ -70,14 +70,17 @@ type Module struct {
 	store   store
 	workers module.Workers
 
-	// saveMu makes Expire's change to memory and the database one step for
-	// reads and writes of saved lists. Locked before mu.
+	// saveMu keeps Expire from landing between a save's check of expired and
+	// its write. Reads of saved lists never wait for it. Locked before mu.
 	saveMu sync.Mutex
 
 	mu      sync.Mutex
 	reads   uint64 // platform reads started; each is numbered from it
 	expired uint64 // reads up to this number started before Expire, so are stale
-	entries map[Key]*entry
+	// expiring counts Expire calls that have not reached the database, or never
+	// did. Meanwhile the times of saved lists mean nothing.
+	expiring int
+	entries  map[Key]*entry
 }
 
 type entry struct {
@@ -252,6 +255,7 @@ func (m *Module) Expire() {
 	m.mu.Lock()
 	m.reads++
 	m.expired = m.reads
+	m.expiring++
 	for _, e := range m.entries {
 		e.fetched, e.retryAt = time.Time{}, time.Time{}
 	}
@@ -260,7 +264,11 @@ func (m *Module) Expire() {
 	defer cancel()
 	if err := m.store.expire(ctx); err != nil {
 		log.WithError(err).Warn("the saved model lists were not marked stale")
+		return
 	}
+	m.mu.Lock()
+	m.expiring--
+	m.mu.Unlock()
 }
 
 // refresh replaces e in the background. Called with m.mu held.
@@ -308,12 +316,11 @@ func (m *Module) finishRefresh(ctx context.Context, k Key, e *entry, read uint64
 }
 
 // saved returns the platform's saved list, or nil, and the value of expired its
-// timestamp takes into account.
+// timestamp takes into account. It does not wait for writers: a list read while
+// Expire runs is returned as stale.
 func (m *Module) saved(ctx context.Context, platform string) (*savedList, uint64) {
-	m.saveMu.Lock()
-	defer m.saveMu.Unlock()
 	m.mu.Lock()
-	expired := m.expired
+	expired, expiring := m.expired, m.expiring > 0
 	m.mu.Unlock()
 	saved, err := m.store.load(ctx, platform)
 	if err != nil {
@@ -321,6 +328,9 @@ func (m *Module) saved(ctx context.Context, platform string) (*savedList, uint64
 			log.WithError(err).WithField("platform", platform).Warn("the saved model list is unavailable")
 		}
 		return nil, expired
+	}
+	if saved != nil && expiring {
+		saved.fetched = staleTime
 	}
 	return saved, expired
 }

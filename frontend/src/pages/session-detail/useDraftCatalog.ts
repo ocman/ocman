@@ -18,7 +18,9 @@ export function useDraftCatalog(target: NewSessionTarget, key: string, request: 
   }, [key]);
   const [prepared, setPrepared] = useState<{ key: string; request: string; catalog: DraftCatalog }>();
   const [inventory, setInventory] = useState<{ request: string; models: SessionModelsResponse }>();
-  const [preview, setPreview] = useState<{ key: string; request: string; catalog: DraftCatalog }>();
+  const [preview, setPreview] = useState<{ key: string; request: string; announced: boolean; catalog: DraftCatalog }>();
+  // Request whose list changed while it was being prepared.
+  const changedWhilePreparing = useRef('');
   const reloadInventory = useRef<(() => void) | undefined>(undefined);
   const [failure, setFailure] = useState<{ request: string; message: string }>();
   useEffect(() => {
@@ -47,14 +49,20 @@ export function useDraftCatalog(target: NewSessionTarget, key: string, request: 
         api.prepareSession({
           ...target, platform: result.platform, modelsOnly: true, ...(alone ? { selectedOnly: true } : {}),
         }, controller.signal).then((inventory) => {
-          if (controller.signal.aborted || read !== latest || inventory.platform !== result.platform) return;
+          if (controller.signal.aborted || read !== latest) return;
+          if (inventory.platform !== result.platform) throw new Error('Model catalog returned a different connection');
           const enriched = { ...catalog, models: prepareDraftCatalog(inventory, settings).models };
           if (enriched.models.models.length > 0) cacheNewSessionCatalog(key, enriched);
           setInventory({ request, models: enriched.models });
-        }).catch(() => { /* the prepared list stays */ });
+        }).catch(() => {
+          // Without an answer the prepared list stays, or replaces a preview.
+          if (controller.signal.aborted || read !== latest) return;
+          setInventory((shown) => shown?.request === request ? shown : { request, models: catalog.models });
+        });
       };
       reloadInventory.current = loadInventory;
-      if (!alone) loadInventory();
+      // A list that changed meanwhile can be newer than the prepared one.
+      if (!alone || changedWhilePreparing.current === request) loadInventory();
     }).catch((err) => {
       if (controller.signal.aborted) return;
       setFailure({ request, message: err instanceof Error ? err.message : String(err) });
@@ -72,31 +80,34 @@ export function useDraftCatalog(target: NewSessionTarget, key: string, request: 
     let latest = 0;
     // A saved setup can list the machine's other platforms, so its list is
     // read with them.
-    const loadPreview = () => {
+    const loadPreview = (announced: boolean) => {
+      if (announced) changedWhilePreparing.current = request;
       latest += 1;
       const read = latest;
       (savedPlatform ? api.prepareSession({ ...owner, platform: savedPlatform, modelsOnly: true }, controller.signal)
         : api.cachedModels({ ...owner, platform }, controller.signal)).then((result) => {
-        if (controller.signal.aborted || read !== latest || result.models.models.length === 0) return;
+        if (controller.signal.aborted || read !== latest || reloadInventory.current || result.models.models.length === 0) return;
         if (savedPlatform && result.platform !== savedPlatform) return;
-        setPreview({ key, request, catalog: { ...result, models: { ...result.models, models: result.models.hasProviders ? result.models.models : availabilityUnknown(result.models.models) } } });
+        setPreview({ key, request, announced, catalog: { ...result, models: { ...result.models, models: result.models.hasProviders ? result.models.models : availabilityUnknown(result.models.models) } } });
       }).catch(() => { /* preparing reports the failure */ });
     };
-    if (waiting) loadPreview();
+    if (waiting) loadPreview(false);
     // The backend announces a cached list that turned out to be different.
     // Announcements missed while the stream was down are not replayed.
     const reread = () => {
       if (reloadInventory.current) reloadInventory.current();
-      else loadPreview();
+      else loadPreview(true);
     };
     const offChanged = onSessionModelsChanged((change) => { if (change.directory === (pendingClone ? '' : directory)) reread(); });
     const offConnect = onSseConnect(reread);
     return () => { offChanged(); offConnect(); controller.abort(); };
   }, [waiting, savedPlatform, directory, remoteId, platform, key, request, pendingClone]);
   const ready = prepared?.request === request;
-  // A saved setup also follows its list while it is prepared again.
+  // A list that changed during preparation stays on screen until the cache is
+  // read again. Defaults and readiness come from the prepared setup alone.
   const followed = inventory?.request === request ? inventory.models
-    : !ready && preview?.key === key && preview.request === request ? preview.catalog.models : undefined;
+    : preview?.key === key && preview.request === request && preview.announced && preview.catalog.platform === savedPlatform
+      ? preview.catalog.models : undefined;
   const catalog = useMemo(() => selected && followed ? { ...selected, models: followed } : selected, [selected, followed]);
   return {
     catalog: catalog ?? (preview?.key === key ? preview.catalog : undefined),
