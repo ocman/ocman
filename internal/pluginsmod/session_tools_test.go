@@ -162,3 +162,17 @@ func TestSessionToolLifetimeCancelsInFlightWork(t *testing.T) {
 		t.Fatal("expired binding retained")
 	}
 }
+
+// Models refused to call the tool when one sentence told them to pass the
+// binding and not to put it in tool arguments.
+func TestSessionToolPromptDoesNotForbidPassingTheBinding(t *testing.T) {
+	m, _, _ := toolModule(t)
+	prompt, err := m.openSessionTools("inventory", "platform", "session-p", &plugins.SessionTools{Context: "c", MaxCalls: 1, TimeoutSeconds: 60,
+		Tools: []plugins.SessionTool{{Name: "read", Description: "Read a fixture", InputSchema: json.RawMessage(`{"type":"object"}`)}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(prompt, "put it in tool arguments") || !strings.Contains(prompt, "binding parameter") {
+		t.Fatal(prompt)
+	}
+}
