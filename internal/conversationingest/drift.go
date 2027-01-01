@@ -89,7 +89,8 @@ func (d *driftState) next() (map[string]driftEntry, []string) {
 
 // completeVerification replaces the drift record and reports the pass once. One
 // transaction moves the record, the markers and the verification time, so an
-// interrupted completion repeats with the same result.
+// interrupted completion repeats with the same result. Logging follows the
+// commit, so a crash in between loses this report rather than repeating it.
 func (w *sourceWorker) completeVerification(ctx context.Context) error {
 	entries, repeated := w.drift.next()
 	state := map[string]string{verifyDriftKey: ""}
