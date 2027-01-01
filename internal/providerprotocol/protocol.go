@@ -145,6 +145,11 @@ const CodeReplyUnrecorded = "reply_unrecorded"
 // Missing this code leaves the outcome uncertain, regardless of HTTP status.
 const CodeCreationRejected = "creation_rejected"
 
+// CodeSupervisorReplaced marks a turn refused before dispatch because the
+// supervisor is being replaced by a newer build, so it is safe to send again to
+// the successor.
+const CodeSupervisorReplaced = "supervisor_replaced"
+
 type Error struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`

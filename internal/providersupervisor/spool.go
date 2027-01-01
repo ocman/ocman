@@ -107,6 +107,7 @@ type Supervisor struct {
 	changed        chan struct{}
 	draining       bool
 	idleDrainToken string
+	replacing      bool // the drain is a preserving one, for a newer build
 	admitted       int
 	backend        Backend
 }

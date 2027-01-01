@@ -19,6 +19,9 @@ type SupervisorSlot struct {
 	Rules      *Rules
 	LogPrefix  string
 	ClosedErr  error
+	// Successor ensures the current supervisor, for a turn that a replaced one
+	// refused. Set it before the first Attach.
+	Successor func(context.Context) (*Adapter, error)
 
 	mu               sync.Mutex
 	adapter          *Adapter
@@ -58,6 +61,7 @@ func (s *SupervisorSlot) Attach(ctx context.Context, endpoint string, draining, 
 	if s.Rules != nil {
 		a.SetRules(s.Rules)
 	}
+	a.SetSuccessor(s.Successor)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	switch {

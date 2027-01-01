@@ -3,6 +3,8 @@ package providersupervisor
 import (
 	"strings"
 	"testing"
+
+	"github.com/ocman/ocman/internal/providerprotocol"
 )
 
 // A drain that replaces an outdated build must not lose work the process holds.
@@ -45,5 +47,17 @@ func TestPreservingDrainNeverRefusesARacingTurn(t *testing.T) {
 	}
 	if w := request(s, "POST", "/drain-idle?preserve=1&token=build", ""); !strings.Contains(w.Body.String(), `"idle":false`) {
 		t.Fatal(w.Body.String())
+	}
+}
+
+// Only a replacement's refusal is marked as safe to send to a successor.
+func TestDrainRefusalNamesAReplacement(t *testing.T) {
+	for path, replaced := range map[string]bool{"/drain-idle?preserve=1&token=build": true, "/drain-idle?token=cleanup": false, "/drain": false} {
+		s := supervisor(t)
+		request(s, "POST", path, "")
+		w := request(s, "POST", "/sessions/s/send", "")
+		if w.Code != 409 || strings.Contains(w.Body.String(), providerprotocol.CodeSupervisorReplaced) != replaced {
+			t.Error(path, w.Code, w.Body.String())
+		}
 	}
 }

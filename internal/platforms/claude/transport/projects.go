@@ -110,7 +110,7 @@ func (c *claudeProjects) recover(ctx context.Context) {
 	}
 	for _, root := range roots {
 		c.wg.Go(func() {
-			err := c.mgr.UntilCurrent(ctx, func() (*hostsvc.EnsureRuntimeResult, bool, error) {
+			err := c.mgr.UntilCurrent(ctx, root, func() (*hostsvc.EnsureRuntimeResult, bool, error) {
 				res, ok, err := c.mgr.Recover(ctx, root)
 				if err == nil && ok {
 					_, err = c.attach(ctx, res.RepoRoot, res.Endpoint)
@@ -141,6 +141,10 @@ func (c *claudeProjects) attach(ctx context.Context, root, endpoint string) (*pr
 		return nil, err
 	}
 	a.SetRules(c.rules)
+	a.SetSuccessor(func(ctx context.Context) (*provider.Adapter, error) {
+		_, next, err := c.ensure(ctx, root)
+		return next, err
+	})
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.closed {

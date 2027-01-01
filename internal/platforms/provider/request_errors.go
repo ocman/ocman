@@ -9,6 +9,9 @@ import (
 	"github.com/ocman/ocman/internal/providerprotocol"
 )
 
+// errSupervisorReplaced is the cause of a CodeSupervisorReplaced refusal.
+var errSupervisorReplaced = errors.New("provider supervisor is being replaced")
+
 func providerResponseError(code int, wire providerprotocol.Error) error {
 	var err error
 	switch {
@@ -18,6 +21,9 @@ func providerResponseError(code int, wire providerprotocol.Error) error {
 		err = platforms.ErrBusy
 		if wire.Message != "" {
 			err = &platforms.BusyError{Message: wire.Message}
+		}
+		if wire.Code == providerprotocol.CodeSupervisorReplaced {
+			err = &platforms.BusyError{Message: wire.Message, Cause: errSupervisorReplaced}
 		}
 		if wire.Code == providerprotocol.CodeSessionOwnedElsewhere {
 			err = &platforms.BusyError{Message: wire.Message, Cause: platforms.ErrSessionOwnedElsewhere}

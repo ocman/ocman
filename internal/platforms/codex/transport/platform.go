@@ -156,6 +156,10 @@ func newPlatform(ctx context.Context, cfg Config, l launcher) (*Platform, error)
 			return nil, err
 		}
 	}
+	p.slot.Successor = func(ctx context.Context) (*provider.Adapter, error) {
+		_, a, err := p.ensure(ctx)
+		return a, err
+	}
 	p.mgr = &local.ProviderManager{Runtime: runtime, State: runtimeState, OnDrain: p.onDrain, CanonicalRoots: paths.named}
 	if cfg.State != nil {
 		p.slot.Go(p.recover)
@@ -239,7 +243,7 @@ func (p *Platform) recover() {
 		return
 	}
 	ctx := p.ctx // pending approvals may take longer than a request timeout
-	err := p.mgr.UntilCurrent(ctx, func() (*hostsvc.EnsureRuntimeResult, bool, error) {
+	err := p.mgr.UntilCurrent(ctx, p.root, func() (*hostsvc.EnsureRuntimeResult, bool, error) {
 		p.ensureMu.Lock()
 		defer p.ensureMu.Unlock()
 		res, ok, err := p.mgr.Recover(ctx, p.root)

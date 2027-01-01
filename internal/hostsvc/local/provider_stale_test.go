@@ -86,7 +86,7 @@ func TestProviderUntilCurrentRetriesAKeptSupervisor(t *testing.T) {
 	m := &ProviderManager{Runtime: ocruntime.NewBackendRuntime("fake", os.Args[0], t.TempDir()), StaleRetry: time.Millisecond}
 	stale := &hostsvc.EnsureRuntimeResult{Runtime: ocruntime.Instance{ID: "fake-root-0-000000000000"}}
 	calls := 0
-	err := m.UntilCurrent(t.Context(), func() (*hostsvc.EnsureRuntimeResult, bool, error) {
+	err := m.UntilCurrent(t.Context(), "/root", func() (*hostsvc.EnsureRuntimeResult, bool, error) {
 		if calls++; calls < 3 {
 			return stale, true, nil
 		}
@@ -97,7 +97,7 @@ func TestProviderUntilCurrentRetriesAKeptSupervisor(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if err := m.UntilCurrent(ctx, func() (*hostsvc.EnsureRuntimeResult, bool, error) { return stale, true, nil }); err != nil {
+	if err := m.UntilCurrent(ctx, "/root", func() (*hostsvc.EnsureRuntimeResult, bool, error) { return stale, true, nil }); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -128,5 +128,33 @@ func TestProviderKeepsASupervisorThatCannotPreserveWork(t *testing.T) {
 	}
 	if err := sup.BeginTurn("next", nil); err != nil {
 		t.Fatal("legacy supervisor was paused:", err)
+	}
+}
+
+// A supervisor is registered before it listens, so a recovery that cannot
+// reach a running one tries again.
+func TestProviderUntilCurrentRetriesASupervisorThatIsStarting(t *testing.T) {
+	m, root, dir := providerManager(t)
+	m.StaleRetry = time.Millisecond
+	const id = "fake-root-0-000000000000"
+	pid := filepath.Join(dir, id+".pid")
+	if err := os.WriteFile(pid, []byte(strconv.Itoa(os.Getpid())), 0600); err != nil {
+		t.Fatal(err)
+	}
+	row := state.ManagedInstance{Endpoint: "unix://" + filepath.Join(dir, "absent"), Kind: ocruntime.KindProviderTmux, RuntimeID: id}
+	if err := m.State.UpsertManagedProvider(t.Context(), "fake", root, row); err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	if err := m.UntilCurrent(t.Context(), root, func() (*hostsvc.EnsureRuntimeResult, bool, error) {
+		if calls++; calls == 3 {
+			// It ended instead: nothing is left to wait for.
+			if err := os.Remove(pid); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return m.Recover(t.Context(), root)
+	}); err != nil || calls != 3 {
+		t.Fatal(calls, err)
 	}
 }

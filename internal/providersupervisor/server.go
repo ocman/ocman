@@ -79,19 +79,19 @@ func (s *Supervisor) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if r.URL.Path == "/drain" {
-			s.draining = true
+			s.draining, s.replacing = true, false
 			s.idleDrainToken = "" // Replacement supersedes any cleanup pause.
 		} else if s.draining {
 			idle = idle && s.idleDrainToken == token
 		} else if idle {
-			s.draining, s.idleDrainToken = true, token
+			s.draining, s.idleDrainToken, s.replacing = true, token, preserve
 		}
 		s.mu.Unlock()
 		_ = json.NewEncoder(w).Encode(providerprotocol.DrainState{Idle: idle})
 	case r.Method == http.MethodPost && r.URL.Path == "/resume":
 		s.mu.Lock()
 		if token := r.URL.Query().Get("token"); token != "" && token == s.idleDrainToken {
-			s.draining, s.idleDrainToken = false, ""
+			s.draining, s.idleDrainToken, s.replacing = false, "", false
 		}
 		s.mu.Unlock()
 		_ = json.NewEncoder(w).Encode(providerprotocol.DrainState{})
@@ -101,7 +101,7 @@ func (s *Supervisor) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.ack(w, r)
 	default:
 		s.mu.Lock()
-		draining := s.draining
+		draining, replacing := s.draining, s.replacing
 		// Stopping native work, like abort, ends work rather than starting it.
 		startsTurn := r.Method != http.MethodGet && !strings.HasPrefix(r.URL.Path, "/permissions/") && !strings.HasPrefix(r.URL.Path, "/questions/") && !strings.HasSuffix(r.URL.Path, "/abort") && !strings.HasSuffix(r.URL.Path, "/native-work")
 		if startsTurn && !draining {
@@ -110,7 +110,13 @@ func (s *Supervisor) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.mu.Unlock()
 		// Replies and abort remain usable while draining; no new turn can start.
 		if draining && startsTurn {
-			wireError(w, 409, fmt.Errorf("supervisor is draining"))
+			refusal := providerprotocol.Error{Message: "supervisor is draining"}
+			if replacing {
+				refusal.Code = providerprotocol.CodeSupervisorReplaced
+			}
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusConflict)
+			_ = json.NewEncoder(w).Encode(refusal)
 			return
 		}
 		if startsTurn {

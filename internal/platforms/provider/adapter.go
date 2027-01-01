@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -48,6 +49,7 @@ type Adapter struct {
 	ctx               context.Context // the adapter's lifetime, ended by Close
 	draining          bool            // NewDraining: an out-of-range supervisor being replaced
 	stop              context.CancelFunc
+	successor         func(context.Context) (*Adapter, error)
 }
 
 // New negotiates the protocol on socket. No goroutine is started implicitly;
@@ -173,7 +175,39 @@ func drainingRoute(method, path string) bool {
 	return strings.HasPrefix(path, "/sessions/") && strings.HasSuffix(path, "/abort")
 }
 
+// SetSuccessor sets how to reach the supervisor that replaces this one. Call it
+// before the adapter is used.
+func (a *Adapter) SetSuccessor(next func(context.Context) (*Adapter, error)) { a.successor = next }
+
+// request sends a call. A turn that a replaced supervisor never dispatched is
+// sent once more to its successor.
 func (a *Adapter) request(ctx context.Context, method, path string, body any) (*http.Response, error) {
+	resp, err := a.send(ctx, method, path, body)
+	if err == nil || a.successor == nil || !startsTurn(method, path) || !neverDispatched(err) {
+		return resp, err
+	}
+	next, nextErr := a.successor(ctx)
+	if nextErr != nil || next == a {
+		return nil, err
+	}
+	return next.send(ctx, method, path, body)
+}
+
+// startsTurn excludes replies, aborts and acknowledgments, which belong to the
+// supervisor that was asked.
+func startsTurn(method, path string) bool {
+	bare, _, _ := strings.Cut(path, "?")
+	return method != "GET" && !drainingRoute(method, path) && !strings.HasSuffix(bare, "/ack")
+}
+
+// neverDispatched reports a refused dial or a replacement's refusal, after
+// either of which sending again cannot run a turn twice.
+func neverDispatched(err error) bool {
+	var op *net.OpError
+	return errors.Is(err, errSupervisorReplaced) || errors.As(err, &op) && op.Op == "dial"
+}
+
+func (a *Adapter) send(ctx context.Context, method, path string, body any) (*http.Response, error) {
 	var input io.Reader
 	if body != nil {
 		data, err := json.Marshal(body)

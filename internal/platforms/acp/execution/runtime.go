@@ -98,6 +98,14 @@ func New(ctx context.Context, cfg Config) (*Runtime, error) {
 		rules: rules, ensureSem: make(chan struct{}, 1), mcp: new(provider.MCPGate),
 		Slot: provider.SupervisorSlot{ExpectedID: cfg.ID, Rules: rules, LogPrefix: cfg.Name},
 	}
+	r.Slot.Successor = func(ctx context.Context) (*provider.Adapter, error) {
+		if err := r.LockEnsure(ctx); err != nil {
+			return nil, err
+		}
+		defer r.UnlockEnsure()
+		_, a, err := r.ensureLocked(ctx)
+		return a, err
+	}
 	backend := ocruntime.NewBackendRuntime(string(cfg.ID), binary, filepath.Join(cfg.DataDir, "p"))
 	backend.Args = func() []string {
 		return append(cfg.Args(cfg.CLI), acpexec.OwnerArgs(r.mcp.Addr(), cfg.DataDir)...)
@@ -117,7 +125,7 @@ func New(ctx context.Context, cfg Config) (*Runtime, error) {
 		if r.mcp.Wait(ctx, r.ctx) != nil {
 			return
 		}
-		err := r.Manager.UntilCurrent(r.ctx, func() (*hostsvc.EnsureRuntimeResult, bool, error) {
+		err := r.Manager.UntilCurrent(r.ctx, r.Root, func() (*hostsvc.EnsureRuntimeResult, bool, error) {
 			if err := r.LockEnsure(ctx); err != nil {
 				return nil, false, err
 			}

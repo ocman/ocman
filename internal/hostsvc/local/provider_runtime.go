@@ -86,18 +86,22 @@ func strictRuntimeRoot(directory string) (string, error) {
 	return root, err
 }
 
-// UntilCurrent runs recover, which recovers a root's supervisor and attaches
-// to it, and repeats it while that supervisor is from an earlier ocman build.
-// A busy one is kept at startup, and nothing else may ever ensure its root.
-func (m *ProviderManager) UntilCurrent(ctx context.Context, recover func() (*hostsvc.EnsureRuntimeResult, bool, error)) error {
+// UntilCurrent runs recover, which recovers root's supervisor and attaches to
+// it, and repeats it while that supervisor is from an earlier ocman build or is
+// running but not yet answering. A busy one is kept at startup, and nothing
+// else may ever ensure its root.
+func (m *ProviderManager) UntilCurrent(ctx context.Context, root string, recover func() (*hostsvc.EnsureRuntimeResult, bool, error)) error {
 	every := m.StaleRetry
 	if every == 0 {
 		every = 30 * time.Second
 	}
 	for {
 		res, ok, err := recover()
-		if err != nil || !ok || !m.Runtime.Stale(&res.Runtime) {
+		if err != nil {
 			return err
+		}
+		if ok && !m.Runtime.Stale(&res.Runtime) || !ok && !m.running(ctx, root) {
+			return nil
 		}
 		select {
 		case <-ctx.Done():
@@ -105,6 +109,16 @@ func (m *ProviderManager) UntilCurrent(ctx context.Context, recover func() (*hos
 		case <-time.After(every):
 		}
 	}
+}
+
+// running reports a tracked supervisor whose process has not ended.
+func (m *ProviderManager) running(ctx context.Context, root string) bool {
+	row, exists, err := m.State.GetManagedProvider(ctx, m.Runtime.PlatformID, root)
+	if err != nil || !exists {
+		return false
+	}
+	alive, err := m.Runtime.Alive(ctx, &ocruntime.Instance{Kind: row.Kind, ID: row.RuntimeID})
+	return err != nil || alive
 }
 
 // Recover reattaches a persisted supervisor after a dashboard restart
