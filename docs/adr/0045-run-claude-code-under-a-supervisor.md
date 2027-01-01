@@ -12,6 +12,7 @@ A small supervisor process owns the `claude` programs of one repository, includi
 - **The CLI keeps the login.** Ocman never uses its bare mode, which does not read subscription credentials.
 - **Ocman decides what the CLI asks.** Permission rules, automatic approval and the user answer each request. Rules in the user's own Claude settings are applied by the CLI first. Ocman writes nothing to those settings.
 - **An update never interrupts a turn.** An outdated supervisor takes no new turns and is replaced when it is idle.
+- **An ocman update reaches running supervisors.** This holds for every platform that has one. A supervisor from an earlier build is replaced the first time it is idle, so a fix cannot stay unused for days behind a surviving process. Until then it keeps taking turns, because every update would otherwise refuse work. Schedules, background tasks and finished turns ocman has not read yet count as not idle.
 - **The number of Claude processes is limited per machine.** Idle ones stop and resume with the next message. Helpers, such as the approval judge, have their own limit so that long work does not delay them.
 
 ## Considered and left out

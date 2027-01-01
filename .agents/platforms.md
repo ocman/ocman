@@ -102,7 +102,10 @@ and capabilities, and OpenCode v1 event shapes plus `limited` with `resetsAt`.
   launching `CLAUDE_CONFIG_DIR` and are read-only under another configuration.
 - Restart re-probes persisted endpoints and replays unacknowledged turns and
   prompts. Dead supervisors relaunch on next send. Protocol or CLI/config
-  identity mismatch drains and replaces only when idle. While draining, keep
+  identity mismatch drains and replaces only when idle. A supervisor from another
+  ocman build, on any platform, is stopped only by `/drain-idle?preserve=1` and
+  keeps serving until then; report work held outside turns through
+  `providersupervisor.Backend.Held`. While draining, keep
   prompts answerable using `provider.NewDraining`'s version-independent routes;
   new turns return `ErrBusy`.
 - `<data>/p/<instance>` holds a supervisor's socket and spool. `ProviderManager`

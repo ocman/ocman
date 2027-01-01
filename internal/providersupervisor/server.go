@@ -25,6 +25,9 @@ type Backend struct {
 	Hello    providerprotocol.Hello
 	Handler  http.Handler
 	Snapshot func(context.Context, string) ([]providerprotocol.Event, error)
+	// Held reports work outside a turn, such as schedules, that stopping the
+	// process would lose. Nil when the backend has none.
+	Held func() bool
 }
 
 func wireError(w http.ResponseWriter, status int, err error) {
@@ -51,8 +54,10 @@ func (s *Supervisor) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			wireError(w, 400, fmt.Errorf("idle drain token is required and must be at most 128 bytes"))
 			return
 		}
+		// preserve asks for an idle state in which stopping loses nothing.
+		preserve := r.URL.Path == "/drain-idle" && r.URL.Query().Get("preserve") != ""
 		s.mu.Lock()
-		idle := s.admitted == 0
+		idle := s.admitted == 0 && (!preserve || !s.unackedLocked())
 		for _, p := range s.sessions {
 			if p.active || len(p.pending) != 0 {
 				idle = false
@@ -67,6 +72,16 @@ func (s *Supervisor) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			s.draining, s.idleDrainToken = true, token
 		}
 		s.mu.Unlock()
+		// Read outside s.mu, which backends publish under. The pause above
+		// already keeps new turns from adding work.
+		if preserve && idle && s.backend.Held != nil && s.backend.Held() {
+			idle = false
+			s.mu.Lock()
+			if s.idleDrainToken == token {
+				s.draining, s.idleDrainToken = false, ""
+			}
+			s.mu.Unlock()
+		}
 		_ = json.NewEncoder(w).Encode(providerprotocol.DrainState{Idle: idle})
 	case r.Method == http.MethodPost && r.URL.Path == "/resume":
 		s.mu.Lock()
@@ -102,6 +117,18 @@ func (s *Supervisor) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		s.backend.Handler.ServeHTTP(w, r)
 	}
+}
+
+// unackedLocked reports a finished turn the dashboard has not recorded yet.
+func (s *Supervisor) unackedLocked() bool {
+	for _, p := range s.sessions {
+		for _, rec := range p.records {
+			if rec.Completed && rec.Sequence > p.ack {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func sessionRoute(path, suffix string) string {

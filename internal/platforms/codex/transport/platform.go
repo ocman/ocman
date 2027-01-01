@@ -35,8 +35,8 @@ import (
 // that allow only one tool reject it.
 // acp-2.18/v1: older ones match rules against the shell wrapper that newer
 // adapters send, and cannot read quota.
-// They outlive ocman updates, so a provider fix that must reach running
-// supervisors needs a new entry here.
+// A supervisor from an earlier ocman build is replaced once idle; add an entry
+// here only when a busy one must stop taking turns until it is replaced.
 const supervisorIdentity = "codex-supervisor/acp-v1-subagents/mcp-token-v1/command-catalog-v1/project-layers-v1/native-work-v1/prompt-suggestions-v1/cli-upgrade-v1/ask-ocman-v1/mcp-approval-names-v1/acp-2.18-v1"
 
 type costCalculator interface {
@@ -286,7 +286,7 @@ func (p *Platform) current() *provider.Adapter { return p.slot.Current() }
 func (p *Platform) do(ctx context.Context, fn func(*provider.Adapter) error) error {
 	a, endpoint, draining, _ := p.slot.State()
 	inst := &ocruntime.Instance{ID: filepath.Base(filepath.Dir(strings.TrimPrefix(endpoint, "unix://")))}
-	current := p.mgr.Runtime.Current(inst)
+	current := p.mgr.Runtime.Current(inst) && !p.mgr.Runtime.Stale(inst)
 	if draining {
 		return platforms.ErrBusy
 	}

@@ -102,7 +102,7 @@ func (m *ProviderManager) Recover(ctx context.Context, root string) (*hostsvc.En
 	}
 	inst := &ocruntime.Instance{Endpoint: row.Endpoint, Kind: row.Kind, ID: row.RuntimeID, PID: row.PID, RepoRoot: root}
 	err = m.Runtime.Probe(ctx, inst)
-	if err == nil && m.Runtime.Current(inst) {
+	if err == nil && m.Runtime.Current(inst) && !m.Runtime.Stale(inst) {
 		return &hostsvc.EnsureRuntimeResult{Endpoint: inst.Endpoint, RepoRoot: root, Runtime: *inst}, true, nil
 	}
 	var skew *providerprotocol.VersionError
@@ -131,7 +131,14 @@ func (m *ProviderManager) ensureRoot(ctx context.Context, root string) (*hostsvc
 			if err := r.ResumeIdleDrain(ctx, inst); err != nil {
 				return nil, err
 			}
-			return &hostsvc.EnsureRuntimeResult{Endpoint: inst.Endpoint, RepoRoot: root, Runtime: *inst}, nil
+			if !r.Stale(inst) || !m.stopStale(ctx, inst) {
+				return &hostsvc.EnsureRuntimeResult{Endpoint: inst.Endpoint, RepoRoot: root, Runtime: *inst}, nil
+			}
+			if err := m.State.DeleteManagedProvider(ctx, r.PlatformID, root); err != nil {
+				return nil, err
+			}
+			m.discard(ctx, inst)
+			return m.launch(ctx, root)
 		}
 		// An out-of-range protocol or an earlier launch configuration (another
 		// CLI or Claude config) is replaced, but only once it has settled.
@@ -179,6 +186,13 @@ func (m *ProviderManager) ensureRoot(ctx context.Context, root string) (*hostsvc
 		}
 		m.discard(ctx, inst)
 	}
+	return m.launch(ctx, root)
+}
+
+// launch starts and registers a supervisor for root. The caller holds root's
+// lock and has removed any earlier row.
+func (m *ProviderManager) launch(ctx context.Context, root string) (*hostsvc.EnsureRuntimeResult, error) {
+	r := m.Runtime
 	inst, err := r.Launch(ctx, ocruntime.LaunchSpec{RepoRoot: root})
 	if err != nil {
 		return nil, err

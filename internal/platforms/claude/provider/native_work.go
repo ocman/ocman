@@ -132,6 +132,25 @@ func (l *live) nativeWork(id string) []platforms.NativeWork {
 	return work
 }
 
+// holdsWork reports a child with schedules, or possibly unreported ones, or
+// with background tasks that can still owe a turn.
+func (l *live) holdsWork() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	holds := func(p *proc) bool { return len(procWork(p)) > 0 || len(p.tasks) > 0 }
+	for _, p := range l.procs {
+		if holds(p) {
+			return true
+		}
+	}
+	for p := range l.retiring {
+		if holds(p) {
+			return true
+		}
+	}
+	return false
+}
+
 func procWork(p *proc) []platforms.NativeWork {
 	if !p.schedulesKnown {
 		return []platforms.NativeWork{{ID: processWork(p), Kind: "loop",

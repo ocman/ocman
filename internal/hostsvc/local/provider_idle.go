@@ -9,6 +9,8 @@ import (
 	"sync"
 	"time"
 
+	log "github.com/sirupsen/logrus"
+
 	gitpkg "github.com/ocman/ocman/internal/git"
 	"github.com/ocman/ocman/internal/hostsvc"
 	"github.com/ocman/ocman/internal/ocruntime"
@@ -84,6 +86,26 @@ func (m *ProviderManager) CullIdle(ctx context.Context, root string, check func(
 	}
 	m.discard(ctx, inst)
 	return true, nil
+}
+
+// stopStale stops a supervisor from an earlier ocman build if it is idle.
+// Anything else keeps it serving; the next ensure tries again, so an update
+// never refuses work.
+func (m *ProviderManager) stopStale(ctx context.Context, inst *ocruntime.Instance) bool {
+	token := rand.Text()
+	idle, err := m.Runtime.DrainStale(ctx, inst, token)
+	if err == nil {
+		if !idle {
+			return false
+		}
+		err = m.Runtime.Stop(ctx, inst)
+	}
+	if err != nil {
+		log.WithError(errors.Join(err, m.resumeIdle(ctx, inst, token))).
+			WithField("directory", inst.RepoRoot).Warn("replacing a supervisor from an earlier ocman build")
+		return false
+	}
+	return true
 }
 
 func (m *ProviderManager) resumeIdle(ctx context.Context, inst *ocruntime.Instance, token string) error {

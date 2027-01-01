@@ -134,6 +134,7 @@ func newSupervisor(ctx context.Context, opts Options, _ string) (*providersuperv
 		},
 		Handler:  &handler{idx: idx, live: l, account: l.account},
 		Snapshot: func(_ context.Context, id string) ([]providerprotocol.Event, error) { return l.snapshot(id), nil },
+		Held:     l.holdsWork,
 	})
 	l.sup = sup
 	if opts.HistoryReady != nil {

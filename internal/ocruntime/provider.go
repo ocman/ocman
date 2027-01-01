@@ -38,9 +38,12 @@ type BackendRuntime struct {
 	// that Args carries; it is part of the instance id, so a supervisor
 	// launched with another configuration is recognised and replaced.
 	Identity func() string
-	launch   func(context.Context, string, []string) error
-	stop     func(context.Context, string) error
-	alive    func(context.Context, string) (bool, error)
+	// build tags the ocman binary an instance was launched from, so that a
+	// surviving supervisor from an earlier build can be replaced.
+	build  string
+	launch func(context.Context, string, []string) error
+	stop   func(context.Context, string) error
+	alive  func(context.Context, string) (bool, error)
 }
 
 func NewBackendRuntime(platformID, binary, directory string) *BackendRuntime {
@@ -48,7 +51,19 @@ func NewBackendRuntime(platformID, binary, directory string) *BackendRuntime {
 		launch: func(ctx context.Context, _ string, args []string) error { return tmux.Run(ctx, args...) },
 		stop:   tmux.KillManagedSession,
 		alive:  tmux.HasManagedSession,
+		build:  buildTag(binary),
 	}
+}
+
+// buildTag changes whenever the binary is replaced, which covers uncommitted
+// development builds too. It is empty when the binary cannot be read.
+func buildTag(binary string) string {
+	info, err := os.Stat(binary)
+	if err != nil {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(fmt.Sprintf("%d/%d", info.Size(), info.ModTime().UnixNano())))
+	return hex.EncodeToString(sum[:3])
 }
 
 func (r *BackendRuntime) Launch(ctx context.Context, spec LaunchSpec) (*Instance, error) {
@@ -59,8 +74,13 @@ func (r *BackendRuntime) Launch(ctx context.Context, spec LaunchSpec) (*Instance
 	if _, err := rand.Read(nonce[:]); err != nil {
 		return nil, err
 	}
+	suffix := hex.EncodeToString(nonce[:])
+	if r.build != "" {
+		// The tag takes half of the nonce, keeping the socket path as long.
+		suffix = r.build + suffix[len(r.build):]
+	}
 	rootHash := sha256.Sum256([]byte(spec.RepoRoot))
-	name := r.PlatformID + "-" + hex.EncodeToString(rootHash[:6]) + "-" + r.identity() + "-" + hex.EncodeToString(nonce[:])
+	name := r.PlatformID + "-" + hex.EncodeToString(rootHash[:6]) + "-" + r.identity() + "-" + suffix
 	dir := filepath.Join(r.Directory, name)
 	socket := filepath.Join(dir, "s")
 	if len(socket) > 103 {
@@ -152,6 +172,12 @@ func (r *BackendRuntime) DrainIdle(ctx context.Context, inst *Instance, token st
 	return r.drain(ctx, inst, "/drain-idle?token="+url.QueryEscape(token))
 }
 
+// DrainStale is DrainIdle for replacing a supervisor from an earlier build: it
+// also stays available while it holds work that stopping it would lose.
+func (r *BackendRuntime) DrainStale(ctx context.Context, inst *Instance, token string) (bool, error) {
+	return r.drain(ctx, inst, "/drain-idle?preserve=1&token="+url.QueryEscape(token))
+}
+
 func (r *BackendRuntime) Resume(ctx context.Context, inst *Instance, token string) error {
 	var result providerprotocol.DrainState
 	return providerCall(ctx, inst, "POST", "/resume?token="+url.QueryEscape(token), &result)
@@ -209,4 +235,16 @@ func (r *BackendRuntime) identity() string {
 // configuration. One that was not keeps running until it is drained.
 func (r *BackendRuntime) Current(inst *Instance) bool {
 	return r.Identity == nil || (inst != nil && strings.Contains(inst.ID, "-"+r.identity()+"-"))
+}
+
+// Stale reports whether inst was launched by another ocman build. Unlike a
+// launch configuration change, that only replaces it while it is idle.
+func (r *BackendRuntime) Stale(inst *Instance) bool {
+	if r.build == "" || inst == nil {
+		return false
+	}
+	suffix := inst.ID[strings.LastIndex(inst.ID, "-")+1:]
+	// Only an ID that Launch could have named says anything about its build.
+	decoded, err := hex.DecodeString(suffix)
+	return err == nil && len(decoded) == 6 && !strings.HasPrefix(suffix, r.build)
 }
