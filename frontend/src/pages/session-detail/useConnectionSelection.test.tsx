@@ -70,6 +70,25 @@ describe('named platforms in the model picker', () => {
     expect(await screen.findByRole('option', { name: /reconnected/ })).toBeVisible();
   });
 
+  it.each([/Claude/, 'Favorites'])('reads the %s tab again when it is reopened, since a closed tab misses changes', async (name) => {
+    let model = 'before';
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.startsWith('/api/platform-connections')) return json(inventory);
+      if (url.startsWith('/api/favorites?')) return json([]);
+      const { platform } = JSON.parse(String(init?.body));
+      return json({ platform, models: { models: platform === 'r-box:cnx_claude' ? [{ provider: 'p', model, isFavorite: true }] : [] } });
+    }));
+    render(<Selection />);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('tab', { name }));
+    expect(await screen.findByRole('option', { name: /before/ })).toBeVisible();
+    await user.click(screen.getByRole('tab', { name: /Work/ }));
+    model = 'after';
+    act(() => { for (const cb of changes) cb({ platform: 'r-box:cnx_claude', directory: '/repo' }); });
+    await user.click(screen.getByRole('tab', { name }));
+    expect(await screen.findByRole('option', { name: /after/ })).toBeVisible();
+  });
+
   it('browses favorites on other accounts without changing the draft connection', async () => {
     vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
       if (url.startsWith('/api/platform-connections')) return json(inventory);

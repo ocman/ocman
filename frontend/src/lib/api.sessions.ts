@@ -60,7 +60,7 @@ export const sessionApi = {
   /** One account's model list, answered from the backend's cache without preparing a session. */
   cachedModels: (target: NewSessionTarget & { pendingClone?: boolean }, signal?: AbortSignal) =>
     postJSON<PrepareSessionResponse>('/api/sessions/prepare', { ...target, selectedOnly: true, modelsOnly: true }, { signal }),
-  prepareSession: (target: NewSessionTarget & { selectedOnly?: boolean; pendingClone?: boolean }, signal?: AbortSignal) =>
+  prepareSession: (target: NewSessionTarget & { selectedOnly?: boolean; modelsOnly?: boolean; pendingClone?: boolean }, signal?: AbortSignal) =>
     postJSON<PrepareSessionResponse>('/api/sessions/prepare', target, { signal }),
   startSession: (req: StartSessionRequest) => postJSON<StartSessionResponse>('/api/sessions/start', req, { message: true }),
   createSession: async (directory: string, platform?: string, title?: string) => {

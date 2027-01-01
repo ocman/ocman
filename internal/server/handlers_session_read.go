@@ -50,7 +50,11 @@ func (s *Server) handleSessionModels(w http.ResponseWriter, r *http.Request) {
 			return adapter.SessionModels(ctx, sessionID)
 		}
 		read := s.sessionModelsModule().Get
-		if r.URL.Query().Get("refresh") == "1" {
+		// A list may be lent between sessions, so it proves nothing about this
+		// one. Only the platform can answer for an ID it has not claimed: a
+		// missing or wrong session fails there, and a remote session that is
+		// not listed yet still gets its models.
+		if r.URL.Query().Get("refresh") == "1" || !adapter.Owns(r.Context(), sessionID) {
 			read = s.sessionModelsModule().Refresh
 		}
 		key := sessionmodels.Key{Platform: string(s.sessionPlatformID(adapter)), SessionID: sessionID}
@@ -117,10 +121,14 @@ func (s *Server) readDirectoryModels(ctx context.Context, platform, directory st
 	return resp, nil
 }
 
-// storeDirectoryModels caches a list that was just read for a directory.
-func (s *Server) storeDirectoryModels(ctx context.Context, platform, directory string, resp *platforms.SessionModelsResponse) {
-	s.sessionModelsModule().Put(ctx, sessionmodels.Key{Platform: platform, Directory: directory}, resp)
-	s.markFavoriteModels(ctx, platform, resp.Models)
+// storeDirectoryModels is called before a directory's catalog is read. What it
+// returns caches the list that read found.
+func (s *Server) storeDirectoryModels() func(ctx context.Context, platform, directory string, resp *platforms.SessionModelsResponse) {
+	store := s.sessionModelsModule().Begin()
+	return func(ctx context.Context, platform, directory string, resp *platforms.SessionModelsResponse) {
+		store(ctx, sessionmodels.Key{Platform: platform, Directory: directory}, resp)
+		s.markFavoriteModels(ctx, platform, resp.Models)
+	}
 }
 
 // markFavoriteModels sets the current favorites on a list that can predate

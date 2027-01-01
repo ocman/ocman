@@ -14,7 +14,7 @@ The model picker is the one place to choose all three. It has a tab at the side 
 - **The same picker switches an existing conversation** to another platform ([ADR 0044](0044-switch-platforms-within-a-conversation.md)).
 - **The list opens at once.** The backend saves the last complete list of each account in its database and answers every picker from it: an existing session, a new conversation, another account's tab and favourites. A list more than five minutes old is refreshed in the background. If the result differs, open pickers are told to read again. Only an account without any saved list makes the picker wait.
 - **Only the backend keeps lists.** The browser does not cache model lists, so there is one place where a list can be old. The exception is a new conversation's last prepared setup, which the browser keeps with its agents, defaults and models.
-- **A borrowed list is stripped.** Models can differ per directory and session. Until its own list is read, a session or directory shows the account's last list without another session's default and recent models, or another directory's reasoning levels and availability.
+- **A borrowed list is stripped.** Models can differ per directory and session. Until its own list is read, a session or directory shows the account's last list without another session's default and recent models, or another directory's reasoning levels and availability. A session the platform does not know gets no list.
 
 A default account for new conversations is set under the platform connections ([ADR 0023](0023-give-each-platform-account-a-named-connection.md)).
 

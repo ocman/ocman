@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -133,6 +134,45 @@ func TestSessionModelsRefreshBypassesCache(t *testing.T) {
 	}
 }
 
+// An ID the platform does not have must not get a list lent from another
+// session, however it is addressed.
+func TestSessionModelsRefusesUnknownSessionWithWarmCache(t *testing.T) {
+	srv, reg := newSessionsTestServer(t)
+	for _, id := range []platforms.ID{"opencode", "claudecode"} {
+		reg.Register(&sessionCheckingPlatform{&fakePlatform{
+			PlatformID:  string(id),
+			SessionList: []db.Session{mkSession(string(id), string(id)+"-1", "t", 1)},
+			SessionModelsFn: func() *platforms.SessionModelsResponse {
+				return &platforms.SessionModelsResponse{HasProviders: true, Models: []platforms.SessionModel{{Provider: "a", Model: "x"}}}
+			},
+		}})
+	}
+	for _, tc := range []struct {
+		target string
+		want   int
+	}{
+		{"/api/session/opencode-1/models?platform=opencode", http.StatusOK},
+		{"/api/session/missing/models?platform=opencode", http.StatusNotFound},
+		{"/api/session/claudecode-1/models?platform=opencode", http.StatusNotFound},
+	} {
+		rr := httptest.NewRecorder()
+		serveSessionRoute(srv.handleSessionModels, rr, httptest.NewRequest(http.MethodGet, tc.target, nil))
+		if rr.Code != tc.want {
+			t.Errorf("GET %s = %d, want %d: %s", tc.target, rr.Code, tc.want, rr.Body.String())
+		}
+	}
+}
+
+// sessionCheckingPlatform fails for sessions it does not have, as adapters do.
+type sessionCheckingPlatform struct{ *fakePlatform }
+
+func (p *sessionCheckingPlatform) SessionModels(ctx context.Context, id string) (*platforms.SessionModelsResponse, error) {
+	if !p.Owns(ctx, id) {
+		return nil, platforms.ErrNotFound
+	}
+	return p.fakePlatform.SessionModels(ctx, id)
+}
+
 // Browsing an account answers from its last saved list, even for a directory
 // that was never read, and announces the directory's own list when it differs.
 func TestPrepareModelsOnlyAnswersFromSavedList(t *testing.T) {
@@ -143,7 +183,10 @@ func TestPrepareModelsOnlyAnswersFromSavedList(t *testing.T) {
 		DirectoryCatalogFn: func(req platforms.DirectoryCatalogRequest) (*platforms.DirectoryCatalog, error) {
 			name := "first"
 			if req.Directory == "/other" {
-				<-gate
+				select {
+				case <-gate:
+				case <-t.Context().Done():
+				}
 				name = "other"
 			}
 			return &platforms.DirectoryCatalog{Models: &platforms.SessionModelsResponse{HasProviders: true,
@@ -155,8 +198,17 @@ func TestPrepareModelsOnlyAnswersFromSavedList(t *testing.T) {
 	prepare := func(dir string, modelsOnly bool) platforms.SessionModelsResponse {
 		t.Helper()
 		rr := httptest.NewRecorder()
-		srv.sessionLifecycleModule().HandlePrepareSession(rr, httptest.NewRequest(http.MethodPost, "/api/sessions/prepare",
-			strings.NewReader(fmt.Sprintf(`{"directory":%q,"platform":"opencode","remoteId":"local","selectedOnly":true,"modelsOnly":%t}`, dir, modelsOnly))))
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			srv.sessionLifecycleModule().HandlePrepareSession(rr, httptest.NewRequest(http.MethodPost, "/api/sessions/prepare",
+				strings.NewReader(fmt.Sprintf(`{"directory":%q,"platform":"opencode","remoteId":"local","selectedOnly":true,"modelsOnly":%t}`, dir, modelsOnly))))
+		}()
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			t.Fatalf("preparing %s waited for the platform", dir)
+		}
 		var body struct {
 			Models platforms.SessionModelsResponse `json:"models"`
 		}

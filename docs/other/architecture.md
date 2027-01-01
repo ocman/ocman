@@ -1119,14 +1119,17 @@ flowchart TD
   complete list of each platform connection. A session or directory not read
   before borrows that saved list, without another session's default and recent
   models or another directory's reasoning levels and availability, while its own
-  is read. Only a platform without any list makes the request wait.
+  is read. Only a platform without any list makes the request wait, or a session
+  ID the platform has not claimed: only the platform can say whether it exists.
   Five minutes is a staleness threshold, not a schedule: the next read of an
   older list is answered from the cache and starts one background read. A
   different result is announced as `ocman.session.models` with the session ID or
   the directory, and open pickers read again, also after an event-stream
-  reconnect. A failed background read keeps the list, and the next read tries
-  again. `?refresh=1`, sent after `/reload` and `/restart`, reads the platform
-  now. A favorite change or a connection check makes every list stale. Favorites
+  reconnect. A failed background read keeps the list and is tried again by a read
+  at least 30 seconds later. `?refresh=1`, sent after `/reload` and `/restart`,
+  and preparing a new conversation read the platform now and announce a
+  different list too. A favorite change or a connection check makes every list
+  stale, saved ones included. Favorites
   and cooldowns are applied per request, outside the cache. Checks that decide
   whether a model can run, such as routine launches, never use the cache.
 - **Auto-archive** (`internal/autoarchive`). Owns `/api/settings/auto-archive`
@@ -2343,7 +2346,8 @@ flowchart LR
   calls `POST /api/sessions/prepare`, which reads the directory's agent, command and model
   catalogs (`Platform.DirectoryCatalog`, routed over gRPC for remotes). The
   composer's `useDraftCatalog` requests `selectedOnly` to open the submission
-  gate, then loads the full model inventory independently. Optional failures
+  gate, then loads the full model inventory from the cache independently, and
+  reads that list again when a change is announced. Optional failures
   cannot block submission, and late inventory only enriches the picker, never
   replaces the prepared defaults. Changing owner or directory cancels both reads.
   Until the first answer, a directory not prepared before shows the backend's cached model list, which never
@@ -2375,8 +2379,11 @@ flowchart LR
        Create -->|Archive during setup| Archive[Stable session archive marker]
        Prompt -->|Completion or pending prompt| Resurface[Normal archive resurfacing]
        Archive --> Resurface
-      Selected --> Inventory[Optional full model inventory]
-      Inventory --> Picker[Model picker enrichment]
+      Composer --> Preview[Cached model list preview]
+      Preview --> Picker[Model picker]
+      Selected --> Inventory[Optional cached full model inventory]
+      Inventory --> Picker
+      Change[ocman.session.models] -->|Read again| Inventory
   ```
 
   Durable setup failures keep the submitted message and attachments visible,

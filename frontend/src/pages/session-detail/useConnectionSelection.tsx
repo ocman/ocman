@@ -53,7 +53,8 @@ export function useConnectionSelection(owner: string, selected: string | undefin
     queryKey: ['picker-catalog', owner, browsedID, target?.directory, target?.pendingClone],
     queryFn: ({ signal }) => accountModels(owner, browsedID, target!, signal)
       .then(models => models.map(m => ({ ...m, platform: browsed!.id, platformName: browsed!.name }))),
-    enabled: !!browsed, retry: false,
+    // Changes are only followed while a tab is open, so opening one reads again.
+    enabled: !!browsed, retry: false, staleTime: 0,
   }, queryClient);
   // Reading favorites never switches the draft account. Each candidate is
   // checked against its own catalog so picks keep their exact account and effort.
@@ -68,7 +69,7 @@ export function useConnectionSelection(owner: string, selected: string | undefin
         return models.filter(m => !m.hidden && (m.isFavorite || starred.has(JSON.stringify([m.provider, m.model]))))
           .map(m => ({ ...m, isFavorite: true, platform: c.id, platformName: c.name }));
       },
-      retry: false,
+      retry: false, staleTime: 0,
     };
   }) }, queryClient);
   const browsing = !!browsed || viewingFavorites;

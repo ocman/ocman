@@ -40,9 +40,13 @@ func (m *Module) HandlePrepareSession(w http.ResponseWriter, r *http.Request) {
 	if req.ModelsOnly {
 		catalog, platformID, err = m.cachedCatalog(r.Context(), sessions, req.Platform, catalogReq)
 	} else {
+		var store func(context.Context, string, string, *platforms.SessionModelsResponse)
+		if m.d.StoreModels != nil {
+			store = m.d.StoreModels()
+		}
 		catalog, platformID, err = sessions.DirectoryCatalog(r.Context(), req.Platform, catalogReq)
-		if err == nil && catalog != nil && catalog.Models != nil && m.d.StoreModels != nil {
-			m.d.StoreModels(r.Context(), platformID, catalogReq.Directory, catalog.Models)
+		if err == nil && catalog != nil && catalog.Models != nil && store != nil {
+			store(r.Context(), platformID, catalogReq.Directory, catalog.Models)
 		}
 	}
 	if err != nil {

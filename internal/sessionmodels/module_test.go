@@ -199,14 +199,50 @@ func TestFailedRefreshKeepsAnsweringAndTriesAgain(t *testing.T) {
 	get(t, h, src)
 	waitFor(t, func() bool { h.m.mu.Lock(); defer h.m.mu.Unlock(); return !h.m.entries[s1].refreshing })
 	src.set(models("b"), nil)
+	h.clock.advance(retryDelay - time.Second)
 	if got := names(get(t, h, src)); got[0] != "a" {
 		t.Fatalf("after a failed refresh = %v, want the last known list", got)
 	}
+	if n := src.count(); n != 2 {
+		t.Fatalf("platform reads before the retry delay = %d, want 2", n)
+	}
+	h.clock.advance(time.Second)
+	get(t, h, src)
 	if c := <-h.changes; c != s1 {
 		t.Fatalf("changed = %v", c)
 	}
 	if got := names(get(t, h, src)); got[0] != "b" {
 		t.Fatalf("after recovery = %v", got)
+	}
+}
+
+func TestExpireRetriesAFailedRefreshAtOnce(t *testing.T) {
+	h := newHarness(t)
+	src := &source{resp: models("a")}
+	get(t, h, src)
+	src.set(nil, platforms.ErrRemoteOffline)
+	h.clock.advance(DefaultMaxAge)
+	get(t, h, src)
+	waitFor(t, func() bool { h.m.mu.Lock(); defer h.m.mu.Unlock(); return !h.m.entries[s1].refreshing })
+	src.set(models("b"), nil)
+	h.m.Expire()
+	get(t, h, src)
+	if k := changed(t, h); k != s1 {
+		t.Fatalf("changed = %+v", k)
+	}
+}
+
+// Another client can have the old list open when a preparation finds a new one.
+func TestStoredReadAnnouncesOnlyADifferentList(t *testing.T) {
+	h := newHarness(t)
+	for _, step := range []struct {
+		name     string
+		announce bool
+	}{{"a", false}, {"a", false}, {"b", true}} {
+		h.m.Begin()(context.Background(), s1, models(step.name))
+		if got := len(h.changes) == 1; got != step.announce {
+			t.Fatalf("storing %s announced %v, want %v", step.name, got, step.announce)
+		}
 	}
 }
 

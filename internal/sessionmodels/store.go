@@ -32,6 +32,9 @@ type savedList struct {
 	resp    *platforms.SessionModelsResponse
 }
 
+// staleTime marks a saved list whose platform must be asked again.
+var staleTime = time.UnixMilli(0)
+
 type store struct{ db *state.DB }
 
 // load returns nil when nothing was saved for the platform.
@@ -59,6 +62,15 @@ func (s store) load(ctx context.Context, platform string) (*savedList, error) {
 	}
 	saved.fetched = time.UnixMilli(fetched)
 	return &saved, nil
+}
+
+// expire marks every saved list stale and keeps it.
+func (s store) expire(ctx context.Context) error {
+	if s.db == nil {
+		return nil
+	}
+	_, err := s.db.SQL().ExecContext(ctx, `UPDATE platform_model_list SET fetched_at=? WHERE fetched_at<>?`, staleTime.UnixMilli(), staleTime.UnixMilli())
+	return err
 }
 
 // save replaces the platform's list unless a newer one is already saved.

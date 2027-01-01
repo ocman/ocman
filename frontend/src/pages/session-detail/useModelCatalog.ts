@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../../lib/api';
 import type { SessionModelEntry, SessionModelsResponse } from '../../lib/api';
-import { availabilityUnknown } from '../../lib/modelAvailability';
+import { availabilityUnknown, lentEntries } from '../../lib/modelAvailability';
 import { formatModelRef } from '../../lib/sessionStatus';
 import { onSessionModelsChanged, onSseConnect } from '../../lib/useGlobalEvents';
 
@@ -46,9 +46,13 @@ export function useModelCatalog(
     return () => { activeScope.current = null; };
   }, [scope]);
   // The list stays on screen until the next session's answer replaces it, so
-  // model names do not flicker. Another platform's list is never shown.
-  const [list, setList] = useState<{ platform: string | undefined; entries: SessionModelEntry[] }>({ platform, entries: NO_ENTRIES });
-  const modelEntries = list.platform === platform ? list.entries : NO_ENTRIES;
+  // model names do not flicker. Another platform's list is never shown, and
+  // another session's only without what belongs to that session or directory.
+  const [list, setList] = useState<{ id?: string; platform?: string; directory?: string; entries: SessionModelEntry[] }>({ id, platform, directory, entries: NO_ENTRIES });
+  const modelEntries = useMemo(() => {
+    if (list.platform !== platform) return NO_ENTRIES;
+    return list.id === id ? list.entries : lentEntries(list.entries, !!directory && list.directory === directory);
+  }, [list, id, platform, directory]);
   const modelOptions = useMemo(() => refsOf(modelEntries), [modelEntries]);
 
   // Only a response with the live provider catalog says which models are
@@ -56,8 +60,8 @@ export function useModelCatalog(
   // unavailable, which put a warning on the model of a running session.
   const receiveModels = useCallback((resp: SessionModelsResponse) => {
     const entries = resp.models || [];
-    setList({ platform, entries: resp.hasProviders ? entries : availabilityUnknown(entries) });
-  }, [platform]);
+    setList({ id, platform, directory, entries: resp.hasProviders ? entries : availabilityUnknown(entries) });
+  }, [id, platform, directory]);
 
   // `reload` skips the backend's cache, for an explicit reload or restart of
   // the session's platform.
@@ -105,13 +109,13 @@ export function useModelCatalog(
             if (!isCurrent()) return;
             const ordered = [...models].sort((a, b) => b.count - a.count);
             const entries = availabilityUnknown(ordered.map(({ provider, model }) => ({ provider, model })));
-            setList((prev) => prev.platform === platform && prev.entries.length > 0 ? prev : { platform, entries });
+            setList((prev) => prev.platform === platform && prev.entries.length > 0 ? prev : { id, platform, directory, entries });
           })
           .catch(() => { /* keep existing data on failure */ });
       });
     };
     run(options?.reload ?? false);
-  }, [id, platform, receiveModels, scope]);
+  }, [id, platform, directory, receiveModels, scope]);
 
   // The backend answers from its cache and refreshes stale lists in the
   // background; it announces a list that changed, so read it again. Session

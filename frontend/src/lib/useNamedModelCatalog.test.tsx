@@ -9,10 +9,13 @@ import { useNamedModelCatalog } from './useNamedModelCatalog';
 import { queryClient } from './queryClient';
 
 vi.mock('./api', () => ({ api: { cachedModels: vi.fn() } }));
-const { listeners } = vi.hoisted(() => ({ listeners: new Set<(change: { platform: string; directory?: string }) => void>() }));
+const { listeners, connects } = vi.hoisted(() => ({ listeners: new Set<(change: { platform: string; directory?: string }) => void>(), connects: new Set<() => void>() }));
 vi.mock('./useGlobalEvents', () => ({ onSessionModelsChanged: (cb: (change: { platform: string; directory?: string }) => void) => {
   listeners.add(cb);
   return () => listeners.delete(cb);
+}, onSseConnect: (cb: () => void) => {
+  connects.add(cb);
+  return () => connects.delete(cb);
 } }));
 vi.mock('./useCapabilities', () => ({ useMachinePlatforms: vi.fn() }));
 
@@ -58,9 +61,15 @@ it('reads only the account again whose list changed', async () => {
     { id: 'r-box:cnx_home', kind: 'opencode', displayName: 'Home', available: true, capabilities: { modelCatalog: true } },
   ] as never);
   vi.mocked(api.cachedModels).mockResolvedValue({ models: { hasProviders: true, models: [{ provider: 'p', model: 'old' }] } } as never);
-  const { result } = catalog();
+  const { result, unmount } = catalog();
   await waitFor(() => expect(result.current.entries).toHaveLength(2));
   vi.mocked(api.cachedModels).mockResolvedValue({ models: { hasProviders: true, models: [{ provider: 'p', model: 'new' }] } } as never);
   act(() => { for (const cb of listeners) cb({ platform: 'r-box:cnx_work', directory: '/repo' }); });
   await waitFor(() => expect(result.current.entries.map((entry) => entry.model)).toEqual(['new', 'old']));
+
+  // A change announced while the event stream was down is not sent again.
+  act(() => { for (const cb of connects) cb(); });
+  await waitFor(() => expect(result.current.entries.map((entry) => entry.model)).toEqual(['new', 'new']));
+  unmount();
+  expect(listeners.size + connects.size).toBe(0);
 });

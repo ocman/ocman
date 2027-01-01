@@ -52,6 +52,32 @@ it('re-reads the picker when the event stream reconnects, since missed events ar
   await waitFor(() => expect(result.current.modelOptions).toEqual(['p/refreshed']));
 });
 
+it.each([
+  { to: '/repo', expected: { reasoning: ['high'], isAvailable: false, isProviderDefault: true } },
+  { to: '/other', expected: { isAvailable: true } },
+  { to: undefined, expected: { isAvailable: true } },
+])('keeps only what holds for the next session in $to until its list arrives', async ({ to, expected }) => {
+  vi.mocked(api.sessionModels).mockResolvedValueOnce({ hasProviders: true, models: [{
+    provider: 'p', model: 'm', modelName: 'M', isFavorite: true, recentRank: 1, isSessionDefault: true,
+    reasoning: ['high'], isAvailable: false, isProviderDefault: true, isDefaultEligible: false,
+  }] });
+  const { result, rerender } = renderHook((props: { id: string; dir?: string }) => useModelCatalog(props.id, 'opencode', props.dir, true), {
+    initialProps: { id: 's1', dir: '/repo' } as { id: string; dir?: string },
+  });
+  act(() => result.current.refreshModels());
+  await waitFor(() => expect(result.current.modelEntries[0]?.isSessionDefault).toBe(true));
+
+  let fail!: (error: Error) => void;
+  vi.mocked(api.sessionModels).mockReturnValue(new Promise((_resolve, reject) => { fail = reject; }));
+  vi.mocked(api.models).mockResolvedValue([]);
+  rerender({ id: 's2', dir: to });
+  act(() => result.current.refreshModels());
+  const lent = { provider: 'p', model: 'm', modelName: 'M', isFavorite: true, ...(to === '/repo' ? { isDefaultEligible: false } : {}), ...expected };
+  expect(result.current.modelEntries).toEqual([lent]);
+  await act(async () => { fail(new Error('offline')); });
+  expect(result.current.modelEntries).toEqual([lent]);
+});
+
 it('does not read before the session has loaded', () => {
   renderHook(() => useModelCatalog('s1', 'opencode', '/repo', false));
   act(() => { for (const cb of connects) cb(); });

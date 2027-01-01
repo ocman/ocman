@@ -112,7 +112,7 @@ func TestAccountsDoNotShareLists(t *testing.T) {
 func TestListWithoutProvidersIsCompletedAndNotSaved(t *testing.T) {
 	h := newStoredHarness(t, statetest.Open(t, Schema))
 	dir := Key{Platform: "opencode", Directory: "/repo"}
-	h.m.Put(context.Background(), dir, detailed())
+	h.m.Begin()(context.Background(), dir, detailed())
 	history := &source{resp: &platforms.SessionModelsResponse{Models: []platforms.SessionModel{
 		{Provider: "old", Model: "x", RecentRank: 1}, {Provider: "p", Model: "a", RecentRank: 2}}}}
 	got, err := h.m.Refresh(context.Background(), Key{Platform: "opencode", SessionID: "s2", Directory: "/repo"}, history.fetch)
@@ -130,6 +130,39 @@ func TestListWithoutProvidersIsCompletedAndNotSaved(t *testing.T) {
 	saved, err := h.m.store.load(context.Background(), "opencode")
 	if err != nil || saved.key != dir {
 		t.Fatalf("saved = %+v, %v; want the complete list kept", saved, err)
+	}
+}
+
+// A change made while ocman was stopped or a session was unread must still be
+// noticed: the saved list answers, but is not trusted as fresh.
+func TestExpireMarksSavedListsStale(t *testing.T) {
+	db := statetest.Open(t, Schema)
+	h := newStoredHarness(t, db)
+	read(t, h, s1, &source{resp: models("old")})
+	h.m.Expire()
+
+	restarted := newStoredHarness(t, db)
+	src := &source{resp: models("new")}
+	if got := names(read(t, restarted, s1, src)); got[0] != "old" {
+		t.Fatalf("after Expire = %v, want the saved list at once", got)
+	}
+	if k := changed(t, restarted); k != s1 {
+		t.Fatalf("changed = %+v", k)
+	}
+}
+
+func TestReadStartedBeforeExpireIsSavedAsStale(t *testing.T) {
+	db := statetest.Open(t, Schema)
+	h := newStoredHarness(t, db)
+	store := h.m.Begin()
+	h.m.Expire()
+	store(context.Background(), s1, models("old"))
+
+	restarted := newStoredHarness(t, db)
+	src := &source{resp: models("new")}
+	read(t, restarted, s1, src)
+	if k := changed(t, restarted); k != s1 {
+		t.Fatalf("changed = %+v", k)
 	}
 }
 

@@ -5,7 +5,7 @@ import { cacheNewSessionCatalog, forgetNewSessionCatalog, getNewSessionCatalog }
 import { loadProjectSettings } from '../../lib/projectSettingsCache';
 import { prepareDraftCatalog, type DraftCatalog } from './draftCatalog';
 import { basePlatform, splitModelRef } from '../../lib/modelRef';
-import { onSessionModelsChanged } from '../../lib/useGlobalEvents';
+import { onSessionModelsChanged, onSseConnect } from '../../lib/useGlobalEvents';
 
 // Optional model discovery enriches the picker, never the submission gate.
 export function useDraftCatalog(target: NewSessionTarget, key: string, request: string, pendingClone = false): {
@@ -36,17 +36,25 @@ export function useDraftCatalog(target: NewSessionTarget, key: string, request: 
       if (catalog.models.models.length > 0) cacheNewSessionCatalog(key, catalog);
       else forgetNewSessionCatalog(key);
       setPrepared({ key, request, catalog });
-      if (result.additionalModels === false) return;
-      // The existing full inventory remains available to the picker. Its
-      // failures cannot invalidate a successfully prepared selected platform.
-      const loadInventory = () => void api.prepareSession({ ...target, platform: result.platform }, controller.signal).then((inventory) => {
-        if (controller.signal.aborted || inventory.platform !== result.platform) return;
-        const enriched = { ...catalog, models: prepareDraftCatalog(inventory, settings).models };
-        if (enriched.models.models.length > 0) cacheNewSessionCatalog(key, enriched);
-        setInventory({ request, models: enriched.models });
-      }).catch(() => {});
+      // The picker's list comes from the backend's cache, with the machine's
+      // other platforms when they are offered too. Neither it nor its failures
+      // change the prepared defaults or whether the draft can be submitted.
+      const alone = result.additionalModels === false;
+      let latest = 0;
+      const loadInventory = () => {
+        latest += 1;
+        const read = latest;
+        api.prepareSession({
+          ...target, platform: result.platform, modelsOnly: true, ...(alone ? { selectedOnly: true } : {}),
+        }, controller.signal).then((inventory) => {
+          if (controller.signal.aborted || read !== latest || inventory.platform !== result.platform) return;
+          const enriched = { ...catalog, models: prepareDraftCatalog(inventory, settings).models };
+          if (enriched.models.models.length > 0) cacheNewSessionCatalog(key, enriched);
+          setInventory({ request, models: enriched.models });
+        }).catch(() => { /* the prepared list stays */ });
+      };
       reloadInventory.current = loadInventory;
-      loadInventory();
+      if (!alone) loadInventory();
     }).catch((err) => {
       if (controller.signal.aborted) return;
       setFailure({ request, message: err instanceof Error ? err.message : String(err) });
@@ -65,12 +73,14 @@ export function useDraftCatalog(target: NewSessionTarget, key: string, request: 
     }).catch(() => { /* preparing reports the failure */ });
     if (waiting) loadPreview();
     // The backend announces a cached list that turned out to be different.
-    const off = onSessionModelsChanged((change) => {
-      if (change.directory !== (pendingClone ? '' : directory)) return;
+    // Announcements missed while the stream was down are not replayed.
+    const reread = () => {
       if (waiting) loadPreview();
       else reloadInventory.current?.();
-    });
-    return () => { off(); controller.abort(); };
+    };
+    const offChanged = onSessionModelsChanged((change) => { if (change.directory === (pendingClone ? '' : directory)) reread(); });
+    const offConnect = onSseConnect(reread);
+    return () => { offChanged(); offConnect(); controller.abort(); };
   }, [waiting, directory, remoteId, platform, key, pendingClone]);
   const catalog = useMemo(() => selected && inventory?.request === request ? { ...selected, models: inventory.models } : selected, [selected, inventory, request]);
   return {

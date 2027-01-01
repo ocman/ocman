@@ -7,11 +7,15 @@ import { useDraftCatalog } from './useDraftCatalog';
 import { loadProjectSettings } from '../../lib/projectSettingsCache';
 
 vi.mock('../../lib/api', () => ({ api: { prepareSession: vi.fn(), cachedModels: vi.fn() } }));
-const { listeners } = vi.hoisted(() => ({ listeners: new Set<(change: { platform: string; directory?: string }) => void>() }));
+const { listeners, connects } = vi.hoisted(() => ({ listeners: new Set<(change: { platform: string; directory?: string }) => void>(), connects: new Set<() => void>() }));
 vi.mock('../../lib/useGlobalEvents', () => ({
   onSessionModelsChanged: (cb: (change: { platform: string; directory?: string }) => void) => {
     listeners.add(cb);
     return () => listeners.delete(cb);
+  },
+  onSseConnect: (cb: () => void) => {
+    connects.add(cb);
+    return () => connects.delete(cb);
   },
 }));
 vi.mock('../../lib/projectSettingsCache', () => ({ loadProjectSettings: vi.fn(async () => ({ models: [], off: false })) }));
@@ -177,6 +181,44 @@ describe('the cached list shown while a draft is prepared', () => {
     inventory = full;
     act(() => { for (const cb of listeners) cb({ platform: 'claudecode', directory: '/repo' }); });
     await waitFor(() => expect(result.current.catalog?.models.models).toHaveLength(2));
+    // Only preparing reads the platforms; the picker reads the backend's cache.
+    expect(vi.mocked(api.prepareSession).mock.calls.slice(1).map(([target]) => target)).toEqual([
+      { directory: '/repo', platform: 'opencode', modelsOnly: true }, { directory: '/repo', platform: 'opencode', modelsOnly: true },
+    ]);
+  });
+
+  it('follows a changed list of a prepared named account without changing its defaults', async () => {
+    const named = { ...selected, platform: 'cnx_work', additionalModels: false, defaultModel: 'openai/gpt' };
+    let list = named;
+    vi.mocked(api.prepareSession).mockImplementation(async (target) => target.modelsOnly ? list : named);
+    const { result } = renderHook(() => useDraftCatalog({ directory: '/repo', platform: 'cnx_work' }, 'key', 'request'));
+    await waitFor(() => expect(result.current.catalogReady).toBe(true));
+    expect(api.prepareSession).toHaveBeenCalledTimes(1);
+    const defaults = result.current.defaultCatalog;
+
+    list = { ...named, defaultModel: '', models: { hasProviders: true, models: [{ provider: 'openai', model: 'next' }] } };
+    act(() => { for (const cb of listeners) cb({ platform: 'cnx_work', directory: '/repo' }); });
+    await waitFor(() => expect(models(result.current.catalog)).toEqual(['next']));
+    expect(api.prepareSession).toHaveBeenLastCalledWith({ directory: '/repo', platform: 'cnx_work', modelsOnly: true, selectedOnly: true }, expect.any(AbortSignal));
+    expect(result.current.catalog?.defaultModel).toBe('openai/gpt');
+    expect(result.current.defaultCatalog).toBe(defaults);
+    expect(result.current.catalogReady).toBe(true);
+
+    list = { ...list, models: { hasProviders: true, models: [{ provider: 'openai', model: 'reconnected' }] } };
+    act(() => { for (const cb of connects) cb(); });
+    await waitFor(() => expect(models(result.current.catalog)).toEqual(['reconnected']));
+  });
+
+  it('keeps the newest list when two rereads finish out of order', async () => {
+    const reads: ((value: PrepareSessionResponse) => void)[] = [];
+    vi.mocked(api.prepareSession).mockImplementation((target) => target.modelsOnly
+      ? new Promise((resolve) => { reads.push(resolve); }) : Promise.resolve({ ...selected, additionalModels: false }));
+    const { result } = renderHook(() => useDraftCatalog({ directory: '/repo' }, 'key', 'request'));
+    await waitFor(() => expect(result.current.catalogReady).toBe(true));
+    for (let i = 0; i < 2; i++) act(() => { for (const cb of listeners) cb({ platform: 'opencode', directory: '/repo' }); });
+    await act(async () => reads[1](cachedList('newer')));
+    await act(async () => reads[0](cachedList('older')));
+    expect(models(result.current.catalog)).toEqual(['newer']);
   });
 
   it('stays empty when the backend cannot answer', async () => {
@@ -185,6 +227,6 @@ describe('the cached list shown while a draft is prepared', () => {
     await act(async () => {});
     expect(result.current.catalog).toBeUndefined();
     unmount();
-    expect(listeners.size).toBe(0);
+    expect(listeners.size + connects.size).toBe(0);
   });
 });

@@ -58,10 +58,11 @@ type Deps struct {
 	// PlatformKey names an adapter's registration, which tells accounts apart.
 	PlatformKey func(platforms.Platform) string
 	// ReadModels answers a directory's model list from the cache and calls
-	// fetch when it has none or an old one. StoreModels caches a list just
-	// read. Nil reads the platform every time.
+	// fetch when it has none or an old one. Nil reads the platform every time.
+	// StoreModels is called before a live read; what it returns caches the
+	// list that read found.
 	ReadModels         func(ctx context.Context, platform, directory string, fetch func(context.Context) (*platforms.SessionModelsResponse, error)) (*platforms.SessionModelsResponse, error)
-	StoreModels        func(ctx context.Context, platform, directory string, models *platforms.SessionModelsResponse)
+	StoreModels        func() func(ctx context.Context, platform, directory string, models *platforms.SessionModelsResponse)
 	SendNow            func(context.Context, string, platforms.SendMessageRequest) error
 	Broadcast          func(string, []byte)
 	WithSessionAdapter func(http.ResponseWriter, *http.Request, func(http.ResponseWriter, *http.Request, string, platforms.Platform))

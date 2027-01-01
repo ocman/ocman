@@ -17,7 +17,7 @@ Read `internal/sessionlifecycle` for prepare/start and first delivery, and
   use an existing instance or historical models. Submission waits for catalog
   preparation; failures have a visible retry.
   The composer requests `selectedOnly` for this gate, then loads the full model
-  inventory independently. Optional results enrich the picker without changing
+  inventory from the cache (`modelsOnly`) independently. Optional results enrich the picker without changing
   the prepared defaults or blocking submission; owner changes cancel both reads.
 - Model pickers read the backend cache (`internal/sessionmodels`), through
   `/api/session/{id}/models` or prepare's `modelsOnly`, and read again on
