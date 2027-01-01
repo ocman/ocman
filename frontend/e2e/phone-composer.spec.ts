@@ -108,7 +108,7 @@ for (const [device, viewport] of Object.entries({ 'iPad portrait': { width: 768,
     await expect(page.getByRole('button', { name: /^Session settings/ })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Permission mode: Default' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Auto-approve' })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Stop generation (Esc)' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Stop generation (Esc twice)' })).toBeVisible();
     await expect(page.getByRole('textbox', { name: 'Message' })).not.toHaveAttribute('placeholder', 'Message');
   });
 }

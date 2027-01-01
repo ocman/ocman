@@ -28,7 +28,6 @@
 
   .session-layout .oc-composer { border: 1px solid var(--border); border-radius: 0; }
   .session-layout .oc-composer-input { font-size: 16px; }
-  .session-layout .oc-stop-hint { display: none; }
   .session-layout .oc-composer-bar { padding: 4px 6px 6px; gap: 4px; }
   .session-layout .oc-composer-bar-left { flex: 1; }
   .session-layout .oc-composer-bar-right { gap: 4px; margin-left: auto; }

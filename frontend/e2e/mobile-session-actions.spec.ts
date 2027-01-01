@@ -143,15 +143,12 @@ test.describe('phone session actions', () => {
     await expect(page.getByTestId('terminal-dock')).toHaveCount(0);
   });
 
-  test('hides the Escape hint while retaining the mobile Stop button', async ({ mockedPage: page }) => {
+  test('keeps the mobile Stop button while a turn runs', async ({ mockedPage: page }) => {
     await page.route(`/api/session/${MOCK_SESSION.id}?*`, route => route.fulfill({ json: {
       session: { ...MOCK_SESSION, status: 'busy', liveConnection: true }, messages: [], parts: [],
     } }));
     await page.goto(`/session/${MOCK_SESSION.id}`);
     await expect(page.getByRole('button', { name: 'Stop generation', exact: true })).toBeVisible();
-    await expect(page.getByText('Esc to interrupt', { exact: true })).toBeHidden();
-    await page.setViewportSize({ width: 1024, height: 900 });
-    await expect(page.getByText('Esc to interrupt', { exact: true })).toBeVisible();
   });
 });
 

@@ -6,6 +6,7 @@ import { useShortcut } from '../../lib/shortcutRegistry';
 import { randomId } from '../../lib/randomId';
 import { BackendUnavailableError, type SlashCommand } from '../../lib/api';
 import { useComposerAttachments } from './useComposerAttachments';
+import { useDoubleEscape } from './useDoubleEscape';
 import { useSlashMenu } from './useSlashMenu';
 import { useComposerPickers } from './useComposerPickers';
 import { useRunningDuration } from './useRunningDuration';
@@ -392,14 +393,7 @@ export function Composer({
     const key = draftKeyRef.current;
     if (key) scheduleDraftSave(key, () => el.value);
   };
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.defaultPrevented) return;
-      if (e.key === 'Escape' && isRunning && onAbort) { e.preventDefault(); onAbort(); }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isRunning, onAbort]);
+  useDoubleEscape(onAbort, !!isRunning);
 
   const effectiveModel = selectedModel || '';
   const { label: modelButtonLabel, unavailable: modelUnavailable, reasoningOptions } = describeModel(effectiveModel, modelEntries);

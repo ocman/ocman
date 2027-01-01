@@ -395,7 +395,6 @@
   color: var(--red);
   background: rgba(243, 139, 168, 0.1);
 }
-.oc-stop-hint { color: var(--overlay0); font-size: 11px; }
 .oc-tps-hint { color: var(--overlay1); font-size: 11px; font-variant-numeric: tabular-nums; }
 
 .oc-composer-footer-right {

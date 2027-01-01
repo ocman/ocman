@@ -71,7 +71,10 @@ export function Modal({
     function onKey(event: KeyboardEvent) {
       const focusedDialog = document.activeElement?.closest('[role="dialog"]');
       if (focusedDialog && focusedDialog !== dialogRef.current) return;
-      if (event.key === 'Escape' && canClose) onClose();
+      if (event.key !== 'Escape' || !canClose) return;
+      // Consumed here, so it does not count towards stopping the running turn.
+      event.preventDefault();
+      onClose();
     }
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);

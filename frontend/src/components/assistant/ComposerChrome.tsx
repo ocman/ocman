@@ -100,12 +100,11 @@ export function ComposerFooter({
             {tokensPerSecond != null && tokensPerSecond > 0 && (
               <span className="oc-tps-hint" title="Estimated output tokens per model-request second, excluding tool and approval waits. Based on completed messages; includes request startup latency.">{formatTokensPerSecond(tokensPerSecond)} tok/s</span>
             )}
-            {!hideStop && <button type="button" className="oc-stop-btn" onClick={onAbort} title="Stop generation (Esc)">
+            {!hideStop && <button type="button" className="oc-stop-btn" onClick={onAbort} title="Stop generation (Esc twice)">
               <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
                 <rect x="1" y="1" width="8" height="8" rx="1.5" fill="currentColor" />
               </svg>
             </button>}
-            <span className="oc-stop-hint">Esc to interrupt</span>
           </>
         )}
       </span>
@@ -307,7 +306,7 @@ export function ComposerToolbar({
             <i className="bi bi-arrow-return-left" aria-hidden="true" /> {aside.action}
           </Button>
         ) : isRunning && !hasContent && !sending ? (
-          <button type="button" className="oc-bar-send oc-bar-send-stop" onClick={onAbort} title="Stop generation (Esc)" aria-label="Stop generation">
+          <button type="button" className="oc-bar-send oc-bar-send-stop" onClick={onAbort} title="Stop generation (Esc twice)" aria-label="Stop generation">
             <svg width="12" height="12" viewBox="0 0 10 10" aria-hidden="true"><rect x="1" y="1" width="8" height="8" rx="1.5" fill="currentColor" /></svg>
           </button>
         ) : (

@@ -12,7 +12,8 @@ Shortcuts register in one place, and one listener for the whole window handles t
 - **Users can change the keys.** The backend stores them. Shortcuts stay inactive until they have loaded.
 - **Ctrl and Command are not available** for these shortcuts.
 - **Ocman's shortcuts win** over one that a plugin asks for.
+- **Stopping the running turn takes two Escape presses within 700ms.** Escape also closes dialogs and menus, and with a single press, closing the model picker could stop the conversation. A press that closes a dialog does not count. The Stop button names the shortcut in its title and still works with one click.
 
 ## Consequences
 
-On a keyboard with another layout, the letter shown in the help can differ from the letter on the key. Some components, such as permission and question prompts, still handle their own answer keys outside this list.
+On a keyboard with another layout, the letter shown in the help can differ from the letter on the key. Some components, such as permission and question prompts and the composer's double Escape, still handle their own keys outside this list.

@@ -1,8 +1,8 @@
 import { useLayoutEffect } from 'react';
 
 /**
- * Dismiss on Escape before the key reaches the composer, where it would abort
- * the running turn.
+ * Dismiss on Escape before the key reaches the composer, where it would count
+ * towards stopping the running turn.
  */
 export function useDismissOnEscape(onClose: () => void, enabled = true) {
   useLayoutEffect(() => {
