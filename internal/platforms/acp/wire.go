@@ -8,6 +8,8 @@ import (
 	"io"
 	"log/slog"
 	"strings"
+	"sync"
+	"time"
 
 	acp "github.com/coder/acp-go-sdk"
 )
@@ -31,11 +33,47 @@ type wire struct {
 	conn      *acp.Connection
 	callbacks callbacks
 	quota     bool // the agent advertised agentCapabilities.quota
+
+	drained   chan struct{} // closed once every update before the disconnect was handled
+	drainOnce sync.Once
+}
+
+// drainedMethod is a notification ocman adds after the agent's last output. The
+// SDK handles notifications in order, so this one marks the end of the rest.
+const drainedMethod = "_ocman/drained"
+
+// drainTimeout bounds the wait for those updates, in case a handler is stuck.
+const drainTimeout = 5 * time.Second
+
+// markedOutput adds drainedMethod to the end of an agent's output.
+type markedOutput struct {
+	io.Reader
+	mark io.Reader // set at the end of the output
+	err  error     // why the output ended
+}
+
+func (o *markedOutput) Read(b []byte) (int, error) {
+	if o.mark == nil {
+		n, err := o.Reader.Read(b)
+		if err == nil {
+			return n, nil
+		}
+		o.err = err
+		// The agent can have stopped in the middle of a line.
+		o.mark = strings.NewReader("\n" + `{"jsonrpc":"2.0","method":"` + drainedMethod + `"}` + "\n")
+		if n != 0 {
+			return n, nil
+		}
+	}
+	if n, _ := o.mark.Read(b); n != 0 || len(b) == 0 {
+		return n, nil
+	}
+	return 0, o.err
 }
 
 func newWire(cb callbacks, input io.Writer, output io.Reader, logger *slog.Logger) *wire {
-	w := &wire{callbacks: cb}
-	w.conn = acp.NewConnection(w.handle, input, output)
+	w := &wire{callbacks: cb, drained: make(chan struct{})}
+	w.conn = acp.NewConnection(w.handle, input, &markedOutput{Reader: output})
 	w.conn.SetLogger(logger)
 	return w
 }
@@ -44,6 +82,8 @@ func (w *wire) handle(ctx context.Context, method string, raw json.RawMessage) (
 	var result any
 	var err error
 	switch method {
+	case drainedMethod:
+		w.drainOnce.Do(func() { close(w.drained) })
 	case acp.ClientMethodSessionUpdate:
 		if w.handleNotice(raw) {
 			break
@@ -216,8 +256,27 @@ func (w *wire) Prompt(ctx context.Context, p acp.PromptRequest) (acp.PromptRespo
 		cancelCtx, cancel := context.WithTimeout(context.Background(), sessionCancelTimeout)
 		_ = w.Cancel(cancelCtx, acp.CancelNotification{SessionId: p.SessionId})
 		cancel()
+	} else if err != nil {
+		w.drain(ctx)
 	}
 	return result, err
+}
+
+// drain waits for the updates that arrived before a disconnect. The SDK fails
+// requests right away then, while those updates are still queued.
+func (w *wire) drain(ctx context.Context) {
+	select {
+	case <-w.Done():
+	default:
+		return
+	}
+	timeout := time.NewTimer(drainTimeout)
+	defer timeout.Stop()
+	select {
+	case <-w.drained:
+	case <-ctx.Done():
+	case <-timeout.C:
+	}
 }
 
 func (w *wire) Cancel(ctx context.Context, p acp.CancelNotification) error {
