@@ -49,4 +49,27 @@ describe('sessionLineage', () => {
     expect(family.children.get(lineageKey(current))).toMatchObject([{ status: 'done' }]);
     expect(family.children.get(lineageKey(family.root))).toMatchObject([{ status: 'busy' }]);
   });
+
+  it('drops finished work and notices the live catalog omits', () => {
+    const current = row('current', { parentId: 'root', sourceChild: true });
+    const stale = { backgroundTaskCount: 1, backgroundServiceCount: 1, resetsAt: 9, notice: { kind: 'rate_limit', message: 'old', retryAt: 9, attempt: 1 } };
+    const { root } = sessionLineage(current, [row('root', stale)], [row('root', { status: 'done' })]);
+    expect(root.backgroundTaskCount).toBeUndefined();
+    expect(root.backgroundServiceCount).toBeUndefined();
+    expect(root.resetsAt).toBeUndefined();
+    expect(root.notice).toBeUndefined();
+    expect(sessionLineage(row('root', stale), [], [row('root')]).root.backgroundTaskCount).toBeUndefined();
+    // Without a catalog row the snapshot is all there is.
+    expect(sessionLineage(current, [row('root', stale)], []).root.backgroundTaskCount).toBe(1);
+  });
+
+  it('takes prompt flags from the catalog for every listed session', () => {
+    const prompt = { pendingPermission: true, pendingQuestion: false };
+    const none = { pendingPermission: false, pendingQuestion: false };
+    const current = row('current', none);
+    const agent = row('agent', { parentId: 'current', sourceChild: true, ...none });
+    const family = sessionLineage(current, [current, agent], [{ ...current, ...prompt }, { ...agent, ...prompt }]);
+    expect(family.root).toMatchObject(prompt);
+    expect(family.children.get(lineageKey(current))).toMatchObject([prompt]);
+  });
 });

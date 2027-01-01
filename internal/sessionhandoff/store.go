@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"sync"
 	"time"
@@ -73,6 +74,42 @@ func (m *Module) Sidebar(ctx context.Context) ([]SidebarBinding, error) {
 	for rows.Next() {
 		var b SidebarBinding
 		if err := rows.Scan(&b.Root, &b.Original, &b.Platform, &b.Binding, &b.Retired); err != nil {
+			return nil, err
+		}
+		bindings = append(bindings, b)
+	}
+	return bindings, rows.Err()
+}
+
+// stateBindingsQuery seeks by root and by active binding. CROSS JOIN keeps the
+// few requested IDs as the outer loop.
+const stateBindingsQuery = `WITH ids(id) AS (SELECT value FROM json_each(?)), roots(root) AS (
+ SELECT s.root FROM ids CROSS JOIN session_segment s ON s.root=ids.id AND s.end_count IS NULL
+ UNION SELECT s.root FROM ids CROSS JOIN session_segment s ON s.binding=ids.id WHERE s.end_count IS NULL)
+SELECT a.root,o.platform,a.platform,a.binding FROM roots r
+ CROSS JOIN session_segment a ON a.root=r.root AND a.end_count IS NULL
+ CROSS JOIN session_segment o ON o.root=a.root AND o.seq=0`
+
+// BindingsCommitted returns the switched conversations among ids, given as
+// public IDs or active bindings, without retired counts. It is a passive read
+// from the committed pool.
+func (m *Module) BindingsCommitted(ctx context.Context, ids []string) ([]SidebarBinding, error) {
+	if m.Store == nil || len(ids) == 0 {
+		return nil, nil
+	}
+	list, err := json.Marshal(ids)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := m.Store.ReadOnlySQL().QueryContext(ctx, stateBindingsQuery, string(list))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var bindings []SidebarBinding
+	for rows.Next() {
+		var b SidebarBinding
+		if err := rows.Scan(&b.Root, &b.Original, &b.Platform, &b.Binding); err != nil {
 			return nil, err
 		}
 		bindings = append(bindings, b)

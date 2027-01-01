@@ -211,7 +211,7 @@ func (s *Server) handleSession(w http.ResponseWriter, r *http.Request) {
 	}
 	if s.stateDB != nil && len(detail.SessionTree) > 0 {
 		// Relatives carry the same read and archive state as in the session list.
-		conversations, err := s.conversationStateKeys(r.Context())
+		conversations, err := s.committedStateKeys(r.Context(), detail.SessionTree)
 		if err == nil {
 			err = s.applyUserFlags(r.Context(), detail.SessionTree, conversations, nil, false)
 		}

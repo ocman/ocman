@@ -22,7 +22,12 @@ import './SessionLineagePane.css';
 
 const noSessions: readonly Session[] = [];
 
-export function SessionLineagePane({ session, sessionTree = noSessions }: { session?: Session; sessionTree?: readonly Session[] }) {
+export function SessionLineagePane({ session, sessionTree = noSessions, promptPending = false }: {
+  session?: Session;
+  sessionTree?: readonly Session[];
+  /** The open conversation shows a prompt, which its stored row may not know yet. */
+  promptPending?: boolean;
+}) {
   const catalog = useSessions(undefined, { enabled: !!session });
   const family = useMemo(() => session && sessionLineage(session, sessionTree, catalog.data ?? noSessions), [session, sessionTree, catalog.data]);
   if (!session || !family) return <EmptyState>Lineage is available after the session starts.</EmptyState>;
@@ -39,17 +44,18 @@ export function SessionLineagePane({ session, sessionTree = noSessions }: { sess
       {catalog.isPending && <LoadingState>Looking up related sessions…</LoadingState>}
       {!catalog.isPending && family.unavailableParent && <p className="oc-lineage-note">Parent session unavailable.</p>}
       <ul className="oc-lineage-tree">
-        <LineageNode session={family.root} family={family} currentKey={currentKey}
+        <LineageNode session={family.root} family={family} currentKey={currentKey} promptPending={promptPending}
           currentProject={projectRootForDirectory(session.directory || '')} depth={0} />
       </ul>
     </section>
   );
 }
 
-function LineageNode({ session, family, currentKey, currentProject, depth }: {
+function LineageNode({ session, family, currentKey, promptPending, currentProject, depth }: {
   session: Session;
   family: ReturnType<typeof sessionLineage>;
   currentKey: string;
+  promptPending: boolean;
   currentProject: string;
   depth: number;
 }) {
@@ -96,7 +102,7 @@ function LineageNode({ session, family, currentKey, currentProject, depth }: {
           compact
           // Finished native subagents report to their parent, so they are never unread.
           seen={isTerminalStatus(session.status) && (session.seen || session.sourceChild)}
-          pending={session.pendingPermission || session.pendingQuestion}
+          pending={(current && promptPending) || session.pendingPermission || session.pendingQuestion}
           draft={draft}
           titleOverride={session.notice?.message}
         />
@@ -125,7 +131,7 @@ function LineageNode({ session, family, currentKey, currentProject, depth }: {
       </div>
       {!!children && open && (
         <ul className="oc-lineage-branch">
-          {children.map(child => <LineageNode key={lineageKey(child)} session={child} family={family} currentKey={currentKey} currentProject={currentProject} depth={depth + 1} />)}
+          {children.map(child => <LineageNode key={lineageKey(child)} session={child} family={family} currentKey={currentKey} promptPending={promptPending} currentProject={currentProject} depth={depth + 1} />)}
         </ul>
       )}
     </li>

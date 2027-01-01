@@ -3,6 +3,10 @@ import { lineageParents } from './sessionListFilters';
 
 export const lineageKey = ({ platform, id }: Pick<Session, 'platform' | 'id'>) => `${platform}\0${id}`;
 
+const promptFlags = (listed?: Session) => listed && { pendingPermission: listed.pendingPermission, pendingQuestion: listed.pendingQuestion };
+// The server omits zero counts, so a listed row without them has none.
+const workCounts = (listed?: Session) => listed && { backgroundTaskCount: listed.backgroundTaskCount, backgroundServiceCount: listed.backgroundServiceCount };
+
 /**
  * Native ancestry takes precedence, as it does in the session list. The tree is
  * a snapshot whose native subagents alone get live updates, so other sessions
@@ -14,9 +18,13 @@ export function sessionLineage(current: Session, nativeTree: readonly Session[],
   for (const session of nativeTree) {
     const key = lineageKey(session);
     const listed = sessions.get(key);
-    sessions.set(key, session.sourceChild ? { ...listed, ...session } : { ...session, ...listed });
+    sessions.set(key, session.sourceChild
+      ? { ...listed, ...session, ...promptFlags(listed) }
+      : { ...session, ...listed, ...workCounts(listed), ...(listed && { resetsAt: listed.resetsAt, notice: listed.notice }) });
   }
-  sessions.set(ownKey, { ...sessions.get(ownKey), ...current });
+  const listed = sessions.get(ownKey);
+  const own = { ...listed, ...current, ...promptFlags(listed), ...workCounts(listed) };
+  sessions.set(ownKey, own);
   const parentKey = lineageParents(sessions.values());
 
   const children = new Map<string, Session[]>();
@@ -29,7 +37,7 @@ export function sessionLineage(current: Session, nativeTree: readonly Session[],
   }
   for (const siblings of children.values()) siblings.sort((a, b) => a.timeCreated - b.timeCreated);
 
-  let root = current;
+  let root: Session = own;
   let unavailableParent = false;
   const path = new Set([ownKey]);
   for (;;) {

@@ -14,9 +14,9 @@ import { SessionLineagePane } from './SessionLineagePane';
 
 const current = { id: 'current', platform: 'test', title: 'Current task', status: 'busy', timeCreated: 1 } as Session;
 
-function show(session?: Session, sessionTree?: Session[], client = new QueryClient()) {
+function show(session?: Session, sessionTree?: Session[], client = new QueryClient(), promptPending = false) {
   return render(<QueryClientProvider client={client}><MemoryRouter>
-    <SessionLineagePane session={session} sessionTree={sessionTree} />
+    <SessionLineagePane session={session} sessionTree={sessionTree} promptPending={promptPending} />
   </MemoryRouter></QueryClientProvider>);
 }
 
@@ -77,6 +77,16 @@ describe('SessionLineagePane', () => {
     await waitFor(() => expect(icon('Sibling')).toHaveAttribute('data-state', 'done'));
     act(() => patchSessionLists('sibling', { seen: true }, 'test'));
     await waitFor(() => expect(icon('Sibling')).toHaveAttribute('data-state', 'viewed'));
+  });
+
+  it.each(['root', 'child'])('shows a live prompt on the open session as the family %s', async (position) => {
+    const parent = { ...current, id: 'parent', title: 'Parent' } as Session;
+    const open = position === 'root' ? current : { ...current, parentId: parent.id, sourceChild: true };
+    vi.spyOn(api, 'sessions').mockResolvedValue([]);
+    show(open, position === 'root' ? [] : [parent], undefined, true);
+    expect(icon('Current task')).toHaveAttribute('data-state', 'permission');
+    if (position === 'child') expect(icon('Parent')).toHaveAttribute('data-state', 'busy');
+    await screen.findByRole('link', { name: 'Current task' });
   });
 
   it('shows an unsent draft on a related session', async () => {

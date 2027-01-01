@@ -51,15 +51,33 @@ func (s *Server) stateTarget(w http.ResponseWriter, r *http.Request, id, hint st
 // binding to the key its user state is stored under.
 func (s *Server) conversationStateKeys(ctx context.Context) (map[string]state.Key, error) {
 	bindings, err := s.handoffModule().Sidebar(ctx)
-	if err != nil || len(bindings) == 0 {
+	if err != nil {
 		return nil, err
 	}
+	return s.bindingStateKeys(bindings), nil
+}
+
+// committedStateKeys is conversationStateKeys for the given rows only. A page
+// that shows a few sessions must not read every switched conversation.
+func (s *Server) committedStateKeys(ctx context.Context, rows []db.Session) (map[string]state.Key, error) {
+	ids := make([]string, len(rows))
+	for i := range rows {
+		ids[i] = rows[i].ID
+	}
+	bindings, err := s.handoffModule().BindingsCommitted(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	return s.bindingStateKeys(bindings), nil
+}
+
+func (s *Server) bindingStateKeys(bindings []sessionhandoff.SidebarBinding) map[string]state.Key {
 	keys := make(map[string]state.Key, 2*len(bindings))
 	for _, b := range bindings {
 		key := state.Key{Platform: s.sessionStatePlatform(b.Original), SessionID: b.Root}
 		keys[b.Root], keys[b.Binding] = key, key
 	}
-	return keys, nil
+	return keys
 }
 
 // stateKeyFor is the single-session form of conversationStateKeys.

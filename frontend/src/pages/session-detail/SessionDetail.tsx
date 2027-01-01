@@ -1128,6 +1128,7 @@ export function SessionDetail({ id }: SessionDetailProps) {
             dirtyTick={changesDirtyTick}
             session={session ?? undefined}
             sessionTree={sessionTree}
+            promptPending={hasPendingPrompt}
             messageBookmarkGroups={messageBookmarkGroups}
             selectedMessageBookmarkKey={selectedMessageBookmarkKey}
             onRemoveMessageBookmark={handleRemoveMessageBookmark}

@@ -27,6 +27,7 @@ export interface PaneProps {
   // /api/session/{id}/info endpoint, not from props.
   session?: Session;
   sessionTree?: readonly Session[];
+  promptPending?: boolean;
   messageBookmarkGroups: MessageBookmarkGroup[];
   selectedMessageBookmarkKey: string | null;
   onRemoveMessageBookmark: (bookmark: MessageBookmark) => void;
@@ -62,6 +63,7 @@ export function Pane({
   dirtyTick,
   session,
   sessionTree,
+  promptPending,
   messageBookmarkGroups,
   selectedMessageBookmarkKey,
   onRemoveMessageBookmark,
@@ -172,7 +174,7 @@ export function Pane({
             />
           )}
           {tab === 'lineage' && (
-            <SessionLineagePane key={sessionKey} session={session?.id === sessionId ? session : undefined} sessionTree={sessionTree} />
+            <SessionLineagePane key={sessionKey} session={session?.id === sessionId ? session : undefined} sessionTree={sessionTree} promptPending={promptPending} />
           )}
           {tab === 'session' && (
             <SessionChangesSidebar

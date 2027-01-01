@@ -60,6 +60,7 @@ interface RightPanelProps {
   // while the parent is still loading.
   session?: Session;
   sessionTree?: readonly Session[];
+  promptPending?: boolean;
   messageBookmarkGroups: MessageBookmarkGroup[];
   selectedMessageBookmarkKey: string | null;
   onRemoveMessageBookmark: (bookmark: MessageBookmark) => void;
@@ -97,6 +98,7 @@ export function RightPanel({
   dirtyTick,
   session,
   sessionTree,
+  promptPending,
   messageBookmarkGroups,
   selectedMessageBookmarkKey,
   onRemoveMessageBookmark,
@@ -278,6 +280,7 @@ export function RightPanel({
             dirtyTick={dirtyTick}
             session={session}
             sessionTree={sessionTree}
+            promptPending={promptPending}
             messageBookmarkGroups={messageBookmarkGroups}
             selectedMessageBookmarkKey={selectedMessageBookmarkKey}
             onRemoveMessageBookmark={onRemoveMessageBookmark}
