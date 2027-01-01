@@ -85,14 +85,14 @@ func (b *backend) statusLocked(id string, inferred db.SessionStatus) db.SessionS
 	return db.SettleSessionStatus(db.TurnUnobserved, false, inferred)
 }
 
-// history reads a thread's stored conversation. A thread this supervisor
+// history reads a thread's stored conversation without token usage. A thread this supervisor
 // created that has no stored history yet reads as empty.
 func (b *backend) history(ctx context.Context, id string) (*db.HistorySnapshot, error) {
 	c, _, err := b.conn(ctx)
 	if err != nil {
 		return nil, err
 	}
-	snap, err := (&HistoryReader{Client: c}).Snapshot(ctx, id)
+	snap, err := (&HistoryReader{Client: c}).NativeSnapshot(ctx, id)
 	if errors.Is(err, platforms.ErrNotFound) {
 		b.mu.Lock()
 		var dir, title string

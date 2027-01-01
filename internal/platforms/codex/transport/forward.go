@@ -47,7 +47,11 @@ func (p *Platform) SessionLifecycle(ctx context.Context, id string) (*platforms.
 	if adapter := p.current(); adapter != nil {
 		return adapter.SessionLifecycle(ctx, id)
 	}
-	snapshot, err := p.HistorySnapshot(ctx, id)
+	reader, err := p.history.reader(ctx)
+	if err != nil {
+		return nil, err
+	}
+	snapshot, err := reader.NativeSnapshot(ctx, id)
 	if err != nil {
 		return nil, err
 	}

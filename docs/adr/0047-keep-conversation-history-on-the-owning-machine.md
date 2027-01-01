@@ -12,6 +12,7 @@ Each machine imports the history of its own platforms into one ocman database, `
 - **Hooks write to a journal.** They add a line to a file and do not need ocman to be running. Ocman reads what arrived while it was away.
 - **History can outlive its source.** When a platform deletes a conversation, ocman keeps its copy. Only an explicit purge removes it.
 - **A missing session must be confirmed.** A failed or partial read of a source never counts as a deletion.
+- **Unreadable Codex usage fails the import.** Codex keeps token usage only in its rollout file, which it compresses after a week. When neither the file nor its compressed copy exists, ocman imports the conversation without usage. When the file exists but cannot be read, ocman keeps what it stored earlier and retries, because importing would replace known usage with zeros. New messages in that conversation wait until the file is readable. Session status does not need usage, so it is read without it.
 - **Raw input is temporary.** The original data used to repeat an import is kept for 30 days and captured at most every five minutes per session. Normal reading never needs it.
 - **Routine retention logs at debug level.** Successful raw history cleanup, tool detail archival and change outbox pruning log at debug level when they remove or archive data. Retention failures log at warning level.
 - **The hub does not copy history.** A remote's conversations stay in the remote's database.

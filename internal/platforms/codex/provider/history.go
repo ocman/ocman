@@ -66,16 +66,30 @@ func (h *HistoryReader) Inventory(ctx context.Context) ([]db.HistoryEntry, error
 // fails with db.ErrHistoryChanged so ingestion retries rather than storing a
 // mix.
 func (h *HistoryReader) Snapshot(ctx context.Context, id string) (*db.HistorySnapshot, error) {
-	return h.snapshot(ctx, id, true)
+	return h.snapshot(ctx, id, usageVerified)
+}
+
+// NativeSnapshot leaves out token usage, for callers that only need status and
+// message identity. An unreadable rollout must not fail those.
+func (h *HistoryReader) NativeSnapshot(ctx context.Context, id string) (*db.HistorySnapshot, error) {
+	return h.snapshot(ctx, id, usageSkipped)
 }
 
 // CachedSnapshot still reads complete native turns/items; only rollout accounting
 // can resume. Explicit verification uses Snapshot to bypass every cached byte.
 func (h *HistoryReader) CachedSnapshot(ctx context.Context, id string) (*db.HistorySnapshot, error) {
-	return h.snapshot(ctx, id, false)
+	return h.snapshot(ctx, id, usageCached)
 }
 
-func (h *HistoryReader) snapshot(ctx context.Context, id string, verify bool) (*db.HistorySnapshot, error) {
+type usageMode int
+
+const (
+	usageSkipped usageMode = iota
+	usageCached
+	usageVerified
+)
+
+func (h *HistoryReader) snapshot(ctx context.Context, id string, mode usageMode) (*db.HistorySnapshot, error) {
 	before, err := h.read(ctx, id)
 	if err != nil {
 		return nil, err
@@ -97,13 +111,8 @@ func (h *HistoryReader) snapshot(ctx context.Context, id string, verify bool) (*
 		return nil, db.ErrHistoryChanged
 	}
 	c := &Converter{Messages: []db.Message{}, Parts: []db.Part{}}
-	if after.Path != "" {
-		// History whose rollout is gone is still history. Any other failure would
-		// replace known usage with zeros, so it fails the read instead.
-		c.Usage, err = h.usage.readMode(after.Path, verify)
-		if err != nil && !errors.Is(err, os.ErrNotExist) {
-			return nil, fmt.Errorf("reading codex usage: %w", err)
-		}
+	if c.Usage, err = h.usageAt(after, version, mode); err != nil {
+		return nil, err
 	}
 	c.AddHistory(after, turns, items)
 	snapshot := &db.HistorySnapshot{Session: h.session(after), InferredStatus: inferStatus(c.Messages), Messages: c.Messages,
@@ -115,6 +124,23 @@ func (h *HistoryReader) snapshot(ctx context.Context, id string, verify bool) (*
 		}
 	}
 	return snapshot, nil
+}
+
+// usageAt reads the usage that belongs to a sampled version. History whose
+// rollout is gone is still history. Any other failure would replace known
+// usage with zeros, so it fails the read instead.
+func (h *HistoryReader) usageAt(t *codexappserver.Thread, version string, mode usageMode) (map[string]TurnUsage, error) {
+	if t.Path == "" || mode == usageSkipped {
+		return nil, nil
+	}
+	usage, err := h.usage.readMode(t.Path, mode == usageVerified)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("reading codex usage: %w", err)
+	}
+	if threadVersion(t) != version { // compressed or removed since
+		return nil, db.ErrHistoryChanged
+	}
+	return usage, nil
 }
 
 // SessionIdentityMetadata reads only thread metadata, never content.
@@ -152,7 +178,7 @@ func notFound(err error) error {
 func threadVersion(t *codexappserver.Thread) string {
 	v := fmt.Sprintf("%d", t.UpdatedAt)
 	if t.Path != "" {
-		if st, err := os.Stat(rolloutFile(t.Path)); err == nil {
+		if st, err := withRollout(t.Path, os.Stat); err == nil {
 			v += fmt.Sprintf(":%d:%d", st.Size(), st.ModTime().UnixNano())
 		}
 	}

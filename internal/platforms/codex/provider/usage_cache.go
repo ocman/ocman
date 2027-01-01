@@ -3,6 +3,7 @@ package codexprovider
 import (
 	"bufio"
 	"crypto/sha256"
+	"errors"
 	"io"
 	"maps"
 	"os"
@@ -34,13 +35,13 @@ func (c *rolloutUsageCache) read(path string) (map[string]TurnUsage, error) {
 func (c *rolloutUsageCache) readMode(path string, force bool) (map[string]TurnUsage, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	path = rolloutFile(path)
-	f, err := os.Open(path)
+	f, err := withRollout(path, os.Open)
 	if err != nil {
 		delete(c.files, path)
 		return nil, err
 	}
 	defer f.Close()
+	path = f.Name()
 	st, err := f.Stat()
 	if err != nil {
 		return nil, err
@@ -80,15 +81,14 @@ func (c *rolloutUsageCache) readMode(path string, force bool) (map[string]TurnUs
 		}
 		next.prefix = rolloutFingerprint(f, 0, next.offset)
 	}
+	if err == nil {
+		err = rolloutUnchanged(path, st)
+	}
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, db.ErrHistoryChanged // it was there when opened
+	}
 	if err != nil {
 		return nil, err
-	}
-	after, err := os.Stat(path)
-	if err != nil {
-		return nil, err
-	}
-	if !os.SameFile(st, after) || st.Size() != after.Size() || !st.ModTime().Equal(after.ModTime()) {
-		return nil, db.ErrHistoryChanged
 	}
 	if c.files == nil {
 		c.files = map[string]cachedRollout{}
@@ -105,6 +105,17 @@ func (c *rolloutUsageCache) readMode(path string, force bool) (map[string]TurnUs
 	}
 	c.files[path] = next
 	return maps.Clone(next.usage), nil
+}
+
+func rolloutUnchanged(path string, before os.FileInfo) error {
+	after, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	if !os.SameFile(before, after) || before.Size() != after.Size() || !before.ModTime().Equal(after.ModTime()) {
+		return db.ErrHistoryChanged
+	}
+	return nil
 }
 
 const rolloutSampleBytes = 4 << 10
