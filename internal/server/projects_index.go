@@ -203,11 +203,20 @@ func (s *Server) refreshProjectsForHistory(version int64) {
 	defer st.mu.Unlock()
 	st.wantVersion = max(st.wantVersion, version)
 	s.refreshProjectsWhenDueLocked()
-	throttled := st.trailing != nil && st.directories != nil
+	throttled := st.trailing != nil && st.directories != nil && s.lifetime().Err() == nil
 	if throttled && st.wantVersion > st.checkedVersion && !st.checking {
 		st.checking = true
 		st.checks.Go(func() { module.RunWithRecover("projects-index", s.checkNewProjects) })
 	}
+}
+
+// joinProjectChecks waits for a running check. Call it after the lifetime is
+// canceled: a check registers under projects.mu only while the lifetime is live,
+// so once the lock has been taken here, no other one can start.
+func (s *Server) joinProjectChecks() {
+	s.projects.mu.Lock()
+	s.projects.mu.Unlock() //nolint:staticcheck // Only orders registration before the wait.
+	s.projects.checks.Wait()
 }
 
 // checkNewProjects refreshes at once when commits that were not checked before

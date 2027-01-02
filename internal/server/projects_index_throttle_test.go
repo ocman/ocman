@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"fmt"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -228,8 +229,12 @@ func TestProjectsConcurrentReadsShareDirectoryLookup(t *testing.T) {
 		lookups.Add(1)
 		changed, err := srv.historyAnalytics.Store.ChangedDirectories(ctx, srv.historyOwner, since)
 		entered <- struct{}{}
-		<-release
-		return changed, err
+		select {
+		case <-release:
+			return changed, err
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
 	}
 	read := func() {
 		t.Helper()
@@ -246,7 +251,11 @@ func TestProjectsConcurrentReadsShareDirectoryLookup(t *testing.T) {
 	}
 	commit("second", "/repo")
 	read()
-	<-entered
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("directory lookup did not start")
+	}
 	read()
 	commit("new", "/new")
 	read()
@@ -261,6 +270,32 @@ func TestProjectsConcurrentReadsShareDirectoryLookup(t *testing.T) {
 	}
 	if rows := readHostProjects(t, srv); len(rows) != 2 || refreshes.Load() != 2 {
 		t.Errorf("new project waited for the interval: %+v after %d refreshes", rows, refreshes.Load())
+	}
+}
+
+// A remote read can outlive the start of shutdown, which joins the lookups.
+func TestProjectsDirectoryLookupDoesNotStartDuringShutdown(t *testing.T) {
+	srv, commit, _ := throttledProjects(t)
+	srv.projects.historyInterval = time.Hour
+	commit("first", "/repo")
+	readHostProjects(t, srv)
+	var lookups atomic.Int64
+	srv.projects.lookup = func(context.Context, int64) ([]string, error) { lookups.Add(1); return nil, nil }
+	commit("second", "/repo")
+	ctx, cancel := context.WithCancel(t.Context())
+	srv.lifetimeMu.Lock()
+	srv.lifetimeCtx = ctx
+	srv.lifetimeMu.Unlock()
+	cancel()
+	var reads sync.WaitGroup
+	for range 20 {
+		reads.Go(func() { srv.refreshProjectsForHistory(2) })
+		srv.joinProjectChecks()
+	}
+	reads.Wait()
+	srv.projects.checks.Wait()
+	if got := lookups.Load(); got != 0 {
+		t.Fatalf("%d lookups started during shutdown", got)
 	}
 }
 

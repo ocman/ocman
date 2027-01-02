@@ -25,7 +25,7 @@ func ownTestServer(t testing.TB, srv *Server) {
 		srv.queueModule().Run(ctx)
 		srv.sharingModule().Run(ctx)
 		srv.pluginsModule().Run(ctx)
-		srv.projects.checks.Wait()
+		srv.joinProjectChecks()
 		srv.projects.mu.RLock()
 		done, running := srv.projects.done, srv.projects.running
 		srv.projects.mu.RUnlock()
