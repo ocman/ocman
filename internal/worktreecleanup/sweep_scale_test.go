@@ -262,3 +262,28 @@ func TestSweepFailsWhenArchivesCannotBeRead(t *testing.T) {
 		t.Fatalf("sweep without archive state: removed=%d err=%v", len(f.h.removed), err)
 	}
 }
+
+// Most checkouts of a long-lived project were removed long ago.
+func BenchmarkSweepGoneCheckouts(b *testing.B) {
+	logger := log.StandardLogger()
+	level := logger.GetLevel()
+	logger.SetLevel(log.WarnLevel)
+	b.Cleanup(func() { logger.SetLevel(level) })
+	f := newFixture(b)
+	for _, id := range f.addCheckouts(1_500) {
+		f.archive(b, id, f.now.Add(-retention-time.Hour))
+		if _, err := f.m.observe(b.Context(), state.Key{Platform: "fake", SessionID: id}, 100, 100); err != nil {
+			b.Fatal(err)
+		}
+		if err := f.m.touchDirectory(b.Context(), "local", "/projects/.worktrees/repo/"+id); err != nil {
+			b.Fatal(err)
+		}
+	}
+	f.now = f.now.Add(2 * retention)
+	f.h.entries = nil
+	for b.Loop() {
+		if err := f.m.Sweep(b.Context()); err != nil {
+			b.Fatal(err)
+		}
+	}
+}

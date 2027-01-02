@@ -32,15 +32,23 @@ func (h *Host) CleanupWorktree(ctx context.Context, req hostsvc.CleanupWorktreeR
 		return err
 	}
 	defer release()
-	if err := h.checkWorktreeTerminals(ctx, req.Path); err != nil {
-		return err
-	}
-	if err := git.CheckCleanupWorktree(ctx, req.Project, req.Path, req.Branch, req.Head); err != nil {
+	if err := h.PreflightCleanup(ctx, req.WorktreeCheckpoint); err != nil {
 		return err
 	}
 	ctx, cancel := context.WithTimeout(ctx, cleanupRemovalTimeout)
 	defer cancel()
 	return git.RemoveWorktree(ctx, req.Project, req.Path, false)
+}
+
+var _ hostsvc.WorktreePreflight = (*Host)(nil)
+
+// PreflightCleanup runs the checks that need no admission. CleanupWorktree runs them
+// again under the lease.
+func (h *Host) PreflightCleanup(ctx context.Context, checkpoint hostsvc.WorktreeCheckpoint) error {
+	if err := h.checkWorktreeTerminals(ctx, checkpoint.Path); err != nil {
+		return err
+	}
+	return git.CheckCleanupWorktree(ctx, checkpoint.Project, checkpoint.Path, checkpoint.Branch, checkpoint.Head)
 }
 
 // checkWorktreeTerminals checks both managed terminals and all tmux sessions on

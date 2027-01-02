@@ -244,8 +244,9 @@ func activityStamp(s db.Session) int64 {
 }
 
 // maxRemovalAttempts bounds one sweep. Each attempt holds the fence that work on
-// its checkout waits on, so a backlog is spread over later sweeps. Targets come in
-// random order, so checkouts that keep failing cannot starve the others.
+// its checkout waits on, so a backlog is spread over later sweeps. Checkouts that
+// fail the owner's early check use no attempt. Targets come in random order, so the
+// ones that still keep failing cannot always be first.
 const maxRemovalAttempts = 25
 
 var errRemovalLimit = cleanupError("removal_limit", errors.New("this sweep reached its removal limit"))
@@ -282,20 +283,27 @@ func (m *Module) sweep(ctx context.Context) (deferred bool, err error) {
 	if err != nil {
 		return deferred, fmt.Errorf("reading archived sessions: %w", err)
 	}
-	attempts, listed := maxRemovalAttempts, map[projectKey]map[string]bool{}
+	attempts, listed := maxRemovalAttempts, map[projectKey]map[string]git.Worktree{}
 	var busy error
 	for _, target := range targets {
 		if ctx.Err() != nil {
 			return deferred, ctx.Err()
 		}
-		// Reject most checkouts without blocking archive and session mutations.
+		// Most checkouts were removed by an earlier sweep. Their receipts stay.
+		worktrees := worktreesOf(ctx, target, listed)
+		worktree, exists := worktrees[filepath.Clean(target.path)]
+		if worktrees != nil && !exists {
+			report.checkout(target.owner, target.path, false, nil)
+			progress.Completed = report.checked
+			_ = module.ReportProgress(ctx, progress)
+			continue
+		}
+		// Reject most of the others without blocking archive and session mutations.
 		// The snapshot only rules checkouts out and records nothing: clean
 		// repeats every check with current archives under the maintenance lease.
 		removed := false
 		_, err := m.eligible(ctx, target.owner, target.path, target.rows, archives, m.observed)
-		if (err == nil || errors.Is(err, errUnobserved)) && gone(ctx, target, listed) {
-			err = nil // removed already; retain recovery receipt
-		} else if err == nil && attempts == 0 {
+		if err == nil && attempts == 0 {
 			err = errRemovalLimit
 		} else if err == nil || errors.Is(err, errUnobserved) {
 			// Checked before the lease, so waiting for a task pauses no session
@@ -304,9 +312,15 @@ func (m *Module) sweep(ctx context.Context) (deferred bool, err error) {
 				busy = m.d.Idle(ctx)
 				deferred = deferred || busy != nil
 			}
-			if target.owner == state.LocalRemoteID && busy != nil {
+			switch {
+			case target.owner == state.LocalRemoteID && busy != nil:
 				err = cleanupError("owner_busy", busy)
-			} else {
+			case err == nil && exists:
+				err = preflight(ctx, target, worktree)
+			default: // clean records the unrecorded activity, or reports the missing list
+				err = nil
+			}
+			if err == nil {
 				removed, err = m.clean(ctx, target.host, target.maintenance, target.owner, target.path, target.rows, &attempts)
 			}
 		}
@@ -319,22 +333,59 @@ func (m *Module) sweep(ctx context.Context) (deferred bool, err error) {
 
 type projectKey struct{ owner, project string }
 
-// gone reports whether Git no longer lists a checkout. It lists each project
-// once per sweep, so checkouts removed long ago never take the lease. Without a
-// list, clean decides.
-func gone(ctx context.Context, target sweepTarget, listed map[projectKey]map[string]bool) bool {
+// worktreesOf returns the worktrees of a checkout's project by path. It lists each
+// project once per sweep, so checkouts removed long ago cost no further reads. Nil
+// means the list could not be read, and then clean decides.
+func worktreesOf(ctx context.Context, target sweepTarget, listed map[projectKey]map[string]git.Worktree) map[string]git.Worktree {
 	key := projectKey{target.owner, state.ProjectRootForDirectory(target.path)}
-	paths, ok := listed[key]
+	worktrees, ok := listed[key]
 	if !ok {
 		if entries, err := target.host.ListWorktrees(ctx, key.project); err == nil {
-			paths = make(map[string]bool, len(entries))
+			worktrees = make(map[string]git.Worktree, len(entries))
 			for _, entry := range entries {
-				paths[filepath.Clean(entry.Path)] = true
+				worktrees[filepath.Clean(entry.Path)] = entry
 			}
 		}
-		listed[key] = paths
+		listed[key] = worktrees
 	}
-	return paths != nil && !paths[filepath.Clean(target.path)]
+	return worktrees
+}
+
+// preflight rules out a checkout that the owner would refuse anyway, before its
+// removal pauses work or uses an attempt. It never allows a removal: the owner
+// repeats these checks under the lease. An owner that cannot answer is left to clean.
+func preflight(ctx context.Context, target sweepTarget, worktree git.Worktree) error {
+	checkpoint, err := checkpointOf(target.path, worktree)
+	if err != nil {
+		return err
+	}
+	host, ok := target.host.(hostsvc.WorktreePreflight)
+	if !ok {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	return ownerCheckError(host.PreflightCleanup(ctx, checkpoint))
+}
+
+func checkpointOf(path string, worktree git.Worktree) (hostsvc.WorktreeCheckpoint, error) {
+	if worktree.Main || worktree.Bare || worktree.Locked || worktree.Branch == "" || worktree.Head == "" {
+		return hostsvc.WorktreeCheckpoint{}, cleanupError("unsafe_worktree_identity", fmt.Errorf("unsafe worktree identity"))
+	}
+	return hostsvc.WorktreeCheckpoint{Project: state.ProjectRootForDirectory(path), Path: path, Branch: worktree.Branch, Head: worktree.Head}, nil
+}
+
+// ownerCheckError names uncommitted changes apart, because only the user can
+// resolve those.
+func ownerCheckError(err error) error {
+	if err == nil {
+		return nil
+	}
+	var refusal *git.WorktreeRefusal
+	if errors.As(err, &refusal) && refusal.Guard == git.GuardDirty {
+		return cleanupError("uncommitted_changes", err)
+	}
+	return cleanupError("owner_check_failed", err)
 }
 
 type sweepTarget struct {
@@ -460,10 +511,10 @@ func (m *Module) clean(ctx context.Context, host hostsvc.Host, maintenance hosts
 	if target == nil {
 		return false, nil
 	} // removed already; retain recovery receipt
-	if target.Main || target.Bare || target.Locked || target.Branch == "" || target.Head == "" {
-		return false, cleanupError("unsafe_worktree_identity", fmt.Errorf("unsafe worktree identity"))
+	checkpoint, err := checkpointOf(path, *target)
+	if err != nil {
+		return false, err
 	}
-	checkpoint := hostsvc.WorktreeCheckpoint{Project: project, Path: path, Branch: target.Branch, Head: target.Head}
 	if err := m.remember(ctx, owner, checkpoint); err != nil {
 		return false, cleanupError("receipt_write_failed", err)
 	}
@@ -486,7 +537,7 @@ func (m *Module) clean(ctx context.Context, host hostsvc.Host, maintenance hosts
 		}
 	}
 	if err != nil {
-		return false, cleanupError("owner_check_failed", err)
+		return false, ownerCheckError(err)
 	}
 	return true, nil
 }

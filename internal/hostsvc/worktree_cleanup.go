@@ -32,6 +32,13 @@ type WorktreeMaintenance interface {
 	RestoreWorktree(context.Context, WorktreeCheckpoint) error
 }
 
+// WorktreePreflight runs the owner's file and terminal checks for a removal without
+// admitting one. CleanupWorktree repeats them, so passing allows nothing. Optional:
+// without it, only an attempted removal finds out.
+type WorktreePreflight interface {
+	PreflightCleanup(context.Context, WorktreeCheckpoint) error
+}
+
 // WorktreeDetail is a checkout with what decides whether it can be removed.
 type WorktreeDetail struct {
 	git.Worktree

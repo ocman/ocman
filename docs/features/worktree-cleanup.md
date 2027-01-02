@@ -43,7 +43,9 @@ has a `sweep_id` shared by its checkout outcomes and unavailable-owner records.
 Common retention codes are `session_not_archived`, `session_grace_period`,
 `directory_grace_period`, `session_pending_work`, `owner_busy` and `removal_limit`. Checkouts can also be
 retained for `unsafe_worktree_identity`, `worktree_inventory_failed`,
-`eligibility_read_failed`, `receipt_write_failed` or `owner_check_failed`.
+`eligibility_read_failed`, `receipt_write_failed`, `uncommitted_changes` or
+`owner_check_failed`. `uncommitted_changes` means you have to commit, stash or
+delete files before cleanup can remove the checkout.
 `owner_check_failed` includes owner-side filesystem, terminal and session
 rechecks. Raw error details remain at DEBUG level rather than exposing arbitrary
 owner or Git error text in INFO logs.
@@ -120,7 +122,9 @@ as a failure, and can leave a partly deleted checkout. Removing a worktree yours
 fence and gets two minutes.
 
 One sweep tries at most 25 removals, because each one pauses work on its worktree. The
-rest are retained as `removal_limit` until a later sweep.
+rest are retained as `removal_limit` until a later sweep. On the machine that runs the
+sweep, checkouts with uncommitted changes, an open terminal or an unsafe Git state are
+normally found before that. They pause nothing and don't count toward the 25.
 
 Agents can also remove a worktree when you ask them to, through the
 [`worktrees` MCP tool](../mcp/#list-and-remove-worktrees). It uses the same file,
@@ -180,7 +184,8 @@ the owner repeats the checks against its own databases.
 Slow reads happen before the mutation fence, because work on the checkout waits for it.
 Connected platforms list their sessions once per ten minutes at most, and Git
 lists each project's worktrees once per sweep, so checkouts that are already gone
-never take the fence. This holds for the machine that owns the worktrees. When a hub
+never take the fence or need further checks. The Git and terminal checks also run once
+before the fence, and platforms are only asked when a checkout passed those. This holds for the machine that owns the worktrees. When a hub
 cleans up a remote machine, the hub holds its own fence during the request, which
 can include the owner listing its sessions. That fence also covers only the one worktree. Under its own fence, the owner reads only its own database, repeats the
 Git checks and removes the files.

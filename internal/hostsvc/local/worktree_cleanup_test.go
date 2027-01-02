@@ -79,8 +79,16 @@ func TestAutomaticWorktreeCleanupAndRestore(t *testing.T) {
 	if err := h.CleanupWorktree(t.Context(), req); err == nil {
 		t.Fatal("discarded untracked work")
 	}
+	before := admitted
+	var refusal *git.WorktreeRefusal
+	if err := h.PreflightCleanup(t.Context(), req.WorktreeCheckpoint); !errors.As(err, &refusal) || refusal.Guard != git.GuardDirty {
+		t.Fatalf("preflight of a checkout with untracked work: %v", err)
+	}
 	if err := os.Remove(filepath.Join(created.Path, "notes")); err != nil {
 		t.Fatal(err)
+	}
+	if err := h.PreflightCleanup(t.Context(), req.WorktreeCheckpoint); err != nil || admitted != before {
+		t.Fatalf("preflight of a clean checkout: %v, %d admissions", err, admitted-before)
 	}
 	if err := h.CleanupWorktree(t.Context(), req); err != nil {
 		t.Fatal(err)
