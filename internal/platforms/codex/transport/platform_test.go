@@ -362,7 +362,6 @@ func TestHistoryCallsTimeOutAndReplaceWedgedAppServer(t *testing.T) {
 	ops := map[string]func(context.Context) error{
 		"sessions":  func(ctx context.Context) error { _, err := p.Sessions(ctx, "", 0); return err },
 		"inventory": func(ctx context.Context) error { _, err := p.HistoryInventory(ctx); return err },
-		"recent":    func(ctx context.Context) error { _, _, err := p.HistoryRecentInventory(ctx); return err },
 		"snapshot":  func(ctx context.Context) error { _, err := p.HistorySnapshot(ctx, "x"); return err },
 		"metadata":  func(ctx context.Context) error { _, err := p.SessionIdentityMetadata(ctx, "x"); return err },
 		"catalog": func(ctx context.Context) error {
@@ -392,5 +391,38 @@ func TestHistoryCallsTimeOutAndReplaceWedgedAppServer(t *testing.T) {
 	}
 	if _, err := p.Sessions(context.Background(), "", 0); err != nil {
 		t.Fatalf("replacement app-server: %v", err)
+	}
+}
+
+// Only a reader that already has a complete inventory reads single pages.
+func TestWedgedRecentPageReplacesAppServer(t *testing.T) {
+	restore := historyTimeout
+	historyTimeout = 100 * time.Millisecond
+	t.Cleanup(func() { historyTimeout = restore })
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	var servers []*codextest.Server
+	empty := func(json.RawMessage) (any, error) { return map[string]any{"data": []any{}}, nil }
+	p := &Platform{history: &history{start: func(ctx context.Context) (*codexappserver.Client, error) {
+		s, pipes := codextest.New(t)
+		s.Handle(codexappserver.MethodThreadList, empty)
+		servers = append(servers, s)
+		return codexappserver.Attach(ctx, pipes.Reader, pipes.Writer, codexappserver.Options{})
+	}}}
+	t.Cleanup(p.history.close)
+	if _, complete, err := p.HistoryRecentInventory(t.Context()); err != nil || !complete {
+		t.Fatalf("first inventory: complete %v, %v", complete, err)
+	}
+	servers[0].Handle(codexappserver.MethodThreadList, func(json.RawMessage) (any, error) { <-release; return nil, errors.New("released") })
+	before := len(servers[0].Calls())
+	if _, _, err := p.HistoryRecentInventory(t.Context()); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("wedged page = %v", err)
+	}
+	var params codexappserver.ThreadListParams
+	if calls := servers[0].Calls()[before:]; len(calls) != 1 || json.Unmarshal(calls[0].Params, &params) != nil || params.Limit != 25 {
+		t.Fatalf("the wedged request was not one recent page: %+v", calls)
+	}
+	if _, complete, err := p.HistoryRecentInventory(t.Context()); err != nil || !complete || len(servers) != 2 {
+		t.Fatalf("replacement: complete %v, %v, %d servers", complete, err, len(servers))
 	}
 }

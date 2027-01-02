@@ -262,9 +262,10 @@ flowchart LR
   history app-server restarts, for a source-wide repair, and before any session is
   marked missing. It finds what does not move Codex's update time: renames and
   deletions by another Codex process. Archiving does not move it either, but changes
-  neither the thread's ID nor its version. A thread missing from a complete
-  inventory is dropped only when a second listing agrees, because a thread that
-  changes while paging can move to a page already read.
+  neither the thread's ID nor its version. A thread this
+  reader already listed is dropped only when a second complete listing agrees,
+  because a thread that changes while paging can move to a page already read. The
+  first inventory after the history app-server starts has nothing to compare with.
   Timer-triggered polls always inventory independently of pending activity, so
   busy sessions cannot starve unrelated discovery or removal detection.
   A polling pass reads only invalidated, new or re-hinted

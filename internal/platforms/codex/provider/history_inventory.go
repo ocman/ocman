@@ -30,8 +30,9 @@ const (
 type inventoryCache struct {
 	mu         sync.Mutex
 	entries    []db.HistoryEntry
-	listedAt   time.Time // start of the last successful listing
-	completeAt time.Time // start of the last complete listing; zero before the first
+	index      map[string]int // position of each ID in entries
+	listedAt   time.Time      // start of the last successful listing
+	completeAt time.Time      // start of the last complete listing; zero before the first
 }
 
 // noteRead records the version of a snapshot. Otherwise a thread whose update
@@ -40,8 +41,16 @@ type inventoryCache struct {
 func (c *inventoryCache) noteRead(id, version string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if i := slices.IndexFunc(c.entries, func(e db.HistoryEntry) bool { return e.ID == id }); i >= 0 {
+	if i, ok := c.index[id]; ok {
 		c.entries[i].Version = version
+	}
+}
+
+// set requires c.mu and takes ownership of entries.
+func (c *inventoryCache) set(entries []db.HistoryEntry) {
+	c.entries, c.index = entries, make(map[string]int, len(entries))
+	for i, e := range entries {
+		c.index[e.ID] = i
 	}
 }
 
@@ -60,7 +69,7 @@ func (c *inventoryCache) merge(changed []db.HistoryEntry, started time.Time) []d
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if len(changed) > 0 {
-		c.entries = mergeEntries(changed, c.entries)
+		c.set(mergeEntries(changed, c.entries))
 	}
 	c.listedAt = started
 	return slices.Clone(c.entries)
@@ -69,7 +78,8 @@ func (c *inventoryCache) merge(changed []db.HistoryEntry, started time.Time) []d
 func (c *inventoryCache) replace(entries []db.HistoryEntry, started time.Time) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.entries, c.listedAt, c.completeAt = slices.Clone(entries), started, started
+	c.set(slices.Clone(entries))
+	c.listedAt, c.completeAt = started, started
 }
 
 // mergeEntries returns first followed by the entries only second has. Each ID
@@ -102,7 +112,7 @@ func (h *HistoryReader) Inventory(ctx context.Context) ([]db.HistoryEntry, error
 		return nil, err
 	}
 	// A thread updated or unarchived while paging moves to a page already read.
-	// One that was listed before is absent only when a second listing agrees.
+	// One this reader listed before is absent only when a second listing agrees.
 	known, _, _ := h.inventory.read()
 	for _, e := range out {
 		delete(known, e.ID)

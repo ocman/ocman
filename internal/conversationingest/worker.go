@@ -203,7 +203,7 @@ func (w *sourceWorker) prepare(ctx context.Context, dirty map[string]bool) (pass
 	if err != nil {
 		return p, err
 	}
-	entries, deferred, err := w.passInventory(ctx, known, p.absenceTickets, dirty[""])
+	entries, deferred, err := w.passInventory(ctx, known, p.absenceTickets, p.full)
 	if err != nil {
 		return p, err
 	}

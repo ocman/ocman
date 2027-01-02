@@ -51,6 +51,29 @@ func TestRoutinePassUsesRecentInventory(t *testing.T) {
 	}
 }
 
+// A repair checkpoints the sessions it read. One deleted before the retry is
+// still in the recent inventory, so only a complete one can notice it.
+func TestInterruptedRepairRetriesWithCompleteInventory(t *testing.T) {
+	r, m, store := recentImporter(t)
+	w := m.workers[0]
+	addSession(r.fakeHistory, "second", "v1", "second")
+	r.recent = slices.Clone(r.entries)
+	repair(t, w, nil)
+	second := r.snapshots["second"]
+	delete(r.snapshots, "second")
+	if err := w.repair(t.Context(), map[string]bool{"": true}); err == nil || !w.repairing {
+		t.Fatalf("repair was not interrupted: %v", err)
+	}
+	r.snapshots["second"] = second
+	r.entries = r.entries[1:] // "session", already checkpointed
+	before := r.inventories
+	repair(t, w, nil)
+	stored, err := store.SessionState(t.Context(), sourceKey("recent"))
+	if err != nil || !stored.SourceDeleted || r.inventories != before+1 || w.repairing {
+		t.Fatalf("retry kept a deleted session: %+v %v after %d complete inventories", stored, err, r.inventories-before)
+	}
+}
+
 func TestRecentInventoryNeverProvesAbsence(t *testing.T) {
 	r, m, store := recentImporter(t)
 	w := m.workers[0]

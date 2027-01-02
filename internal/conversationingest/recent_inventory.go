@@ -13,7 +13,8 @@ import (
 // passInventory lists the source for one pass. A source with a cheap recent
 // inventory serves routine passes from it. That list never proves absence, so a
 // session it lacks is confirmed with a complete inventory first. An explicit
-// source-wide repair always takes a complete one.
+// source-wide repair takes a complete one until it finishes: its checkpoints skip
+// sessions it already read, so a retry would not notice a stale entry.
 func (w *sourceWorker) passInventory(ctx context.Context, known []statev2.Session, tickets map[string]uint64, repair bool) ([]db.HistoryEntry, int, error) {
 	reader, ok := w.source.Reader.(platforms.HistoryRecentReader)
 	if !ok || repair {
