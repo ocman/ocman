@@ -254,6 +254,17 @@ flowchart LR
 - Sources with neither (Codex, and OpenCode before its database is migrated) still poll change hints every 30 seconds
   and coalesce event-triggered repairs for one second. Known-session events bypass
   full inventories unless verification is due; unknown sessions still trigger discovery.
+  For Codex, a routine pass uses the optional `platforms.HistoryRecentReader`. It
+  pages threads by update time, newest first, and merges them into the last complete
+  inventory. Paging stops at a page that holds only known versions and reaches back
+  before the previous listing, so equal timestamps at a page boundary hide nothing.
+  An idle poll takes two requests. A complete inventory follows every ten minutes, when the
+  history app-server restarts, for a source-wide repair, and before any session is
+  marked missing. It finds what does not move Codex's update time: renames and
+  deletions by another Codex process. Archiving does not move it either, but changes
+  neither the thread's ID nor its version. A thread missing from a complete
+  inventory is dropped only when a second listing agrees, because a thread that
+  changes while paging can move to a page already read.
   Timer-triggered polls always inventory independently of pending activity, so
   busy sessions cannot starve unrelated discovery or removal detection.
   A polling pass reads only invalidated, new or re-hinted

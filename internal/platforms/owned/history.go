@@ -192,6 +192,19 @@ func (a *Adapter) HistoryInventory(ctx context.Context) ([]db.HistoryEntry, erro
 	return a.historyEntries(ctx, rows, err)
 }
 
+func (a *Adapter) HistoryRecentInventory(ctx context.Context) ([]db.HistoryEntry, bool, error) {
+	reader, ok := a.native.(platforms.HistoryRecentReader)
+	if !ok {
+		return nil, false, platforms.ErrUnsupported
+	}
+	if err := a.checkSource(ctx); err != nil {
+		return nil, false, err
+	}
+	rows, complete, err := reader.HistoryRecentInventory(ctx)
+	out, err := a.historyEntries(ctx, rows, err)
+	return out, complete, err
+}
+
 func (a *Adapter) historyEntries(ctx context.Context, rows []db.HistoryEntry, err error) ([]db.HistoryEntry, error) {
 	var incomplete *platforms.HistoryDeferred
 	if err != nil && !errors.As(err, &incomplete) {

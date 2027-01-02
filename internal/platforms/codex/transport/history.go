@@ -117,6 +117,15 @@ func (t timedClient) ListThreads(ctx context.Context, p codexappserver.ThreadLis
 	return timed(ctx, t.h, t.c, func(ctx context.Context) ([]codexappserver.Thread, error) { return t.c.ListThreads(ctx, p) })
 }
 
+func (t timedClient) ListThreadsPage(ctx context.Context, p codexappserver.ThreadListParams) ([]codexappserver.Thread, string, error) {
+	var next string
+	threads, err := timed(ctx, t.h, t.c, func(ctx context.Context) (threads []codexappserver.Thread, err error) {
+		threads, next, err = t.c.ListThreadsPage(ctx, p)
+		return threads, err
+	})
+	return threads, next, err
+}
+
 func (t timedClient) ReadThread(ctx context.Context, id string, turns bool) (*codexappserver.Thread, error) {
 	return timed(ctx, t.h, t.c, func(ctx context.Context) (*codexappserver.Thread, error) { return t.c.ReadThread(ctx, id, turns) })
 }
@@ -233,6 +242,14 @@ func (p *Platform) HistoryInventory(ctx context.Context) ([]db.HistoryEntry, err
 		return nil, err
 	}
 	return r.Inventory(ctx)
+}
+
+func (p *Platform) HistoryRecentInventory(ctx context.Context) ([]db.HistoryEntry, bool, error) {
+	r, err := p.history.reader(ctx)
+	if err != nil {
+		return nil, false, err
+	}
+	return r.RecentInventory(ctx)
 }
 
 func (p *Platform) HistorySnapshot(ctx context.Context, id string) (*db.HistorySnapshot, error) {

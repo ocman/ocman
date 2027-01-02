@@ -11,6 +11,7 @@ import (
 var (
 	_ platforms.Integration                = (*Platform)(nil)
 	_ platforms.HistoryReader              = (*Platform)(nil)
+	_ platforms.HistoryRecentReader        = (*Platform)(nil)
 	_ platforms.SessionIdentityProbe       = (*Platform)(nil)
 	_ platforms.LifecycleReader            = (*Platform)(nil)
 	_ platforms.PermissionRefresher        = (*Platform)(nil)

@@ -73,6 +73,17 @@ type HistoryReader interface {
 	HistorySnapshot(context.Context, string) (*db.HistorySnapshot, error)
 }
 
+// HistoryRecentReader is optional on a HistoryReader whose complete inventory is
+// expensive. It updates the last complete inventory with the changes found since,
+// and takes a complete one when that is due. With complete false the entries never
+// leave out a session the last complete inventory listed, but a removed session
+// may still be listed and a change that the source does not report as recent may be
+// missing. Callers must take HistoryInventory before treating a session as absent.
+// Return ErrUnsupported when every inventory is complete.
+type HistoryRecentReader interface {
+	HistoryRecentInventory(context.Context) (entries []db.HistoryEntry, complete bool, err error)
+}
+
 // HistoryPresenceReader checks one ID against the same source as HistoryReader.
 // A false result with no error confirms absence from that source. Return
 // ErrUnsupported when the check requires a complete inventory instead.

@@ -19,6 +19,7 @@ import (
 // calls never start a turn.
 type HistoryClient interface {
 	ListThreads(context.Context, codexappserver.ThreadListParams) ([]codexappserver.Thread, error)
+	ListThreadsPage(context.Context, codexappserver.ThreadListParams) (threads []codexappserver.Thread, next string, err error)
 	ReadThread(ctx context.Context, id string, turns bool) (*codexappserver.Thread, error)
 	ListTurns(ctx context.Context, threadID, itemsView string) ([]codexappserver.Turn, error)
 	ListItems(ctx context.Context, threadID string) ([]codexappserver.ItemEntry, error)
@@ -30,6 +31,7 @@ type HistoryReader struct {
 	// SessionTitle can preserve a requested title before native metadata is saved.
 	SessionTitle func(*codexappserver.Thread) string
 	usage        rolloutUsageCache
+	inventory    inventoryCache
 }
 
 func (h *HistoryReader) session(t *codexappserver.Thread) db.Session {
@@ -38,27 +40,6 @@ func (h *HistoryReader) session(t *codexappserver.Thread) db.Session {
 		s.Title = h.SessionTitle(t)
 	}
 	return s
-}
-
-// Inventory lists every stored thread, archived ones and subagent threads
-// included. A failed listing is an error, never an empty inventory.
-func (h *HistoryReader) Inventory(ctx context.Context) ([]db.HistoryEntry, error) {
-	var out []db.HistoryEntry
-	seen := map[string]bool{}
-	for _, archived := range []bool{false, true} {
-		threads, err := h.Client.ListThreads(ctx, codexappserver.ThreadListParams{SourceKinds: codexappserver.AllSourceKinds,
-			Archived: &archived, SortKey: "updated_at", SortDirection: "desc"})
-		if err != nil {
-			return nil, fmt.Errorf("listing codex threads: %w", err)
-		}
-		for i := range threads {
-			if t := &threads[i]; !t.Ephemeral && !seen[t.ID] {
-				seen[t.ID] = true
-				out = append(out, db.HistoryEntry{ID: t.ID, Version: threadVersion(t)})
-			}
-		}
-	}
-	return out, nil
 }
 
 // Snapshot reads one thread's complete history. The thread's version is
@@ -123,6 +104,7 @@ func (h *HistoryReader) snapshot(ctx context.Context, id string, mode usageMode)
 			return nil, err
 		}
 	}
+	h.inventory.noteRead(id, version)
 	return snapshot, nil
 }
 

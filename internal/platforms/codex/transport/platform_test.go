@@ -225,6 +225,10 @@ func TestHistory(t *testing.T) {
 	if err != nil || len(inventory) != 1 || inventory[0].ID != "thr" {
 		t.Fatalf("inventory = %+v %v", inventory, err)
 	}
+	recent, complete, err := p.HistoryRecentInventory(ctx)
+	if err != nil || complete || len(recent) != 1 || recent[0] != inventory[0] {
+		t.Fatalf("recent inventory = %+v %v %v", recent, complete, err)
+	}
 	snap, err := p.HistorySnapshot(ctx, "thr")
 	if err != nil || snap.Session.Directory != "/repo" || len(snap.Messages) != 0 {
 		t.Fatalf("snapshot = %+v %v", snap, err)
@@ -277,6 +281,12 @@ func TestHistory(t *testing.T) {
 	<-p.history.client.Done()
 	if _, err := p.HistoryInventory(ctx); err != nil {
 		t.Fatalf("inventory after exit = %v", err)
+	}
+	// A new app-server starts from a complete inventory.
+	_ = p.history.client.Close()
+	<-p.history.client.Done()
+	if _, complete, err := p.HistoryRecentInventory(ctx); err != nil || !complete {
+		t.Fatalf("recent inventory after exit: complete %v, %v", complete, err)
 	}
 	t.Setenv("CODEX_HOME", filepath.Join(home, "missing"))
 	if bound, err := p.HistoryIdentity(ctx); err != nil || bound != id {
@@ -352,6 +362,7 @@ func TestHistoryCallsTimeOutAndReplaceWedgedAppServer(t *testing.T) {
 	ops := map[string]func(context.Context) error{
 		"sessions":  func(ctx context.Context) error { _, err := p.Sessions(ctx, "", 0); return err },
 		"inventory": func(ctx context.Context) error { _, err := p.HistoryInventory(ctx); return err },
+		"recent":    func(ctx context.Context) error { _, _, err := p.HistoryRecentInventory(ctx); return err },
 		"snapshot":  func(ctx context.Context) error { _, err := p.HistorySnapshot(ctx, "x"); return err },
 		"metadata":  func(ctx context.Context) error { _, err := p.SessionIdentityMetadata(ctx, "x"); return err },
 		"catalog": func(ctx context.Context) error {

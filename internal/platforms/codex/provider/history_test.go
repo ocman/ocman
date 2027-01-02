@@ -36,6 +36,10 @@ func (f *fakeHistory) ListThreads(_ context.Context, p codexappserver.ThreadList
 	return f.lists[*p.Archived], f.listErr
 }
 
+func (*fakeHistory) ListThreadsPage(context.Context, codexappserver.ThreadListParams) ([]codexappserver.Thread, string, error) {
+	return nil, "", errors.New("unexpected recent listing")
+}
+
 func (f *fakeHistory) ReadThread(_ context.Context, _ string, turns bool) (*codexappserver.Thread, error) {
 	if turns {
 		return nil, errors.New("full-history reads are deprecated")

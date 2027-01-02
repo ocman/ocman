@@ -171,6 +171,9 @@ At startup, `hostsvc/local/adapter_upgrade.go` upgrades an older pnpm-installed
 adapter to the pinned version; it never does a first install. The supervisor
 reloads a replaced adapter only when idle and never refuses work for it. When
 changing the pin, check `adapterMinCodex` too.
+History polls use `HistoryReader.RecentInventory`, which reads only the newest
+threads. It can still list a deleted thread and can miss a rename by another Codex
+process, so take `Inventory` before treating a thread as absent.
 `codexprovider.Converter` is the only Codex-to-v1 converter. ACP chunks retain
 native item IDs, seed native reply grouping and reconcile the final native turn
 before idle. Permission/question resolutions must be published before returning

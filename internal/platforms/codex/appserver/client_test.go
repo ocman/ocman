@@ -120,8 +120,19 @@ func TestListThreadsPages(t *testing.T) {
 	if err != nil || len(threads) != 2 || threads[0].Source.Kind != "subAgent" || threads[1].ID != "b" {
 		t.Fatalf("ListThreads = %+v, %v", threads, err)
 	}
-	if got := string(s.Calls()[1].Params); !strings.Contains(got, `"archived":true`) || !strings.Contains(got, `"subAgentThreadSpawn"`) {
+	if got := string(s.Calls()[1].Params); !strings.Contains(got, `"archived":true`) || !strings.Contains(got, `"subAgentThreadSpawn"`) || !strings.Contains(got, `"limit":100`) {
 		t.Fatalf("first page params = %s", got)
+	}
+	page, next, err := c.ListThreadsPage(ctx(t), codexappserver.ThreadListParams{})
+	if err != nil || next != "c1" || len(page) != 1 || page[0].ID != "a" {
+		t.Fatalf("first page = %+v %q %v", page, next, err)
+	}
+	page, next, err = c.ListThreadsPage(ctx(t), codexappserver.ThreadListParams{Cursor: "c1"})
+	if err != nil || next != "" || len(page) != 1 || page[0].ID != "b" {
+		t.Fatalf("last page = %+v %q %v", page, next, err)
+	}
+	if _, _, err = c.ListThreadsPage(ctx(t), codexappserver.ThreadListParams{Cursor: "bad"}); err == nil {
+		t.Fatal("page error hidden")
 	}
 }
 

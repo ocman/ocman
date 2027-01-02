@@ -300,6 +300,34 @@ go test ./internal/statev2 -run '^$' -bench 'BenchmarkOutboxPrune/.*caught-up' -
 go test ./internal/statev2 -run '^$' -bench 'BenchmarkOutboxPrune/.*-drain' -benchtime=1x -count=3
 ```
 
+## Codex history poll, January 2, 2027
+
+A `codex app-server` child used about 20% of a core while idle: 2.3–2.6
+CPU-seconds every 30 seconds. Each history poll listed every thread to compare
+versions. `thread/list` returns 25 threads by default and 100 at most, and
+sorted by update time it walks and stats every rollout file for each page. The
+cost was therefore the number of pages times the number of files.
+
+Codex CLI 0.180.0 with a temporary home of 2,700 active and 300 archived
+synthetic threads, Apple M4 Max. CPU is that of the app-server process, averaged
+over 2 complete listings and 20 idle polls:
+
+| Listing | Requests | App-server CPU | Response |
+|---|---:|---:|---:|
+| Every poll, before | 120 | 1.97 s | 3.01 MB |
+| Idle poll, after | 2 | 0.026 s | 0.05 MB |
+| Complete, every ten minutes, after | 30 | 1.21 s | 3.00 MB |
+
+That is about 236 CPU-seconds an hour before and 10 after, calculated from these
+figures. In ocman, against a fake app-server whose own work is included, a
+complete listing of 3,000 threads allocates 13.6 MB and an idle poll 0.41 MB.
+The live backend has not been measured again.
+
+```sh
+go test ./internal/platforms/codex/provider -run 'Inventory|Timestamp|Paging|Polling' -count=1
+go test ./internal/platforms/codex/provider -run '^$' -bench '^BenchmarkHistoryInventory$' -benchtime=1s -count=3
+```
+
 ## Projects index refresh, January 2, 2027
 
 With a dashboard open and agents working, `statev2.(*DB).Projects` took 10.4%

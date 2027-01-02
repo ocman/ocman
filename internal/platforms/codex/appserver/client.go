@@ -164,9 +164,31 @@ func collect[T any](ctx context.Context, c *Client, method string, params func(c
 	}
 }
 
-// ListThreads returns every page of threads matching p, ignoring p.Cursor.
+// maxThreadPage is the largest thread/list page the server returns; its default
+// is 25. Sorted by update time, the server walks and stats every stored rollout
+// for each page, so fewer pages make a complete listing much cheaper.
+const maxThreadPage = 100
+
+// ListThreads returns every page of threads matching p, ignoring p.Cursor. It
+// asks for the largest pages unless p.Limit is set.
 func (c *Client) ListThreads(ctx context.Context, p ThreadListParams) ([]Thread, error) {
+	if p.Limit == 0 {
+		p.Limit = maxThreadPage
+	}
 	return collect[Thread](ctx, c, MethodThreadList, func(cursor string) any { p.Cursor = cursor; return p })
+}
+
+// ListThreadsPage returns the page of threads at p.Cursor and the next cursor,
+// which is empty on the last page.
+func (c *Client) ListThreadsPage(ctx context.Context, p ThreadListParams) ([]Thread, string, error) {
+	var out page[Thread]
+	if err := c.Call(ctx, MethodThreadList, p, &out); err != nil {
+		return nil, "", err
+	}
+	if out.NextCursor == nil {
+		return out.Data, "", nil
+	}
+	return out.Data, *out.NextCursor, nil
 }
 
 // ListTurns returns every turn of a thread, oldest first, with itemsView
