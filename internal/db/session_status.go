@@ -98,19 +98,20 @@ func (d *DB) GetSessionLifecycle(ctx context.Context, sessionID string) (Session
 	return l, nil
 }
 
-// StatusCandidateDirectories returns the distinct directories that may hold a
-// running turn: any session updated at or after sinceMs, plus any worktree
-// session, however old, whose latest message finished with "tool-calls" or
-// "unknown". OpenCode's prompt loop treats those finishes as non-terminal
-// (the turn continues, e.g. blocked on a permission), so age proves nothing.
-// It reads the tables directly, never the cached snapshot. The finish check
-// is limited to worktree paths: root directories are read unscoped anyway,
-// and the limit keeps the per-session JSON lookup off most rows.
+// StatusCandidateDirectories returns the distinct worktree directories that may
+// hold a running turn: any session updated at or after sinceMs, plus any session,
+// however old, whose latest message finished with "tool-calls" or "unknown".
+// OpenCode's prompt loop treats those finishes as non-terminal (the turn
+// continues, e.g. blocked on a permission), so age proves nothing. It reads the
+// tables directly, never the cached snapshot. Root directories are left out
+// because callers read them anyway. The path check comes first: OpenCode stores
+// large permission values before time_updated, so reading the time of every
+// session walks gigabytes.
 func (d *DB) StatusCandidateDirectories(ctx context.Context, sinceMs int64) ([]string, error) {
 	rows, err := d.db.QueryContext(ctx, `
 		SELECT DISTINCT s.directory FROM session s
-		WHERE s.time_updated >= ?
-		   OR (s.directory LIKE '%/.worktrees/%' AND (
+		WHERE s.directory LIKE '%/.worktrees/%'
+		  AND (s.time_updated >= ? OR (
 			SELECT json_extract(m.data, '$.finish') FROM message m
 			WHERE m.session_id = s.id
 			ORDER BY m.time_created DESC, m.id DESC LIMIT 1

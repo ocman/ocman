@@ -1,6 +1,7 @@
 package opencode
 
 import (
+	"strings"
 	"testing"
 )
 
@@ -12,6 +13,8 @@ func TestFoldWorktreeToProjectRoot(t *testing.T) {
 		{"/Users/dries/src/github.com/NoUseFreak/.worktrees/ocman/feat-x", "/Users/dries/src/github.com/NoUseFreak/ocman"},
 		{"/Users/dries/src/github.com/NoUseFreak/.worktrees/ocman/feat-x/sub", "/Users/dries/src/github.com/NoUseFreak/ocman"},
 		{"/src/.worktrees/repo/slug", "/src/repo"},
+		{"/src//.worktrees//repo//slug/", "/src/repo"},
+		{"/src/x/../.worktrees/./repo/slug", "/src/repo"},
 		// Not a worktree path -> unchanged.
 		{"/Users/dries/src/github.com/NoUseFreak/ocman", "/Users/dries/src/github.com/NoUseFreak/ocman"},
 		// Too few components after .worktrees -> unchanged.
@@ -23,6 +26,11 @@ func TestFoldWorktreeToProjectRoot(t *testing.T) {
 	for _, c := range cases {
 		if got := foldWorktreeToProjectRoot(c.in); got != c.want {
 			t.Errorf("foldWorktreeToProjectRoot(%q) = %q, want %q", c.in, got, c.want)
+		}
+		// The status and prompt queries in internal/db select worktrees with
+		// this pattern. A folded path without it would never be read.
+		if c.want != c.in && !strings.Contains(c.in, "/.worktrees/") {
+			t.Errorf("%q folds to a root but the database queries skip it", c.in)
 		}
 	}
 }
