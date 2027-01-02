@@ -17,11 +17,18 @@ import (
 // committed between the checkpoint and the write lock.
 const cloneAttempts = 3
 
+// cloneBusyTimeout is how many milliseconds each step of a clone waits for
+// other connections. It is short because a full copy can start right away.
+const cloneBusyTimeout = 250
+
 // cloneFile replaces the reserved owner-only file dst with a copy-on-write
 // clone of src, or fails and leaves dst empty. It must never close a
 // descriptor of src: that would drop the POSIX locks SQLite holds on it. It is
 // a variable so tests can simulate other filesystems and interrupted copies.
 var cloneFile = cloneFileOS
+
+// afterCheckpoint lets tests commit between the checkpoint and the write lock.
+var afterCheckpoint = func() {}
 
 // Snapshot reserves an owner-only temporary file in dir matching tempPattern,
 // writes a consistent SQLite snapshot using copyDB (defaulting to
@@ -114,12 +121,28 @@ func readIdentity(ctx context.Context, q queryer) (databaseIdentity, error) {
 
 // cloneDatabase clones the main database file while it is known to hold every
 // committed transaction and no process can change it. See cloneLocked.
-func cloneDatabase(ctx context.Context, db *sql.DB, dest string) error {
+func cloneDatabase(ctx context.Context, db *sql.DB, dest string) (err error) {
 	conn, err := db.Conn(ctx)
 	if err != nil {
 		return err
 	}
 	defer conn.Close()
+	var timeout int
+	if err := conn.QueryRowContext(ctx, `PRAGMA busy_timeout`).Scan(&timeout); err != nil {
+		return err
+	}
+	if timeout > cloneBusyTimeout {
+		defer func() {
+			if restoreErr := setBusyTimeout(ctx, conn, timeout); restoreErr != nil {
+				// The pool must not reuse a connection with the short timeout.
+				_ = conn.Raw(func(any) error { return driver.ErrBadConn })
+				err = errors.Join(err, restoreErr)
+			}
+		}()
+		if err := setBusyTimeout(ctx, conn, cloneBusyTimeout); err != nil {
+			return err
+		}
+	}
 	var src string
 	if err := conn.QueryRowContext(ctx, `SELECT file FROM pragma_database_list WHERE name = 'main'`).Scan(&src); err != nil {
 		return err
@@ -139,6 +162,7 @@ func cloneDatabase(ctx context.Context, db *sql.DB, dest string) error {
 		if busy != 0 {
 			return errors.New("another connection blocks the checkpoint")
 		}
+		afterCheckpoint()
 		id, err = cloneLocked(ctx, conn, src, dest)
 		if err == nil {
 			break
@@ -148,6 +172,11 @@ func cloneDatabase(ctx context.Context, db *sql.DB, dest string) error {
 		}
 	}
 	return finishClone(ctx, dest, id)
+}
+
+func setBusyTimeout(ctx context.Context, conn *sql.Conn, ms int) error {
+	_, err := conn.ExecContext(ctx, fmt.Sprintf(`PRAGMA busy_timeout=%d`, ms))
+	return err
 }
 
 var errWALNotEmpty = errors.New("another connection wrote after the checkpoint")

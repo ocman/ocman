@@ -353,19 +353,60 @@ func TestSnapshotFallsBackWhenReaderPinsWAL(t *testing.T) {
 		t.Fatal(err)
 	}
 	insertPair(t, db)
-	if _, err := db.Exec(`PRAGMA busy_timeout=50`); err != nil {
-		t.Fatal(err)
-	}
 	replaceClone(t, func(string, string) error {
 		t.Error("cloned although the checkpoint was blocked")
 		return nil
 	})
 	dest := path + ".backup.db"
+	start := time.Now()
 	if err := snapshotTo(db, dest); err != nil {
 		t.Fatal(err)
 	}
+	// The connection waits up to 5 seconds for locks; the optional clone must not.
+	if waited := time.Since(start); waited > 3*time.Second {
+		t.Fatalf("fell back only after %s", waited)
+	}
+	var timeout int
+	if err := db.QueryRow(`PRAGMA busy_timeout`).Scan(&timeout); err != nil || timeout != 5000 {
+		t.Fatalf("busy timeout after the snapshot = %d, %v; want 5000", timeout, err)
+	}
 	if n := checkSnapshot(t, dest); n != 2 {
 		t.Fatalf("snapshot has %d rows, want 2", n)
+	}
+}
+
+// A commit can land between the checkpoint and the write lock. The clone then
+// starts over, and gives up when that keeps happening.
+func TestCloneRetriesAfterCommitBehindCheckpoint(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		commits, clones int
+	}{
+		{"once", 1, 1},
+		{"every attempt", cloneAttempts, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db, path := seeded(t)
+			writer := openWAL(t, path)
+			checkpoints, clones := 0, 0
+			afterCheckpoint = func() {
+				if checkpoints++; checkpoints <= tc.commits {
+					insertPair(t, writer)
+				}
+			}
+			t.Cleanup(func() { afterCheckpoint = func() {} })
+			replaceClone(t, func(src, dst string) error { clones++; return copyAsClone(src, dst) })
+			dest := path + ".backup.db"
+			if err := snapshotTo(db, dest); err != nil {
+				t.Fatal(err)
+			}
+			if want := min(tc.commits+1, cloneAttempts); checkpoints != want || clones != tc.clones {
+				t.Fatalf("checkpoints = %d, clones = %d; want %d, %d", checkpoints, clones, want, tc.clones)
+			}
+			if n := checkSnapshot(t, dest); n != 1+tc.commits {
+				t.Fatalf("snapshot has %d rows, want %d", n, 1+tc.commits)
+			}
+		})
 	}
 }
 
