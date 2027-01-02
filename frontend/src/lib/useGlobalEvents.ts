@@ -2,7 +2,7 @@ import { PR_METADATA_KEY } from './prMetadataKey';
 import { useEffect } from 'react';
 import { notifyPromptDismissed } from './useToastNotify';
 import { recheckNotifyData } from './useNotifyData';
-import { markBackendReachable, markBackendUnreachable } from './backendStatus';
+import { markBackendReachable, probeBackend, startBackendMonitor } from './backendStatus';
 import { onPageResume } from './pageResume';
 import { watchKeepalive } from './sseKeepalive';
 import type { QueuedMessage, Session } from './api';
@@ -47,6 +47,7 @@ let stopWatch = () => {};
 let refCount = 0;
 let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 let reconnectAttempt = 0;
+let stopMonitor: (() => void) | null = null;
 let unsubscribeResume: (() => void) | null = null;
 
 const reconnectBaseMs = 1_000;
@@ -408,7 +409,8 @@ function open(): void {
     source = null;
     resetLiveNavBadges();
     const delay = nextReconnectDelay();
-    if (delay >= 5_000) markBackendUnreachable('Live event stream disconnected.');
+    // Usually the first sign of an outage, also when no request is running.
+    void probeBackend();
     reconnectTimer = setTimeout(() => {
       reconnectTimer = null;
       if (refCount > 0) open();
@@ -447,6 +449,7 @@ export function useGlobalEvents(): void {
   useEffect(() => {
     refCount += 1;
     if (refCount === 1) {
+      stopMonitor = startBackendMonitor();
       open();
       unsubscribeResume = onPageResume(recycle);
       // React Query refetches on tab visibility only, not when a visible window regains focus.
@@ -460,6 +463,8 @@ export function useGlobalEvents(): void {
 }
 
 function stop(): void {
+  stopMonitor?.();
+  stopMonitor = null;
   unsubscribeResume?.();
   unsubscribeResume = null;
   window.removeEventListener('focus', retryFailures);

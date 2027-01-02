@@ -1,5 +1,5 @@
 import { record as recordPerf, templatePath } from './perfRing';
-import { markBackendReachable, markBackendUnreachable, reportNetworkFailure } from './backendStatus';
+import { backendRecovery, isBackendMonitored, markBackendReachable, markBackendUnreachable, probeBackend, reportNetworkFailure } from './backendStatus';
 import { reportConnectionDrop } from './pageResume';
 import { messageBody, MessageTooLargeError } from './sendRefused';
 
@@ -58,23 +58,57 @@ function toBackendError(err: unknown, stage: 'connect' | 'response'): unknown {
   return err;
 }
 
+/** Waits for `done`, or rejects like fetch does when the request is cancelled first. */
+function waitOrAbort<T>(done: Promise<T>, signal?: AbortSignal | null): Promise<T> {
+  if (!signal) return done;
+  return new Promise<T>((resolve, reject) => {
+    const abort = () => reject(signal.reason as Error);
+    if (signal.aborted) return abort();
+    signal.addEventListener('abort', abort, { once: true });
+    void done.then(resolve, reject).finally(() => signal.removeEventListener('abort', abort));
+  });
+}
+
+/**
+ * Called when a request failed in a way an outage could explain. Returns true
+ * once a read should be repeated because the backend was down and is back.
+ * Writes never wait: the user must see at once that an action did not happen.
+ */
+async function waitOutOutage(isRead: boolean, signal?: AbortSignal | null): Promise<boolean> {
+  if (!isBackendMonitored()) return false;
+  const alive = probeBackend();
+  if (!isRead || await waitOrAbort(alive, signal)) return false;
+  const recovery = backendRecovery();
+  if (recovery) await waitOrAbort(recovery, signal);
+  return true;
+}
+
 // Forge endpoints can return their own 502/504 envelopes. Share connection
 // error handling without interpreting those statuses as an ocman outage.
 export async function fetchResponse(input: string, init?: RequestInit, reportGatewayStatus = false): Promise<Response> {
-  let resp: Response;
-  try {
-    resp = await fetch(input, init);
-  } catch (err) {
-    const mapped = toBackendError(err, 'connect');
-    if (mapped instanceof BackendUnavailableError) {
-      reportNetworkFailure(mapped.message);
-      reportConnectionDrop();
+  const isRead = ['GET', 'HEAD'].includes(init?.method ?? 'GET');
+  for (;;) {
+    const recovery = isRead ? backendRecovery() : null;
+    if (recovery) await waitOrAbort(recovery, init?.signal);
+    let resp: Response;
+    try {
+      resp = await fetch(input, init);
+    } catch (err) {
+      const mapped = toBackendError(err, 'connect');
+      if (mapped instanceof BackendUnavailableError) {
+        if (!isBackendMonitored()) reportNetworkFailure(mapped.message);
+        reportConnectionDrop();
+        if (await waitOutOutage(isRead, init?.signal)) continue;
+      }
+      throw mapped;
     }
-    throw mapped;
+    if (isBackendMonitored() && resp.status >= 500) {
+      // The endpoint itself may have failed; only the probe can tell.
+      if (await waitOutOutage(isRead, init?.signal)) continue;
+    } else if (reportGatewayStatus && (resp.status === 502 || resp.status === 504)) markBackendUnreachable(statusLine(resp));
+    else markBackendReachable();
+    return resp;
   }
-  if (reportGatewayStatus && (resp.status === 502 || resp.status === 504)) markBackendUnreachable(statusLine(resp));
-  else markBackendReachable();
-  return resp;
 }
 
 export function apiFetch(input: string, init?: RequestInit): Promise<Response> {

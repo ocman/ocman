@@ -17,8 +17,7 @@ describe('BackendStatusBanner', () => {
     render(<BackendStatusBanner />);
     expect(screen.queryByTestId('backend-status-banner')).toBeNull();
     act(() => useBackendStatus.setState({ unreachable: true, since: 1, error: 'HTTP 502 Bad Gateway' }));
-    expect(screen.getByTestId('backend-status-banner').textContent).toContain('Backend is not responding.');
-    expect(screen.getByTestId('backend-status-banner').textContent).toContain('HTTP 502 Bad Gateway');
+    expect(screen.getByTestId('backend-status-banner').textContent).toContain('Reconnecting automatically');
   });
 
   it('default Retry probes the backend and clears on success', async () => {

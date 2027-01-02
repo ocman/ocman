@@ -56,6 +56,11 @@ export function reportConnectionDrop(): void {
   fire();
 }
 
+/** Report that an outage ended, so streams reconnect without waiting out their backoff. */
+export function reportBackendRecovered(): void {
+  fire();
+}
+
 /** Subscribe to resume signals. Returns the unsubscribe function. */
 export function onPageResume(cb: () => void): () => void {
   listeners.add(cb);

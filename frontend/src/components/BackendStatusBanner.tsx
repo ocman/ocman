@@ -1,12 +1,10 @@
 import * as Toast from '@radix-ui/react-toast';
-import { api } from '../lib/api';
-import { useBackendStatus } from '../lib/backendStatus';
+import { probeBackend, useBackendStatus } from '../lib/backendStatus';
 import { Button } from './Control';
 import { PromptToast, PromptToastHeading, PromptToastBody, PromptToastActions, PromptToastViewport } from './PromptToast';
 
-// Probe that clears the flag on success (apiFetch does the clearing).
 function probe() {
-  void api.authMe().catch(() => {});
+  void probeBackend();
 }
 
 type Props = {
@@ -16,21 +14,18 @@ type Props = {
 };
 
 /**
- * Persistent app-root toast shown while the backend is unreachable. It
+ * The one notice shown while the backend is unreachable: reads wait for its
+ * return, so panels keep their last data instead of each showing an error. It
  * cannot be dismissed; it closes itself once the backend answers again.
  */
 export function BackendStatusBanner({ force = false, onRetry = probe }: Props) {
   const unreachable = useBackendStatus((s) => s.unreachable);
-  const error = useBackendStatus((s) => s.error);
   if (!force && !unreachable) return null;
   return (
     <Toast.Provider swipeDirection="right" duration={Infinity}>
-      <PromptToast data-kind="error" data-testid="backend-status-banner" open duration={Infinity}>
-        <PromptToastHeading>Backend unreachable</PromptToastHeading>
-        <PromptToastBody>
-          Backend is not responding.
-          {error && !error.startsWith('Backend is not responding') && <span> ({error})</span>}
-        </PromptToastBody>
+      <PromptToast type="background" data-tone="warning" data-testid="backend-status-banner" open duration={Infinity}>
+        <PromptToastHeading>Offline</PromptToastHeading>
+        <PromptToastBody>Can't reach ocman. Reconnecting automatically…</PromptToastBody>
         <PromptToastActions label="Backend connection actions">
           <Toast.Action asChild altText="Retry connecting to the backend" onClick={(e) => { e.preventDefault(); onRetry(); }}>
             <Button type="button" size="small" variant="accent">Retry</Button>

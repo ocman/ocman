@@ -19,6 +19,10 @@ Always-mounted polls use `pollingQuery` or `pollInterval` from
 on focus or stream reconnect. Do not put a deadline on foreground reads that can
 legitimately be slow.
 
+Load data through `fetchJSON` or `apiFetch`, not plain `fetch`: they hold reads
+during a backend outage, so panels need no offline handling of their own. See
+[ADR 0105](../docs/adr/0105-wait-quietly-while-the-backend-is-unreachable.md).
+
 ## Reuse the UI
 
 Look for shared components before writing markup or CSS:

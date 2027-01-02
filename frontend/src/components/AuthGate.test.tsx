@@ -40,7 +40,7 @@ describe('AuthGate', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Checking authentication…');
     expect(screen.queryByText('app')).not.toBeInTheDocument();
     act(() => { vi.advanceTimersByTime(8_000); });
-    expect(screen.getByTestId('backend-status-banner')).toHaveTextContent('Backend is not responding.');
+    expect(screen.getByTestId('backend-status-banner')).toHaveTextContent('Reconnecting automatically');
     act(() => { screen.getByRole('button', { name: 'Retry' }).click(); });
     expect(bootstrap).toHaveBeenCalledTimes(2);
     act(() => { useAuthStore.setState({ checking: false }); });

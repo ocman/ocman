@@ -1,3 +1,5 @@
+import { backendRecovery } from './backendStatus';
+
 /**
  * Coalesces event-driven refreshes: a burst of `schedule()` calls within
  * `delayMs` runs `run` once, at most one run is in flight, and a request
@@ -41,7 +43,8 @@ export function coalescedRefresh(run: () => Promise<unknown>, delayMs: number) {
 
 /**
  * Runs `run` with a signal aborted after `ms` or when `parent` aborts, so a
- * stalled request cannot hold a coalesced refresh in flight forever.
+ * stalled request cannot hold a coalesced refresh in flight forever. During a
+ * backend outage reads wait for recovery, so the deadline starts over after it.
  */
 export async function withDeadline<T>(ms: number, run: (signal: AbortSignal) => Promise<T>, parent?: AbortSignal): Promise<T> {
   const controller = new AbortController();
@@ -49,15 +52,26 @@ export async function withDeadline<T>(ms: number, run: (signal: AbortSignal) => 
   if (parent?.aborted) abort();
   parent?.addEventListener('abort', abort, { once: true });
   let timer: ReturnType<typeof setTimeout>;
+  let settled = false;
   const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => {
-      reject(new DOMException('Request timed out. Try again.', 'TimeoutError'));
-      abort();
-    }, ms);
+    const arm = () => {
+      if (settled) return;
+      timer = setTimeout(() => {
+        const recovery = backendRecovery();
+        if (recovery) {
+          void recovery.then(arm);
+          return;
+        }
+        reject(new DOMException('Request timed out. Try again.', 'TimeoutError'));
+        abort();
+      }, ms);
+    };
+    arm();
   });
   try {
     return await Promise.race([run(controller.signal), timeout]);
   } finally {
+    settled = true;
     clearTimeout(timer!);
     parent?.removeEventListener('abort', abort);
   }

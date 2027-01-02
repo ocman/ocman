@@ -1,10 +1,10 @@
 import { create } from 'zustand';
+import { reportBackendRecovered } from './pageResume';
 
 /**
- * Global "backend unreachable" flag. api.ts sets it on repeated network
- * failure (see reportNetworkFailure) or a gateway 5xx and clears it on the
- * next successful response; the global SSE
- * stream sets it once its reconnect backoff reaches 5s and clears it on open.
+ * Global "backend unreachable" flag. While the app shell monitors the backend
+ * (startBackendMonitor), only failed liveness probes set it. Before that, a
+ * repeated network failure or a gateway 502/504 does. Any answer clears it.
  */
 type BackendStatus = {
   unreachable: boolean;
@@ -51,6 +51,88 @@ export function reportNetworkFailure(error: string): void {
 
 export function markBackendReachable(): void {
   networkFailures = 0;
+  endOutage();
   if (!useBackendStatus.getState().unreachable) return;
   useBackendStatus.setState({ unreachable: false, since: null, error: null });
+}
+
+// Liveness monitor. A failed request or a dropped event stream says little
+// about the cause, so it triggers a probe. When the probe fails too, the
+// outage starts: reads wait for its end (see fetchResponse) and the probe
+// repeats until the backend answers.
+const PROBE_INTERVAL_MS = 2_000;
+const PROBE_TIMEOUT_MS = 5_000;
+
+type Outage = { recovered: Promise<void>; end: () => void };
+let monitors = 0;
+let outage: Outage | null = null;
+let probing: Promise<boolean> | null = null;
+let probeTimer: ReturnType<typeof setTimeout> | undefined;
+
+function endOutage(): void {
+  clearTimeout(probeTimer);
+  outage?.end();
+  outage = null;
+}
+
+/** Resolves when the current outage ends; null when there is none. */
+export function backendRecovery(): Promise<void> | null {
+  return outage?.recovered ?? null;
+}
+
+async function requestProbe(): Promise<string | null> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), PROBE_TIMEOUT_MS);
+  try {
+    // Cheap, needs no login, and answers 503 until the application serves requests.
+    const resp = await fetch('/api/auth/me', { cache: 'no-store', signal: controller.signal });
+    return resp.status >= 500 ? `HTTP ${resp.status} ${resp.statusText}`.trim() : null;
+  } catch {
+    return 'Could not connect to ocman.';
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Asks the backend for a sign of life. Concurrent callers share one probe. */
+export function probeBackend(): Promise<boolean> {
+  probing ??= requestProbe().then((error) => {
+    probing = null;
+    if (error === null) {
+      const recovered = outage !== null;
+      markBackendReachable();
+      // Streams may be waiting out a long reconnect backoff.
+      if (recovered) reportBackendRecovered();
+      return true;
+    }
+    if (monitors > 0) {
+      if (!outage) {
+        let end = () => {};
+        const recovered = new Promise<void>((resolve) => { end = resolve; });
+        outage = { recovered, end };
+      }
+      reportNetworkFailure(error);
+      clearTimeout(probeTimer);
+      probeTimer = setTimeout(() => void probeBackend(), PROBE_INTERVAL_MS);
+    }
+    return false;
+  });
+  return probing;
+}
+
+export function isBackendMonitored(): boolean {
+  return monitors > 0;
+}
+
+/** Keeps the liveness monitor on until the returned function is called. */
+export function startBackendMonitor(): () => void {
+  monitors += 1;
+  let stopped = false;
+  return () => {
+    if (stopped) return;
+    stopped = true;
+    monitors -= 1;
+    // Nothing probes any more, so let waiting requests fail or succeed by themselves.
+    if (monitors === 0) endOutage();
+  };
 }
