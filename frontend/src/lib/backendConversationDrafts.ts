@@ -38,6 +38,9 @@ export const useBackendConversationDrafts = create<{
 }>(() => ({ drafts: {}, saveErrors: {}, conflicts: {}, recovered: {}, recoveryTargets: {} }));
 export const isBackendDraft = (id?: string) => !!id && /^ocm_[0-9a-f-]{36}$/.test(id);
 let reading: Promise<void> | undefined;
+// Completed list reads. An unchanged draft keeps its object, so identity alone
+// does not show that a newer list confirmed it.
+let listReads = 0;
 let syncing = false;
 const syncDeferred = new Set<string>();
 
@@ -55,6 +58,7 @@ export function refreshBackendDrafts(): Promise<void> {
           : draft.phase === 'draft' && previous[draft.id] ? { ...draft, revision: previous[draft.id].revision } : draft]));
       // A list captured before an acknowledgement cannot erase that save.
       for (const [id, draft] of Object.entries(previous)) if (draft !== started[id]) next[id] = draft;
+      listReads++;
       // Every read parses new objects. Keep the known ones while nothing changed,
       // so a poll does not make the sidebar derive its rows again.
       useBackendConversationDrafts.setState({ drafts: replaceEqualDeep(previous, next) });
@@ -179,13 +183,14 @@ export function applyBackendStartProgress(id: string, step: string, value: strin
 export async function fetchBackendDraft(id: string) {
   if (!isBackendDraft(id)) return;
   const previous = useBackendConversationDrafts.getState().drafts[id];
+  const startedAt = listReads;
   const draft = await fetchJSON<BackendConversationDraft>(`/api/session-drafts/${encodeURIComponent(id)}`);
   useBackendConversationDrafts.setState((state) => {
     // A save or another read completed while this request was in flight.
     // Ready list reads omit the request, result and steps, so a newer list
     // record of the same finished setup takes them from this read and keeps the rest.
     const current = state.drafts[id];
-    if (current !== previous) {
+    if (current !== previous || current && listReads !== startedAt) {
       if (draft.phase !== 'ready' || current?.phase !== 'ready' || current.result || !draft.result) return state;
       return { drafts: { ...state.drafts, [id]: { ...current, request: draft.request, result: draft.result, steps: { ...draft.steps, ...current.steps } } } };
     }

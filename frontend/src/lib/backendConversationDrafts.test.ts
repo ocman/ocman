@@ -308,3 +308,31 @@ it('keeps draft objects and the draft map when a refresh changes nothing', async
   await refreshBackendDrafts();
   expect(useBackendConversationDrafts.getState().drafts[id]).toBeUndefined();
 });
+
+it('does not let a late detail read replace a newer list that changed nothing', async () => {
+  const ready = { id, metadata, phase: 'ready' as const, createdAt: 1, steps: {}, archived: false };
+  const request = { directory: '/repo', platform: 'opencode', prompt: 'first' };
+  const result = { sessionId: id, directory: '/repo', platform: 'opencode' };
+  useBackendConversationDrafts.setState({ drafts: { [id]: ready } });
+  // The detail read sees the draft archived. It is restored before the list read.
+  let release!: () => void;
+  vi.mocked(fetchJSON).mockImplementationOnce(() => new Promise((resolve) => { release = () => resolve({ ...ready, archived: true, request, result }); }));
+  const detail = fetchBackendDraft(id);
+  vi.mocked(fetchJSON).mockResolvedValueOnce([{ ...ready }]);
+  await refreshBackendDrafts();
+  expect(useBackendConversationDrafts.getState().drafts[id]).toBe(ready);
+  release();
+  await detail;
+  expect(useBackendConversationDrafts.getState().drafts[id]).toMatchObject({ archived: false, request, result });
+});
+
+it('applies a detail read of a draft that a list read in between did not contain', async () => {
+  let release!: () => void;
+  vi.mocked(fetchJSON).mockImplementationOnce(() => new Promise((resolve) => { release = () => resolve({ id, metadata, phase: 'starting', createdAt: 1, steps: {} }); }));
+  const detail = fetchBackendDraft(id);
+  vi.mocked(fetchJSON).mockResolvedValueOnce([]);
+  await refreshBackendDrafts();
+  release();
+  await detail;
+  expect(useBackendConversationDrafts.getState().drafts[id]).toMatchObject({ phase: 'starting' });
+});
