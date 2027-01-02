@@ -113,7 +113,7 @@ func (s *Server) hostProjects(ctx context.Context) ([]db.ProjectStats, error) {
 	} else if dirty {
 		s.triggerProjectsIndexRefresh()
 	} else {
-		s.refreshProjectsForHistory(ctx, version)
+		s.refreshProjectsForHistory(version)
 	}
 	return projects, nil
 }

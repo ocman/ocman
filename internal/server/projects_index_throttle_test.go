@@ -200,6 +200,7 @@ func TestProjectsDirectoryLookupRunsOncePerVersion(t *testing.T) {
 	readHostProjects(t, srv)
 	commit("second", "/repo")
 	readHostProjects(t, srv)
+	srv.projects.checks.Wait()
 	// Any lookup over the commits already checked would now find a new project.
 	srv.projects.mu.Lock()
 	srv.projects.directories = map[string]struct{}{"/later": {}}
@@ -214,29 +215,69 @@ func TestProjectsDirectoryLookupRunsOncePerVersion(t *testing.T) {
 	}
 }
 
-// A read that waited for another one's lookup must use its result.
+// Reads return the known list while another read's lookup is still running.
+// They share that lookup, and a version it did not cover is looked up after it.
 func TestProjectsConcurrentReadsShareDirectoryLookup(t *testing.T) {
 	srv, commit, refreshes := throttledProjects(t)
 	srv.projects.historyInterval = time.Hour
 	commit("first", "/repo")
 	readHostProjects(t, srv)
-	commit("second", "/repo")
-	srv.projects.checkMu.Lock()
-	done := make(chan error, 1)
-	go func() { _, err := srv.hostProjects(t.Context()); done <- err }()
-	time.Sleep(20 * time.Millisecond)
-	// The lookup in progress ends. Another one would now find a new project.
-	srv.projects.mu.Lock()
-	srv.projects.checkedVersion = 2
-	srv.projects.directories = map[string]struct{}{"/later": {}}
-	srv.projects.mu.Unlock()
-	srv.projects.checkMu.Unlock()
-	if err := <-done; err != nil {
-		t.Fatal(err)
+	entered, release := make(chan struct{}, 10), make(chan struct{})
+	var lookups atomic.Int64
+	srv.projects.lookup = func(ctx context.Context, since int64) ([]string, error) {
+		lookups.Add(1)
+		changed, err := srv.historyAnalytics.Store.ChangedDirectories(ctx, srv.historyOwner, since)
+		entered <- struct{}{}
+		<-release
+		return changed, err
 	}
+	read := func() {
+		t.Helper()
+		done := make(chan error, 1)
+		go func() { _, err := srv.hostProjects(t.Context()); done <- err }()
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Error(err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Error("read waited for a directory lookup")
+		}
+	}
+	commit("second", "/repo")
+	read()
+	<-entered
+	read()
+	commit("new", "/new")
+	read()
+	read()
+	if got := lookups.Load(); got != 1 {
+		t.Errorf("lookups while one was running = %d, want 1", got)
+	}
+	close(release)
 	waitProjectsIdle(t, srv)
-	if got := refreshes.Load(); got != 1 {
-		t.Fatalf("refreshes = %d, want 1: the waiting read looked again", got)
+	if got := lookups.Load(); got != 2 {
+		t.Errorf("lookups = %d, want 2: one per history version", got)
+	}
+	if rows := readHostProjects(t, srv); len(rows) != 2 || refreshes.Load() != 2 {
+		t.Errorf("new project waited for the interval: %+v after %d refreshes", rows, refreshes.Load())
+	}
+}
+
+func TestProjectsDirectoryLookupSurvivesPanic(t *testing.T) {
+	srv, commit, _ := throttledProjects(t)
+	srv.projects.historyInterval = time.Hour
+	commit("first", "/repo")
+	readHostProjects(t, srv)
+	srv.projects.lookup = func(context.Context, int64) ([]string, error) { panic("lookup") }
+	commit("new", "/new")
+	readHostProjects(t, srv)
+	srv.projects.checks.Wait()
+	srv.projects.lookup = nil
+	readHostProjects(t, srv)
+	waitProjectsIdle(t, srv)
+	if rows := readHostProjects(t, srv); len(rows) != 2 {
+		t.Fatalf("a panic stopped later lookups: %+v", rows)
 	}
 }
 
@@ -266,6 +307,7 @@ func TestProjectsDirectoryLookupIsRepeatedForANewSnapshot(t *testing.T) {
 	<-entered // The refresh has read the projects, without /back.
 	commit("new", "/back")
 	readHostProjects(t, srv)
+	srv.projects.checks.Wait()
 	close(release)
 	waitProjectsIdle(t, srv)
 	readHostProjects(t, srv)
@@ -280,7 +322,8 @@ func TestProjectsRefreshWhenChangedDirectoriesFail(t *testing.T) {
 	commit("first", "/repo")
 	readHostProjects(t, srv)
 	_ = srv.historyAnalytics.Store.Close()
-	srv.refreshProjectsForHistory(t.Context(), 99)
+	srv.refreshProjectsForHistory(99)
+	srv.projects.checks.Wait()
 	srv.projects.mu.RLock()
 	defer srv.projects.mu.RUnlock()
 	if srv.projects.trailing == nil {
@@ -293,6 +336,7 @@ func TestProjectsRefreshWhenChangedDirectoriesFail(t *testing.T) {
 
 func waitProjectsIdle(t *testing.T, srv *Server) {
 	t.Helper()
+	srv.projects.checks.Wait()
 	srv.projects.mu.RLock()
 	done, running := srv.projects.done, srv.projects.running
 	srv.projects.mu.RUnlock()

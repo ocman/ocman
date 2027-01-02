@@ -38,6 +38,8 @@ func (s *Server) StartOnListener(ctx context.Context, ln net.Listener) error {
 		// cannot read state.db after it closes.
 		s.stopSessionActivity()
 		workers.Wait()
+		// A check for new projects can still start a shared scan.
+		s.projects.checks.Wait()
 		// A shared scan may outlive the project worker's canceled wait.
 		s.projects.mu.RLock()
 		done, running := s.projects.done, s.projects.running

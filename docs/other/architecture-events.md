@@ -427,10 +427,12 @@ If a refresh is still running then, the trailing one waits another interval and
 is dropped when the running one already covered the newer history.
 
 The first load, a session created through ocman and callers that wait for a
-refresh skip the interval. So does a read that finds a commit in a directory the
-snapshot does not have yet. It finds those commits in `change_outbox`, where
-pruning can remove the row first; the project then appears with the trailing
-refresh.
+refresh skip the interval. So does a commit in a directory the
+snapshot does not have yet. A read during the interval starts one shared
+background check for such commits in `change_outbox` and returns without waiting.
+Each history version is checked once per snapshot; a failed check is retried by
+the next read. Pruning can remove the row first; the project then appears with
+the trailing refresh.
 
 Ocman owns routine state. The Routines page creates, edits, soft-deletes, and
 starts routines over REST. Manual and scheduled paths first claim an immutable
