@@ -106,7 +106,9 @@ launches, using the owner's compound platform. Keep archive/quick settings in
 - `prworkflow` never saves a link's platform, because a conversation can move.
   Resolve it from the session ID through `currentPlatform`; an unreadable one is
   an error, not a guess. Only a remote session's legacy hub row keeps its route.
-  For more than one link use `currentPlatforms` or `platformLookup`, never a loop.
+  For more than one link use `currentPlatforms` or `platformLookup`, not a loop.
+  The watch sweep is the exception: forge and owner calls between its links take
+  time, and it must deliver to the platform a conversation is on by then.
   A change to `prPlatform` must also hold for its batch, `prPlatforms`.
 - `GET /api/pull-requests` (the Pull requests page) must answer from saved links
   and remote snapshots without waiting for a forge. Forge reads belong in its

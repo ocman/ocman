@@ -181,6 +181,8 @@ func (m *Module) processLinks(ctx context.Context, links []Link, refreshed bool)
 func (m *Module) processLink(ctx context.Context, l *Link, refreshed bool, reads map[string]watchRead) {
 	// Legacy hub watches move to the session owner before polling or
 	// delivering anything. An unavailable owner never falls back locally.
+	// Resolve per link, not in a batch: earlier links may have taken a while,
+	// and the conversation can have moved since.
 	platform, err := m.currentPlatform(ctx, *l)
 	if err != nil {
 		log.WithError(err).WithField("session_id", l.SessionID).Warn("resolving a watched PR's platform")

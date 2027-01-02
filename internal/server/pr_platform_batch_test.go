@@ -17,6 +17,13 @@ import (
 	"github.com/ocman/ocman/internal/testutil"
 )
 
+// connectedMachine is a named connection of the machine "online".
+type connectedMachine struct{ canonicalFake }
+
+func (connectedMachine) CanonicalSources() (string, string, []string) {
+	return "online", "opencode", []string{"src"}
+}
+
 // prPlatformCases returns a session for every way its platform is resolved.
 func prPlatformCases(t *testing.T) (*Server, map[string]string) {
 	t.Helper()
@@ -45,8 +52,8 @@ func prPlatformCases(t *testing.T) (*Server, map[string]string) {
 		}
 		return id
 	}
-	remote := &connectionEventPlatform{compactEventPlatform: &compactEventPlatform{fakePlatform: &fakePlatform{PlatformID: "opencode"}}, owner: "online", source: "src"}
-	if err := s.registry.RegisterConnection("r-online:cnx_remote", canonicalFake{remote.fakePlatform}); err != nil {
+	remote := connectedMachine{canonicalFake{&fakePlatform{PlatformID: "opencode"}}}
+	if err := s.registry.RegisterConnection("r-online:cnx_remote", remote); err != nil {
 		t.Fatal(err)
 	}
 	cases := map[string]string{
@@ -113,7 +120,7 @@ func TestPRPlatformsMatchesPRPlatform(t *testing.T) {
 		}
 	}
 	t.Run("canonical", func(t *testing.T) {
-		check(t, map[string]string{"local": "cnx_work", "disconnected machine": "r-box:opencode", "connected machine": "r-online:opencode",
+		check(t, map[string]string{"local": "cnx_work", "disconnected machine": "r-box:opencode", "connected machine": "r-online:cnx_remote",
 			"switched": "cnx_active", "active execution": "cnx_active", "retired execution": "cnx_active", "missing": "", "source without route": "", "unreachable source": ""})
 	})
 	t.Run("seam", func(t *testing.T) {
@@ -306,6 +313,27 @@ func TestPRLinkedSessionsReadsOnlyThePage(t *testing.T) {
 	got, err := s.prLinkedSessions(t.Context(), "local", "github.com", "team/repo", []int{2, 4, 99})
 	if err != nil || len(got) != 2 || len(got[2]) != 2 || len(got[4]) != 2 {
 		t.Fatalf("page = %+v, %v", got, err)
+	}
+	// A session that cannot be read fails only the pages that show its PR.
+	var offPage string
+	if err := s.stateDB.SQL().QueryRow(`SELECT session_id FROM session_pull_request WHERE repo='team/repo' AND number=3 LIMIT 1`).Scan(&offPage); err != nil {
+		t.Fatal(err)
+	}
+	s.canonicalRow = func(ctx context.Context, id string) (sessioncatalog.Session, error) {
+		if id == offPage {
+			return sessioncatalog.Session{}, errors.New("unreadable")
+		}
+		catalogue, err := sessioncatalog.New(s.stateDB)
+		if err != nil {
+			return sessioncatalog.Session{}, err
+		}
+		return catalogue.GetCanonical(ctx, id)
+	}
+	if got, err := s.prLinkedSessions(t.Context(), "local", "github.com", "team/repo", []int{2, 4}); err != nil || len(got) != 2 {
+		t.Errorf("unreadable session off the page: %+v, %v", got, err)
+	}
+	if _, err := s.prLinkedSessions(t.Context(), "local", "github.com", "team/repo", []int{2, 3}); err == nil {
+		t.Error("unreadable session on the page was ignored")
 	}
 	if got, err := s.prLinkedSessions(t.Context(), "local", "github.com", "team/repo", []int{}); err != nil || len(got) != 0 {
 		t.Fatalf("empty page = %+v, %v", got, err)

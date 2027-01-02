@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -78,8 +79,11 @@ func TestGetCanonicalManyMatchesGetCanonical(t *testing.T) {
 		if _, err := db.SQL().Exec(`ALTER TABLE ` + table + ` RENAME TO ` + table + `_gone`); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := s.GetCanonicalMany(t.Context(), ids); err == nil {
-			t.Fatalf("%s unreadable, but the batch succeeded", table)
+		if _, err := s.GetCanonicalMany(t.Context(), ids); err == nil || !strings.Contains(err.Error(), "no such table: "+table) {
+			t.Fatalf("%s unreadable, but the batch returned %v", table, err)
+		}
+		if _, err := db.SQL().Exec(`ALTER TABLE ` + table + `_gone RENAME TO ` + table); err != nil {
+			t.Fatal(err)
 		}
 	}
 }
