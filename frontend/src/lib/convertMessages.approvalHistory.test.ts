@@ -45,4 +45,26 @@ describe('approval locks after loading older history', () => {
     );
     expect(result.map((m) => m.id)).toEqual(['older', 'approval']);
   });
+
+  // ACP approvals repeat the request, so their metadata never equals the input.
+  it.each([
+    ['bash', 'bash', { command: 'git status' }, { command: 'git status', cwd: '/repo' }, { command: "/bin/zsh -lc 'git status'" }],
+    ['mcp__ocman__routines', 'mcp__ocman__routines', { action: 'list' },
+      { server: 'ocman', tool: 'routines', arguments: { action: 'list' } }, { server: 'ocman', tool: 'routines', arguments: { action: 'list' } }],
+  ])('attaches an ACP %s approval to the call it names', (permission, tool, input, metadata, rawInput) => {
+    const toolCall = (id: string, start: number) => part(id, 'turn', start, {
+      type: 'tool', tool, callID: id, state: { status: 'completed', input },
+    });
+    const result = createConvertMessages()(
+      [message('turn', 'assistant', 100), message('approval', 'notice', 200)],
+      // The named call is neither the latest match nor recorded before the request.
+      [toolCall('other', 120), toolCall('named', 160), toolCall('later', 170), part('approval-part', 'approval', 200, {
+        ...approval, permission, metadata: { acpToolCall: { toolCallId: 'named', rawInput }, ...metadata },
+      })],
+    );
+    expect(result.map((m) => m.id)).toEqual(['turn']);
+    const content = result[0].content as Exclude<typeof result[0]['content'], string>;
+    const approved = content.filter((c) => c.type === 'tool-call' && c.artifact?.ocmanApprovals?.length);
+    expect(approved).toEqual([expect.objectContaining({ toolCallId: 'named' })]);
+  });
 });

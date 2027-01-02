@@ -232,13 +232,22 @@ function toolPartMatches(part: Part, approval: PartData, askedAt: number): boole
   return metadataMatchesInput(metadata, input);
 }
 
+/** The tool call an ACP permission request names, if it has one. */
+function approvedCallId(approval: PartData): string {
+  const call = approval.metadata?.acpToolCall as { toolCallId?: unknown } | null | undefined;
+  return typeof call?.toolCallId === 'string' ? call.toolCallId : '';
+}
+
 /**
- * The latest matching tool that started before the permission was asked.
+ * The tool call the approval names, otherwise the latest matching tool that started before the permission was asked.
  * Concurrent identical calls each take one metadata-matched approval: a tool that already
  * holds an approval is only reused when no other match remains (one call
  * can need several permissions).
  */
 function matchingToolPart(sortedToolParts: Part[], approval: PartData, noticeTime: number, claimed: Readonly<Record<string, unknown>>): Part | undefined {
+  const callId = approvedCallId(approval);
+  const named = callId && sortedToolParts.find((part) => parsePart(part).callID === callId);
+  if (named) return named;
   const askedAt = approval.askedAt || noticeTime;
   // Legacy approvals carry no metadata to tell calls apart, so they always
   // take the latest earlier tool.
@@ -319,8 +328,8 @@ function partsEqual(a: Part[], b: Part[]): boolean {
 }
 
 /**
- * Permission approvals render on the tool call they unblocked. New
- * payloads match metadata against tool input; legacy payloads fall back
+ * Permission approvals render on the tool call they unblocked. ACP
+ * payloads name the call; others match metadata against tool input; legacy payloads fall back
  * to the latest tool that started before the notice. Returns the
  * approvals keyed by tool part id plus the notice ids that were inlined
  * (and therefore drop out of the thread).
