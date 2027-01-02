@@ -40,8 +40,8 @@ const (
 
 // originCache caches all fetch remotes per directory. Positive entries
 // live for upstreamTTL and are invalidated cheaply by the repository
-// config's stat metadata; absent directories are cached until os.Stat sees the
-// directory again, so deleted checkouts stop costing a subprocess each.
+// config's stat metadata; absent directories are recognized by os.Stat and cached
+// until it sees the directory again, so deleted checkouts never cost a subprocess.
 type originCache struct {
 	mu      sync.Mutex
 	m       map[string]cachedUpstreams
@@ -54,7 +54,7 @@ type cachedUpstreams struct {
 	keys    []string
 	remotes []forge.Remote
 	expires time.Time
-	// gone marks a directory the last probe could not access (deleted
+	// gone marks a directory that did not exist at the last probe (deleted
 	// checkout). While os.Stat keeps failing the entry is served from
 	// cache without a git call; when the directory reappears it is
 	// re-probed on the next call.
@@ -101,6 +101,11 @@ func (c *originCache) discover(ctx context.Context, dir string) (cachedUpstreams
 	if ok && c.fresh(previous, dir) {
 		return previous, nil
 	}
+	// Most directories in a long history no longer exist. Any other stat error
+	// proves nothing, so git decides.
+	if _, err := os.Stat(dir); errors.Is(err, os.ErrNotExist) {
+		return c.storeAbsent(previous, dir, true), nil
+	}
 
 	cctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
@@ -117,10 +122,8 @@ func (c *originCache) discover(ctx context.Context, dir string) (cachedUpstreams
 		if cctx.Err() != nil {
 			return previous, cctx.Err()
 		}
-		// Historic sessions can refer to non-repositories or deleted checkouts.
-		// Known absences use the last value, or directory identity on a first
-		// miss, and are cached: a deleted directory is re-probed only once
-		// os.Stat sees it again, a non-repository every nonRepoRecheck.
+		// Historic sessions can refer to non-repositories, and a checkout can be
+		// deleted after the check above.
 		var exit *exec.ExitError
 		if !errors.As(err, &exit) {
 			return previous, err
@@ -130,16 +133,7 @@ func (c *originCache) discover(ctx context.Context, dir string) (cachedUpstreams
 		if !gone && !strings.Contains(stderr, "not a git repository") {
 			return previous, err
 		}
-		v := previous
-		v.gone = gone
-		v.configPath, v.configStat = "", nil
-		if !gone {
-			v.expires = time.Now().Add(nonRepoRecheck)
-		}
-		c.mu.Lock()
-		c.m[dir] = v
-		c.mu.Unlock()
-		return v, nil
+		return c.storeAbsent(previous, dir, gone), nil
 	}
 	v := cachedUpstreams{expires: time.Now().Add(upstreamTTL), remotes: forge.RemotesFromGitOutput(out)}
 	for _, line := range strings.Split(out, "\n") {
@@ -162,6 +156,21 @@ func (c *originCache) discover(ctx context.Context, dir string) (cachedUpstreams
 	c.m[dir] = v
 	c.mu.Unlock()
 	return v, nil
+}
+
+// storeAbsent caches a directory without a repository. It keeps the last value,
+// or directory identity on a first miss: a deleted directory is re-probed only
+// once os.Stat sees it again, a non-repository every nonRepoRecheck.
+func (c *originCache) storeAbsent(v cachedUpstreams, dir string, gone bool) cachedUpstreams {
+	v.gone = gone
+	v.configPath, v.configStat = "", nil
+	if !gone {
+		v.expires = time.Now().Add(nonRepoRecheck)
+	}
+	c.mu.Lock()
+	c.m[dir] = v
+	c.mu.Unlock()
+	return v
 }
 
 // gitConfigProbe locates the config file that defines the directory's

@@ -148,6 +148,98 @@ func TestUpstreamCacheNonRepoDirectoryCachedUntilRecheck(t *testing.T) {
 	}
 }
 
+func TestUpstreamCacheMissingDirectoryStartsNoGit(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "repo")
+	runner := &countingRunner{}
+	cache := newOriginCache()
+	cache.read = runner.read
+	check := func(step string, wantProbes int, wantKeys ...string) {
+		t.Helper()
+		got, err := cache.upstreams(t.Context(), dir)
+		if err != nil || !slices.Equal(got.keys, wantKeys) {
+			t.Fatalf("%s = %+v, %v, want keys %v", step, got, err, wantKeys)
+		}
+		if probes, _ := runner.counts(); probes != wantProbes {
+			t.Fatalf("%s: %d git calls, want %d", step, probes, wantProbes)
+		}
+	}
+	check("first miss", 0)
+	check("still missing", 0)
+
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	initRepoWithRemote(t, dir, "https://host/one.git")
+	check("appeared", 1, "host/one")
+
+	if err := os.RemoveAll(dir); err != nil {
+		t.Fatal(err)
+	}
+	check("deleted keeps the last value", 1, "host/one")
+
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	initRepoWithRemote(t, dir, "https://host/two.git")
+	check("reappeared", 2, "host/two")
+}
+
+// Git reports the deletion itself when the directory disappears after the check.
+func TestUpstreamCacheDirectoryDeletedBeforeGitStarts(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "repo")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cache := newOriginCache()
+	cache.read = func(ctx context.Context, dir string) (string, error) {
+		if err := os.Remove(dir); err != nil {
+			t.Error(err)
+		}
+		return gitexec.Output(ctx, dir, "remote", "-v")
+	}
+	if got, err := cache.upstreams(t.Context(), dir); err != nil || !got.gone {
+		t.Fatalf("deleted during discovery = %+v, %v", got, err)
+	}
+}
+
+// Only a definite "does not exist" means deleted. Any other stat error leaves the
+// answer to git and is not cached.
+func TestUpstreamCacheStatErrorIsNotADeletedDirectory(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(file, "repo") // stat fails with "not a directory", also as root
+	runner := &countingRunner{}
+	cache := newOriginCache()
+	cache.read = runner.read
+	if got, err := cache.upstreams(t.Context(), dir); err == nil || got.gone {
+		t.Fatalf("unreadable directory = %+v, %v", got, err)
+	}
+	if probes, _ := runner.counts(); probes != 1 {
+		t.Fatalf("git calls = %d, want 1", probes)
+	}
+	if _, ok := cache.m[dir]; ok {
+		t.Fatal("unreadable directory was cached")
+	}
+}
+
+func BenchmarkEnrichProjectStatsMissingDirectories(b *testing.B) {
+	prev := projectUpstreamsCache
+	defer func() { projectUpstreamsCache = prev }()
+	base := b.TempDir()
+	stats := make([]db.ProjectStats, 1_600)
+	for i := range stats {
+		stats[i].Directory = filepath.Join(base, fmt.Sprintf("deleted-%04d", i))
+	}
+	for b.Loop() {
+		projectUpstreamsCache = newOriginCache() // as after a restart
+		if err := EnrichProjectStats(b.Context(), stats); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
 func TestEnrichProjectStatsBoundedParallelismAndDeterministic(t *testing.T) {
 	prev := projectUpstreamsCache
 	defer func() { projectUpstreamsCache = prev }()
@@ -208,6 +300,7 @@ func TestEnrichProjectStatsBoundedParallelismAndDeterministic(t *testing.T) {
 
 func TestUpstreamCacheCoalescesReadersAndDoesNotCacheFailures(t *testing.T) {
 	cache := newOriginCache()
+	repo, other := t.TempDir(), t.TempDir()
 	var reads atomic.Int32
 	started, release := make(chan struct{}), make(chan struct{})
 	cache.read = func(context.Context, string) (string, error) {
@@ -222,7 +315,7 @@ func TestUpstreamCacheCoalescesReadersAndDoesNotCacheFailures(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			got, err := cache.upstreams(t.Context(), "/repo")
+			got, err := cache.upstreams(t.Context(), repo)
 			if err != nil || !slices.Equal(got.keys, []string{"host/shared"}) {
 				t.Errorf("shared discovery = %+v, %v", got, err)
 			}
@@ -237,14 +330,14 @@ func TestUpstreamCacheCoalescesReadersAndDoesNotCacheFailures(t *testing.T) {
 	}
 	failed := errors.New("git process unavailable")
 	cache.read = func(context.Context, string) (string, error) { return "", failed }
-	if _, err := cache.upstreams(t.Context(), "/new"); !errors.Is(err, failed) {
+	if _, err := cache.upstreams(t.Context(), other); !errors.Is(err, failed) {
 		t.Fatalf("discovery failure lost: %v", err)
 	}
-	if _, ok := cache.m["/new"]; ok {
+	if _, ok := cache.m[other]; ok {
 		t.Fatal("failed discovery was cached")
 	}
 	cache.read = func(context.Context, string) (string, error) { return "", nil }
-	if got, err := cache.upstreams(t.Context(), "/new"); err != nil || len(got.keys) != 0 {
+	if got, err := cache.upstreams(t.Context(), other); err != nil || len(got.keys) != 0 {
 		t.Fatalf("genuine empty remote set = %+v, %v", got, err)
 	}
 }
