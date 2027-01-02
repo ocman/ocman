@@ -57,11 +57,11 @@ func removalLog(owner, path string) *log.Entry {
 
 // usersOf lists the owner's sessions that use the checkout.
 func (m *Module) usersOf(ctx context.Context, owner, path string, uses func(root, dir string) bool) ([]session, error) {
-	owners, failed := m.inventoryOf(ctx, owner)
+	owners, failed := m.inventoryOf(ctx, owner, func(dir string) bool { return uses(path, dir) })
 	if len(failed) != 0 {
 		return nil, errors.New("owner inventory is incomplete")
 	}
-	return slices.DeleteFunc(owners[owner], func(s session) bool { return !uses(path, s.Directory) }), nil
+	return owners[owner], nil
 }
 
 // refuseNewUsers keeps the lease honest: it holds back work only on the sessions

@@ -63,3 +63,38 @@ func (s *Store) FindBindings(ctx context.Context, source Source, nativeIDs []str
 	}
 	return out, rows.Err()
 }
+
+// BoundElsewhere returns the published sessions among ids that belong to another
+// source. Unknown, purged and unfinished identities are not reported.
+func (s *Store) BoundElsewhere(ctx context.Context, source Source, ids []string) ([]string, error) {
+	if len(ids) == 0 {
+		return nil, ctx.Err()
+	}
+	if !nonempty(source.OwnerID) || !nonempty(source.Platform) || !nonempty(source.SourceKey) {
+		return nil, ErrInvalid
+	}
+	raw, err := json.Marshal(ids)
+	if err != nil {
+		return nil, err
+	}
+	// Comparing with the source's own index entries is several times faster than
+	// looking up every identity. Only the remainder needs one.
+	rows, err := s.read.QueryContext(ctx, `SELECT c.id FROM (SELECT value AS id FROM json_each(?1)
+		EXCEPT SELECT id FROM session_catalog WHERE owner_id=?2 AND platform=?3 AND source_key=?4 AND native_id<>'') r
+		CROSS JOIN session_catalog c ON c.id=r.id
+		WHERE c.purged=0 AND c.creation_state=?5 AND (c.owner_id<>?2 OR c.platform<>?3 OR c.source_key<>?4)`,
+		string(raw), source.OwnerID, source.Platform, source.SourceKey, Ready)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}

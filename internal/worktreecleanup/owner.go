@@ -77,15 +77,12 @@ func (m *Module) verifyOwner(ctx context.Context, req hostsvc.CleanupWorktreeReq
 	for _, s := range req.Sessions {
 		expected[state.Key{Platform: s.Platform, SessionID: s.SessionID}] = s.TimeUpdated
 	}
-	owners, failed := m.inventoryOf(ctx, state.LocalRemoteID)
+	owners, failed := m.inventoryOf(ctx, state.LocalRemoteID, func(dir string) bool { return within(req.Path, dir) })
 	if len(failed[state.LocalRemoteID]) != 0 {
 		return fmt.Errorf("owner inventory is incomplete")
 	}
 	seen := 0
 	for _, s := range owners[state.LocalRemoteID] {
-		if !within(req.Path, s.Directory) {
-			continue
-		}
 		updated, ok := expected[state.Key{Platform: s.route, SessionID: s.ID}]
 		if !ok || updated != activityStamp(s.Session) || !finished(s.Session) {
 			return fmt.Errorf("session inventory changed or work is active")

@@ -28,6 +28,14 @@ type storedFixture struct {
 
 func newStoredFixture(t *testing.T) (*storedFixture, string) {
 	t.Helper()
+	f := newStoredFixtureTB(t)
+	id := f.add(t, "gone", "s1", "", testPath)
+	f.archiveOn(t, "gone", id)
+	return f, id
+}
+
+func newStoredFixtureTB(t testing.TB) *storedFixture {
+	t.Helper()
 	f := &storedFixture{fixture: newFixture(t, sessioncatalog.Schema), live: &platformtest.Fake{PlatformID: "live"}}
 	catalog, err := sessioncatalog.New(f.store)
 	if err != nil {
@@ -43,13 +51,11 @@ func newStoredFixture(t *testing.T) (*storedFixture, string) {
 		}
 		return err
 	}
-	id := f.add(t, "gone", "s1", "", testPath)
-	f.archiveOn(t, "gone", id)
-	return f, id
+	return f
 }
 
 // add stores a session whose last turn finished normally.
-func (f *storedFixture) add(t *testing.T, platform, native, parent, dir string) string {
+func (f *storedFixture) add(t testing.TB, platform, native, parent, dir string) string {
 	t.Helper()
 	source := sessioncatalog.Source{OwnerID: "owner", Platform: platform, SourceKey: platform + "-source"}
 	if _, err := f.stored.Catalog.Reconcile(t.Context(), source, []sessioncatalog.NativeSession{{ID: native, ParentID: parent, Directory: dir}}); err != nil {

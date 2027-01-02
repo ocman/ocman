@@ -2,6 +2,7 @@ package owned
 
 import (
 	"context"
+	"reflect"
 	"testing"
 
 	"github.com/ocman/ocman/internal/worktreecleanup"
@@ -27,5 +28,12 @@ func TestStoredCleanupInventoryMatchesAdapter(t *testing.T) {
 		got.TimeUpdated != adapter.TimeUpdated || got.LastMessageAt != adapter.LastMessageAt || got.LastUserPromptAt != adapter.LastUserPromptAt ||
 		got.LastTurnCompletedAt != adapter.LastTurnCompletedAt || got.LastHaltAt != adapter.LastHaltAt {
 		t.Errorf("stored %+v, adapter %+v", got.Session, adapter)
+	}
+	// The final check of one checkout reads only its sessions.
+	for directory, want := range map[string][]worktreecleanup.StoredSession{got.Directory: rows, "/nowhere": nil} {
+		scoped, err := stored.ReadIn(t.Context(), func(string) bool { return true }, func(dir string) bool { return dir == directory })
+		if err != nil || !reflect.DeepEqual(scoped, want) {
+			t.Errorf("%s: scoped %+v, stored %+v: %v", directory, scoped, want, err)
+		}
 	}
 }

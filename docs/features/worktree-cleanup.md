@@ -185,6 +185,13 @@ cleans up a remote machine, the hub holds its own fence during the request, whic
 can include the owner listing its sessions. That fence also covers only the one worktree. Under its own fence, the owner reads only its own database, repeats the
 Git checks and removes the files.
 
+That read covers the sessions in the one checkout. It lists the distinct stored
+directories, selects the ones inside the checkout with the same path rules as the
+sweep, and reads only those sessions. Prompts and halts of their child
+sessions in other directories are included. A session anywhere on the machine that
+has no sidebar row or belongs to another source still fails the whole check.
+Removal on request works the same, and also resolves symlinks in those directories.
+
 Each sweep reads the archive history once and groups sessions by checkout, so
 ineligible checkouts are rejected without holding the mutation fence. That
 snapshot never authorizes a removal or records activity. Every remaining

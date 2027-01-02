@@ -148,7 +148,7 @@ func (m *Module) toolList(ctx context.Context, host hostsvc.Host, dir string) *m
 		return toolFailed(ctx, "list", host, dir, err)
 	}
 	owner := state.NormalizeRemoteID(host.RemoteID())
-	owners, failed := m.inventoryOf(ctx, owner)
+	owners, failed := m.inventoryOf(ctx, owner, nil)
 	result := worktreeListResult{RemoteID: owner, Worktrees: make([]worktreeView, len(entries)), SessionsIncomplete: len(failed) != 0}
 	type listed struct {
 		session

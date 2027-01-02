@@ -40,11 +40,12 @@ type inventoryBlocker struct {
 // inventory fails an entire owner closed if any of its sessions cannot be read.
 // A disconnected remote never falls back to local paths.
 func (m *Module) inventory(ctx context.Context) (map[string][]session, map[string][]inventoryBlocker) {
-	return m.inventoryOf(ctx, "")
+	return m.inventoryOf(ctx, "", nil)
 }
 
 // inventoryOf reads only the named owner's sessions; empty reads every owner's.
-func (m *Module) inventoryOf(ctx context.Context, only string) (map[string][]session, map[string][]inventoryBlocker) {
+// uses narrows the result to directories it accepts, and nil keeps them all.
+func (m *Module) inventoryOf(ctx context.Context, only string, uses func(directory string) bool) (map[string][]session, map[string][]inventoryBlocker) {
 	owners, failed := map[string][]session{}, map[string][]inventoryBlocker{}
 	for _, entry := range m.d.Entries() {
 		p, id := entry.Platform, string(entry.Key)
@@ -74,6 +75,9 @@ func (m *Module) inventoryOf(ctx context.Context, only string) (map[string][]ses
 			continue
 		}
 		for _, row := range rows {
+			if uses != nil && !uses(row.Directory) {
+				continue
+			}
 			owners[owner] = append(owners[owner], session{Session: row, key: state.Key{Platform: string(p.ID()), SessionID: row.ID}, route: id})
 		}
 	}
@@ -81,7 +85,14 @@ func (m *Module) inventoryOf(ctx context.Context, only string) (map[string][]ses
 	if m.d.Stored != nil && (only == "" || only == local) && len(failed[local]) == 0 {
 		readCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 		defer cancel()
-		rows, err := m.d.Stored.Read(readCtx, func(route string) bool { return m.adapter(route) != nil })
+		connected := func(route string) bool { return m.adapter(route) != nil }
+		var rows []StoredSession
+		var err error
+		if uses == nil {
+			rows, err = m.d.Stored.Read(readCtx, connected)
+		} else {
+			rows, err = m.d.Stored.ReadIn(readCtx, connected, uses)
+		}
 		if err != nil {
 			failed[local] = append(failed[local], inventoryBlocker{"history", inventoryReadReason(err)})
 			return owners, failed

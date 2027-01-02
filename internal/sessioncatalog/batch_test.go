@@ -3,7 +3,9 @@ package sessioncatalog
 import (
 	"context"
 	"errors"
+	"maps"
 	"reflect"
+	"slices"
 	"testing"
 )
 
@@ -83,5 +85,47 @@ func TestFindBindingsMatchesIndividualLookups(t *testing.T) {
 	}
 	if _, err := s.FindBindings(t.Context(), source, []string{"one"}); err == nil {
 		t.Fatal("closed catalog accepted a batch")
+	}
+}
+
+func TestBoundElsewhereReportsOnlyPublishedStrangers(t *testing.T) {
+	s, _ := openStore(t)
+	source := catalogSource()
+	other, platform, owner := source, source, source
+	other.SourceKey, platform.Platform, owner.OwnerID = "other-source", "other-platform", "other-owner"
+	id := map[string]string{}
+	for native, from := range map[string]Source{"own": source, "source": other, "platform": platform, "owner": owner, "purged": other, "unfinished": other} {
+		if _, err := s.Reconcile(t.Context(), from, []NativeSession{{ID: native, Directory: "/repo"}}); err != nil {
+			t.Fatal(err)
+		}
+		row, err := s.FindBinding(t.Context(), Binding{OwnerID: from.OwnerID, Platform: from.Platform, SourceKey: from.SourceKey, NativeID: native})
+		if err != nil {
+			t.Fatal(err)
+		}
+		id[native] = row.ID
+	}
+	if _, err := s.db.Exec(`UPDATE session_catalog SET purged=1 WHERE native_id='purged';
+		UPDATE session_catalog SET creation_state='configuring' WHERE native_id='unfinished'`); err != nil {
+		t.Fatal(err)
+	}
+	all := append(slices.Collect(maps.Values(id)), "missing")
+	got, err := s.BoundElsewhere(t.Context(), source, all)
+	want := []string{id["source"], id["platform"], id["owner"]}
+	slices.Sort(got)
+	slices.Sort(want)
+	if err != nil || !slices.Equal(got, want) {
+		t.Fatalf("bound elsewhere = %q, want %q: %v", got, want, err)
+	}
+	if got, err := s.BoundElsewhere(t.Context(), source, nil); err != nil || len(got) != 0 {
+		t.Errorf("no sessions = %v, %v", got, err)
+	}
+	if _, err := s.BoundElsewhere(t.Context(), Source{OwnerID: "owner"}, all); !errors.Is(err, ErrInvalid) {
+		t.Errorf("incomplete source: %v", err)
+	}
+	if err := s.read.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.BoundElsewhere(t.Context(), source, all); err == nil {
+		t.Error("closed catalog answered")
 	}
 }
