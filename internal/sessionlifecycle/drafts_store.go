@@ -40,7 +40,17 @@ var Schema = state.ModuleSchema{
 		_, err := tx.Exec(`ALTER TABLE conversation_draft ADD COLUMN parent_platform TEXT NOT NULL DEFAULT '';
 			ALTER TABLE conversation_draft ADD COLUMN parent_session_id TEXT NOT NULL DEFAULT ''`)
 		return err
-	}},
+	}, indexDraftList},
+}
+
+// indexDraftList holds every column the list reads for a finished draft. Most
+// of them are stored after the request, so reading them from the table walks
+// through the whole submitted prompt and its attachments. Metadata comes last
+// because it holds the text of an unsent draft.
+func indexDraftList(tx *sql.Tx) error {
+	_, err := tx.Exec(`CREATE INDEX conversation_draft_list ON conversation_draft(created_at, id, phase, error,
+		submitted_at, error_version, archived_error_version, updated_at, parent_session_id, metadata)`)
+	return err
 }
 
 // ConversationDraft keeps the application identity before a native session exists.
@@ -101,9 +111,11 @@ func scanDraft(scan func(...any) error) (d ConversationDraft, err error) {
 const (
 	draftColumns = `id,metadata,phase,request,result,steps,` + draftStateColumns
 	// The list omits what finished drafts submitted. Attachments make those
-	// requests large, and dashboards poll the list, so they are never read.
+	// requests large, and dashboards poll the list, so they are never read:
+	// the index conversation_draft_list must hold every other column here.
 	draftListColumns = `id,metadata,phase,CASE phase WHEN 'ready' THEN '' ELSE request END,
 	CASE phase WHEN 'ready' THEN '' ELSE result END,CASE phase WHEN 'ready' THEN 'null' ELSE steps END,` + draftStateColumns
+	draftListSQL      = `SELECT ` + draftListColumns + ` FROM conversation_draft ORDER BY created_at,id`
 	draftStateColumns = `error,created_at,submitted_at,
 	conversation_draft.id IN (SELECT session_id FROM archived_session), error_version, error_version<=archived_error_version, updated_at, parent_session_id`
 )
@@ -113,7 +125,7 @@ func (s draftStore) get(ctx context.Context, id string) (ConversationDraft, erro
 }
 
 func (s draftStore) list(ctx context.Context) ([]ConversationDraft, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+draftListColumns+` FROM conversation_draft ORDER BY created_at,id`)
+	rows, err := s.db.QueryContext(ctx, draftListSQL)
 	if err != nil {
 		return nil, err
 	}

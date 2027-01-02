@@ -4,9 +4,11 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/ocman/ocman/internal/state"
 	"github.com/ocman/ocman/internal/state/statetest"
 )
 
@@ -57,6 +59,56 @@ func TestDraftListDoesNotReadFinishedRequests(t *testing.T) {
 	}
 	if got := result.AllocedBytesPerOp(); got > rows*size/10 {
 		t.Fatalf("listing %d finished drafts allocated %d bytes", rows, got)
+	}
+}
+
+// Reading any column from the table walks the request stored before it, so for
+// finished drafts the index must hold them all. SQLite goes to the table only
+// for a row that needs its request, result or steps. When this fails after
+// adding a column, append a migration with a new index.
+func TestDraftListReadsFinishedDraftsFromIndex(t *testing.T) {
+	db := statetest.Open(t, Schema).SQL()
+	if plan := queryPlan(t, db, draftListSQL); plan[0] != "SCAN conversation_draft USING INDEX conversation_draft_list" ||
+		strings.Contains(strings.Join(plan, " "), "ORDER BY") {
+		t.Fatalf("plan = %q", plan)
+	}
+	finished := strings.NewReplacer("ELSE request END", "END", "ELSE result END", "END", "ELSE steps END", "END").Replace(draftListSQL)
+	if plan := queryPlan(t, db, finished); plan[0] != "SCAN conversation_draft USING COVERING INDEX conversation_draft_list" {
+		t.Fatalf("finished drafts plan = %q", plan)
+	}
+}
+
+func TestDraftListIndexUpgradeKeepsDrafts(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state.db")
+	old := Schema
+	old.Migrations = old.Migrations[:4] // those before indexDraftList
+	var before string
+	for _, schema := range []state.ModuleSchema{old, Schema, old} { // upgrade, then an older build again
+		db, err := state.Open(path, schema)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if before == "" {
+			for _, phase := range []string{"draft", "starting", "failed", "interrupted", "ready"} {
+				seedDrafts(t, db.SQL(), phase, 2, 20_000)
+			}
+		}
+		drafts, err := (draftStore{db.SQL()}).list(t.Context())
+		if err != nil || len(drafts) != 10 {
+			t.Fatalf("list = %d drafts, %v", len(drafts), err)
+		}
+		raw, err := json.Marshal(drafts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if before == "" {
+			before = string(raw)
+		} else if string(raw) != before {
+			t.Fatal("upgrade changed the listed drafts")
+		}
+		if err := db.Close(); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 
@@ -111,7 +163,14 @@ func TestArchivedSetupIDs(t *testing.T) {
 // drafts must drive the query rather than all archived sessions.
 func TestArchivedSetupIDsStartsFromDrafts(t *testing.T) {
 	db := statetest.Open(t, Schema).SQL()
-	rows, err := db.Query(`EXPLAIN QUERY PLAN ` + archivedSetupQuery)
+	if plan := queryPlan(t, db, archivedSetupQuery); !strings.HasPrefix(plan[0], "SCAN conversation_draft") {
+		t.Fatalf("plan = %q", plan)
+	}
+}
+
+func queryPlan(t testing.TB, db *sql.DB, query string) []string {
+	t.Helper()
+	rows, err := db.Query(`EXPLAIN QUERY PLAN ` + query)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -128,19 +187,37 @@ func TestArchivedSetupIDsStartsFromDrafts(t *testing.T) {
 	if err := rows.Err(); err != nil {
 		t.Fatal(err)
 	}
-	if len(plan) == 0 || !strings.HasPrefix(plan[0], "SCAN conversation_draft") {
-		t.Fatalf("plan = %q", plan)
+	if len(plan) == 0 {
+		t.Fatalf("no plan for %s", query)
+	}
+	return plan
+}
+
+// The shape of a heavily used database: 1,200 drafts with 53 MB of requests,
+// of which 100 are unfinished.
+func BenchmarkDraftList(b *testing.B) {
+	for _, archived := range []int{0, 24000} {
+		b.Run(fmt.Sprintf("archived=%d", archived), func(b *testing.B) {
+			db := statetest.Open(b, Schema).SQL()
+			seedDrafts(b, db, "ready", 1100, 47_000)
+			seedDrafts(b, db, "failed", 100, 10_000)
+			seedArchived(b, db, archived)
+			b.ReportAllocs()
+			for b.Loop() {
+				if _, err := (draftStore{db}).list(b.Context()); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
 	}
 }
 
-func BenchmarkDraftList(b *testing.B) {
-	db := statetest.Open(b, Schema).SQL()
-	seedDrafts(b, db, "ready", 1100, 49_000)
-	b.ReportAllocs()
-	for b.Loop() {
-		if _, err := (draftStore{db}).list(b.Context()); err != nil {
-			b.Fatal(err)
-		}
+func seedArchived(t testing.TB, db *sql.DB, n int) {
+	t.Helper()
+	if _, err := db.Exec(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<?)
+		INSERT INTO archived_session(platform,session_id,session_time_updated,archived_at)
+		SELECT 'p','ocm_00000000-0000-4000-8000-'||printf('%012d',i),1,1 FROM n WHERE i<=?`, n, n); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -151,11 +228,7 @@ func BenchmarkArchivedSetupIDs(b *testing.B) {
 				db := statetest.Open(b, Schema).SQL()
 				seedDrafts(b, db, "ready", 1100, 1000)
 				seedDrafts(b, db, "starting", inFlight, 1000)
-				if _, err := db.Exec(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<?)
-					INSERT INTO archived_session(platform,session_id,session_time_updated,archived_at)
-					SELECT 'p','ocm_00000000-0000-4000-8000-'||printf('%012d',i),1,1 FROM n`, archived); err != nil {
-					b.Fatal(err)
-				}
+				seedArchived(b, db, archived)
 				m := NewModule(Deps{DB: db})
 				b.ReportAllocs()
 				for b.Loop() {

@@ -1,4 +1,5 @@
 import { SendRefusedError } from './sendRefused';
+import { replaceEqualDeep } from '@tanstack/react-query';
 import { create } from 'zustand';
 import { APIError, fetchJSON, postJSON } from './api.requests';
 import type { StartSessionResponse } from './api.types';
@@ -54,7 +55,9 @@ export function refreshBackendDrafts(): Promise<void> {
           : draft.phase === 'draft' && previous[draft.id] ? { ...draft, revision: previous[draft.id].revision } : draft]));
       // A list captured before an acknowledgement cannot erase that save.
       for (const [id, draft] of Object.entries(previous)) if (draft !== started[id]) next[id] = draft;
-      useBackendConversationDrafts.setState({ drafts: next });
+      // Every read parses new objects. Keep the known ones while nothing changed,
+      // so a poll does not make the sidebar derive its rows again.
+      useBackendConversationDrafts.setState({ drafts: replaceEqualDeep(previous, next) });
       for (const draft of Object.values(next)) {
         if (draft.phase === 'discarded') { if (getConversationDraft(draft.id)) void forgetConversationDraft(draft.id); continue; }
         if (draft.phase !== 'ready' && !getConversationDraft(draft.id)) {

@@ -278,3 +278,33 @@ it('applies live steps only to the matching known draft', async () => {
   applyBackendStartProgress(id, 'platform', 'active');
   expect(useBackendConversationDrafts.getState().drafts[id].steps).toEqual({ platform: 'active' });
 });
+
+it('keeps draft objects and the draft map when a refresh changes nothing', async () => {
+  const other = 'ocm_11234567-89ab-4cde-8fab-0123456789ab';
+  const restored = 'ocm_21234567-89ab-4cde-8fab-0123456789ab';
+  const request = { directory: '/repo', platform: 'opencode', prompt: 'first' };
+  // A fetched receipt keeps its request while the list omits it.
+  useBackendConversationDrafts.setState({ drafts: { [restored]: { id: restored, metadata, phase: 'ready', createdAt: 3, steps: {}, request, archived: false } } });
+  const list = (archived: boolean) => [
+    { id, metadata: { ...metadata, text: 'saved' }, phase: 'draft', createdAt: 1, steps: {}, revision: 'r1', archived: false },
+    { id: other, metadata: { ...metadata, draftId: other }, phase: 'ready', createdAt: 2, steps: null, revision: 'r2', archived },
+    { id: restored, metadata: { ...metadata, draftId: restored }, phase: 'ready', createdAt: 3, steps: null, revision: 'r3', archived: false },
+  ];
+  vi.mocked(fetchJSON).mockImplementation(async () => list(false));
+  await refreshBackendDrafts();
+  const before = useBackendConversationDrafts.getState().drafts;
+  await refreshBackendDrafts();
+  expect(useBackendConversationDrafts.getState().drafts).toBe(before);
+
+  vi.mocked(fetchJSON).mockImplementation(async () => list(true));
+  await refreshBackendDrafts();
+  const after = useBackendConversationDrafts.getState().drafts;
+  expect(after).not.toBe(before);
+  expect(after[other].archived).toBe(true);
+  expect(after[id]).toBe(before[id]);
+  expect(after[restored]).toBe(before[restored]);
+
+  vi.mocked(fetchJSON).mockImplementation(async () => list(true).slice(1));
+  await refreshBackendDrafts();
+  expect(useBackendConversationDrafts.getState().drafts[id]).toBeUndefined();
+});

@@ -19,3 +19,5 @@ A new conversation is a draft with its own session ID from the start. The same I
 ## Consequences
 
 Sometimes the user has to decide about a retry that ocman could have guessed right. Setup, first delivery and the queue must all agree on when a session is ready.
+
+Visible dashboards read the list of drafts every few seconds, and finished drafts keep their whole first message, attachments included. An index therefore holds everything the list shows of a finished draft. A new column in the list needs a new index too, or the list reads through those messages again. The browser keeps its known draft objects when a read changes nothing, so the sidebar does not rebuild its rows.

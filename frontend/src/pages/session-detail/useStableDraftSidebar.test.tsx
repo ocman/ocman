@@ -140,3 +140,20 @@ it('keeps a completed background draft visible until the actual list row arrives
   expect(result.current.groups[0].sessions.map((row) => row.id)).toEqual([id]);
 });
 
+
+it('keeps its derived groups across polls that return the same drafts', async () => {
+  vi.useFakeTimers();
+  vi.mocked(fetchJSON).mockImplementation(async () => [{ id, metadata: { ...meta }, phase: 'starting', createdAt: 100, steps: {} }]);
+  const recent: Session[] = [];
+  const groups = [group];
+  const navigate = vi.fn();
+  const { result } = renderHook(() => useStableDraftSidebar(recent, groups, navigate, undefined));
+  await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+  const before = result.current;
+  const reads = vi.mocked(fetchJSON).mock.calls.length;
+  expect(before.groups[0].sessions).toHaveLength(1);
+  await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+  expect(vi.mocked(fetchJSON).mock.calls.length).toBeGreaterThan(reads);
+  expect(result.current.groups).toBe(before.groups);
+  expect(result.current.recent).toBe(before.recent);
+});
