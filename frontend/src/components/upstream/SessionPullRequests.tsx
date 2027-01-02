@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { beginLinkedPRRead, useLinkedPRState } from '../../lib/linkedPRState';
+import { beginLinkedPRRead, useLinkedPRState, useLinkedPRVerification } from '../../lib/linkedPRState';
 import { Button, ButtonGroup, TextareaField } from '../Control';
 import { Modal } from '../Modal';
 import { ModalHeader } from '../ModalHeader';
@@ -36,10 +36,9 @@ function SessionLinks({ sessionId, platform, linksVersion, refreshVersion = 0, o
   const client = useQueryClient();
   const [savedLinks, setLinks] = useState<PRLink[] | null>(null);
   const shared = useLinkedPRState(savedLinks ?? []);
-  const [outcomes, setOutcomes] = useState(new Map<string, Pick<PRLink, 'lastError' | 'metadataUnavailable'>>());
-  const recordResults = (metadata: PRLink[], failed = false) => setOutcomes(new Map(metadata.map(link => [linkKey(link), {
-    lastError: link.lastError, metadataUnavailable: failed || link.metadataUnavailable || link.stale,
-  }])));
+  const verification = useLinkedPRVerification((savedLinks ?? []).map((link, index) => shared[index] ?? link));
+  const [outcomes, setOutcomes] = useState(new Map<string, Pick<PRLink, 'lastError'>>());
+  const recordResults = (metadata: PRLink[]) => setOutcomes(new Map(metadata.map(link => [linkKey(link), { lastError: link.lastError }])));
   const [snapshotStatus, setSnapshotStatus] = useState<PRSidebarResponse['snapshotStatus']>();
   const [busyLinks, setBusyLinks] = useState<ReadonlySet<string>>(new Set());
   const [preparing, setPreparing] = useState(false);
@@ -78,6 +77,7 @@ function SessionLinks({ sessionId, platform, linksVersion, refreshVersion = 0, o
         void prWorkflowApi.metadata(sessionId, platform).then((result) => {
           if (!current() || refreshVersionRef.current !== refreshAtStart) return;
           if (result.snapshotStatus) {
+            publish(pullRequests, true);
             setSnapshotStatus(result.snapshotStatus);
             return;
           }
@@ -85,7 +85,8 @@ function SessionLinks({ sessionId, platform, linksVersion, refreshVersion = 0, o
           recordResults(result.pullRequests);
         }).catch(() => {
           if (!current() || refreshVersionRef.current !== refreshAtStart) return;
-          recordResults(pullRequests, true);
+          publish(pullRequests, true);
+          recordResults(pullRequests);
           setError('Could not refresh linked PRs.');
         });
       }
@@ -130,7 +131,8 @@ function SessionLinks({ sessionId, platform, linksVersion, refreshVersion = 0, o
       return reconcile(true);
     }, () => {
       if (!isCurrent()) return;
-      recordResults(lastSaved.current ?? [], true);
+      publish(lastSaved.current ?? [], true);
+      recordResults(lastSaved.current ?? []);
       setError('Could not refresh linked PRs.');
       return reconcile(false);
     });
@@ -194,7 +196,7 @@ function SessionLinks({ sessionId, platform, linksVersion, refreshVersion = 0, o
   if (savedLinks?.length === 0 && !error && !snapshotStatus) return renderPanel(null);
   const links = savedLinks?.map((link, index) => {
     const outcome = outcomes.get(linkKey(link));
-    const lastKnown = !!snapshotStatus || !!outcome?.metadataUnavailable;
+    const lastKnown = !!snapshotStatus || (!!outcome && verification[index] === false);
     return {
       link: { ...(shared[index] ?? link), lastError: outcome?.lastError ?? link.lastError },
       pending: !shared[index] && !lastKnown,

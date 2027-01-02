@@ -3,6 +3,8 @@ import { applyForgePRStatus, beginForgeStatusRead, forgeStatusKey, publishConfir
 import type { PRLink } from './prWorkflowApi';
 
 const key = (link: PRLink) => ['linked-pr', link.remoteId, link.remote.host, link.remote.repo, link.number];
+const verificationKey = (link: PRLink) => ['linked-pr-verified', ...key(link).slice(1)];
+interface Verification { order: number; verified: boolean }
 interface Snapshot { order: number; pr: PRLink['pr'] }
 
 function isNewer(next: Snapshot, old: Snapshot) {
@@ -17,15 +19,36 @@ function isNewer(next: Snapshot, old: Snapshot) {
 // Keep metadata owner-scoped. A confirmed merge is terminal across owners.
 export function beginLinkedPRRead(client: QueryClient) {
   const read = beginForgeStatusRead();
-  return (links: PRLink[]) => {
+  /** With `failed`, the read returned nothing and `links` are only the saved ones. */
+  return (links: PRLink[], failed = false) => {
     for (const link of links) {
-      if (link.metadataUnavailable || link.stale) continue;
+      const verified = !failed && !link.metadataUnavailable && !link.stale;
+      client.setQueryData<Verification>(verificationKey(link), old => !old || read >= old.order ? { order: read, verified } : undefined);
+      if (!verified) continue;
       const next = { order: read, pr: link.pr };
       client.setQueryData<Snapshot>(key(link), old => !old || isNewer(next, old) ? next : undefined);
       publishForgeStatus(client, 'pr', link.remoteId, { ...link.pr, ...link.remote, number: link.number }, read);
       if (link.pr.status === 'merged') publishConfirmedMerge(client, { ...link.remote, number: link.number });
     }
   };
+}
+
+/**
+ * Whether the newest linked PR read by any view confirmed what each link shows,
+ * or undefined before the first read. Its head must come from a forge read too:
+ * a saved one may have been replaced.
+ */
+export function useLinkedPRVerification(links: PRLink[]): (boolean | undefined)[] {
+  const results = useQueries({ queries: links.map(link => ({ queryKey: verificationKey(link), queryFn: skipToken })) });
+  const statuses = useQueries({ queries: links.map(link => ({
+    queryKey: forgeStatusKey('pr', link.remoteId, { ...link.remote, number: link.number }),
+    queryFn: skipToken,
+  })) });
+  return links.map((link, index) => {
+    const verification = results[index].data as Verification | undefined;
+    const head = (statuses[index].data as ForgeStatus | undefined)?.headSha;
+    return verification && verification.verified && head === link.pr.headSha;
+  });
 }
 
 /** A confirmed merge is terminal across owners, without sharing their metadata. */

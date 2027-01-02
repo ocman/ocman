@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { api, type Session } from '../lib/api';
@@ -12,7 +12,9 @@ import { queryClient } from '../lib/queryClient';
 import { patchSessionLists } from '../lib/sessionsCache';
 import { PR_METADATA_KEY } from '../lib/prMetadataKey';
 import { prWorkflowApi, type PRLink } from '../lib/prWorkflowApi';
+import { ConfirmContext } from '../lib/useConfirm';
 import { SessionLineagePane } from './SessionLineagePane';
+import { SessionPullRequests } from './upstream/SessionPullRequests';
 
 const current = { id: 'current', platform: 'test', title: 'Current task', status: 'busy', timeCreated: 1 } as Session;
 
@@ -280,6 +282,34 @@ describe('SessionLineagePane', () => {
       await act(async () => confirm({ pullRequests: [pushed] }));
       expect(await screen.findByRole('img', { name: 'PR status: Open, Checks running' })).toBeVisible();
       expect(checks.mock.calls.map(([link]) => link.pr.headSha)).toEqual(['new']);
+    });
+
+    it('follows a later refresh by the Linked PRs panel, failed or not', async () => {
+      vi.spyOn(prWorkflowApi, 'checks').mockResolvedValue({ state: 'success', checks: [{ name: 'build', state: 'success' }] });
+      const links = vi.spyOn(prWorkflowApi, 'links').mockResolvedValue({ pullRequests: [old] });
+      const client = new QueryClient();
+      const view = (refreshVersion: number) => <QueryClientProvider client={client}><MemoryRouter>
+        <ConfirmContext.Provider value={vi.fn()}>
+          <div data-testid="lineage"><SessionLineagePane session={current} /></div>
+          <div data-testid="panel"><SessionPullRequests sessionId={current.id} platform={current.platform} refreshVersion={refreshVersion} /></div>
+        </ConfirmContext.Provider>
+      </MemoryRouter></QueryClientProvider>;
+      const bothShow = async (tone: string) => {
+        for (const pane of ['lineage', 'panel']) {
+          await waitFor(() => expect(within(screen.getByTestId(pane)).getByRole('img', { name: /^PR status/ })).toHaveAttribute('data-pr-tone', tone));
+        }
+      };
+      const { rerender } = render(view(0));
+      await bothShow('failure');
+
+      // A push replaces the head, but the panel cannot read it.
+      links.mockImplementation((_id, _platform, refresh) => refresh ? Promise.reject(new Error('offline')) : Promise.resolve({ pullRequests: [old] }));
+      rerender(view(1));
+      await bothShow('unverified');
+
+      links.mockResolvedValue({ pullRequests: [pushed] });
+      rerender(view(2));
+      await bothShow('open');
     });
 
     it('confirms the head again when PR metadata changes', async () => {

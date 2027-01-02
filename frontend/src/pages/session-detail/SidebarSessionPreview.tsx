@@ -13,7 +13,7 @@ import { usePlatformName } from '../../lib/useCapabilities';
 import { ModelLabel } from '../../components/ModelLogo';
 import { prSnapshotMessage, prWorkflowApi, type PRLink } from '../../lib/prWorkflowApi';
 import { useLinkedPRChecks } from '../../lib/useLinkedPRChecks';
-import { confirmedPRKeys, linkedPRKey, useLinkedPRMetadata } from '../../lib/useLinkedPRMetadata';
+import { linkedPRKey, useLinkedPRMetadata } from '../../lib/useLinkedPRMetadata';
 import { useVisibleIn } from '../../lib/useVisibleIn';
 import { useLinkedPRState } from '../../lib/linkedPRState';
 import './SidebarSessionPreview.css';
@@ -120,7 +120,7 @@ function PreviewPullRequests({ id, platform }: Pick<Session, 'id' | 'platform'>)
 
   // React Query retains the previous head during revalidation.
   const verified = metadata.isSuccess && metadata.isFetchedAfterMount && metadata.fetchStatus === 'idle' && !metadata.data.snapshotStatus;
-  const confirmed = confirmedPRKeys(verified ? metadata.data : undefined);
+  const confirmed = new Set(verified ? metadata.data.pullRequests.filter(link => !link.metadataUnavailable && !link.stale).map(linkedPRKey) : []);
   const lastKnown = links.some(link => !confirmed.has(linkedPRKey(link)));
   // Until this preview's first live read settles, saved or cached statuses can
   // be stale (an "Open" that is already merged), so show a skeleton instead.

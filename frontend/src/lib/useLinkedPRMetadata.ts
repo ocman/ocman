@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { beginLinkedPRRead } from './linkedPRState';
 import { PR_METADATA_KEY } from './prMetadataKey';
-import { prWorkflowApi, type PRLink, type PRSidebarResponse } from './prWorkflowApi';
+import { prWorkflowApi, type PRLink } from './prWorkflowApi';
 
 export const linkedPRKey = ({ remote, number }: PRLink) => `${remote.host}/${remote.repo}#${number}`;
 
@@ -19,11 +19,15 @@ export function useLinkedPRMetadata(id: string, platform: string, links: PRLink[
     queryKey: [PR_METADATA_KEY, platform, id, links.map(linkedPRKey)],
     queryFn: async ({ signal }) => {
       const publish = beginLinkedPRRead(client);
-      const result = await prWorkflowApi.metadata(id, platform, signal);
-      if (!signal.aborted) {
-        if (result.snapshotStatus) onSnapshotStatus?.();
-        else publish(result.pullRequests);
-      }
+      const result = await prWorkflowApi.metadata(id, platform, signal).catch((error: unknown) => {
+        if (!signal.aborted) publish(links, true);
+        throw error;
+      });
+      if (signal.aborted) return result;
+      if (result.snapshotStatus) {
+        publish(links, true);
+        onSnapshotStatus?.();
+      } else publish(result.pullRequests);
       return result;
     },
     enabled: enabled && links.length > 0,
@@ -31,10 +35,4 @@ export function useLinkedPRMetadata(id: string, platform: string, links: PRLink[
     refetchOnMount: 'always',
     retry: false,
   });
-}
-
-/** Keys of the links whose current state the forge confirmed. */
-export function confirmedPRKeys(result?: PRSidebarResponse): ReadonlySet<string> {
-  if (!result || result.snapshotStatus) return new Set();
-  return new Set(result.pullRequests.filter(link => !link.metadataUnavailable && !link.stale).map(linkedPRKey));
 }

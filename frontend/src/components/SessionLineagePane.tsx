@@ -4,14 +4,14 @@ import { Link } from 'react-router-dom';
 import type { Session } from '../lib/api';
 import { useDraftSessionIds } from '../lib/composerDraft';
 import { applyForgePRStatus, forgeStatusKey, type ForgeStatus } from '../lib/forgeItemStatus';
-import { useConfirmedPRMerges } from '../lib/linkedPRState';
+import { useConfirmedPRMerges, useLinkedPRVerification } from '../lib/linkedPRState';
 import { prBadgeState } from '../lib/prBadgeState';
 import { prWorkflowApi, type PRLink } from '../lib/prWorkflowApi';
 import { useSessions } from '../lib/queries';
 import { lineageKey, sessionLineage } from '../lib/sessionLineage';
 import { isTerminalStatus } from '../lib/sessionStatus';
 import { useLinkedPRChecks } from '../lib/useLinkedPRChecks';
-import { useLinkedPRMetadata, confirmedPRKeys, linkedPRKey } from '../lib/useLinkedPRMetadata';
+import { linkedPRKey, useLinkedPRMetadata } from '../lib/useLinkedPRMetadata';
 import { useVisibleIn } from '../lib/useVisibleIn';
 import { projectRootForDirectory } from '../lib/worktrees';
 import { Button } from './Control';
@@ -145,8 +145,10 @@ function LineagePR({ link, session, savedLinks }: { link: PRLink; session: Sessi
   const reading = useVisibleIn(ref) && active;
   // The session's PRs share one read.
   const metadata = useLinkedPRMetadata(session.id, session.platform, savedLinks, { enabled: reading });
-  // Results from before this view opened do not count. A refresh keeps the last confirmed head.
-  const confirmed = metadata.isFetchedAfterMount && metadata.isSuccess && confirmedPRKeys(metadata.data).has(linkedPRKey(link));
+  const [verified] = useLinkedPRVerification([link]);
+  // Results from before this view opened do not count. After that the newest
+  // read by any view decides, so the Linked PRs panel cannot disagree.
+  const confirmed = metadata.isFetchedAfterMount && verified === true;
   const lastKnown = active && !confirmed && (metadata.isFetchedAfterMount || metadata.isPaused);
   const checks = useLinkedPRChecks(link, reading && confirmed);
   const badge = {
