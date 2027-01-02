@@ -1,5 +1,3 @@
-import { isBackendDown, onOutageEnd } from './backendStatus';
-
 /**
  * Coalesces event-driven refreshes: a burst of `schedule()` calls within
  * `delayMs` runs `run` once, at most one run is in flight, and a request
@@ -41,10 +39,24 @@ export function coalescedRefresh(run: () => Promise<unknown>, delayMs: number) {
   return { schedule, now, reset };
 }
 
+// Deadlines by the signal they pass on, so a request can stop its own clock.
+const deadlines = new WeakMap<AbortSignal, { pause: () => void; restart: () => void }>();
+
+/** Runs `wait` outside the deadline that `signal` belongs to, which starts over afterwards. */
+export async function outsideDeadline(signal: AbortSignal | null | undefined, wait: () => Promise<void>): Promise<void> {
+  const deadline = signal ? deadlines.get(signal) : undefined;
+  deadline?.pause();
+  try {
+    await wait();
+  } finally {
+    deadline?.restart();
+  }
+}
+
 /**
  * Runs `run` with a signal aborted after `ms` or when `parent` aborts, so a
- * stalled request cannot hold a coalesced refresh in flight forever. During a
- * backend outage reads wait for recovery, so the deadline starts over after it.
+ * stalled request cannot hold a coalesced refresh in flight forever. A read
+ * held by a backend outage gets its full time again (see outsideDeadline).
  */
 export async function withDeadline<T>(ms: number, run: (signal: AbortSignal) => Promise<T>, parent?: AbortSignal): Promise<T> {
   const controller = new AbortController();
@@ -52,23 +64,23 @@ export async function withDeadline<T>(ms: number, run: (signal: AbortSignal) => 
   if (parent?.aborted) abort();
   parent?.addEventListener('abort', abort, { once: true });
   let timer: ReturnType<typeof setTimeout>;
-  let stopListening = () => {};
+  let settled = false;
   const timeout = new Promise<never>((_, reject) => {
     const arm = () => {
       clearTimeout(timer);
+      if (settled) return;
       timer = setTimeout(() => {
-        if (isBackendDown()) return; // the end of the outage arms it again
         reject(new DOMException('Request timed out. Try again.', 'TimeoutError'));
         abort();
       }, ms);
     };
     arm();
-    stopListening = onOutageEnd(arm);
+    deadlines.set(controller.signal, { pause: () => clearTimeout(timer), restart: arm });
   });
   try {
     return await Promise.race([run(controller.signal), timeout]);
   } finally {
-    stopListening();
+    settled = true;
     clearTimeout(timer!);
     parent?.removeEventListener('abort', abort);
   }

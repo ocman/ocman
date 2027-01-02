@@ -1,5 +1,6 @@
 import { record as recordPerf, templatePath } from './perfRing';
 import { isBackendDown, isBackendMonitored, markBackendReachable, markBackendUnreachable, onOutageEnd, probeBackend, reportNetworkFailure } from './backendStatus';
+import { outsideDeadline } from './coalescedRefresh';
 import { reportConnectionDrop } from './pageResume';
 import { messageBody, MessageTooLargeError } from './sendRefused';
 
@@ -74,7 +75,7 @@ function cancellable(signal: AbortSignal | null | undefined, start: (done: () =>
 
 /** Waits for the current outage to end, if there is one. */
 async function outageEnd(signal?: AbortSignal | null): Promise<void> {
-  if (isBackendDown()) await cancellable(signal, onOutageEnd);
+  if (isBackendDown()) await outsideDeadline(signal, () => cancellable(signal, onOutageEnd));
 }
 
 /**
@@ -85,9 +86,13 @@ async function outageEnd(signal?: AbortSignal | null): Promise<void> {
 async function waitOutOutage(isRead: boolean, signal?: AbortSignal | null): Promise<boolean> {
   if (!isBackendMonitored()) return false;
   const alive = probeBackend();
-  // A probe is bounded, so a cancelled read may wait for its result.
-  if (!isRead || await alive) return false;
-  signal?.throwIfAborted();
+  if (!isRead) return false;
+  // Cancelling the read does not stop the probe, which others share.
+  await cancellable(signal, (done) => {
+    void alive.then(done);
+    return () => {};
+  });
+  if (await alive) return false;
   await outageEnd(signal);
   return true;
 }

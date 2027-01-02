@@ -182,3 +182,33 @@ it('shows the notice after two failed probes, also just after the page returns',
   expect(unreachable()).toBe(true);
   visibility.mockRestore();
 });
+
+it.each([200, 503])('cancels a read at once while the probe is running (answer %s)', async (status) => {
+  let answer = (_: Response) => {};
+  vi.stubGlobal('fetch', vi.fn((url: string) => url === PROBE
+    ? new Promise<Response>((resolve) => { answer = resolve; })
+    : Promise.resolve(new Response('broken', { status: 500 }))));
+  const controller = new AbortController();
+  const failed = vi.fn();
+  void fetchJSON('/api/x', controller.signal).catch(failed);
+  await advance(100);
+  controller.abort();
+  await advance(0);
+  expect(failed).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ name: 'AbortError' }));
+  answer(new Response('{}', { status }));
+  await advance(0);
+  expect(failed).toHaveBeenCalledOnce();
+});
+
+it('keeps the deadline of work the outage did not hold', async () => {
+  const failed = vi.fn();
+  void withDeadline(15_000, () => new Promise(() => {})).catch(failed);
+  await advance(10_000);
+  down = true;
+  await probeBackend();
+  down = false;
+  await advance(2_000);
+  expect(isBackendDown()).toBe(false);
+  await advance(3_000);
+  expect(failed).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ name: 'TimeoutError' }));
+});

@@ -2157,7 +2157,7 @@ flowchart LR
 
 - **Backend outages.** A failed request or stream triggers a probe. While probes
   fail, `fetchResponse` holds reads and repeats them afterwards, and
-  `withDeadline` gives them their full time again. Writes fail at once and are
+  `withDeadline` gives those held reads their full time again. Writes fail at once and are
   never repeated. The end of an outage wakes the streams through `pageResume`,
   except a global stream that just opened. Reasons are in
   [ADR 0105](https://github.com/ocman/ocman/blob/main/docs/adr/0105-wait-quietly-while-the-backend-is-unreachable.md).
