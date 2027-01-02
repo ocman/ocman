@@ -166,6 +166,7 @@ func (p *claudePlatform) Close() {
 	p.projects.close()
 	p.pluginSync.Wait()
 	p.Adapter.Close()
+	claudeprovider.ForgetOwnership(p.projects.statePath)
 }
 
 // claudePlatform is the browsing adapter plus the project supervisors that

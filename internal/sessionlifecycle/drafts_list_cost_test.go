@@ -37,14 +37,24 @@ func TestDraftListDoesNotReadFinishedRequests(t *testing.T) {
 	const rows, size = 50, 200_000
 	seedDrafts(t, db, "ready", rows, size)
 	store := draftStore{db}
+	// A failed benchmark reports zero allocations, so its error is kept here.
+	var failure error
 	result := testing.Benchmark(func(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {
-			if drafts, err := store.list(t.Context()); err != nil || len(drafts) != rows {
-				b.Fatalf("list = %d drafts, %v", len(drafts), err)
+			drafts, err := store.list(t.Context())
+			if err == nil && len(drafts) != rows {
+				err = fmt.Errorf("listed %d drafts, want %d", len(drafts), rows)
+			}
+			if err != nil {
+				failure = err
+				b.FailNow()
 			}
 		}
 	})
+	if failure != nil || result.N == 0 {
+		t.Fatalf("listing drafts ran %d times: %v", result.N, failure)
+	}
 	if got := result.AllocedBytesPerOp(); got > rows*size/10 {
 		t.Fatalf("listing %d finished drafts allocated %d bytes", rows, got)
 	}
@@ -135,18 +145,25 @@ func BenchmarkDraftList(b *testing.B) {
 }
 
 func BenchmarkArchivedSetupIDs(b *testing.B) {
-	db := statetest.Open(b, Schema).SQL()
-	seedDrafts(b, db, "ready", 1100, 1000)
-	if _, err := db.Exec(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<24000)
-		INSERT INTO archived_session(platform,session_id,session_time_updated,archived_at)
-		SELECT 'p','ocm_00000000-0000-4000-8000-'||printf('%012d',i),1,1 FROM n`); err != nil {
-		b.Fatal(err)
-	}
-	m := NewModule(Deps{DB: db})
-	b.ReportAllocs()
-	for b.Loop() {
-		if _, err := m.ArchivedSetupIDs(b.Context()); err != nil {
-			b.Fatal(err)
+	for _, inFlight := range []int{0, 1} {
+		for _, archived := range []int{1000, 24000} {
+			b.Run(fmt.Sprintf("inflight=%d/archived=%d", inFlight, archived), func(b *testing.B) {
+				db := statetest.Open(b, Schema).SQL()
+				seedDrafts(b, db, "ready", 1100, 1000)
+				seedDrafts(b, db, "starting", inFlight, 1000)
+				if _, err := db.Exec(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<?)
+					INSERT INTO archived_session(platform,session_id,session_time_updated,archived_at)
+					SELECT 'p','ocm_00000000-0000-4000-8000-'||printf('%012d',i),1,1 FROM n`, archived); err != nil {
+					b.Fatal(err)
+				}
+				m := NewModule(Deps{DB: db})
+				b.ReportAllocs()
+				for b.Loop() {
+					if _, err := m.ArchivedSetupIDs(b.Context()); err != nil {
+						b.Fatal(err)
+					}
+				}
+			})
 		}
 	}
 }

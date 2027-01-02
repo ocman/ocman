@@ -119,6 +119,10 @@ type ownedSnapshot struct {
 // ownedSnapshots holds the last decoded snapshot per ownership file.
 var ownedSnapshots sync.Map // string -> *ownedSnapshot
 
+// ForgetOwnership releases the decoded snapshot of a closed connection. A later
+// lookup decodes the file again.
+func ForgetOwnership(statePath string) { ownedSnapshots.Delete(statePath) }
+
 // readOwnedSession looks up one session. The sidebar asks for every live
 // session twice a second, so unchanged ownership is compared, not decoded.
 func readOwnedSession(statePath, id string) (owned, bool) {

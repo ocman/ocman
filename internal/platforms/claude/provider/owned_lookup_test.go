@@ -93,6 +93,22 @@ func TestOwnedLookupFollowsGrowthShrinkAndLoss(t *testing.T) {
 	}
 }
 
+func TestForgetOwnershipReleasesSnapshot(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "claude-sessions.json")
+	writeOwnership(t, path, map[string]owned{"s": {ProjectRoot: "/a"}})
+	OwnedProjectRoot(path, "s")
+	if _, held := ownedSnapshots.Load(path); !held {
+		t.Fatal("lookup kept no snapshot")
+	}
+	ForgetOwnership(path)
+	if _, held := ownedSnapshots.Load(path); held {
+		t.Fatal("snapshot outlived its connection")
+	}
+	if root, ok := OwnedProjectRoot(path, "s"); !ok || root != "/a" {
+		t.Fatalf("lookup after release = %q %v", root, ok)
+	}
+}
+
 func BenchmarkOwnedProjectRoot(b *testing.B) {
 	path := filepath.Join(b.TempDir(), "claude-sessions.json")
 	writeOwnership(b, path, manyOwned(1365))

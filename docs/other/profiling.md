@@ -161,6 +161,9 @@ work was running on the machine:
 | Draft list | 1,100 finished drafts of 49 kB | 50.6 ms, 110 MB | 14.8 ms, 1.5 MB |
 | Archived setups | 1,100 drafts, 24,000 archived | 7.7 ms | 0.19 ms |
 
+With one setup in flight, the archived setup read still scans the archive: about
+5 ms for 24,000 archived sessions and 0.3 ms for 1,000 in a later run.
+
 The remaining list time is probably SQLite stepping over the large requests to
 reach the columns stored after them. Cost and plan tests failed before the change.
 These are read timings, not a measured backend CPU reduction.
