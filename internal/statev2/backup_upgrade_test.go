@@ -78,9 +78,9 @@ func TestUpgradeSnapshotsExistingStoreBeforeMigrations(t *testing.T) {
 func TestUpgradeAbortsWhenBackupCannotBeCreated(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "state_conv.db")
 	from := downgradeToBefore(t, path, rawSweepProgressSchema)
-	original := vacuumInto
-	vacuumInto = func(*sql.DB, string) error { return errors.New("snapshot write refused") }
-	t.Cleanup(func() { vacuumInto = original })
+	original := copyDatabase
+	copyDatabase = func(*sql.DB, string) error { return errors.New("snapshot write refused") }
+	t.Cleanup(func() { copyDatabase = original })
 	if _, err := Open(path); err == nil {
 		t.Fatal("upgrade started without its restore point")
 	}
@@ -89,7 +89,7 @@ func TestUpgradeAbortsWhenBackupCannotBeCreated(t *testing.T) {
 	if err := store.QueryRow("PRAGMA user_version").Scan(&got); err != nil || got != from {
 		t.Fatalf("schema version after aborted upgrade = %d (%v), want %d", got, err, from)
 	}
-	vacuumInto = original
+	copyDatabase = original
 	d, err := Open(path)
 	if err != nil {
 		t.Fatalf("upgrade after restored backup: %v", err)
@@ -109,9 +109,9 @@ func TestUpgradeSkipsBackupWhenOnlyIndexesArePending(t *testing.T) {
 	shipped := migrations
 	migrations = migrations[:version+1]
 	t.Cleanup(func() { migrations = shipped })
-	original := vacuumInto
-	vacuumInto = func(*sql.DB, string) error { return errors.New("index-only upgrade took a snapshot") }
-	t.Cleanup(func() { vacuumInto = original })
+	original := copyDatabase
+	copyDatabase = func(*sql.DB, string) error { return errors.New("index-only upgrade took a snapshot") }
+	t.Cleanup(func() { copyDatabase = original })
 	d, err := Open(path)
 	if err != nil {
 		t.Fatal(err)
@@ -133,8 +133,8 @@ func TestUpgradeBackupIsPrivateWhileWritten(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "state_conv.db")
 	downgradeToBefore(t, path, rawSweepProgressSchema)
-	original := vacuumInto
-	vacuumInto = func(db *sql.DB, dest string) error {
+	original := copyDatabase
+	copyDatabase = func(db *sql.DB, dest string) error {
 		info, err := os.Stat(dest)
 		if err != nil {
 			t.Errorf("snapshot target not reserved before writing: %v", err)
@@ -146,7 +146,7 @@ func TestUpgradeBackupIsPrivateWhileWritten(t *testing.T) {
 		}
 		return original(db, dest)
 	}
-	t.Cleanup(func() { vacuumInto = original })
+	t.Cleanup(func() { copyDatabase = original })
 	d, err := Open(path)
 	if err != nil {
 		t.Fatal(err)
@@ -168,16 +168,16 @@ func TestUpgradeRemovesPartialBackupOnFailure(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "state_conv.db")
 	downgradeToBefore(t, path, rawSweepProgressSchema)
-	original := vacuumInto
+	original := copyDatabase
 	var staged string
-	vacuumInto = func(_ *sql.DB, dest string) error {
+	copyDatabase = func(_ *sql.DB, dest string) error {
 		staged = dest
 		if err := os.WriteFile(dest, []byte("partial"), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		return errors.New("disk full")
 	}
-	t.Cleanup(func() { vacuumInto = original })
+	t.Cleanup(func() { copyDatabase = original })
 	if _, err := Open(path); err == nil {
 		t.Fatal("upgrade started without its restore point")
 	}
@@ -189,6 +189,60 @@ func TestUpgradeRemovesPartialBackupOnFailure(t *testing.T) {
 	}
 	if leftovers, _ := filepath.Glob(filepath.Join(dir, "state_conv.backup-*")); len(leftovers) != 0 {
 		t.Fatalf("failed snapshot left %v", leftovers)
+	}
+}
+
+// TestRestoreFromUpgradeBackup follows a user going back: the backup replaces
+// the store, holds the rows from before the upgrade, and upgrades again.
+func TestRestoreFromUpgradeBackup(t *testing.T) {
+	vacuum := func(db *sql.DB, dest string) error {
+		_, err := db.Exec(`VACUUM INTO ?`, dest)
+		return err
+	}
+	for name, copyFn := range map[string]func(*sql.DB, string) error{"default": copyDatabase, "vacuum": vacuum} {
+		t.Run(name, func(t *testing.T) {
+			original := copyDatabase
+			copyDatabase = copyFn
+			t.Cleanup(func() { copyDatabase = original })
+			dir := t.TempDir()
+			path := filepath.Join(dir, "state_conv.db")
+			downgradeToBefore(t, path, rawSweepProgressSchema)
+			d, err := Open(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := d.db.Exec(`DELETE FROM change_outbox`); err != nil {
+				t.Fatal(err)
+			}
+			if err := d.Close(); err != nil {
+				t.Fatal(err)
+			}
+			snapshots, err := filepath.Glob(filepath.Join(dir, "state_conv.backup-r*.db"))
+			if err != nil || len(snapshots) != 1 {
+				t.Fatalf("snapshots = %v %v", snapshots, err)
+			}
+			content, err := os.ReadFile(snapshots[0])
+			if err != nil {
+				t.Fatal(err)
+			}
+			restored := filepath.Join(t.TempDir(), "state_conv.db")
+			if err := os.WriteFile(restored, content, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			d, err = Open(restored)
+			if err != nil {
+				t.Fatalf("opening the restored backup: %v", err)
+			}
+			defer d.Close()
+			var outbox int
+			var status string
+			if err := d.db.QueryRow(`SELECT count(*) FROM change_outbox`).Scan(&outbox); err != nil || outbox != 1 {
+				t.Fatalf("restored rows = %d (%v), want 1", outbox, err)
+			}
+			if err := d.db.QueryRow(`PRAGMA integrity_check`).Scan(&status); err != nil || status != "ok" {
+				t.Fatalf("integrity = %q (%v)", status, err)
+			}
+		})
 	}
 }
 
@@ -243,18 +297,18 @@ func TestWriteSnapshotNeverOverwritesExistingSnapshot(t *testing.T) {
 		t.Fatalf("existing snapshot changed to %q", got)
 	}
 	collision := filepath.Join(dir, "state_conv.backup-v1-2.db")
-	original := vacuumInto
-	vacuumInto = func(db *sql.DB, tmp string) error {
+	original := copyDatabase
+	copyDatabase = func(db *sql.DB, tmp string) error {
 		if err := os.WriteFile(collision, []byte("racing"), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		return original(db, tmp)
 	}
-	t.Cleanup(func() { vacuumInto = original })
+	t.Cleanup(func() { copyDatabase = original })
 	if err := writeSnapshot(d.db, collision); err == nil {
 		t.Fatal("publication replaced a snapshot created during the copy")
 	}
-	vacuumInto = original
+	copyDatabase = original
 	if got, _ := os.ReadFile(collision); string(got) != "racing" {
 		t.Fatalf("snapshot created during the copy changed to %q", got)
 	}

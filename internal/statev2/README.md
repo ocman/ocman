@@ -55,8 +55,16 @@ foreign database, negative schema version, or newer schema fails closed. It
 never wipes and rebuilds history. Future upgrades of an existing schema must
 include a database-consistent pre-migration backup before applying new versions;
 the application creates it itself: an upgrade of an existing store first writes
-`state_conv.backup-r<from>-<timestamp>.db` beside the database with `VACUUM
-INTO` (committed WAL content included) and aborts startup if creation fails.
+`state_conv.backup-r<from>-<timestamp>.db` beside the database (committed WAL
+content included) and aborts startup if creation fails. `sqliteutil.CopyDatabase`
+clones the file copy-on-write with `clonefile` (APFS) or `FICLONE` (Linux, for
+example btrfs and XFS). It first empties the WAL with a truncating checkpoint,
+then holds SQLite's write lock and requires the WAL to still be empty while
+cloning. If the filesystem cannot clone, another connection blocks the
+checkpoint or keeps writing, or the clone does not match its source, it uses
+`VACUUM INTO` instead. Opening and matching a clone does not read every page;
+rotation runs the integrity check. A clone also keeps free pages and any existing
+damage, which `VACUUM INTO` would drop or might report.
 The copy is written to an owner-only temporary file and only takes the
 backup name once complete. An upgrade whose pending migrations only create
 plain (non-unique) indexes changes no data, so it takes no backup.

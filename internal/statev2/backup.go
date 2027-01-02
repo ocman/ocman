@@ -13,13 +13,10 @@ import (
 	log "github.com/sirupsen/logrus"
 )
 
-// vacuumInto snapshots the database to dest; a test seam proves the abort
+// copyDatabase snapshots the database to dest; a test seam proves the abort
 // edge that real disk failures take, which the file-permission helpers
 // otherwise undo before the backup runs.
-var vacuumInto = func(db *sql.DB, dest string) error {
-	_, err := db.Exec(`VACUUM INTO ?`, dest)
-	return err
-}
+var copyDatabase = sqliteutil.CopyDatabase
 
 var (
 	sqlLineComment = regexp.MustCompile(`(?m)^\s*--.*$`)
@@ -49,9 +46,9 @@ func indexOnlyMigration(ddl string) bool {
 }
 
 // backupBeforeUpgrade snapshots an existing store before its pending
-// migrations apply, as the storage contract requires. VACUUM INTO writes a
-// consistent database including committed WAL content, outside the migration
-// transaction. Startup aborts when the snapshot cannot be created: an upgrade
+// migrations apply, as the storage contract requires. The copy is a
+// consistent database including committed WAL content, taken outside the
+// migration transaction. Startup aborts when the snapshot cannot be created: an upgrade
 // without its restore point must not begin. Fresh stores need none; they
 // start at the current version. Index-only upgrades and new observation
 // tables leave existing rows untouched and do not need a copy either.
@@ -96,7 +93,7 @@ func writeSnapshot(db *sql.DB, dest string) error {
 		return err
 	}
 	// The staging name stays short so it fits wherever the published name does.
-	return sqliteutil.VacuumSnapshot(db, filepath.Dir(dest), "statev2-backup-*.tmp", vacuumInto, func(tmp string) error {
+	return sqliteutil.Snapshot(db, filepath.Dir(dest), "statev2-backup-*.tmp", copyDatabase, func(tmp string) error {
 		if err := os.Link(tmp, dest); err != nil {
 			return err
 		}

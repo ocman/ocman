@@ -13,8 +13,7 @@ import (
 )
 
 // backupBeforeMigration snapshots the whole pending migration batch, which runs
-// in one transaction. VACUUM INTO includes committed WAL data without copying
-// live SQLite files. In-memory databases have no persistent state to protect.
+// in one transaction. The snapshot includes committed WAL data. In-memory databases have no persistent state to protect.
 func backupBeforeMigration(db *sql.DB, version int) error {
 	return snapshotBeforeMigration(db, fmt.Sprintf("v%d-to-v%d", version, latestSchemaVersion))
 }
@@ -38,7 +37,7 @@ func snapshotBeforeMigration(db *sql.DB, label string) error {
 	}
 	var backupPath string
 	pattern := fmt.Sprintf("%s.backup-%s-*.tmp", filepath.Base(path), label)
-	if err := sqliteutil.VacuumSnapshot(db, filepath.Dir(path), pattern, nil, func(tmp string) error {
+	if err := sqliteutil.Snapshot(db, filepath.Dir(path), pattern, nil, func(tmp string) error {
 		backupPath = strings.TrimSuffix(tmp, ".tmp") + ".db"
 		return os.Rename(tmp, backupPath)
 	}); err != nil {

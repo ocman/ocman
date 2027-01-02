@@ -134,6 +134,11 @@ beside it, named `state.db.backup-v<old>-to-v<new>-<unique>.db`. The backup incl
 committed WAL data and has owner-only permissions (`0600`). One backup covers the
 entire migration batch. Core and module migrations each run in their own transaction. Startup logs the backup
 path and refuses to migrate if the backup cannot be created or synced to disk.
+On filesystems with copy-on-write clones (APFS, btrfs, XFS with reflinks) the backup is
+near-instant and shares disk space with the database until either changes. Elsewhere, or
+when another program is using the database, ocman writes a full copy, which needs as much
+free space as the database and can take minutes for a large one. The conversation history
+backup works the same way.
 Fresh databases, in-memory databases, and databases already at the current version
 do not need a backup. Backups cover the state database only, not external artifact
 files or OpenCode's database. Ocman never restores a backup automatically.

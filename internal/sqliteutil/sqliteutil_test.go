@@ -93,7 +93,7 @@ func TestSecurePaths_RejectsSymlinks(t *testing.T) {
 	assertFileMode(t, target, 0o644)
 }
 
-func TestOpenPoolSizeBytesAndVacuumSnapshot(t *testing.T) {
+func TestOpenPoolSizeBytesAndSnapshot(t *testing.T) {
 	dir := t.TempDir()
 	dbPath := filepath.Join(dir, "test.db")
 	db, err := OpenPool("file:"+dbPath+"?_journal_mode=WAL", "test", Pool{MaxOpen: 1, MaxIdle: 1})
@@ -110,27 +110,27 @@ func TestOpenPoolSizeBytesAndVacuumSnapshot(t *testing.T) {
 		t.Fatalf("SizeBytes = (%d, %v), want > 0", size, err)
 	}
 
-	// Default vacuum + rename publish.
+	// Default copy + rename publish.
 	dest := filepath.Join(dir, "snap.db")
-	if err := VacuumSnapshot(db, dir, "snap-*.tmp", nil, func(tmp string) error {
+	if err := Snapshot(db, dir, "snap-*.tmp", nil, func(tmp string) error {
 		return os.Rename(tmp, dest)
 	}); err != nil {
-		t.Fatalf("VacuumSnapshot: %v", err)
+		t.Fatalf("Snapshot: %v", err)
 	}
 	assertFileMode(t, dest, 0o600)
 
-	// Vacuum error cleans up temp file.
-	if err := VacuumSnapshot(db, dir, "fail-*.tmp", func(*sql.DB, string) error {
+	// Copy error cleans up temp file.
+	if err := Snapshot(db, dir, "fail-*.tmp", func(*sql.DB, string) error {
 		return errors.New("boom")
 	}, func(string) error { return nil }); err == nil || !strings.Contains(err.Error(), "snapshotting") {
-		t.Fatalf("VacuumSnapshot vacuum error = %v", err)
+		t.Fatalf("Snapshot copy error = %v", err)
 	}
 
 	// Publish error cleans up temp file.
-	if err := VacuumSnapshot(db, dir, "pub-*.tmp", nil, func(string) error {
+	if err := Snapshot(db, dir, "pub-*.tmp", nil, func(string) error {
 		return errors.New("publish failed")
 	}); err == nil || !strings.Contains(err.Error(), "publishing") {
-		t.Fatalf("VacuumSnapshot publish error = %v", err)
+		t.Fatalf("Snapshot publish error = %v", err)
 	}
 
 	matches, _ := filepath.Glob(filepath.Join(dir, "*.tmp"))
