@@ -55,9 +55,9 @@ type cachedUpstreams struct {
 	remotes []forge.Remote
 	expires time.Time
 	// gone marks a directory that did not exist at the last probe (deleted
-	// checkout). While os.Stat keeps failing the entry is served from
-	// cache without a git call; when the directory reappears it is
-	// re-probed on the next call.
+	// checkout). While it does not exist the entry is served from cache
+	// without a git call; when the directory reappears, or os.Stat fails
+	// in another way, it is re-probed on the next call.
 	gone bool
 	// configPath/configStat record the file holding the remotes and its
 	// metadata at probe time; a change re-probes on the next call. An
@@ -81,7 +81,7 @@ func (c *originCache) upstreams(ctx context.Context, dir string) (cachedUpstream
 func (c *originCache) fresh(e cachedUpstreams, dir string) bool {
 	_, statErr := os.Stat(dir)
 	if e.gone {
-		return statErr != nil
+		return errors.Is(statErr, os.ErrNotExist)
 	}
 	if statErr != nil || !time.Now().Before(e.expires) {
 		return false
@@ -104,6 +104,9 @@ func (c *originCache) discover(ctx context.Context, dir string) (cachedUpstreams
 	// Most directories in a long history no longer exist. Any other stat error
 	// proves nothing, so git decides.
 	if _, err := os.Stat(dir); errors.Is(err, os.ErrNotExist) {
+		if ctx.Err() != nil {
+			return previous, ctx.Err()
+		}
 		return c.storeAbsent(previous, dir, true), nil
 	}
 

@@ -202,6 +202,39 @@ func TestUpstreamCacheDirectoryDeletedBeforeGitStarts(t *testing.T) {
 	}
 }
 
+func TestUpstreamCacheCanceledMissIsNotCached(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "missing")
+	cache := newOriginCache()
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := cache.upstreams(ctx, dir); !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled lookup = %v, want context.Canceled", err)
+	}
+	if _, ok := cache.m[dir]; ok {
+		t.Fatal("canceled lookup was cached")
+	}
+}
+
+func TestUpstreamCacheDeletedDirectoryWithStatErrorAsksGit(t *testing.T) {
+	parent := filepath.Join(t.TempDir(), "parent")
+	dir := filepath.Join(parent, "repo")
+	runner := &countingRunner{}
+	cache := newOriginCache()
+	cache.read = runner.read
+	if got, err := cache.upstreams(t.Context(), dir); err != nil || !got.gone {
+		t.Fatalf("missing directory = %+v, %v", got, err)
+	}
+	if err := os.WriteFile(parent, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cache.upstreams(t.Context(), dir); err == nil {
+		t.Fatal("a stat error still counted as deleted")
+	}
+	if probes, _ := runner.counts(); probes != 1 {
+		t.Fatalf("git calls = %d, want 1", probes)
+	}
+}
+
 // Only a definite "does not exist" means deleted. Any other stat error leaves the
 // answer to git and is not cached.
 func TestUpstreamCacheStatErrorIsNotADeletedDirectory(t *testing.T) {
