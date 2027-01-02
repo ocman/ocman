@@ -56,6 +56,30 @@ func (s *Server) canonicalSessionRow(ctx context.Context, id string) (sessioncat
 	return catalogue.GetCanonical(ctx, id)
 }
 
+// canonicalSessionRows is canonicalSessionRow for many IDs. Sessions without
+// provenance, including all of them when there is no catalogue, are left out.
+func (s *Server) canonicalSessionRows(ctx context.Context, ids []string) (map[string]sessioncatalog.Session, error) {
+	if s.canonicalRow == nil && s.stateDB != nil {
+		catalogue, err := sessioncatalog.New(s.stateDB)
+		if err != nil {
+			return nil, err
+		}
+		return catalogue.GetCanonicalMany(ctx, ids)
+	}
+	rows := make(map[string]sessioncatalog.Session, len(ids))
+	for _, id := range ids {
+		row, err := s.canonicalSessionRow(ctx, id)
+		if errors.Is(err, sessioncatalog.ErrNotFound) || errors.Is(err, sessioncatalog.ErrInvalid) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		rows[id] = row
+	}
+	return rows, nil
+}
+
 func eventNativeKind(adapter platforms.Platform) string {
 	if native, ok := adapter.(interface{ NativeKind() platforms.ID }); ok {
 		return string(native.NativeKind())

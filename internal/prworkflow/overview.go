@@ -142,6 +142,7 @@ func (m *Module) readOverview(ctx context.Context, force bool) (overviewList, er
 	list.unavailable = unavailable
 	now := m.now()
 	rows := make([]*overviewPR, 0, len(prs))
+	var local []Link
 	for key, p := range prs {
 		if p.PR.Status == "merged" {
 			continue
@@ -151,10 +152,18 @@ func (m *Module) readOverview(ctx context.Context, force bool) (overviewList, er
 			continue
 		}
 		p.key, p.PR.Body = key, ""
-		m.addOverviewSessions(ctx, p, reachable)
 		p.Checks = m.overviewState.checksFor(key, p.PR.HeadSHA)
 		p.NextStep = nextStepOf(p.PR, p.Checks, now)
 		rows = append(rows, p)
+		for _, l := range p.links {
+			if l.local {
+				local = append(local, l.Link)
+			}
+		}
+	}
+	platformOf := m.platformLookup(ctx, local)
+	for _, p := range rows {
+		m.addOverviewSessions(ctx, p, reachable, platformOf)
 	}
 	sort.Slice(rows, func(i, j int) bool {
 		if !rows[i].PR.UpdatedAt.Equal(rows[j].PR.UpdatedAt) {
@@ -217,11 +226,11 @@ func addOverviewLink(prs map[string]*overviewPR, l overviewLink) {
 }
 
 // addOverviewSessions fills p's sessions from its links. Reachable names the
-// remote platforms that are connected now.
-func (m *Module) addOverviewSessions(ctx context.Context, p *overviewPR, reachable map[string]bool) {
+// remote platforms that are connected now, and platformOf resolves a local link.
+func (m *Module) addOverviewSessions(ctx context.Context, p *overviewPR, reachable map[string]bool, platformOf func(Link) (string, error)) {
 	for _, l := range p.links {
 		if l.local {
-			platform, err := m.currentPlatform(ctx, l.Link)
+			platform, err := platformOf(l.Link)
 			if err != nil {
 				// List the PR anyway, with this session unreachable.
 				log.WithError(err).WithField("session_id", l.SessionID).Warn("resolving a linked PR's platform")

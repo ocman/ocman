@@ -42,12 +42,12 @@ func (m *Module) BackgroundCounts(ctx context.Context) (map[state.Key]int, error
 		return nil, err
 	}
 	// Resolve platforms after the rows are closed: the lookups read the same database.
+	current, err := m.currentPlatforms(ctx, links)
+	if err != nil {
+		return nil, err
+	}
 	for i, l := range links {
-		platform, err := m.currentPlatform(ctx, l)
-		if err != nil {
-			return nil, err
-		}
-		counts[state.Key{Platform: platform, SessionID: l.SessionID}] = found[i]
+		counts[state.Key{Platform: current[i], SessionID: l.SessionID}] = found[i]
 	}
 	return counts, nil
 }

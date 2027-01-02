@@ -76,16 +76,16 @@ func TestSidebarPRLinkedSessionsDistinguishesUnavailableFromEmpty(t *testing.T) 
 	s, reg := newSessionsTestServer(t)
 	p := &prSidebarSnapshotPlatform{fakePlatform: &fakePlatform{PlatformID: "r-box:fake"}, status: platforms.PRSidebarPending}
 	reg.Register(p)
-	if got, err := s.sidebarPRLinkedSessions(t.Context(), "box", "github.com", "team/repo"); err == nil || got != nil {
+	if got, err := s.sidebarPRLinkedSessions(t.Context(), "box", "github.com", "team/repo", []int{42}); err == nil || got != nil {
 		t.Fatalf("before sync: links=%+v err=%v", got, err)
 	}
 	p.status = platforms.PRSidebarReady
-	if got, err := s.sidebarPRLinkedSessions(t.Context(), "box", "github.com", "team/repo"); err != nil || got == nil || len(got) != 0 {
+	if got, err := s.sidebarPRLinkedSessions(t.Context(), "box", "github.com", "team/repo", []int{42}); err != nil || got == nil || len(got) != 0 {
 		t.Fatalf("after empty sync: links=%+v err=%v", got, err)
 	}
 	p.links = []platforms.PullRequestSidebarLink{{SessionID: "s1", Title: "Remote work", Directory: "/box", Remote: forge.Remote{Host: "github.com", Repo: "team/repo"}, Number: 42}}
 	want := []projectforge.SessionRef{{Platform: "r-box:fake", SessionID: "s1", Title: "Remote work", Directory: "/box"}}
-	if got, err := s.sidebarPRLinkedSessions(t.Context(), "box", "github.com", "team/repo"); err != nil || !reflect.DeepEqual(got[42], want) {
+	if got, err := s.sidebarPRLinkedSessions(t.Context(), "box", "github.com", "team/repo", []int{42}); err != nil || !reflect.DeepEqual(got[42], want) {
 		t.Fatalf("synced link: links=%+v err=%v", got, err)
 	}
 }
@@ -130,12 +130,12 @@ func TestPRLinkedSessionsOwnerScopeAndOrder(t *testing.T) {
 		seedPRWatch(t, s, platform, platform+"-s2", false)
 		seedPRWatch(t, s, platform, platform+"-s1", false)
 	}
-	got, err := s.prLinkedSessions(t.Context(), "local", "github.com", "team/repo")
+	got, err := s.prLinkedSessions(t.Context(), "local", "github.com", "team/repo", []int{42})
 	want := []projectforge.SessionRef{{Platform: "a-local", SessionID: "a-local-s1"}, {Platform: "a-local", SessionID: "a-local-s2"}, {Platform: "z-local", SessionID: "z-local-s1"}, {Platform: "z-local", SessionID: "z-local-s2"}}
 	if err != nil || !reflect.DeepEqual(got[42], want) {
 		t.Fatalf("links=%+v err=%v", got, err)
 	}
-	if _, err := s.prLinkedSessions(t.Context(), "box", "github.com", "team/repo"); err == nil {
+	if _, err := s.prLinkedSessions(t.Context(), "box", "github.com", "team/repo", []int{42}); err == nil {
 		t.Fatal("remote without workflow support fell back to hub state")
 	}
 }

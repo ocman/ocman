@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 
 	"github.com/ocman/ocman/internal/httpx"
@@ -60,28 +61,73 @@ func (m *Module) LinkedSessions(ctx context.Context, platform, host, repo string
 	return result, nil
 }
 
-func (m *Module) localSessionLinks(ctx context.Context, platform, host, repo string) ([]SessionLink, error) {
-	result := []SessionLink{}
+const (
+	linkedSessionsSQL = `SELECT session_id, number, COALESCE(json_extract(payload, '$.directory'), ''), COALESCE(json_extract(payload, '$.platform'), '')
+	FROM session_pull_request WHERE host=? AND repo=?`
+	linkedPageSQL = linkedSessionsSQL + ` AND number IN (SELECT value FROM json_each(?))`
+)
+
+// LocalLinkedSessions lists the sessions linked here to the given PRs of a
+// repository, or to all of them when numbers is nil. Each names the platform it
+// is active on now, which may belong to another machine or be empty.
+func (m *Module) LocalLinkedSessions(ctx context.Context, host, repo string, numbers []int) ([]SessionLink, error) {
 	if m.d.DB == nil {
-		return result, nil
+		return []SessionLink{}, nil
 	}
-	links, err := m.queryLinksOn(ctx, m.d.DB.ReadOnlySQL(), " WHERE host=? AND repo=?", host, repo)
+	query, args := linkedSessionsSQL, []any{host, repo}
+	if numbers != nil {
+		page, err := json.Marshal(numbers)
+		if err != nil {
+			return nil, err
+		}
+		query, args = linkedPageSQL, append(args, string(page))
+	}
+	links, err := m.scanSessionLinks(ctx, query, args)
 	if err != nil {
 		return nil, err
 	}
-	if links, err = m.onPlatform(ctx, links, platform); err != nil {
+	// Resolve platforms after the rows are closed: the lookups read the same database.
+	current, err := m.currentPlatforms(ctx, links)
+	if err != nil {
 		return nil, err
 	}
-	sort.Slice(links, func(i, j int) bool {
-		if links[i].Number != links[j].Number {
-			return links[i].Number < links[j].Number
-		}
-		return links[i].SessionID < links[j].SessionID
-	})
-	for _, l := range links {
-		result = append(result, SessionLink{Platform: platform, SessionID: l.SessionID, Number: l.Number, Directory: l.Directory})
+	result := make([]SessionLink, len(links))
+	for i, l := range links {
+		result[i] = SessionLink{Platform: current[i], SessionID: l.SessionID, Number: l.Number, Directory: l.Directory}
 	}
+	sort.Slice(result, func(i, j int) bool {
+		if result[i].Number != result[j].Number {
+			return result[i].Number < result[j].Number
+		}
+		return result[i].SessionID < result[j].SessionID
+	})
 	return result, nil
+}
+
+// scanSessionLinks reads only what a SessionLink needs, not the whole payload.
+func (m *Module) scanSessionLinks(ctx context.Context, query string, args []any) ([]Link, error) {
+	rows, err := m.d.DB.ReadOnlySQL().QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var links []Link
+	for rows.Next() {
+		var l Link
+		if err := rows.Scan(&l.SessionID, &l.Number, &l.Directory, &l.Platform); err != nil {
+			return nil, err
+		}
+		links = append(links, l)
+	}
+	return links, rows.Err()
+}
+
+func (m *Module) localSessionLinks(ctx context.Context, platform, host, repo string) ([]SessionLink, error) {
+	links, err := m.LocalLinkedSessions(ctx, host, repo, nil)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(links, func(l SessionLink) bool { return l.Platform != platform }), nil
 }
 
 func (m *Module) linkedSessionsOperation(w http.ResponseWriter, r *http.Request, platform string) {

@@ -2,7 +2,10 @@ package sessioncatalog
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"maps"
+	"slices"
 )
 
 // GetMany reads exact canonical identities in one indexed query. Missing IDs
@@ -12,24 +15,15 @@ func (s *Store) GetMany(ctx context.Context, ids []string) (map[string]Session, 
 	if len(ids) == 0 {
 		return out, ctx.Err()
 	}
-	raw, err := json.Marshal(ids)
-	if err != nil {
-		return nil, err
-	}
-	rows, err := s.read.QueryContext(ctx, `SELECT `+columns+` FROM session_catalog
-		WHERE id IN (SELECT value FROM json_each(?))`, string(raw))
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	for rows.Next() {
+	err := eachByID(ctx, s.read, `SELECT `+columns+` FROM session_catalog`, ids, func(rows *sql.Rows) error {
 		row, err := scan(rows)
-		if err != nil {
-			return nil, err
-		}
 		out[row.ID] = row
+		return err
+	})
+	if err != nil {
+		return nil, err
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 // FindBindings reads the bindings of many native IDs in one source in one
@@ -97,4 +91,75 @@ func (s *Store) BoundElsewhere(ctx context.Context, source Source, ids []string)
 		out = append(out, id)
 	}
 	return out, rows.Err()
+}
+
+// GetCanonicalMany is GetCanonical for many IDs in at most four queries,
+// however many there are. Missing IDs are omitted. Like lookup, it confirms
+// missing and unfinished identities on the writer.
+func (s *Store) GetCanonicalMany(ctx context.Context, ids []string) (map[string]Session, error) {
+	out, err := canonicalMany(ctx, s.read, ids)
+	if err != nil {
+		return nil, err
+	}
+	var unsettled []string
+	for _, id := range ids {
+		if row, ok := out[id]; !ok || row.CreationState == Creating || row.CreationState == Configuring {
+			unsettled = append(unsettled, id)
+			delete(out, id)
+		}
+	}
+	confirmed, err := canonicalMany(ctx, s.db, unsettled)
+	if err != nil {
+		return nil, err
+	}
+	maps.Copy(out, confirmed)
+	return out, nil
+}
+
+// canonicalMany is canonicalMetadata for many IDs: remote metadata first, then
+// the catalogue for the rest.
+func canonicalMany(ctx context.Context, db *sql.DB, ids []string) (map[string]Session, error) {
+	out := make(map[string]Session, len(ids))
+	if len(ids) == 0 {
+		return out, ctx.Err()
+	}
+	err := eachByID(ctx, db, `SELECT `+remoteColumns+` FROM session_remote_metadata`, ids, func(rows *sql.Rows) error {
+		row, err := scanRemote(rows)
+		out[row.ID] = row
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	rest := slices.DeleteFunc(slices.Clone(ids), func(id string) bool { _, ok := out[id]; return ok })
+	if len(rest) == 0 {
+		return out, nil
+	}
+	err = eachByID(ctx, db, `SELECT `+columns+` FROM session_catalog`, rest, func(rows *sql.Rows) error {
+		row, err := scan(rows)
+		out[row.ID] = row
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func eachByID(ctx context.Context, db *sql.DB, query string, ids []string, read func(*sql.Rows) error) error {
+	raw, err := json.Marshal(ids)
+	if err != nil {
+		return err
+	}
+	rows, err := db.QueryContext(ctx, query+` WHERE id IN (SELECT value FROM json_each(?))`, string(raw))
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		if err := read(rows); err != nil {
+			return err
+		}
+	}
+	return rows.Err()
 }

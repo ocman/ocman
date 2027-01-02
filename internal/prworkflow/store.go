@@ -25,7 +25,7 @@ var Schema = state.ModuleSchema{Module: "pr-workflow", Tables: []string{"session
 }, rekeyByConversation, func(tx *sql.Tx) error {
 	_, err := tx.Exec(`CREATE TABLE pr_conversation_route (session_id TEXT PRIMARY KEY NOT NULL, platform TEXT NOT NULL, execution TEXT NOT NULL)`)
 	return err
-}, createPRStatusCache, dropStoredPlatform, indexBackgroundLinks}}
+}, createPRStatusCache, dropStoredPlatform, indexBackgroundLinks, indexSweepLinks}}
 
 // rekeyByConversation keys a link by its conversation's Ocman ID alone. The
 // platform an execution runs on is not part of the relation, so a platform
@@ -59,6 +59,20 @@ func indexBackgroundLinks(tx *sql.Tx) error {
 	_, err := tx.Exec(`CREATE INDEX session_pull_request_background ON session_pull_request(session_id)
 		WHERE json_extract(payload, '$.watching') = 1 OR (COALESCE(json_extract(payload, '$.Pending'), '') <> ''
 		AND COALESCE(json_extract(payload, '$.pr.status'), '') NOT IN ('merged', 'closed'))`)
+	return err
+}
+
+// indexSweepLinks lets the watch sweep visit only the links it can act on. It
+// cannot use the index above: a merged or closed PR's undelivered notice is not
+// background work but must still be sent, and a hub row of a remote session is
+// handed to its owner whether it is watched or not.
+// The second index finds a repository's links, which the primary key cannot
+// because it starts with the session. Like above, the predicate is a copy.
+func indexSweepLinks(tx *sql.Tx) error {
+	_, err := tx.Exec(`CREATE INDEX session_pull_request_sweep ON session_pull_request(host,repo,number,session_id)
+		WHERE json_extract(payload, '$.watching') = 1 OR COALESCE(json_extract(payload, '$.Pending'), '') <> ''
+		OR COALESCE(json_extract(payload, '$.platform'), '') GLOB 'r-?*:*';
+		CREATE INDEX session_pull_request_repo ON session_pull_request(host,repo,number)`)
 	return err
 }
 
@@ -340,26 +354,34 @@ func (m *Module) readPlatformLinks(ctx context.Context, platform string) ([]Link
 // onPlatform keeps the links whose conversation is active on platform, and
 // names that platform on each.
 func (m *Module) onPlatform(ctx context.Context, links []Link, platform string) ([]Link, error) {
+	current, err := m.currentPlatforms(ctx, links)
+	if err != nil {
+		return nil, err
+	}
 	result := links[:0]
-	for _, l := range links {
-		current, err := m.currentPlatform(ctx, l)
-		if err != nil {
-			return nil, err
-		}
-		if l.Platform = current; l.Platform == platform {
+	for i, l := range links {
+		if l.Platform = current[i]; l.Platform == platform {
 			result = append(result, l)
 		}
 	}
 	return result, nil
 }
 
+const (
+	linkColumns = `SELECT payload FROM session_pull_request`
+	linkOrder   = ` ORDER BY host,repo,number,session_id`
+	// sweepWhere must stay the predicate of the index made by indexSweepLinks,
+	// or SQLite stops using it and parses the payload of every saved link.
+	sweepWhere = ` WHERE json_extract(payload, '$.watching') = 1 OR COALESCE(json_extract(payload, '$.Pending'), '') <> ''
+	OR COALESCE(json_extract(payload, '$.platform'), '') GLOB 'r-?*:*'`
+)
+
 func (m *Module) queryLinksOn(ctx context.Context, db *sql.DB, where string, args ...any) ([]Link, error) {
 	result := []Link{}
 	if m.d.DB == nil || db == nil {
 		return result, nil
 	}
-	query := `SELECT payload FROM session_pull_request` + where + ` ORDER BY host,repo,number,session_id`
-	rows, err := db.QueryContext(ctx, query, args...)
+	rows, err := db.QueryContext(ctx, linkColumns+where+linkOrder, args...)
 	if err != nil {
 		return nil, err
 	}

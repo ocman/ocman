@@ -86,7 +86,10 @@ type Deps struct {
 	// Platform names the platform a conversation is active on, given only its
 	// Ocman ID, or "" when no connection serves it. A disconnected machine's
 	// session still names that machine. It must not open the session.
-	Platform    func(ctx context.Context, conversation string) (string, error)
+	Platform func(ctx context.Context, conversation string) (string, error)
+	// Platforms is Platform for many conversations at once. Those Platform
+	// answers "" for may be left out. Nil asks Platform for each.
+	Platforms   func(ctx context.Context, conversations []string) (map[string]string, error)
 	AdmitChange func(context.Context, string) (func(), error)
 	// Execution names the active execution a remote owner resolves a switched
 	// conversation by, or "" when it has not switched. Nil means unswitched.

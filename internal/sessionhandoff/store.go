@@ -181,6 +181,36 @@ func (m *Module) ActiveCommitted(ctx context.Context, id string) (Segment, error
 	return active(ctx, m.Store.ReadOnlySQL(), id)
 }
 
+const activePlatformsQuery = `SELECT ids.value,a.platform FROM json_each(?) ids CROSS JOIN session_segment a
+ ON a.root=(SELECT root FROM session_segment WHERE binding=ids.value LIMIT 1) AND a.end_count IS NULL`
+
+// ActivePlatforms names the platform ActiveCommitted finds for each of ids, in
+// one query. Conversations that never switched are omitted. Unlike
+// BindingsCommitted it also resolves retired executions.
+func (m *Module) ActivePlatforms(ctx context.Context, ids []string) (map[string]string, error) {
+	if m.Store == nil || len(ids) == 0 {
+		return nil, nil
+	}
+	list, err := json.Marshal(ids)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := m.Store.ReadOnlySQL().QueryContext(ctx, activePlatformsQuery, string(list))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	active := map[string]string{}
+	for rows.Next() {
+		var id, platform string
+		if err := rows.Scan(&id, &platform); err != nil {
+			return nil, err
+		}
+		active[id] = platform
+	}
+	return active, rows.Err()
+}
+
 func active(ctx context.Context, q *sql.DB, id string) (Segment, error) {
 	var a Segment
 	err := q.QueryRowContext(ctx, `SELECT root,binding,platform,seq,start_count,pending,delivered_hash,confirmed,failure_start_at FROM session_segment WHERE root=(SELECT root FROM session_segment WHERE binding=? LIMIT 1) AND end_count IS NULL`, id).Scan(&a.Root, &a.Binding, &a.Platform, &a.Seq, &a.Start, &a.Pending, &a.Digest, &a.Confirmed, &a.FailureStartAt)

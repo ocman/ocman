@@ -1,10 +1,13 @@
 package prworkflow
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/ocman/ocman/internal/httpx"
@@ -167,6 +170,106 @@ func (m *Module) currentPlatform(ctx context.Context, l Link) (string, error) {
 	}
 	// Only a remote session's hub row still names one.
 	return l.Platform, nil
+}
+
+// currentPlatforms is currentPlatform for many links, in order and with a fixed
+// number of queries. One that cannot be read fails them all.
+func (m *Module) currentPlatforms(ctx context.Context, links []Link) ([]string, error) {
+	if len(links) == 0 {
+		return nil, nil
+	}
+	ids := make([]string, 0, len(links))
+	for _, l := range links {
+		ids = append(ids, l.SessionID)
+	}
+	slices.Sort(ids)
+	ids = slices.Compact(ids)
+	routed, err := m.routedPlatforms(ctx, ids)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		log.WithError(err).Warn("reading PR delivery routes")
+		routed = nil
+	}
+	ids = slices.DeleteFunc(ids, func(id string) bool { _, ok := routed[id]; return ok })
+	resolved, err := m.platformsOf(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	current := make([]string, len(links))
+	for i, l := range links {
+		platform, ok := routed[l.SessionID]
+		if !ok {
+			// Only a remote session's hub row still names one.
+			platform = cmp.Or(resolved[l.SessionID], l.Platform)
+		}
+		current[i] = platform
+	}
+	return current, nil
+}
+
+// platformsOf asks for the platforms of conversations without a route.
+func (m *Module) platformsOf(ctx context.Context, ids []string) (map[string]string, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	if m.d.Platforms != nil {
+		return m.d.Platforms(ctx, ids)
+	}
+	resolved := make(map[string]string, len(ids))
+	if m.d.Platform == nil {
+		return resolved, nil
+	}
+	for _, id := range ids {
+		platform, err := m.d.Platform(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		resolved[id] = platform
+	}
+	return resolved, nil
+}
+
+// routedPlatforms reads the platforms in the delivery routes of ids.
+func (m *Module) routedPlatforms(ctx context.Context, ids []string) (map[string]string, error) {
+	routed := map[string]string{}
+	if m.d.DB == nil {
+		return routed, nil
+	}
+	list, err := json.Marshal(ids)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := m.d.DB.ReadOnlySQL().QueryContext(ctx, `SELECT session_id, platform FROM pr_conversation_route WHERE session_id IN (SELECT value FROM json_each(?))`, string(list))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, platform string
+		if err := rows.Scan(&id, &platform); err != nil {
+			return nil, err
+		}
+		routed[id] = platform
+	}
+	return routed, rows.Err()
+}
+
+// platformLookup resolves links at once and returns currentPlatform for them.
+// When that fails it looks each one up by itself, so an unreadable conversation
+// does not hide the others.
+func (m *Module) platformLookup(ctx context.Context, links []Link) func(Link) (string, error) {
+	current, err := m.currentPlatforms(ctx, links)
+	if err != nil {
+		return func(l Link) (string, error) { return m.currentPlatform(ctx, l) }
+	}
+	type key struct{ session, saved string }
+	known := make(map[key]string, len(links))
+	for i, l := range links {
+		known[key{l.SessionID, l.Platform}] = current[i]
+	}
+	return func(l Link) (string, error) { return known[key{l.SessionID, l.Platform}], nil }
 }
 
 // deliveryTarget names the session that receives l's notices. l.Platform must

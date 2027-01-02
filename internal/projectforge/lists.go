@@ -49,7 +49,11 @@ func (m *Module) handlePRs(w http.ResponseWriter, r *http.Request) {
 		readLinks = m.SidebarPRSessions
 	}
 	if readLinks != nil {
-		linked, err = readLinks(r.Context(), r.URL.Query().Get("remoteId"), rem.Host, rem.Repo)
+		numbers := make([]int, 0, len(prs))
+		for _, pr := range prs {
+			numbers = append(numbers, pr.Number)
+		}
+		linked, err = readLinks(r.Context(), r.URL.Query().Get("remoteId"), rem.Host, rem.Repo, numbers)
 		if err != nil {
 			log.WithError(err).WithFields(log.Fields{"remote_id": r.URL.Query().Get("remoteId"), "forge_host": rem.Host, "repo": rem.Repo}).Warn("loading PR-linked sessions")
 			http.Error(w, "Could not load linked sessions", http.StatusServiceUnavailable)

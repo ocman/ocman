@@ -21,3 +21,7 @@ Ocman saves links between sessions and pull requests, and the machine that owns 
 Each machine that owns sessions needs its own forge credentials. Polling means that a change arrives after a few minutes, and quiet pull requests are checked less often. After a crash, a notice can arrive twice. Usage is described in [Pull requests](../features/pull-requests.md#watch-checks-and-feedback).
 
 Dashboards and notifications count active watches every few seconds, while nearly all saved links are settled. The count uses an index that holds only the links it counts. SQLite uses it only while the query has exactly the same condition, so a change to what counts as active needs a new index in a new migration.
+
+The watch poll reads only the links it can act on, through an index of its own with the same restriction. Those are watched links, links with an undelivered notice, and links an older hub saved for a session on another machine, which still have to move to that machine. The notice that a pull request was merged or closed is not active work, so the index for counting leaves it out.
+
+A link does not store its platform, so every reader has to look it up. Readers of many links look all of them up together, with a number of queries that does not grow with the links. The result must be the same as looking up each link by itself. The pull request list of a project asks only for the pull requests on the page.

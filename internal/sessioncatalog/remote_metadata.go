@@ -16,10 +16,15 @@ func migrateRemoteMetadata(tx *sql.Tx) error {
 	return err
 }
 
+const remoteColumns = `id,owner_id,platform,source_key,parent_id,origin,origin_id,purged,created_at,updated_at`
+
 func remoteMetadata(ctx context.Context, q queryer, id string) (Session, error) {
+	return scanRemote(q.QueryRowContext(ctx, `SELECT `+remoteColumns+` FROM session_remote_metadata WHERE id=?`, id))
+}
+
+func scanRemote(r scanner) (Session, error) {
 	row := Session{CreationState: Ready}
-	err := q.QueryRowContext(ctx, `SELECT id,owner_id,platform,source_key,parent_id,origin,origin_id,purged,created_at,updated_at FROM session_remote_metadata WHERE id=?`, id).
-		Scan(&row.ID, &row.OwnerID, &row.Platform, &row.SourceKey, &row.ParentID, &row.Origin, &row.OriginID, &row.Purged, &row.CreatedAt, &row.UpdatedAt)
+	err := r.Scan(&row.ID, &row.OwnerID, &row.Platform, &row.SourceKey, &row.ParentID, &row.Origin, &row.OriginID, &row.Purged, &row.CreatedAt, &row.UpdatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return row, ErrNotFound
 	}

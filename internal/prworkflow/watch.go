@@ -132,8 +132,13 @@ func changes(old, next *Snapshot) ([]string, bool) {
 	return news, commentOnly
 }
 
+// sweep processes the links it can act on: watched ones, those with an
+// undelivered notice, and legacy hub rows of remote sessions.
 func (m *Module) sweep(ctx context.Context) {
-	links, err := m.links(ctx, "")
+	if m.d.DB == nil {
+		return
+	}
+	links, err := m.queryLinksOn(ctx, m.d.DB.SQL(), sweepWhere)
 	if err != nil {
 		return
 	}

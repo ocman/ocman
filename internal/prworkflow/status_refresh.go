@@ -106,6 +106,7 @@ func (m *Module) hostPaused(l Link) bool { return m.pausedUntil(watchHost(l)).Af
 // longest unchecked first. A status observed elsewhere is saved right away.
 func (m *Module) dueStatuses(ctx context.Context, links []Link) []*statusGroup {
 	groups := map[string]*statusGroup{}
+	var candidates []Link
 	for _, l := range links {
 		if l.Watching || (l.PR.Status != "open" && l.PR.Status != "draft") || l.Number <= 0 || !forge.ValidRepo(l.Remote.Repo) {
 			continue
@@ -115,11 +116,13 @@ func (m *Module) dueStatuses(ctx context.Context, links []Link) []*statusGroup {
 			groups[key] = &statusGroup{key: key}
 		}
 		groups[key].links = append(groups[key].links, l)
+		candidates = append(candidates, l)
 	}
+	platformOf := m.platformLookup(ctx, candidates)
 	due := make([]*statusGroup, 0, len(groups))
 	now := m.now()
 	for _, g := range groups {
-		if g.links = m.ownedHere(ctx, g.links); len(g.links) == 0 {
+		if g.links = m.ownedLinks(g.links, platformOf); len(g.links) == 0 {
 			continue
 		}
 		if entry, ok := m.cachedPRStatus(ctx, g.links[0]); ok {
@@ -149,9 +152,14 @@ func (m *Module) dueStatuses(ctx context.Context, links []Link) []*statusGroup {
 // ownedHere drops legacy hub rows of remote sessions; their owner refreshes
 // them once the watch sweep has handed them over.
 func (m *Module) ownedHere(ctx context.Context, links []Link) []Link {
+	return m.ownedLinks(links, m.platformLookup(ctx, links))
+}
+
+// ownedLinks is ownedHere with platforms resolved by platformOf.
+func (m *Module) ownedLinks(links []Link, platformOf func(Link) (string, error)) []Link {
 	owned := links[:0]
 	for _, l := range links {
-		platform, err := m.currentPlatform(ctx, l)
+		platform, err := platformOf(l)
 		if err != nil {
 			log.WithError(err).WithField("session_id", l.SessionID).Warn("resolving a linked PR's platform")
 			continue // The next run retries.

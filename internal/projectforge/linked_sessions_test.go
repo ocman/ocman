@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -28,7 +29,10 @@ func TestPRListIncludesLinkedSessions(t *testing.T) {
 		ResolveForge: func(forge.Remote) (forge.Forge, bool) { return sessionListForge{}, true },
 	})
 	var lookupErr error
-	m.PRSessions = func(_ context.Context, owner, host, repo string) (map[int][]SessionRef, error) {
+	m.PRSessions = func(_ context.Context, owner, host, repo string, numbers []int) (map[int][]SessionRef, error) {
+		if !slices.Equal(numbers, []int{42, 43}) {
+			t.Fatalf("asked for PRs %v, want those on the page", numbers)
+		}
 		if owner != "box" || host != "github.com" || repo != "alice/myproj" {
 			t.Fatalf("wrong scope: %s %s %s", owner, host, repo)
 		}
@@ -68,7 +72,7 @@ func TestRemoteSidebarUsesInventoryAndCachedSessionLinks(t *testing.T) {
 			return githubUpstreams(dir).Remotes, owner == "box" && dir == "/repo"
 		},
 		ResolveForge: func(forge.Remote) (forge.Forge, bool) { return sessionListForge{}, true },
-		SidebarPRSessions: func(context.Context, string, string, string) (map[int][]SessionRef, error) {
+		SidebarPRSessions: func(context.Context, string, string, string, []int) (map[int][]SessionRef, error) {
 			return map[int][]SessionRef{42: {{Platform: "r-box:opencode", SessionID: "s1"}}}, nil
 		},
 	})

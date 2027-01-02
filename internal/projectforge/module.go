@@ -59,8 +59,8 @@ type Deps struct {
 	Registered        func(platformID string) bool
 	Sessions          Sessions
 	LinkPR            func(context.Context, string, string, string, string, string, int, *forge.PR)
-	PRSessions        func(context.Context, string, string, string) (map[int][]SessionRef, error)
-	SidebarPRSessions func(context.Context, string, string, string) (map[int][]SessionRef, error)
+	PRSessions        func(context.Context, string, string, string, []int) (map[int][]SessionRef, error)
+	SidebarPRSessions func(context.Context, string, string, string, []int) (map[int][]SessionRef, error)
 	// SessionTitle names a session owned by this instance, or returns "".
 	SessionTitle func(ctx context.Context, platform, id string) string
 }

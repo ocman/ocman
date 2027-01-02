@@ -39,6 +39,7 @@ func (s *Server) prWorkflowModule() *prworkflow.Module {
 			SidebarLinks:    s.cachedPRSidebarLinks,
 			Conversation:    s.prConversation,
 			Platform:        s.prPlatform,
+			Platforms:       s.prPlatforms,
 			Machines:        s.prMachines,
 			SessionTitle:    s.prSessionTitle,
 			SessionsCreated: s.prSessionsCreated,
@@ -190,20 +191,31 @@ func (s *Server) prPlatform(ctx context.Context, id string) (string, error) {
 	}
 	row, err := s.canonicalSessionRow(ctx, id)
 	if errors.Is(err, sessioncatalog.ErrNotFound) || errors.Is(err, sessioncatalog.ErrInvalid) {
-		if s.registry.CanonicalSessionIDs() {
-			return "", nil
-		}
-		// Without canonical identities only the adapters know their sessions.
-		p, ok := s.registry.PlatformForSession(ctx, id)
-		if !ok {
-			return "", nil
-		}
-		key, _ := s.registry.KeyFor(p)
-		return string(key), nil
+		return s.prAdapterPlatform(ctx, id), nil
 	}
 	if err != nil {
 		return "", err
 	}
+	return s.prRowPlatform(ctx, row)
+}
+
+// prAdapterPlatform names the platform of a session without a catalogue entry.
+// Without canonical identities only the adapters know their sessions.
+func (s *Server) prAdapterPlatform(ctx context.Context, id string) string {
+	if s.registry.CanonicalSessionIDs() {
+		return ""
+	}
+	p, ok := s.registry.PlatformForSession(ctx, id)
+	if !ok {
+		return ""
+	}
+	key, _ := s.registry.KeyFor(p)
+	return string(key)
+}
+
+// prRowPlatform depends only on the row's owner, platform and source, so
+// prPlatforms resolves each combination once.
+func (s *Server) prRowPlatform(ctx context.Context, row sessioncatalog.Session) (string, error) {
 	_, key, err := s.registry.ResolveCanonicalSource(ctx, row.OwnerID, row.Platform, row.SourceKey)
 	if err == nil {
 		return string(key), nil
@@ -217,6 +229,55 @@ func (s *Server) prPlatform(ctx context.Context, id string) (string, error) {
 	}
 	legacy, _ := s.legacySessionPlatform("", row)
 	return legacy, nil
+}
+
+// prPlatforms is prPlatform for many conversations. It reads the switch history
+// and the catalogue once each, not once per conversation. One that cannot be
+// resolved fails them all. IDs without a platform are left out.
+func (s *Server) prPlatforms(ctx context.Context, ids []string) (map[string]string, error) {
+	active, err := s.handoffModule().ActivePlatforms(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]string, len(ids))
+	var unswitched []string
+	for _, id := range ids {
+		if platform, ok := active[id]; ok {
+			out[id] = platform
+		} else {
+			unswitched = append(unswitched, id)
+		}
+	}
+	if len(unswitched) == 0 {
+		return out, nil
+	}
+	rows, err := s.canonicalSessionRows(ctx, unswitched)
+	if err != nil {
+		return nil, err
+	}
+	type source struct{ owner, platform, key string }
+	resolved := map[source]string{}
+	for _, id := range unswitched {
+		row, ok := rows[id]
+		if !ok {
+			if platform := s.prAdapterPlatform(ctx, id); platform != "" {
+				out[id] = platform
+			}
+			continue
+		}
+		from := source{row.OwnerID, row.Platform, row.SourceKey}
+		platform, known := resolved[from]
+		if !known {
+			if platform, err = s.prRowPlatform(ctx, row); err != nil {
+				return nil, err
+			}
+			resolved[from] = platform
+		}
+		if platform != "" {
+			out[id] = platform
+		}
+	}
+	return out, nil
 }
 
 // prExecution names the active execution of a switched conversation, by which
