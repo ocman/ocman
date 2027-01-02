@@ -98,16 +98,12 @@ func (s *Server) hostTmuxSessions(ctx context.Context) ([]hostsvc.TmuxSession, e
 }
 
 // hostProjects returns stale data immediately while a dirty index refreshes.
+// Newer history alone refreshes it at a bounded rate.
 func (s *Server) hostProjects(ctx context.Context) ([]db.ProjectStats, error) {
 	version, err := s.projectHistoryVersion(ctx)
 	if err != nil {
 		return nil, err
 	}
-	s.projects.mu.Lock()
-	if version != s.projects.historyVersion {
-		s.projects.dirty = true
-	}
-	s.projects.mu.Unlock()
 	projects, loaded, dirty := s.projectsSnapshotState()
 	if !loaded {
 		if err := s.refreshProjectsIndex(ctx); err != nil {
@@ -116,6 +112,8 @@ func (s *Server) hostProjects(ctx context.Context) ([]db.ProjectStats, error) {
 		projects, _ = s.projectsSnapshot()
 	} else if dirty {
 		s.triggerProjectsIndexRefresh()
+	} else {
+		s.refreshProjectsForHistory(ctx, version)
 	}
 	return projects, nil
 }

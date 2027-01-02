@@ -19,7 +19,7 @@ func TestOutboxRetentionUpgradeAddsIndexAndKeepsHistory(t *testing.T) {
 	}
 	register(t, d, "first")
 	commit(t, d, fixture("first"))
-	if _, err := d.db.Exec(`DROP INDEX change_outbox_instance; PRAGMA user_version=` + fmt.Sprint(migrationIndex(t, outboxRetentionSchema))); err != nil {
+	if _, err := d.db.Exec(`DROP INDEX change_outbox_instance; ` + dropSessionMessages + `PRAGMA user_version=` + fmt.Sprint(migrationIndex(t, outboxRetentionSchema))); err != nil {
 		d.Close()
 		t.Fatal(err)
 	}

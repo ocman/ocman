@@ -63,7 +63,7 @@ func TestSidebarModelTracksLatestAssistantModel(t *testing.T) {
 	}
 
 	// Upgrading backfills retained history.
-	if _, err := d.db.Exec(`DROP TABLE session_sidebar_model; PRAGMA user_version=` + fmt.Sprint(migrationIndex(t, sidebarModelSchema))); err != nil {
+	if _, err := d.db.Exec(`DROP TABLE session_sidebar_model; ` + dropSessionMessages + `PRAGMA user_version=` + fmt.Sprint(migrationIndex(t, sidebarModelSchema))); err != nil {
 		t.Fatal(err)
 	}
 	d.Close()

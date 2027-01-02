@@ -34,7 +34,7 @@ func TestIncrementalAnalyticsUpgradesShippedV13(t *testing.T) {
 	b.Session.Subagent = true
 	commit(t, d, b)
 	removeIncrementalAnalyticsSchema(t, d)
-	if _, err := d.db.Exec(`PRAGMA user_version=13`); err != nil {
+	if _, err := d.db.Exec(dropSessionMessages + `PRAGMA user_version=13`); err != nil {
 		t.Fatal(err)
 	}
 	d.Close()

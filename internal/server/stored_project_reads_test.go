@@ -12,6 +12,7 @@ import (
 func TestProjectIndexInvalidatesAfterStoredIngestionWithoutNativeEvents(t *testing.T) {
 	s, _ := newSessionsTestServer(t)
 	history := storedProjectFixture(t, s)
+	s.projects.historyInterval = time.Millisecond
 	s.projects.enrich = func(context.Context, []db.ProjectStats) error { return nil }
 	add := func(id string) {
 		t.Helper()

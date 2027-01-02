@@ -2,6 +2,7 @@ package statev2
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 )
 
@@ -33,17 +34,20 @@ func (d *DB) ProjectVersion(ctx context.Context, owner string) (int64, error) {
 	return version, err
 }
 
+// projectsQuery totals the owner's sessions per directory from one summary row
+// per session. Ingestion keeps those rows equal to the session and its messages
+// in the same transaction, so no lookup per session is needed.
+const projectsQuery = `SELECT a.directory,SUM(a.is_subagent=0),sum(a.messages),
+	max(a.time_updated),sum(a.input_tokens),sum(a.output_tokens),sum(a.cost)
+	FROM analytics_session a JOIN instance i ON i.id=a.instance_id
+	WHERE i.owner_id=? AND a.source_deleted=0 AND a.directory!=''
+	GROUP BY a.directory ORDER BY max(a.time_updated) DESC,a.directory`
+
 func (d *DB) Projects(ctx context.Context, owner string) ([]ProjectSummary, error) {
 	if owner == "" {
 		return nil, fmt.Errorf("statev2: project owner is required")
 	}
-	rows, err := d.reader().QueryContext(ctx, `SELECT a.directory,SUM(CASE WHEN s.is_subagent=0 THEN 1 ELSE 0 END),
-		SUM((SELECT count(*) FROM analytics_fact f WHERE f.instance_id=a.instance_id AND f.session_id=a.id)),
-		max(a.time_updated),sum(a.input_tokens),sum(a.output_tokens),sum(a.cost)
-		FROM analytics_session a JOIN session s ON s.instance_id=a.instance_id AND s.id=a.id
-		JOIN instance i ON i.id=a.instance_id
-		WHERE i.owner_id=? AND a.source_deleted=0 AND a.directory!=''
-		GROUP BY a.directory ORDER BY max(a.time_updated) DESC,a.directory`, owner)
+	rows, err := d.reader().QueryContext(ctx, projectsQuery, owner)
 	if err != nil {
 		return nil, err
 	}
@@ -57,6 +61,25 @@ func (d *DB) Projects(ctx context.Context, owner string) ([]ProjectSummary, erro
 		out = append(out, p)
 	}
 	return out, rows.Err()
+}
+
+const changedDirectoriesQuery = `SELECT DISTINCT a.directory FROM instance i
+	CROSS JOIN change_outbox c ON c.instance_id=i.id AND c.sequence>?2
+	CROSS JOIN analytics_session a ON a.instance_id=c.instance_id AND a.id=c.session_id
+	WHERE i.owner_id=?1 AND a.source_deleted=0 AND a.directory!=''`
+
+// ChangedDirectories lists the project directories of sessions committed after
+// a ProjectVersion. It reads only those commits, not the whole history. Outbox
+// pruning can hide a commit, so absence does not prove a directory is unchanged.
+func (d *DB) ChangedDirectories(ctx context.Context, owner string, since int64) ([]string, error) {
+	if owner == "" {
+		return nil, fmt.Errorf("statev2: project owner is required")
+	}
+	rows, err := d.reader().QueryContext(ctx, changedDirectoriesQuery, owner, since)
+	if err != nil {
+		return nil, err
+	}
+	return scanDirectories(rows)
 }
 
 func (d *DB) ProjectDirectory(ctx context.Context, owner, project string) (string, error) {
@@ -99,6 +122,10 @@ func (d *DB) Directories(ctx context.Context, owner string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	return scanDirectories(rows)
+}
+
+func scanDirectories(rows *sql.Rows) ([]string, error) {
 	defer rows.Close()
 	out := []string{}
 	for rows.Next() {

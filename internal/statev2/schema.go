@@ -116,6 +116,8 @@ CREATE INDEX analytics_part_message ON analytics_part(instance_id,message_id);
 	sessionObservationKeySchema,
 	// v36 indexes text with an early NUL.
 	searchIndexNULSchema,
+	// v37 stores each session's message count.
+	sessionMessagesSchema,
 }
 
 // A sparse covering index keeps analytics independent of part text and extensions.
@@ -152,6 +154,12 @@ const analyticsIncrementalSchema = `
 ALTER TABLE analytics_session ADD COLUMN is_subagent INTEGER NOT NULL DEFAULT 0 CHECK(is_subagent IN (0,1));
 UPDATE analytics_session SET is_subagent=(SELECT s.is_subagent FROM session s WHERE s.instance_id=analytics_session.instance_id AND s.id=analytics_session.id);
 CREATE INDEX analytics_fact_hour ON analytics_fact(instance_id,session_id,(time_created/3600000)*3600000);
+`
+
+// A stored count spares the projects index one lookup per session.
+const sessionMessagesSchema = `
+ALTER TABLE analytics_session ADD COLUMN messages INTEGER NOT NULL DEFAULT 0;
+UPDATE analytics_session SET messages=(SELECT count(*) FROM analytics_fact f WHERE f.instance_id=analytics_session.instance_id AND f.session_id=analytics_session.id);
 `
 
 // Restore current-request context from retained messages. Older compact

@@ -101,9 +101,9 @@ func refreshAnalyticsSummary(ctx context.Context, tx *sql.Tx, key Key, ids []str
 		return err
 	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO analytics_session
-		(instance_id,id,parent_id,directory,title,time_created,time_updated,project_id,source_deleted,user_messages,input_tokens,output_tokens,cost,is_subagent)
+		(instance_id,id,parent_id,directory,title,time_created,time_updated,project_id,source_deleted,messages,user_messages,input_tokens,output_tokens,cost,is_subagent)
 		SELECT s.instance_id,s.id,s.parent_id,s.directory,s.title,s.created_at,s.updated_at,s.project_id,s.source_deleted,
-		COALESCE(sum(f.role='user'),0),COALESCE(sum(CASE WHEN f.role='assistant' THEN f.input_tokens ELSE 0 END),0),
+		count(f.id),COALESCE(sum(f.role='user'),0),COALESCE(sum(CASE WHEN f.role='assistant' THEN f.input_tokens ELSE 0 END),0),
 		COALESCE(sum(CASE WHEN f.role='assistant' THEN f.output_tokens ELSE 0 END),0),
 		COALESCE(sum(CASE WHEN f.role='assistant' THEN f.cost ELSE 0 END),0),s.is_subagent
 		FROM session s LEFT JOIN analytics_fact f ON f.instance_id=s.instance_id AND f.session_id=s.id
@@ -111,7 +111,7 @@ func refreshAnalyticsSummary(ctx context.Context, tx *sql.Tx, key Key, ids []str
 		WHERE s.instance_id=? AND s.id=? GROUP BY s.instance_id,s.id
 		ON CONFLICT(instance_id,id) DO UPDATE SET parent_id=excluded.parent_id,directory=excluded.directory,title=excluded.title,
 		time_created=excluded.time_created,time_updated=excluded.time_updated,project_id=excluded.project_id,source_deleted=excluded.source_deleted,
-		user_messages=excluded.user_messages+?,input_tokens=excluded.input_tokens+?,output_tokens=excluded.output_tokens+?,cost=excluded.cost+?,is_subagent=excluded.is_subagent`,
-		append(append([]any{}, scope.args[2:]...), key.InstanceID, key.SessionID, scope.users, scope.input, scope.output, scope.cost)...)
+		messages=excluded.messages+?,user_messages=excluded.user_messages+?,input_tokens=excluded.input_tokens+?,output_tokens=excluded.output_tokens+?,cost=excluded.cost+?,is_subagent=excluded.is_subagent`,
+		append(append([]any{}, scope.args[2:]...), key.InstanceID, key.SessionID, scope.messages, scope.users, scope.input, scope.output, scope.cost)...)
 	return err
 }

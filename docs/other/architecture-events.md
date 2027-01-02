@@ -410,12 +410,21 @@ Startup and minute health scans update this proof in the background. Runtime
 lookup reads it without probing other servers, and a successful launch invalidates
 discovery before session creation continues.
 
-The local projects index uses stale-while-refresh persistence. On startup the
-server hydrates the last snapshot from `state.db`; a request receives that
-snapshot immediately while the expensive `opencode.db` aggregate refreshes in
-the background. A changed result is persisted and announced over global SSE so
+The local projects index uses stale-while-refresh persistence. Both the saved
+snapshot (`projects_cache`) and the totals come from the history store,
+`state_conv.db`. On startup the server hydrates the last snapshot; a request
+receives that snapshot immediately while the totals refresh in the background.
+Totals add up the `analytics_session` summaries, one row per session with its
+message count, and do not read messages. A changed result is persisted and announced over global SSE so
 TanStack Query refetches the authoritative list. Remote inventories and archive
 overlays remain live and are not stored in this cache.
+
+Every history commit makes the snapshot outdated, and every announced change
+makes the browser read again. A read that finds newer history therefore starts a
+refresh only when the previous one began at least 10 seconds ago; otherwise it
+arms one trailing refresh for the end of that interval. A commit in a directory
+that the snapshot does not have yet, a session created through ocman, the first
+load and callers that wait for a refresh all skip the interval.
 
 Ocman owns routine state. The Routines page creates, edits, soft-deletes, and
 starts routines over REST. Manual and scheduled paths first claim an immutable

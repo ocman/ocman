@@ -300,6 +300,41 @@ go test ./internal/statev2 -run '^$' -bench 'BenchmarkOutboxPrune/.*caught-up' -
 go test ./internal/statev2 -run '^$' -bench 'BenchmarkOutboxPrune/.*-drain' -benchtime=1x -count=3
 ```
 
+## Projects index refresh, January 2, 2027
+
+With a dashboard open and agents working, `statev2.(*DB).Projects` took 10.4%
+of the backend's CPU samples in a 40-second profile. Each refresh looked up
+every session and counted its messages. Every history commit made the snapshot
+outdated, and every changed snapshot sent `ocman.projects.changed`, which made
+the browser read again and start the next refresh.
+
+Fixes:
+
+- Migration v37 stores the message count in `analytics_session`, next to the
+  other session totals. The query reads that table only. The migration changes
+  an existing table, so the first start after the upgrade backs up
+  `state_conv.db` first.
+- A read that finds newer history starts a refresh at most every 10 seconds,
+  with one trailing refresh. Before, 20 commits with a read after each caused
+  21 refreshes; now they cause one and a trailing one.
+
+Apple M4 Max, production driver, temporary WAL database with 40,000 sessions in
+2,000 directories and 1.12 million messages, on a machine that was also running
+other work:
+
+| Query | Time |
+|---|---:|
+| Counts facts, joins `session` | 327–542 ms |
+| Sums `analytics_hour` (not used) | 217–230 ms |
+| Reads `analytics_session` only | 23–26 ms |
+
+These are query timings, not a measured reduction of backend CPU.
+
+```sh
+go test ./internal/server -run 'TestProjects(Refresh|Changed|Trailing|Interval)' -count=1
+go test ./internal/statev2 -run '^$' -bench '^BenchmarkProjects$' -benchtime=20x
+```
+
 ## Session-list routine and Factory overlays, December 4, 2026
 
 Every polled list, notify, remote-list, detail and idle-project read rebuilt

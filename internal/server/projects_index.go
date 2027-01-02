@@ -25,6 +25,17 @@ type projectsIndexState struct {
 	refreshedAt    time.Time
 	historyVersion int64
 
+	// directories are the stored directories of the last refresh, before
+	// plugin association. A directory outside them skips the interval below.
+	directories map[string]struct{}
+	// startedAt is when the last refresh iteration began. New history starts
+	// another one only historyInterval later; trailing is the timer that does
+	// so, and wantVersion the newest history version a reader has asked for.
+	startedAt       time.Time
+	wantVersion     int64
+	trailing        *time.Timer
+	historyInterval time.Duration // zero uses projectsHistoryInterval
+
 	// running/dirty/done/err implement FR-8's per-owner singleflight
 	// with a dirty follow-up: at most one refresh runs, concurrent
 	// callers join it, and a request that arrives mid-run causes
@@ -148,6 +159,7 @@ func (s *Server) driveProjectsRefresh(ctx context.Context, done chan struct{}) e
 	for {
 		st.mu.Lock()
 		st.dirty = false
+		st.startedAt = time.Now()
 		st.mu.Unlock()
 
 		err := s.refreshProjectsIndexOnce(ctx)
@@ -172,6 +184,65 @@ func (s *Server) driveProjectsRefresh(ctx context.Context, done chan struct{}) e
 	}
 }
 
+// refreshProjectsForHistory brings the snapshot up to a newer history version.
+// Every commit moves that version and every changed snapshot makes the browser
+// read again, so an immediate refresh per read would recount without pause
+// while an agent works. A new project still refreshes at once; anything else
+// waits until historyInterval after the previous refresh began.
+func (s *Server) refreshProjectsForHistory(ctx context.Context, version int64) {
+	st := &s.projects
+	st.mu.RLock()
+	known, since := st.directories, st.historyVersion
+	st.mu.RUnlock()
+	if version <= since {
+		return
+	}
+	if known != nil {
+		changed, err := s.historyAnalytics.Store.ChangedDirectories(ctx, s.historyOwner, since)
+		if err != nil && ctx.Err() == nil {
+			log.WithError(err).Warn("looking for new projects")
+		}
+		if slices.ContainsFunc(changed, func(dir string) bool { _, ok := known[dir]; return !ok }) {
+			s.triggerProjectsIndexRefresh()
+			return
+		}
+	}
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	st.wantVersion = max(st.wantVersion, version)
+	s.refreshProjectsWhenDueLocked()
+}
+
+// refreshProjectsWhenDueLocked refreshes for wantVersion, or arms the trailing
+// timer when the interval has not passed. The caller holds projects.mu.
+func (s *Server) refreshProjectsWhenDueLocked() {
+	st := &s.projects
+	if st.trailing != nil || st.wantVersion <= st.historyVersion {
+		return
+	}
+	interval := st.historyInterval
+	if interval == 0 {
+		interval = projectsHistoryInterval
+	}
+	wait := interval - time.Since(st.startedAt)
+	if wait <= 0 {
+		if !st.running {
+			s.triggerProjectsIndexRefreshLocked()
+			return
+		}
+		wait = interval // The running refresh may already cover wantVersion.
+	}
+	st.trailing = time.AfterFunc(wait, func() {
+		st.mu.Lock()
+		defer st.mu.Unlock()
+		st.trailing = nil
+		// Shutdown cancels the lifetime before it looks for a running refresh.
+		if s.lifetime().Err() == nil {
+			s.refreshProjectsWhenDueLocked()
+		}
+	})
+}
+
 func (s *Server) refreshProjectsIndexOnce(ctx context.Context) error {
 	ctx, span := telemetry.Tracer().Start(ctx, "ocman.projects_index.refresh")
 	defer span.End()
@@ -182,6 +253,10 @@ func (s *Server) refreshProjectsIndexOnce(ctx context.Context) error {
 		return err
 	}
 	projects, err := s.getProjects(ctx)
+	directories := make(map[string]struct{}, len(projects))
+	for _, p := range projects {
+		directories[p.Directory] = struct{}{}
+	}
 	if err == nil {
 		projects, err = s.pluginsModule().AssociateProjects(ctx, projects)
 	}
@@ -212,6 +287,7 @@ func (s *Server) refreshProjectsIndexOnce(ctx context.Context) error {
 	s.projects.loaded = true
 	s.projects.refreshedAt = refreshedAt
 	s.projects.historyVersion = version
+	s.projects.directories = directories
 	s.projects.mu.Unlock()
 
 	s.persistProjectsIndex(ctx, projects, refreshedAt)

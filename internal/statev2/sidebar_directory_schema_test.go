@@ -17,7 +17,7 @@ func TestSidebarDirectoryUpgradePreservesHistory(t *testing.T) {
 	commit(t, d, fixture("first"))
 	// Reopen at the last shipped schema, retaining existing projected history.
 	previous := migrationIndex(t, sidebarGlobalRecencySchema) + 1
-	if _, err := d.db.Exec(`DROP INDEX IF EXISTS sidebar_directory_recency; PRAGMA user_version=` + fmt.Sprint(previous)); err != nil {
+	if _, err := d.db.Exec(`DROP INDEX IF EXISTS sidebar_directory_recency; ` + dropSessionMessages + `PRAGMA user_version=` + fmt.Sprint(previous)); err != nil {
 		d.Close()
 		t.Fatal(err)
 	}

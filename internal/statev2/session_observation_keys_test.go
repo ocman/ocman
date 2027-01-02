@@ -32,7 +32,7 @@ INSERT INTO sidebar_background_completion VALUES('owner','opencode','first','nat
 INSERT INTO reported_usage VALUES('first','native-a',5,100,NULL,NULL,10),('first','native-b',6,100,NULL,NULL,10),('first','orphan',7,100,NULL,NULL,10);
 INSERT INTO session_plan VALUES('first','native-a','plan','{"id":"plan","kind":"markdown","markdown":"old"}',1,1);
 INSERT INTO session_compaction VALUES('first','native-a','c1',1,1,'{"id":"c1","status":"completed"}');
-PRAGMA user_version=34`); err != nil {
+` + dropSessionMessages + `PRAGMA user_version=34`); err != nil {
 		t.Fatal(err)
 	}
 	d.Close()

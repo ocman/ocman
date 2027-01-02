@@ -44,6 +44,9 @@ func TestSearchBackfillResumesAndKeepsLiveChanges(t *testing.T) {
 		b.Parts = append(b.Parts, Part{ID: fmt.Sprintf("%03d", i), MessageID: "m", Kind: "text", Text: fmt.Sprintf("fixture searchable %03d", i)})
 	}
 	commit(t, d, b)
+	if _, err := d.db.Exec(dropSessionMessages); err != nil {
+		t.Fatal(err)
+	}
 	path := d.FilePath()
 	reopen := func() {
 		t.Helper()
@@ -105,7 +108,7 @@ func TestSearchIndexUpgradeAddsTextWithEarlyNUL(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := d.db.Exec(fmt.Sprintf(`UPDATE session_search_progress SET cursor_instance='first',cursor_session='s',cursor_message='m',cursor_part='plain',done=1;
-		PRAGMA user_version=%d`, migrationIndex(t, searchIndexNULSchema))); err != nil {
+		`+dropSessionMessages+`PRAGMA user_version=%d`, migrationIndex(t, searchIndexNULSchema))); err != nil {
 		t.Fatal(err)
 	}
 	path := d.FilePath()

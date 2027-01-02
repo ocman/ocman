@@ -22,7 +22,7 @@ func TestAttentionTerminalMigrationRepairsExistingTimestamps(t *testing.T) {
 	}
 	commit(t, d, b)
 	// Emulate the shipped v17 projection without modifying retained messages.
-	if _, err := d.db.Exec(`UPDATE sidebar_attention SET last_turn_completed_at=300; PRAGMA user_version=17`); err != nil {
+	if _, err := d.db.Exec(`UPDATE sidebar_attention SET last_turn_completed_at=300; ` + dropSessionMessages + `PRAGMA user_version=17`); err != nil {
 		t.Fatal(err)
 	}
 	if err := d.Close(); err != nil {

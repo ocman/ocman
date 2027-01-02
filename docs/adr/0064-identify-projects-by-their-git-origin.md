@@ -12,7 +12,13 @@ Ocman identifies a project by the address of its Git `origin`.
 - **Remotes send their project list to the hub,** which keeps it. Starting a session then does not have to ask every machine.
 - **Users can merge projects that ocman does not recognize as the same.** A merge changes only how this hub displays them. Sessions keep their directory and machine, and a merge survives a change of the Git remote.
 - **The backend works out the final list.** The frontend receives only the resulting projects and their totals.
+- **The list on each machine is refreshed in the background.** A reader gets the last known list at once. Totals add up one stored summary per session ([ADR 0053](0053-calculate-analytics-from-stored-history.md)), which includes its number of messages.
+- **New activity refreshes the list at most once every 10 seconds,** with a last refresh after the interval. Every stored message makes the list outdated, and every changed list makes open dashboards read it again, so without a limit the two kept each other going while an agent worked. New projects and refreshes that a caller waits for are not delayed.
+
+## Considered and left out
+
+Adding up the hourly summaries would also have given the number of messages, without a database migration. It still needs a lookup for every session, and those lookups took most of the time of a refresh.
 
 ## Consequences
 
-Two unrelated repositories without an origin but with the same directory name can be taken for one project. Parts of a monorepo cannot be separate projects. A newly connected machine's projects appear only after its first list arrives. The design is in [spec/multi-remote-support](../../spec/multi-remote-support/architecture.md).
+Message counts, tokens and last use in the project list can be about 10 seconds behind while agents work. Two unrelated repositories without an origin but with the same directory name can be taken for one project. Parts of a monorepo cannot be separate projects. A newly connected machine's projects appear only after its first list arrives. The design is in [spec/multi-remote-support](../../spec/multi-remote-support/architecture.md).

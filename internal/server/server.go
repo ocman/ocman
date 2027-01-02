@@ -61,6 +61,9 @@ import (
 
 const (
 	projectsScanInterval = 5 * time.Minute
+	// projectsHistoryInterval is the least time between project refreshes that
+	// only new history asks for.
+	projectsHistoryInterval = 10 * time.Second
 )
 
 // Server serves the web UI and API.
@@ -373,19 +376,21 @@ func (s *Server) triggerProjectsIndexRefresh() {
 	if !s.hasStoredHistory() && s.projects.fetch == nil {
 		return
 	}
+	s.projects.mu.Lock()
+	defer s.projects.mu.Unlock()
+	s.triggerProjectsIndexRefreshLocked()
+}
+
+// triggerProjectsIndexRefreshLocked needs projects.mu held.
+func (s *Server) triggerProjectsIndexRefreshLocked() {
 	st := &s.projects
-	st.mu.Lock()
 	st.dirty = true
 	if st.running {
-		st.mu.Unlock()
 		return
 	}
 	st.running = true
 	st.done = make(chan struct{})
-	done := st.done
-	st.mu.Unlock()
-
-	go s.runProjectsRefresh(done)
+	go s.runProjectsRefresh(st.done)
 }
 
 // SessionService returns the session mutation service so main.go can

@@ -26,7 +26,7 @@ func TestSidebarMigrationBackfillsWithoutChangingCheckpoints(t *testing.T) {
 	commit(t, d, b)
 	removeSidebarSchema(t, d)
 	removeIncrementalAnalyticsSchema(t, d)
-	if _, err := d.db.Exec(`PRAGMA user_version=10`); err != nil {
+	if _, err := d.db.Exec(dropSessionMessages + `PRAGMA user_version=10`); err != nil {
 		t.Fatal(err)
 	}
 	_ = d.Close()

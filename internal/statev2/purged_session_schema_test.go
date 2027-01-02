@@ -21,7 +21,7 @@ func TestUpgradeDropsPurgedSessionAndKeepsHistory(t *testing.T) {
 		instance_id TEXT NOT NULL REFERENCES instance(id),
 		session_id TEXT NOT NULL CHECK(session_id <> ''),
 		PRIMARY KEY(instance_id, session_id)
-	); PRAGMA user_version=` + fmt.Sprint(migrationIndex(t, retirePurgedSessionSchema))); err != nil {
+	); ` + dropSessionMessages + `PRAGMA user_version=` + fmt.Sprint(migrationIndex(t, retirePurgedSessionSchema))); err != nil {
 		t.Fatal(err)
 	}
 	d.Close()
@@ -40,6 +40,10 @@ func TestUpgradeDropsPurgedSessionAndKeepsHistory(t *testing.T) {
 }
 
 // migrationIndex returns the schema version just before schema applies.
+// dropSessionMessages undoes sessionMessagesSchema, which cannot run twice. Run
+// it before lowering user_version on a store that still has analytics_session.
+const dropSessionMessages = `ALTER TABLE analytics_session DROP COLUMN messages; `
+
 func migrationIndex(t *testing.T, schema string) int {
 	t.Helper()
 	for i, migration := range migrations {

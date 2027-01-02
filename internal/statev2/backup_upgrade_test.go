@@ -34,7 +34,7 @@ func downgradeToBefore(t *testing.T, path, schema string) int {
 	register(t, d, "first")
 	commit(t, d, fixture("first"))
 	version := migrationIndex(t, schema)
-	if _, err := d.db.Exec(`PRAGMA user_version=` + fmt.Sprint(version)); err != nil {
+	if _, err := d.db.Exec(dropSessionMessages + `PRAGMA user_version=` + fmt.Sprint(version)); err != nil {
 		t.Fatal(err)
 	}
 	d.Close()
@@ -274,7 +274,7 @@ func TestUpgradeBothV32Layouts(t *testing.T) {
 		t.Run(layout, func(t *testing.T) {
 			d := openTestDB(t)
 			commit(t, d, fixture("first"))
-			if _, err := d.db.Exec(drop + `; PRAGMA user_version=32`); err != nil {
+			if _, err := d.db.Exec(drop + `; ` + dropSessionMessages + `PRAGMA user_version=32`); err != nil {
 				t.Fatal(err)
 			}
 			if err := d.Close(); err != nil {

@@ -105,7 +105,7 @@ func TestAnalyticsIdentityUpgradeBackfillsConflictsWithoutRebuildingSummaries(t 
 		}
 	}
 	removeConversationColumns(t, d)
-	if _, err := d.db.Exec(`DROP TABLE analytics_conflict; PRAGMA user_version=6`); err != nil {
+	if _, err := d.db.Exec(`DROP TABLE analytics_conflict; ` + dropSessionMessages + `PRAGMA user_version=6`); err != nil {
 		t.Fatal(err)
 	}
 	d.Close()
@@ -161,7 +161,7 @@ func TestSubagentUpgradeBackfillsLegacyTitleRule(t *testing.T) {
 		commit(t, d, b)
 	}
 	removeSidebarSchema(t, d)
-	if _, err := d.db.Exec(`DROP TABLE projects_cache; ALTER TABLE session DROP COLUMN is_subagent; ALTER TABLE analytics_session DROP COLUMN is_subagent; DROP INDEX analytics_fact_hour; PRAGMA user_version=8`); err != nil {
+	if _, err := d.db.Exec(`DROP TABLE projects_cache; ALTER TABLE session DROP COLUMN is_subagent; ALTER TABLE analytics_session DROP COLUMN is_subagent; DROP INDEX analytics_fact_hour; ` + dropSessionMessages + `PRAGMA user_version=8`); err != nil {
 		t.Fatal(err)
 	}
 	d.Close()
