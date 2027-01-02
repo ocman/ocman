@@ -16,7 +16,8 @@ type RuntimeSessionReader interface {
 
 // WorktreeRuntimeReader supplies strict native safety probes for destructive
 // checkout maintenance. Unlike migration inventory, an unavailable history root
-// or supervisor is an error, never an authoritative empty source.
+// or supervisor is an error, never an authoritative empty source. TimeCreated may
+// be zero where reading it is slow; SessionIdentityProbe then supplies it.
 type WorktreeRuntimeReader interface {
 	WorktreeRuntimeSessions(context.Context) ([]db.Session, error)
 	WorktreeRuntimeLifecycle(context.Context, string) (db.SessionLifecycle, error)

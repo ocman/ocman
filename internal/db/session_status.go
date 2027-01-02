@@ -2,11 +2,23 @@ package db
 
 import "context"
 
-// GetSessionIdentities enumerates fresh owner-local candidates without the
-// display list's cache or inactive-child filters. Lifecycle reads decide which
-// turns a shared-server replacement would interrupt.
+// GetSessionIdentities enumerates every session with its creation time, which the
+// identity migration stores. That makes it slow: OpenCode keeps permission values,
+// gigabytes in total, before that column, and SQLite reads through all of them.
+// Use GetSessionLocations where the creation time is not needed.
 func (d *DB) GetSessionIdentities(ctx context.Context) ([]Session, error) {
-	rows, err := d.db.QueryContext(ctx, `SELECT id, directory, title, COALESCE(parent_id,''), time_created FROM session ORDER BY id`)
+	return d.listSessionIdentities(ctx, "time_created")
+}
+
+// GetSessionLocations enumerates fresh owner-local candidates without the
+// display list's cache or inactive-child filters, and leaves TimeCreated zero.
+// Lifecycle reads decide which turns a shared-server replacement would interrupt.
+func (d *DB) GetSessionLocations(ctx context.Context) ([]Session, error) {
+	return d.listSessionIdentities(ctx, "0")
+}
+
+func (d *DB) listSessionIdentities(ctx context.Context, created string) ([]Session, error) {
+	rows, err := d.db.QueryContext(ctx, `SELECT id, directory, title, COALESCE(parent_id,''), `+created+` FROM session ORDER BY id`)
 	if err != nil {
 		return nil, err
 	}

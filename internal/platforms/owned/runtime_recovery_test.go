@@ -93,3 +93,51 @@ func TestOpenCheckoutsComeFromTheAgent(t *testing.T) {
 		t.Fatalf("open checkouts = %q, %v", dirs, err)
 	}
 }
+
+type untimedNative struct {
+	*maintenanceNative
+	probed   []string
+	probeErr error
+}
+
+func (p *untimedNative) SessionIdentityMetadata(ctx context.Context, id string) (*db.Session, error) {
+	p.probed = append(p.probed, id)
+	if p.probeErr != nil {
+		return nil, p.probeErr
+	}
+	row, err := p.nativePlatform.SessionIdentityMetadata(ctx, id)
+	if row != nil {
+		row.TimeCreated = 1234
+	}
+	return row, err
+}
+
+func TestListedSessionWithoutCreationTimeIsBoundWithIt(t *testing.T) {
+	a, p, catalogue := fixture(t)
+	native := &untimedNative{maintenanceNative: &maintenanceNative{nativePlatform: p}, probeErr: errors.New("source is busy")}
+	a.native = native
+	if _, err := a.GetSessionIdentities(t.Context()); !errors.Is(err, native.probeErr) {
+		t.Fatalf("bound a session without its creation time: %v", err)
+	}
+	native.probeErr = nil
+	for range 2 {
+		rows, err := a.GetSessionIdentities(t.Context())
+		if err != nil || len(rows) != 1 {
+			t.Fatalf("identities %+v: %v", rows, err)
+		}
+		if bound, err := catalogue.Get(t.Context(), rows[0].ID); err != nil || bound.CreatedAt != 1234 {
+			t.Fatalf("bound creation time %+v: %v", bound, err)
+		}
+	}
+	if len(native.probed) != 2 { // the failed probe and the first binding
+		t.Fatalf("probed %v, want no probe for a known session", native.probed)
+	}
+}
+
+func TestListedSessionUnknownToTheProbeStillProtectsItsCheckout(t *testing.T) {
+	a, p, _ := fixture(t)
+	a.native = &untimedNative{maintenanceNative: &maintenanceNative{nativePlatform: p}, probeErr: platforms.ErrNotFound}
+	if rows, err := a.GetSessionIdentities(t.Context()); err != nil || len(rows) != 1 || rows[0].Directory != "/repo" {
+		t.Fatalf("listed session disappeared: %+v %v", rows, err)
+	}
+}
