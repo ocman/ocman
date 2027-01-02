@@ -12,7 +12,12 @@ import (
 
 	"github.com/ocman/ocman/internal/forge"
 	"github.com/ocman/ocman/internal/hostsvc"
+	"github.com/ocman/ocman/internal/httpx"
 	"github.com/ocman/ocman/internal/module/moduletest"
+	log "github.com/sirupsen/logrus"
+	logtest "github.com/sirupsen/logrus/hooks/test"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 type sessionListForge struct{ forge.Forge }
@@ -113,6 +118,63 @@ func TestTitledSessionsNamesOnlySharedLocalSessions(t *testing.T) {
 			for i, ref := range got {
 				if ref.Title != tc.want[i] {
 					t.Errorf("title %d = %q, want %q", i, ref.Title, tc.want[i])
+				}
+			}
+		})
+	}
+}
+
+// A browser that leaves the page is not a failure. Any other error still is,
+// with its cause in the log.
+func TestPRListCancellationIsNotAFailure(t *testing.T) {
+	hook := logtest.NewGlobal()
+	t.Cleanup(hook.Reset)
+	unreadable := errors.New("links unreadable")
+	for _, tc := range []struct {
+		name     string
+		leave    bool
+		err      error
+		code     int
+		warnings int
+	}{
+		{"request canceled", true, context.Canceled, 499, 0},
+		{"canceled query reports its own error", true, errors.New("interrupted (9)"), 499, 0},
+		{"canceled owner call", false, status.Error(codes.Canceled, "canceled"), 499, 0},
+		{"too slow", false, context.DeadlineExceeded, http.StatusServiceUnavailable, 1},
+		{"failure", false, unreadable, http.StatusServiceUnavailable, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			hook.Reset()
+			ctx, leave := context.WithCancel(t.Context())
+			defer leave()
+			m := NewModule(Deps{
+				Owner: func(http.ResponseWriter, string, string) (hostsvc.Host, bool) {
+					return &fakeHost{upstreams: githubUpstreams("/repo")}, true
+				},
+				ResolveForge: func(forge.Remote) (forge.Forge, bool) { return sessionListForge{}, true },
+				PRSessions: func(context.Context, string, string, string, []int) (map[int][]SessionRef, error) {
+					if tc.leave {
+						leave()
+					}
+					return nil, tc.err
+				},
+			})
+			w := httptest.NewRecorder()
+			r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/project/prs?dir=/repo&remoteId=box&remote=origin", nil)
+			moduletest.Mount(m).ServeHTTP(httpx.WithRequestLog(ctx, w), r)
+			var warnings []*log.Entry
+			for _, entry := range hook.AllEntries() {
+				if entry.Level <= log.WarnLevel {
+					warnings = append(warnings, entry)
+				}
+			}
+			if w.Code != tc.code || len(warnings) != tc.warnings {
+				t.Fatalf("answered %d %q with %d warnings, want %d with %d", w.Code, w.Body, len(warnings), tc.code, tc.warnings)
+			}
+			for _, entry := range warnings {
+				cause, _ := entry.Data[log.ErrorKey].(error)
+				if !errors.Is(cause, tc.err) || entry.Data["remote_id"] != "box" || entry.Data["forge_host"] != "github.com" || entry.Data["repo"] != "alice/myproj" {
+					t.Errorf("warning lost its cause or scope: %v", entry.Data)
 				}
 			}
 		})
