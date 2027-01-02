@@ -76,10 +76,11 @@ If starting a session is slow, search the [log file](#find-the-log-file) for
 | --- | --- |
 | `launch_wait` | Waiting for other session starts. Four run at once. |
 | `worktree_session` | Everything for a new worktree, except the first message. The only worktree phase for a remote machine. |
-| `worktree_admit`, `worktree_lease` | Waiting for worktree cleanup in the same project. |
-| `worktree_base` | Fetching the base branch. |
-| `worktree_checkout` | Writing the files of the worktree. |
-| `git_slot_wait` | Waiting for other Git commands of ocman. Eight run at once. |
+| `worktree_admit` | Waiting for worktree cleanup that affects the project directory, and restoring that directory if cleanup removed it. |
+| `worktree_lease` | Waiting for another start that uses the same worktree, then for cleanup in the same project. |
+| `worktree_base` | Choosing the base commit, including a fetch of at most two seconds if the base is a remote branch. |
+| `worktree_checkout` | Creating the worktree: mostly writing its files, but also retries when Git is locked. |
+| `git_slot_wait` | Waiting for other Git commands of ocman. Eight run at once. Appears once per wait, and is part of the phase that ran the command. |
 | `runtime_ready` | Starting or finding the agent. |
 | `create_session` | Creating the session in the agent. |
 | `first_prompt` | Handing over the first message. |

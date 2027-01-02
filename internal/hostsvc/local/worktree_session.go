@@ -92,11 +92,13 @@ func (h *Host) CreateWorktreeSession(ctx context.Context, req hostsvc.WorktreeSe
 	leasePhase := srvtiming.Begin(outer, "worktree_lease")
 	unlock, err := h.lockCheckout(outer, git.WorktreePathFor(repoRoot, req.Branch))
 	if err != nil {
+		leasePhase.End()
 		return nil, err
 	}
 	defer unlock()
 	ctx, release, err = h.beginWorktreeActivity(outer, req.ProjectDir)
 	if err != nil {
+		leasePhase.End()
 		return nil, err
 	}
 	if h.deps.WorktreeLease != nil {

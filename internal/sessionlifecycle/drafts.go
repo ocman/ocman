@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/ocman/ocman/internal/httpx"
@@ -196,23 +197,31 @@ func (m *Module) launchDraft(ctx context.Context, id string, raw []byte) {
 	// No HTTP request covers this work, so it reports its own phases.
 	started, timings := time.Now(), srvtiming.NewCollector()
 	ctx = srvtiming.WithCollector(ctx, timings)
+	response := httptest.NewRecorder()
+	w := httpx.WithRequestLog(ctx, response)
+	failed := true // until setup and first delivery succeed
+	logTiming := sync.OnceFunc(func() {
+		httpx.LogEntry(w).WithFields(log.Fields{
+			"session_id": id, "failed": failed, "duration_ms": time.Since(started).Milliseconds(), "timings": timings.Header(),
+		}).Info("session setup finished")
+	})
+	defer logTiming() // also when setup ends early
 	waitPhase := srvtiming.Begin(ctx, "launch_wait")
 	select {
 	case m.launchSlots <- struct{}{}:
 		waitPhase.End()
 		defer func() { <-m.launchSlots }()
 	case <-ctx.Done():
+		waitPhase.End()
 		return
 	}
 	if _, err := m.d.DB.ExecContext(ctx, `UPDATE conversation_draft SET phase='starting' WHERE id=? AND phase='accepted'`, id); err != nil {
 		return
 	}
-	response := httptest.NewRecorder()
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, "/api/sessions/start", bytes.NewReader(raw))
 	if err != nil {
 		return
 	}
-	w := httpx.WithRequestLog(ctx, response)
 	m.HandleStartSession(w, request)
 	var result struct{ SessionID, FirstMessageError string }
 	var message string
@@ -221,9 +230,8 @@ func (m *Module) launchDraft(ctx context.Context, id string, raw []byte) {
 	} else {
 		message = result.FirstMessageError
 	}
-	httpx.LogEntry(w).WithFields(log.Fields{
-		"session_id": id, "failed": message != "", "duration_ms": time.Since(started).Milliseconds(), "timings": timings.Header(),
-	}).Info("session setup finished")
+	failed = message != ""
+	logTiming()
 	write, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
 	if err := m.finishDraft(write, id, response.Body.Bytes(), message); err != nil {

@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -107,6 +108,19 @@ func TestWithSlotReleasesAfterPanic(t *testing.T) {
 	}
 }
 
+// waitingContext reports when a command starts to wait for a slot: only the
+// select that waits asks for Done.
+type waitingContext struct {
+	context.Context
+	waiting chan struct{}
+	once    sync.Once
+}
+
+func (c *waitingContext) Done() <-chan struct{} {
+	c.once.Do(func() { close(c.waiting) })
+	return c.Context.Done()
+}
+
 func TestWithSlotRecordsOnlyRealWaits(t *testing.T) {
 	timings := srvtiming.NewCollector()
 	ctx := srvtiming.WithCollector(t.Context(), timings)
@@ -119,11 +133,12 @@ func TestWithSlotRecordsOnlyRealWaits(t *testing.T) {
 		processSlots <- struct{}{}
 	}
 	done := make(chan error, 1)
+	contended := &waitingContext{Context: ctx, waiting: make(chan struct{})}
 	go func() {
-		_, err := withSlot(ctx, run)
+		_, err := withSlot(contended, run)
 		done <- err
 	}()
-	time.Sleep(20 * time.Millisecond)
+	<-contended.waiting
 	for range cap(processSlots) {
 		<-processSlots
 	}
