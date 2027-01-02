@@ -15,6 +15,7 @@ import (
 	"github.com/ocman/ocman/internal/module"
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/sessioncatalog"
+	"github.com/ocman/ocman/internal/srvtiming"
 	log "github.com/sirupsen/logrus"
 )
 
@@ -192,8 +193,13 @@ func (m *Module) acceptDraft(w http.ResponseWriter, r *http.Request) {
 // launchDraft uses the same creation orchestration as existing API callers.
 // Capture its typed JSON response without keeping an HTTP connection open.
 func (m *Module) launchDraft(ctx context.Context, id string, raw []byte) {
+	// No HTTP request covers this work, so it reports its own phases.
+	started, timings := time.Now(), srvtiming.NewCollector()
+	ctx = srvtiming.WithCollector(ctx, timings)
+	waitPhase := srvtiming.Begin(ctx, "launch_wait")
 	select {
 	case m.launchSlots <- struct{}{}:
+		waitPhase.End()
 		defer func() { <-m.launchSlots }()
 	case <-ctx.Done():
 		return
@@ -206,7 +212,8 @@ func (m *Module) launchDraft(ctx context.Context, id string, raw []byte) {
 	if err != nil {
 		return
 	}
-	m.HandleStartSession(httpx.WithRequestLog(ctx, response), request)
+	w := httpx.WithRequestLog(ctx, response)
+	m.HandleStartSession(w, request)
 	var result struct{ SessionID, FirstMessageError string }
 	var message string
 	if response.Code >= 400 || json.Unmarshal(response.Body.Bytes(), &result) != nil || result.SessionID != id {
@@ -214,6 +221,9 @@ func (m *Module) launchDraft(ctx context.Context, id string, raw []byte) {
 	} else {
 		message = result.FirstMessageError
 	}
+	httpx.LogEntry(w).WithFields(log.Fields{
+		"session_id": id, "failed": message != "", "duration_ms": time.Since(started).Milliseconds(), "timings": timings.Header(),
+	}).Info("session setup finished")
 	write, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
 	if err := m.finishDraft(write, id, response.Body.Bytes(), message); err != nil {

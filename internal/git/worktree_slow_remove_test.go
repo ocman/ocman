@@ -27,7 +27,7 @@ func TestRemoveAndRestoreUseTheCheckoutLimit(t *testing.T) {
 	}
 	bin := t.TempDir()
 	testutil.WriteScript(t, filepath.Join(bin, "git"), fmt.Sprintf(`#!/bin/sh
-if [ "$3" = worktree ] && { [ "$4" = remove ] || [ "$4" = add ]; }; then exec sleep 20; fi
+case " $* " in *" worktree remove "*|*" worktree add "*) exec sleep 20;; esac
 exec %q "$@"
 `, realGit))
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))

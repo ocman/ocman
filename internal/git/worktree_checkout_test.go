@@ -23,10 +23,10 @@ func installCheckoutDelay(t *testing.T, afterCheckout string) {
 	// Keep the real checkout and its output. Model slow checkout finalization
 	// without spawning a child that could retain the command's output pipes.
 	script := fmt.Sprintf(`#!/bin/sh
-if [ "$3" = worktree ] && [ "$4" = add ]; then
+case " $* " in *" worktree add "*)
   %q "$@" || exit "$?"
   %s
-fi
+;; esac
 exec %q "$@"
 `, realGit, afterCheckout, realGit)
 	testutil.WriteScript(t, filepath.Join(bin, "git"), script)

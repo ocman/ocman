@@ -10,6 +10,7 @@ A new conversation is a draft with its own session ID from the start. The same I
 - **The server accepts the whole first message before setup begins.** From then on the composer is free, and follow-ups wait in the queue. The machine and target can no longer change.
 - **Setup is never repeated on a guess.** After a restart ocman does not replay a setup whose outcome is unknown. The user can retry setup only if it is certain that it failed before a session was created. Retrying the first message uses the existing session.
 - **Failures stay visible.** The message that was not delivered can still be read, copied and retried.
+- **Every setup logs its duration, split into phases.** It runs in the background, where no request log reports a slow start. Without the phases, a slow disk, a slow fetch and a wait for other Git work look the same.
 - **The browser keeps an offline copy** of what is being typed. The server owns the draft's progress and result.
 
 ## Considered and left out

@@ -9,6 +9,7 @@ Two sessions in one checkout overwrite each other's edits, trigger each other's 
 - **Git is the source of truth for which worktrees exist.** Ocman lists them on demand. A table of its own would drift as soon as someone removed a worktree by hand.
 - **New branches start from the remote's default branch,** unless the caller chooses another base. Ocman uses `origin`, or the only remote if it has another name.
 - **Fetching is best effort.** Ocman refreshes the base at creation, within two seconds. If that fails, it uses the last known remote or local state, so a new branch can miss recent commits. Existing branches and explicit local refs are never updated automatically.
+- **Four processes write a new checkout.** Git uses one by default. Writing thousands of files was what made some starts take many times longer than others on a busy machine. A `checkout.workers` setting in the user's Git configuration takes precedence.
 - **Worktree sessions share the project's runtime.** Each session has its own working directory, not its own agent server or tmux session.
 - **Approvals do not travel.** A worktree or child session never copies another session's approvals, rules or permission mode.
 

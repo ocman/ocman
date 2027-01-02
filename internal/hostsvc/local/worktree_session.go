@@ -19,6 +19,7 @@ import (
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/platforms/opencode/provider"
 	"github.com/ocman/ocman/internal/sessionsvc"
+	"github.com/ocman/ocman/internal/srvtiming"
 )
 
 // provisionalPrefix names an automatic worktree until the small model has
@@ -35,7 +36,9 @@ func (h *Host) CreateWorktreeSession(ctx context.Context, req hostsvc.WorktreeSe
 	outer := ctx
 	// Admission restores a project directory that automatic cleanup removed, so
 	// it comes before anything reads the project.
+	admitPhase := srvtiming.Begin(outer, "worktree_admit")
 	ctx, release, err := h.beginWorktreeActivity(outer, req.ProjectDir)
+	admitPhase.End()
 	if err != nil {
 		return nil, err
 	}
@@ -86,6 +89,7 @@ func (h *Host) CreateWorktreeSession(ctx context.Context, req hostsvc.WorktreeSe
 	// exclusive side of the activity lease, so give the lease up for this wait: a
 	// waiting launch would otherwise block the one it waits for.
 	release()
+	leasePhase := srvtiming.Begin(outer, "worktree_lease")
 	unlock, err := h.lockCheckout(outer, git.WorktreePathFor(repoRoot, req.Branch))
 	if err != nil {
 		return nil, err
@@ -103,6 +107,7 @@ func (h *Host) CreateWorktreeSession(ctx context.Context, req hostsvc.WorktreeSe
 		ctx, release = leaseCtx, func() { releaseCheckouts(); releaseProject() }
 	}
 	defer release()
+	leasePhase.End()
 
 	// The instance probe and the checkout are independent; overlap them.
 	type ensureResult struct {
@@ -112,7 +117,9 @@ func (h *Host) CreateWorktreeSession(ctx context.Context, req hostsvc.WorktreeSe
 	ensuredCh := make(chan ensureResult, 1)
 	hostsvc.ReportProgress(ctx, hostsvc.StepPlatform, hostsvc.StepActive)
 	go func() {
+		runtimePhase := srvtiming.Begin(ctx, "runtime_ready")
 		res, err := h.EnsureRuntime(ctx, req.Platform, repoRoot)
+		runtimePhase.End()
 		hostsvc.FinishStep(ctx, hostsvc.StepPlatform, err)
 		ensuredCh <- ensureResult{res, err}
 	}()

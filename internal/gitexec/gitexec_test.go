@@ -5,8 +5,11 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/ocman/ocman/internal/srvtiming"
 )
 
 func TestCommandIgnoresCoreBare(t *testing.T) {
@@ -101,5 +104,30 @@ func TestWithSlotReleasesAfterPanic(t *testing.T) {
 	}()
 	if len(processSlots) != 0 {
 		t.Fatalf("panic leaked a process slot: %d still occupied", len(processSlots))
+	}
+}
+
+func TestWithSlotRecordsOnlyRealWaits(t *testing.T) {
+	timings := srvtiming.NewCollector()
+	ctx := srvtiming.WithCollector(t.Context(), timings)
+	run := func() (struct{}, error) { return struct{}{}, nil }
+	if _, err := withSlot(ctx, run); err != nil || timings.Header() != "" {
+		t.Fatalf("free slot recorded %q, err=%v", timings.Header(), err)
+	}
+
+	for range cap(processSlots) {
+		processSlots <- struct{}{}
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := withSlot(ctx, run)
+		done <- err
+	}()
+	time.Sleep(20 * time.Millisecond)
+	for range cap(processSlots) {
+		<-processSlots
+	}
+	if err := <-done; err != nil || !strings.Contains(timings.Header(), "git_slot_wait;dur=") {
+		t.Fatalf("waiting for a slot recorded %q, err=%v", timings.Header(), err)
 	}
 }

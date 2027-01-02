@@ -155,7 +155,8 @@ func RestoreCleanupWorktree(ctx context.Context, project, path, branch, head str
 	if err != nil || strings.TrimSpace(current) != head {
 		return fmt.Errorf("retained branch is missing or changed")
 	}
-	_, err = cleanupGitWithin(ctx, worktreeCheckoutTimeout, project, "worktree", "add", "--", path, branch)
+	args := append(checkoutWorkersConfig(ctx, project), "worktree", "add", "--", path, branch)
+	_, err = cleanupGitWithin(ctx, worktreeCheckoutTimeout, project, args...)
 	return err
 }
 

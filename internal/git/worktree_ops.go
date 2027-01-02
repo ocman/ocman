@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/ocman/ocman/internal/gitexec"
+	"github.com/ocman/ocman/internal/srvtiming"
 )
 
 // worktreeCommandTimeout bounds worktree probes and metadata operations.
@@ -22,6 +23,21 @@ const worktreeCommandTimeout = 15 * time.Second
 // Keep it bounded without applying the short metadata-command budget.
 // A variable so tests need not wait for it.
 var worktreeCheckoutTimeout = 2 * time.Minute
+
+// worktreeCheckoutWorkers is how many processes write a new checkout's files.
+// Git uses one by default. Writing thousands of small files mostly waits for the
+// disk, so one is slow exactly when the machine is busy. Git still uses one for
+// small checkouts and for files that need a filter, such as Git LFS.
+const worktreeCheckoutWorkers = 4
+
+// checkoutWorkersConfig returns the Git options for a parallel checkout, or none
+// when the user configured the number of workers.
+func checkoutWorkersConfig(ctx context.Context, repoRoot string) []string {
+	if configured, err := optionalBaseOutput(ctx, repoRoot, "config", "--get", "checkout.workers"); err != nil || configured != "" {
+		return nil
+	}
+	return []string{"-c", fmt.Sprintf("checkout.workers=%d", worktreeCheckoutWorkers)}
+}
 
 // addRetryMax is the number of times CreateWorktree will retry a `git worktree
 // add` that fails due to a git index lock held by a concurrent git
@@ -217,9 +233,12 @@ func CreateWorktree(ctx context.Context, req CreateWorktreeRequest) (*CreateWork
 		branchExisted = true
 	}
 
-	args := []string{"-C", req.RepoRoot, "worktree", "add"}
+	args := append([]string{"-C", req.RepoRoot}, checkoutWorkersConfig(ctx, req.RepoRoot)...)
+	args = append(args, "worktree", "add")
 	if newBranch {
+		basePhase := srvtiming.Begin(ctx, "worktree_base")
 		base, err := freshWorktreeBase(ctx, req.RepoRoot, req.BaseRef)
+		basePhase.End()
 		if err != nil {
 			return nil, err
 		}
@@ -234,6 +253,8 @@ func CreateWorktree(ctx context.Context, req CreateWorktreeRequest) (*CreateWork
 		args = append(args, "--", target, req.Branch)
 	}
 
+	checkoutPhase := srvtiming.Begin(ctx, "worktree_checkout")
+	defer checkoutPhase.End()
 	delay := addRetryDelay
 	var addErr error
 	for attempt := 0; attempt <= addRetryMax; attempt++ {

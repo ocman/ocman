@@ -13,6 +13,7 @@ import (
 	"github.com/ocman/ocman/internal/httpx"
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/sessioncatalog"
+	"github.com/ocman/ocman/internal/srvtiming"
 )
 
 // startSendBody is delivered in the start request. Failures leave the created
@@ -120,12 +121,15 @@ func (m *Module) HandleStartSession(w http.ResponseWriter, r *http.Request) {
 			hostsvc.ReportProgress(ctx, hostsvc.StepPlatform, hostsvc.StepActive)
 			hostsvc.ReportProgress(ctx, hostsvc.StepWorktree, hostsvc.StepActive)
 		}
+		// Covers a remote owner, whose own phases do not cross gRPC.
+		worktreePhase := srvtiming.Begin(ctx, "worktree_session")
 		res, err := host.CreateWorktreeSession(ctx, hostsvc.WorktreeSessionRequest{
 			Creation:   creation,
 			Platform:   base,
 			ProjectDir: req.Directory, AutoName: true, Prompt: req.Prompt, Title: req.Title,
 			PermissionRules: permissionRules,
 		})
+		worktreePhase.End()
 		if remoteHost {
 			hostsvc.FinishStep(ctx, hostsvc.StepPlatform, err)
 			hostsvc.FinishStep(ctx, hostsvc.StepWorktree, err)

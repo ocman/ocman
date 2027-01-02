@@ -34,6 +34,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+
+	"github.com/ocman/ocman/internal/srvtiming"
 )
 
 // DefaultCommandTimeout bounds every git subprocess whose caller context has
@@ -261,11 +263,18 @@ func withSlot[T any](ctx context.Context, run func() (T, error)) (T, error) {
 	}
 	select {
 	case processSlots <- struct{}{}:
-		defer func() { <-processSlots }()
-	case <-ctx.Done():
-		var zero T
-		return zero, ctx.Err()
+	default:
+		wait := srvtiming.Begin(ctx, "git_slot_wait")
+		select {
+		case processSlots <- struct{}{}:
+			wait.End()
+		case <-ctx.Done():
+			wait.End()
+			var zero T
+			return zero, ctx.Err()
+		}
 	}
+	defer func() { <-processSlots }()
 	if err := ctx.Err(); err != nil {
 		var zero T
 		return zero, err

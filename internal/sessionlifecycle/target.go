@@ -10,6 +10,7 @@ import (
 	"github.com/ocman/ocman/internal/hostsvc"
 	"github.com/ocman/ocman/internal/httpx"
 	"github.com/ocman/ocman/internal/platforms"
+	"github.com/ocman/ocman/internal/srvtiming"
 	"github.com/ocman/ocman/internal/state"
 )
 
@@ -99,7 +100,9 @@ func (m *Module) ensureProjectForCreate(w http.ResponseWriter, r *http.Request, 
 	if !ok {
 		return nil, "", false
 	}
+	runtimePhase := srvtiming.Begin(r.Context(), "runtime_ready")
 	ensured, err := host.EnsureRuntime(r.Context(), base, state.ProjectRootForDirectory(directory))
+	runtimePhase.End()
 	logger := withSessionID(log.WithContext(r.Context()).WithFields(log.Fields{"platform": platform, "directory": directory}), sessionID)
 	switch {
 	case err != nil && (remoteID != "" || base != string(platforms.OpenCodeID)):

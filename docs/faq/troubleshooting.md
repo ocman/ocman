@@ -67,3 +67,23 @@ older lines are lost sooner.
 Set up [OpenTelemetry](../configuration/_index.md#opentelemetry-optional) to see
 where requests spend their time, or
 [capture a Go profile](../other/profiling.md#capture-go-profiles-from-a-running-backend).
+
+If starting a session is slow, search the [log file](#find-the-log-file) for
+`session setup finished`. Each start has one line with its total `duration_ms`.
+`timings` lists the phases in milliseconds. Some overlap or contain others:
+
+| Phase | Time spent |
+| --- | --- |
+| `launch_wait` | Waiting for other session starts. Four run at once. |
+| `worktree_session` | Everything for a new worktree, except the first message. The only worktree phase for a remote machine. |
+| `worktree_admit`, `worktree_lease` | Waiting for worktree cleanup in the same project. |
+| `worktree_base` | Fetching the base branch. |
+| `worktree_checkout` | Writing the files of the worktree. |
+| `git_slot_wait` | Waiting for other Git commands of ocman. Eight run at once. |
+| `runtime_ready` | Starting or finding the agent. |
+| `create_session` | Creating the session in the agent. |
+| `first_prompt` | Handing over the first message. |
+
+Writing the files usually takes longest in a large repository. Ocman uses four
+Git processes for it. To change that, set `checkout.workers` in your Git
+configuration.

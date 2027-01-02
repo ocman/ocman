@@ -7,10 +7,13 @@ import (
 
 	"github.com/ocman/ocman/internal/hostsvc"
 	"github.com/ocman/ocman/internal/platforms"
+	"github.com/ocman/ocman/internal/srvtiming"
 	log "github.com/sirupsen/logrus"
 )
 
 func (m *Module) deliverFirst(ctx context.Context, req startRequest, platform, sessionID string) error {
+	promptPhase := srvtiming.Begin(ctx, "first_prompt")
+	defer promptPhase.End()
 	hostsvc.ReportProgress(ctx, hostsvc.StepPrompt, hostsvc.StepActive)
 	if req.DraftID != "" && m.d.DB != nil && m.d.RecordDraftCreator != nil {
 		if err := m.recordDraftCreator(ctx, platform, sessionID); err != nil {
