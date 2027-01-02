@@ -61,6 +61,37 @@ profiles, which reveal function names and build paths. Turn it off when you are
 done and do not put a proxy in front of it. The command line and environment are
 not served. Mutex and block profiling stay off because they slow every lock.
 
+### Memory outside the Go heap
+
+SQLite allocates through `modernc.org/memory`, which Go profiles do not show. On
+macOS, compare the whole process with Go's own share to see how much is left:
+
+```sh
+footprint -p <pid> | head -3
+curl -fsS 'http://127.0.0.1:6060/debug/pprof/heap?debug=1' | grep -E '# (Sys|HeapReleased) ='
+```
+
+`Sys` minus `HeapReleased` belongs to Go. Most of the rest is SQLite, mainly page
+caches: each connection keeps up to its own `cache_size`. Expect this to grow
+after a start until the caches are full.
+
+On January 2, 2027 a process of 1.1 GB had roughly 600 MB outside Go. A
+disposable program ran ocman's own pools and queries against a 1.8 GB synthetic
+history. Memory levelled off once the caches were full, so this was not a leak,
+but `modernc.org/memory` v1.12.1 inflated it in two ways. It rounded every 4 KiB
+page plus its bookkeeping up to 8 KiB, and on macOS it never returned freed
+memory to the system. v1.13.2 fixes both. Same work, Apple silicon:
+
+| Footprint | v1.12.1 | v1.13.2 |
+|---|---:|---:|
+| Full caches, 52,274 cached pages in both | 551 MB | 345 MB |
+| Connections recycled every 5 s, most memory free | 393 MB | 106 MB |
+
+With v1.12.1, changing one setting at a time gave 544 MB as the baseline, 205 MB
+with 4 MB caches instead of 16 MB, 329 MB with at most two connections per pool,
+and 546 MB with temporary storage in files. `soft_heap_limit` had no effect.
+Those settings were left as they are.
+
 ## Mobile conversation open
 
 Run the dedicated cold-open benchmark against the regular production build,
