@@ -25,7 +25,7 @@ var Schema = state.ModuleSchema{Module: "pr-workflow", Tables: []string{"session
 }, rekeyByConversation, func(tx *sql.Tx) error {
 	_, err := tx.Exec(`CREATE TABLE pr_conversation_route (session_id TEXT PRIMARY KEY NOT NULL, platform TEXT NOT NULL, execution TEXT NOT NULL)`)
 	return err
-}, createPRStatusCache, dropStoredPlatform}}
+}, createPRStatusCache, dropStoredPlatform, indexBackgroundLinks}}
 
 // rekeyByConversation keys a link by its conversation's Ocman ID alone. The
 // platform an execution runs on is not part of the relation, so a platform
@@ -48,6 +48,17 @@ func rekeyByConversation(tx *sql.Tx) error {
 func dropStoredPlatform(tx *sql.Tx) error {
 	_, err := tx.Exec(`UPDATE session_pull_request SET payload=json_remove(payload, '$.platform')
 		WHERE COALESCE(json_extract(payload, '$.platform'), '') NOT GLOB 'r-?*:*'`)
+	return err
+}
+
+// indexBackgroundLinks lets BackgroundCounts visit only the links it counts.
+// Open dashboards ask every few seconds, and nearly all saved links are settled.
+// The predicate is a copy on purpose: this SQL is frozen once shipped, so a
+// change to backgroundCountsSQL needs a new index in a new migration.
+func indexBackgroundLinks(tx *sql.Tx) error {
+	_, err := tx.Exec(`CREATE INDEX session_pull_request_background ON session_pull_request(session_id)
+		WHERE json_extract(payload, '$.watching') = 1 OR (COALESCE(json_extract(payload, '$.Pending'), '') <> ''
+		AND COALESCE(json_extract(payload, '$.pr.status'), '') NOT IN ('merged', 'closed'))`)
 	return err
 }
 

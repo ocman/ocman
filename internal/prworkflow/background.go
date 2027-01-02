@@ -6,6 +6,13 @@ import (
 	"github.com/ocman/ocman/internal/state"
 )
 
+// The WHERE must stay the predicate of the index made by indexBackgroundLinks,
+// or SQLite stops using it and parses the payload of every saved link.
+const backgroundCountsSQL = `SELECT COALESCE(MAX(json_extract(payload, '$.platform')), ''), session_id, COUNT(*) FROM session_pull_request
+	WHERE json_extract(payload, '$.watching') = 1 OR (COALESCE(json_extract(payload, '$.Pending'), '') <> ''
+	AND COALESCE(json_extract(payload, '$.pr.status'), '') NOT IN ('merged', 'closed'))
+	GROUP BY session_id`
+
 // BackgroundCounts includes active watches and nonterminal updates awaiting delivery.
 // A merged or closed PR must not keep its session in progress for a queued notice.
 // Watches are owned by the same instance as their session. Legacy hub rows are
@@ -16,10 +23,7 @@ func (m *Module) BackgroundCounts(ctx context.Context) (map[state.Key]int, error
 	if m.d.DB == nil {
 		return counts, nil
 	}
-	rows, err := m.d.DB.ReadOnlySQL().QueryContext(ctx, `SELECT COALESCE(MAX(json_extract(payload, '$.platform')), ''), session_id, COUNT(*) FROM session_pull_request
-		WHERE json_extract(payload, '$.watching') = 1 OR (COALESCE(json_extract(payload, '$.Pending'), '') <> ''
-		AND COALESCE(json_extract(payload, '$.pr.status'), '') NOT IN ('merged', 'closed'))
-		GROUP BY session_id`)
+	rows, err := m.d.DB.ReadOnlySQL().QueryContext(ctx, backgroundCountsSQL)
 	if err != nil {
 		return nil, err
 	}

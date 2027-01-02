@@ -17,3 +17,5 @@ Ocman saves links between sessions and pull requests, and the machine that owns 
 ## Consequences
 
 Each machine that owns sessions needs its own forge credentials. Polling means that a change arrives after a few minutes, and quiet pull requests are checked less often. After a crash, a notice can arrive twice. Usage is described in [Pull requests](../features/pull-requests.md#watch-checks-and-feedback).
+
+Dashboards and notifications count active watches every few seconds, while nearly all saved links are settled. The count uses an index that holds only the links it counts. SQLite uses it only while the query has exactly the same condition, so a change to what counts as active needs a new index in a new migration.
