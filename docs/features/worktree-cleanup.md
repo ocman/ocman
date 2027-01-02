@@ -185,8 +185,9 @@ the owner repeats the checks against its own databases.
 Slow reads happen before the mutation fence, because work on the checkout waits for it.
 Connected platforms list their sessions once per ten minutes at most. A sweep lists the
 Git worktrees of a project at most once to find checkouts that are already gone, and
-only for projects with sessions archived at least seven days ago. Gone checkouts never
-take the fence.
+normally only for projects with sessions archived at least seven days ago. A session with
+activity that isn't recorded yet can cause that listing sooner. Gone checkouts never take
+the fence.
 
 Before the fence, the sweep also runs the Git and terminal checks once, and asks the
 platforms only when a checkout passed those. These checks and the ones under the fence
