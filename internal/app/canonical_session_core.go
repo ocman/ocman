@@ -54,6 +54,7 @@ func composeConnectionSessionCore(ctx context.Context, core *state.DB, history *
 			if i >= len(keys) {
 				return nil, platformconnections.ErrInvalid
 			}
+			p.(*owned.Adapter).WithConnection(keys[i])
 			c, err := connections.Get(ctx, string(keys[i]))
 			if err != nil {
 				return nil, err

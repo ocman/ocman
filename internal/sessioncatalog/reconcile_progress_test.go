@@ -1,6 +1,7 @@
 package sessioncatalog
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"testing"
@@ -25,5 +26,19 @@ func TestReconcileProgressNamesThePlatform(t *testing.T) {
 		if got := slices.Compact(phases); !slices.Equal(got, want) {
 			t.Errorf("%s inventory phases = %q, want %q", pass, got, want)
 		}
+	}
+}
+
+func TestReconcileReportsBeforeCheckingTheInventory(t *testing.T) {
+	store, _ := openStore(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel() // the transaction cannot start
+	var phases []string
+	ctx = startup.WithReporter(ctx, func(phase string, _, _ int) { phases = append(phases, phase) })
+	if _, err := store.Reconcile(ctx, Source{OwnerID: "owner", Platform: "codex", SourceKey: "source"}, []NativeSession{{ID: "native"}}); err == nil {
+		t.Fatal("reconcile succeeded with a canceled context")
+	}
+	if want := []string{"Reconciling codex session identities"}; !slices.Equal(phases, want) {
+		t.Errorf("phases = %q, want %q before any database work", phases, want)
 	}
 }

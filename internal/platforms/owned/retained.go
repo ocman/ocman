@@ -24,6 +24,10 @@ func NewRetained(catalogue *sessioncatalog.Store, history *statev2.DB, owner str
 // only during composition, before registration or background readers start.
 func (a *Adapter) WithSourceScope() *Adapter { a.sourceScoped = true; return a }
 
+// WithConnection records the key this adapter is registered under, so startup
+// logs can tell accounts of one platform apart. Call only during composition.
+func (a *Adapter) WithConnection(key platforms.ID) *Adapter { a.connection = key; return a }
+
 func (a *Adapter) WithReadSources(keys []string) *Adapter {
 	a.sourceScoped = true
 	a.readSources = make(map[string]bool, len(keys)+1)

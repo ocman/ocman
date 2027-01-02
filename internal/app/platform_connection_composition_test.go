@@ -5,10 +5,14 @@ import (
 	"path/filepath"
 	"testing"
 
+	log "github.com/sirupsen/logrus"
+	logtest "github.com/sirupsen/logrus/hooks/test"
+
 	"github.com/ocman/ocman/internal/platformconnections"
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/server"
 	"github.com/ocman/ocman/internal/sessioncatalog"
+	"github.com/ocman/ocman/internal/startup"
 	"github.com/ocman/ocman/internal/state/statetest"
 	"github.com/ocman/ocman/internal/statev2"
 )
@@ -54,8 +58,25 @@ func TestSavedNamedCompositionSeparatesSameKindAndRetainsRemovedReads(t *testing
 		t.Fatal(err)
 	}
 	if prepare != nil {
-		if err := prepare(t.Context()); err != nil {
+		logger := log.StandardLogger()
+		level := logger.GetLevel()
+		logger.SetLevel(log.DebugLevel)
+		hook := logtest.NewLocal(logger)
+		t.Cleanup(func() { logger.SetLevel(level); logger.ReplaceHooks(make(log.LevelHooks)) })
+		ctx, _ := startup.New(t.Context())
+		if err := prepare(ctx); err != nil {
 			t.Fatal(err)
+		}
+		for _, phase := range []string{"Reading claudecode session inventory", "Reconciling claudecode session identities"} {
+			logged := map[any]bool{}
+			for _, entry := range hook.AllEntries() {
+				if entry.Data["phase"] == phase {
+					logged[entry.Data["platform"]] = true
+				}
+			}
+			if len(logged) != 2 || !logged[string(keys[0])] || !logged[string(keys[1])] {
+				t.Errorf("%s: platform fields = %v, want both connections %v", phase, logged, keys)
+			}
 		}
 	}
 	catalogue, err := sessioncatalog.New(core)

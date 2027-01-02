@@ -1,6 +1,7 @@
 package owned
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 
@@ -133,7 +134,7 @@ func migrateCore(ctx context.Context, core *state.DB, history *statev2.DB, catal
 }
 
 func (a *Adapter) inventoryLegacy(ctx context.Context, routines, factory map[state.Key]string) error {
-	ctx = startup.WithPlatform(ctx, string(a.ID()))
+	ctx = startup.WithPlatform(ctx, string(cmp.Or(a.connection, a.ID())))
 	startup.Report(ctx, "Reading "+string(a.ID())+" session inventory", 0, 0)
 	// Identity migration needs scalar metadata, never transcript aggregates or
 	// live status. Reuse the uncached runtime identity inventory when available.

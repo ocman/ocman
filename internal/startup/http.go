@@ -68,11 +68,17 @@ func Run(ctx context.Context, ln net.Listener, assets fs.FS, compose func(contex
 	}()
 	Report(ctx, "Opening databases", 0, 0)
 	err := compose(ctx)
-	var exit *ExitError
-	if err != nil && ctx.Err() == nil && p.Snapshot().State != "ready" && !errors.As(err, &exit) {
-		log.WithError(err).Error("startup failed; application remains unavailable")
+	if err != nil && ctx.Err() == nil && p.Snapshot().State != "ready" {
+		// The caller logs an ExitError; every other failure stays visible here.
+		var exit *ExitError
+		exiting := errors.As(err, &exit)
+		if !exiting {
+			log.WithError(err).Error("startup failed; application remains unavailable")
+		}
 		p.finish("failed", "Startup failed. Check the server logs before restarting.")
-		<-ctx.Done()
+		if !exiting {
+			<-ctx.Done()
+		}
 	}
 	_ = g.server.Close()
 	serveErr := <-g.done

@@ -31,6 +31,7 @@ type Adapter struct {
 	store              *sessioncatalog.Store
 	owner              string
 	source             platforms.HistoryIdentity
+	connection         platforms.ID // registration key; empty for an unnamed platform
 	sourceScoped       bool
 	readSources        map[string]bool
 	legacyReadiness    bool

@@ -11,6 +11,9 @@ import (
 	"testing"
 	"testing/fstest"
 	"time"
+
+	log "github.com/sirupsen/logrus"
+	logtest "github.com/sirupsen/logrus/hooks/test"
 )
 
 var testAssets = fstest.MapFS{
@@ -140,5 +143,22 @@ func TestFailedCompositionRemainsVisibleWithoutLeakingError(t *testing.T) {
 			t.Fatal("failure not reported")
 		}
 		time.Sleep(time.Millisecond)
+	}
+}
+
+func TestImmediateExitLogsTheSummary(t *testing.T) {
+	hook := logtest.NewLocal(log.StandardLogger())
+	t.Cleanup(func() { log.StandardLogger().ReplaceHooks(make(log.LevelHooks)) })
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	problem := errors.New("telemetry failed")
+	if err := Run(t.Context(), ln, testAssets, func(context.Context) error { return &ExitError{Err: problem} }); !errors.Is(err, problem) {
+		t.Fatalf("Run = %v, want the exit error", err)
+	}
+	entries := hook.AllEntries()
+	if len(entries) != 1 || entries[0].Message != "startup finished" || entries[0].Data["state"] != "failed" {
+		t.Fatalf("entries = %v, want one failed summary", entries)
 	}
 }

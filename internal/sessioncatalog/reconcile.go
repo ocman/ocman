@@ -31,6 +31,8 @@ func (s *Store) Reconcile(ctx context.Context, source Source, sessions []NativeS
 	reconciling := "Reconciling " + source.Platform + " session identities"
 	linking := "Linking native " + source.Platform + " session parents"
 	validating := "Validating " + source.Platform + " session parent links"
+	// Report first: checking for an unchanged inventory is part of this phase.
+	startup.Report(ctx, reconciling, 0, len(sessions))
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return result, err
@@ -50,7 +52,6 @@ func (s *Store) Reconcile(ctx context.Context, source Source, sessions []NativeS
 	}
 	now := time.Now().UnixMilli()
 	rows := make([]Session, 0, len(sessions))
-	startup.Report(ctx, reconciling, 0, len(sessions))
 	for i, metadata := range sessions {
 		row, created, deferred, err := reconcileRow(ctx, tx, source, metadata, now)
 		if err != nil {
