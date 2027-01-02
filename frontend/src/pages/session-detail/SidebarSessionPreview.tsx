@@ -13,8 +13,9 @@ import { usePlatformName } from '../../lib/useCapabilities';
 import { ModelLabel } from '../../components/ModelLogo';
 import { prSnapshotMessage, prWorkflowApi, type PRLink } from '../../lib/prWorkflowApi';
 import { useLinkedPRChecks } from '../../lib/useLinkedPRChecks';
+import { confirmedPRKeys, linkedPRKey, useLinkedPRMetadata } from '../../lib/useLinkedPRMetadata';
 import { useVisibleIn } from '../../lib/useVisibleIn';
-import { beginLinkedPRRead, useLinkedPRState } from '../../lib/linkedPRState';
+import { useLinkedPRState } from '../../lib/linkedPRState';
 import './SidebarSessionPreview.css';
 
 const PREVIEW_DELAY_MS = 350;
@@ -71,7 +72,6 @@ function PreviewModel({ platform, model }: { platform: string; model?: string })
 const PR_SNAPSHOT_RETRY_MS = 5_000;
 // Active PRs first, merged last; the sort is stable so link order holds within a status.
 const STATUS_RANK: Record<PRLink['pr']['status'], number> = { open: 0, draft: 1, closed: 2, merged: 3 };
-const prKey = ({ remote, number }: PRLink) => `${remote.host}/${remote.repo}#${number}`;
 
 function PreviewPRTitle({ number, pr }: PRLink) {
   const title = `#${number} ${pr.title}`;
@@ -110,30 +110,18 @@ function PreviewPullRequests({ id, platform }: Pick<Session, 'id' | 'platform'>)
   const links = saved.data?.pullRequests ?? [];
   const snapshotStatus = saved.isSuccess ? saved.data.snapshotStatus : undefined;
   const shared = useLinkedPRState(links.map(link => ({ ...link, sessionId: id, platform })));
-  const metadata = useQuery({
-    queryKey: ['sidebar-session-preview-pr-metadata', platform, id, links.map(prKey)],
-    queryFn: async ({ signal }) => {
-      const publish = beginLinkedPRRead(queryClient);
-      const result = await prWorkflowApi.metadata(id, platform, signal);
-      if (!signal.aborted && !result.snapshotStatus) publish(result.pullRequests);
-      // Metadata can discover a reconnect even when saved membership is still
-      // fresh in the browser cache. Re-read membership; it alone drives retries.
-      if (result.snapshotStatus && !signal.aborted) {
-        void queryClient.invalidateQueries({ queryKey: savedKey, exact: true });
-      }
-      return result;
-    },
-    enabled: saved.isSuccess && links.length > 0,
-    staleTime: 0,
-    refetchOnMount: 'always',
-    retry: false,
+  const metadata = useLinkedPRMetadata(id, platform, links, {
+    enabled: saved.isSuccess,
+    // Metadata can discover a reconnect even when saved membership is still
+    // fresh in the browser cache. Re-read membership; it alone drives retries.
+    onSnapshotStatus: () => void queryClient.invalidateQueries({ queryKey: savedKey, exact: true }),
   });
   if (!links.length && !saved.isPending && !saved.isError && !snapshotStatus) return null;
 
   // React Query retains the previous head during revalidation.
   const verified = metadata.isSuccess && metadata.isFetchedAfterMount && metadata.fetchStatus === 'idle' && !metadata.data.snapshotStatus;
-  const confirmed = new Set(verified ? metadata.data.pullRequests.filter(link => !link.metadataUnavailable && !link.stale).map(prKey) : []);
-  const lastKnown = links.some(link => !confirmed.has(prKey(link)));
+  const confirmed = confirmedPRKeys(verified ? metadata.data : undefined);
+  const lastKnown = links.some(link => !confirmed.has(linkedPRKey(link)));
   // Until this preview's first live read settles, saved or cached statuses can
   // be stale (an "Open" that is already merged), so show a skeleton instead.
   // A merge is terminal, so a cached merged status is safe to show early.
@@ -150,7 +138,7 @@ function PreviewPullRequests({ id, platform }: Pick<Session, 'id' | 'platform'>)
       {links.map((savedLink, index) => ({ savedLink, link: shared[index] }))
         .sort((a, b) => STATUS_RANK[(a.link ?? a.savedLink).pr.status] - STATUS_RANK[(b.link ?? b.savedLink).pr.status])
         .map(({ savedLink, link }) => {
-          const key = prKey(savedLink);
+          const key = linkedPRKey(savedLink);
           return <PreviewPRRow key={key} link={link ?? savedLink} current={!!link && confirmed.has(key)} pending={firstRead ? link?.pr.status !== 'merged' : !link && metadata.isFetching} />;
         })}
     </ul>}

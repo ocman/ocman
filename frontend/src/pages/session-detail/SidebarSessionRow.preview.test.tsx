@@ -9,6 +9,7 @@ import { SessionPullRequests } from '../../components/upstream/SessionPullReques
 import { ConfirmContext } from '../../lib/useConfirm';
 import { beginLinkedPRRead } from '../../lib/linkedPRState';
 import { api, type Session } from '../../lib/api';
+import { PR_METADATA_KEY } from '../../lib/prMetadataKey';
 import { prWorkflowApi, type PRLink } from '../../lib/prWorkflowApi';
 import { SidebarSessionRow } from './SidebarSessionRow';
 import { SidebarSessionPreview, SidebarSessionPreviewGroup } from './SidebarSessionPreview';
@@ -479,7 +480,7 @@ it.each(['open', 'merged'] as const)('shows the saved %s link before the preview
 
 it('uses the saved link instead of cached metadata when a refetch fails', async () => {
   const client = new QueryClient();
-  client.setQueryData(['sidebar-session-preview-pr-metadata', 'opencode', 'preview', ['code.example.com/team/repo#42']], { pullRequests: [savedLink] });
+  client.setQueryData([PR_METADATA_KEY, 'opencode', 'preview', ['code.example.com/team/repo#42']], { pullRequests: [savedLink] });
   const merged = { ...savedLink, pr: { ...savedLink.pr, status: 'merged', title: 'Saved merged PR' } } as PRLink;
   vi.mocked(prWorkflowApi.snapshot).mockResolvedValue({ pullRequests: [merged] });
   vi.mocked(prWorkflowApi.metadata).mockRejectedValue(new Error('offline'));

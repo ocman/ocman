@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { PR_METADATA_KEY } from './prMetadataKey';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
 import { QueryObserver } from '@tanstack/react-query';
@@ -468,7 +469,7 @@ describe('useGlobalEvents projects.changed handler', () => {
 });
 
 describe('useGlobalEvents pr.metadata handler', () => {
-  const queryKey = ['sidebar-session-preview-pr-metadata', 'opencode', 's1', []];
+  const queryKey = [PR_METADATA_KEY, 'opencode', 's1', []];
   let unsubscribe: (() => void) | undefined;
   const observe = (queryFn: () => Promise<string>) => {
     unsubscribe = new QueryObserver(queryClient, { queryKey, queryFn, staleTime: Infinity }).subscribe(() => {});

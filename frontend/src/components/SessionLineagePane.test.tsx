@@ -7,9 +7,10 @@ import { api, type Session } from '../lib/api';
 import { beginLinkedPRRead } from '../lib/linkedPRState';
 import { beginForgeStatusRead, publishForgeStatus } from '../lib/forgeItemStatus';
 import { resetDraftTextsForTests, saveDraft } from '../lib/composerDraft';
-import { clearPRChecksCache } from '../lib/prChecksCache';
+import { cachePRChecks, CI_POLL_MS, clearPRChecksCache, prChecksCacheKey } from '../lib/prChecksCache';
 import { queryClient } from '../lib/queryClient';
 import { patchSessionLists } from '../lib/sessionsCache';
+import { PR_METADATA_KEY } from '../lib/prMetadataKey';
 import { prWorkflowApi, type PRLink } from '../lib/prWorkflowApi';
 import { SessionLineagePane } from './SessionLineagePane';
 
@@ -26,7 +27,9 @@ describe('SessionLineagePane', () => {
     vi.restoreAllMocks();
     queryClient.clear();
     resetDraftTextsForTests();
-    vi.spyOn(prWorkflowApi, 'background').mockResolvedValue({ pullRequests: [] });
+    const background = vi.spyOn(prWorkflowApi, 'background').mockResolvedValue({ pullRequests: [] });
+    // By default the forge confirms what is saved.
+    vi.spyOn(prWorkflowApi, 'metadata').mockImplementation((id, platform) => background(id, platform, new AbortController().signal));
   });
 
   it('does not load the catalog for an unstarted session', () => {
@@ -135,7 +138,7 @@ describe('SessionLineagePane', () => {
       pr: { title: 'Fix', status: 'open', url: 'https://forge.example/acme/app/pulls/9' },
     } as PRLink;
     vi.spyOn(api, 'sessions').mockResolvedValueOnce([]);
-    const background = vi.mocked(prWorkflowApi.background).mockResolvedValue({ pullRequests: [saved] });
+    vi.mocked(prWorkflowApi.background).mockResolvedValue({ pullRequests: [saved] });
     const client = new QueryClient();
     show(current, [], client);
     expect(await screen.findByRole('img', { name: 'PR status: Open' })).toBeVisible();
@@ -145,7 +148,6 @@ describe('SessionLineagePane', () => {
     const status = await screen.findByRole('img', { name: 'PR status: Closed' });
     expect(status.closest('a')).toHaveAttribute('data-pr-tone', 'closed');
     expect(screen.getByRole('link', { name: /#9/ })).toContainElement(status);
-    expect(background).toHaveBeenCalledOnce();
   });
 
   it('keeps a newer saved Closed status when the shared cache still says Open', async () => {
@@ -244,6 +246,54 @@ describe('SessionLineagePane', () => {
     expect(checks).not.toHaveBeenCalled();
   });
 
+  describe('with a saved head that may be replaced', () => {
+    const old = linked({ headSha: 'old', updatedAt: '2026-01-01' });
+    const pushed = linked({ headSha: 'new', updatedAt: '2026-02-01' });
+    beforeEach(() => {
+      clearPRChecksCache();
+      // The old commit failed, and that result is settled in the browser cache.
+      cachePRChecks(prChecksCacheKey('forge.example', 'acme/app', 'old'), { state: 'failure', checks: [{ name: 'build', state: 'failure' }] });
+      vi.spyOn(api, 'sessions').mockResolvedValue([]);
+      vi.mocked(prWorkflowApi.background).mockResolvedValue({ pullRequests: [old] });
+    });
+
+    it.each([
+      ['the refresh fails', () => Promise.reject(new Error('offline'))],
+      ['the forge is unavailable', () => Promise.resolve({ pullRequests: [{ ...old, metadataUnavailable: true }] })],
+      ['the forge has not answered yet', () => Promise.resolve({ pullRequests: [{ ...old, stale: true }] })],
+    ])('shows the last known status without checks when %s', async (_, metadata) => {
+      const checks = vi.spyOn(prWorkflowApi, 'checks');
+      vi.mocked(prWorkflowApi.metadata).mockImplementation(metadata);
+      show(current);
+      expect(await screen.findByRole('img', { name: 'PR status: Open, Last known' })).toHaveAttribute('data-pr-tone', 'unverified');
+      expect(screen.getByRole('link', { name: /#9/ })).toHaveAttribute('data-pr-tone', 'unverified');
+      expect(checks).not.toHaveBeenCalled();
+    });
+
+    it('reads the checks of the confirmed head', async () => {
+      const checks = vi.spyOn(prWorkflowApi, 'checks').mockResolvedValue({ state: 'pending', checks: [{ name: 'build', state: 'pending' }] });
+      let confirm: (result: { pullRequests: PRLink[] }) => void = () => {};
+      vi.mocked(prWorkflowApi.metadata).mockReturnValue(new Promise(resolve => { confirm = resolve; }));
+      show(current);
+      await screen.findByRole('img', { name: 'PR status: Open, Loading checks' });
+      expect(checks).not.toHaveBeenCalled();
+      await act(async () => confirm({ pullRequests: [pushed] }));
+      expect(await screen.findByRole('img', { name: 'PR status: Open, Checks running' })).toBeVisible();
+      expect(checks.mock.calls.map(([link]) => link.pr.headSha)).toEqual(['new']);
+    });
+
+    it('confirms the head again when PR metadata changes', async () => {
+      const client = new QueryClient();
+      vi.spyOn(prWorkflowApi, 'checks').mockResolvedValue({ state: 'success', checks: [{ name: 'build', state: 'success' }] });
+      vi.mocked(prWorkflowApi.metadata).mockResolvedValueOnce({ pullRequests: [{ ...old, stale: true }] }).mockResolvedValue({ pullRequests: [pushed] });
+      show(current, [], client);
+      await screen.findByRole('img', { name: 'PR status: Open, Last known' });
+      // What an ocman.pr.metadata event does.
+      act(() => void client.invalidateQueries({ queryKey: [PR_METADATA_KEY] }));
+      expect(await screen.findByRole('img', { name: 'PR status: Open' })).toHaveAttribute('data-pr-tone', 'open');
+    });
+  });
+
   it('reads checks only while the PR is in view', async () => {
     clearPRChecksCache();
     let report: (visible: boolean) => void = () => {};
@@ -256,19 +306,33 @@ describe('SessionLineagePane', () => {
       observe() {}
       disconnect() {}
     });
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
       vi.spyOn(api, 'sessions').mockResolvedValue([]);
-      const checks = vi.spyOn(prWorkflowApi, 'checks').mockResolvedValue({ state: 'success', checks: [{ name: 'build', state: 'success' }] });
+      const checks = vi.spyOn(prWorkflowApi, 'checks').mockResolvedValue({ state: 'pending', checks: [{ name: 'build', state: 'pending' }] });
       vi.mocked(prWorkflowApi.background).mockResolvedValue({ pullRequests: [linked({})] });
       show(current);
       await screen.findByRole('link', { name: /#9/ });
+      expect(prWorkflowApi.metadata).not.toHaveBeenCalled();
       expect(checks).not.toHaveBeenCalled();
       // The viewport, which every scrolling ancestor clips.
       expect(roots).toEqual([null]);
+
       act(() => report(true));
-      expect(await screen.findByRole('img', { name: 'PR status: Open' })).toHaveAttribute('data-pr-tone', 'open');
-      expect(checks).toHaveBeenCalledOnce();
+      await screen.findByRole('img', { name: 'PR status: Open, Checks running' });
+      await act(() => vi.advanceTimersByTimeAsync(CI_POLL_MS * 2));
+      const polled = checks.mock.calls.length;
+      expect(polled).toBeGreaterThan(1);
+
+      act(() => report(false));
+      await act(() => vi.advanceTimersByTimeAsync(CI_POLL_MS * 4));
+      expect(checks).toHaveBeenCalledTimes(polled);
+
+      act(() => report(true));
+      await act(() => vi.advanceTimersByTimeAsync(CI_POLL_MS * 2));
+      expect(checks.mock.calls.length).toBeGreaterThan(polled);
     } finally {
+      vi.useRealTimers();
       vi.unstubAllGlobals();
     }
   });

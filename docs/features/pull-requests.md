@@ -51,6 +51,8 @@ in view poll CI checks.
 
 The **Lineage** pane shows the same status badge beside each related session's
 PRs, including running and failed checks. Only open and draft PRs in view poll.
+Checks appear once the forge confirms the PR's current head; if it cannot, the
+badge marks the saved status as last known.
 The preview and linked PR panel share status for the same PR on the same host
 and machine. A confirmed merge also updates matching links across machines in
 the open dashboard. Until the first live response, a row shows a loading placeholder

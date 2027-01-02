@@ -11,6 +11,7 @@ import { useSessions } from '../lib/queries';
 import { lineageKey, sessionLineage } from '../lib/sessionLineage';
 import { isTerminalStatus } from '../lib/sessionStatus';
 import { useLinkedPRChecks } from '../lib/useLinkedPRChecks';
+import { useLinkedPRMetadata, confirmedPRKeys, linkedPRKey } from '../lib/useLinkedPRMetadata';
 import { useVisibleIn } from '../lib/useVisibleIn';
 import { projectRootForDirectory } from '../lib/worktrees';
 import { Button } from './Control';
@@ -117,7 +118,7 @@ function LineageNode({ session, family, currentKey, promptPending, currentProjec
             <span className="oc-lineage-details">
               {otherProject && <ProjectLabel className="oc-lineage-project" path={project} />}
               {pullRequests.map(link => (
-                <LineagePR key={`${link.remote.host}/${link.remote.repo}/${link.number}`} link={link} />
+                <LineagePR key={linkedPRKey(link)} link={link} session={session} savedLinks={savedLinks} />
               ))}
               {prQuery.isError && <IconButton variant="ghost" size="compact" className="oc-lineage-pr-retry"
                 icon="bi-exclamation-circle" label={`Could not load PRs for ${title}. Retry`}
@@ -136,24 +137,30 @@ function LineageNode({ session, family, currentKey, promptPending, currentProjec
   );
 }
 
-function LineagePR({ link }: { link: PRLink }) {
+function LineagePR({ link, session, savedLinks }: { link: PRLink; session: Session; savedLinks: PRLink[] }) {
   const ref = useRef<HTMLAnchorElement>(null);
   const { pr, remote, number } = link;
   const active = pr.status === 'open' || pr.status === 'draft';
   // PRs scrolled out of view or in a hidden pane do not poll CI.
-  const visible = useVisibleIn(ref);
-  const checks = useLinkedPRChecks(link, active && visible);
+  const reading = useVisibleIn(ref) && active;
+  // The session's PRs share one read.
+  const metadata = useLinkedPRMetadata(session.id, session.platform, savedLinks, { enabled: reading });
+  // Results from before this view opened do not count. A refresh keeps the last confirmed head.
+  const confirmed = metadata.isFetchedAfterMount && metadata.isSuccess && confirmedPRKeys(metadata.data).has(linkedPRKey(link));
+  const lastKnown = active && !confirmed && (metadata.isFetchedAfterMount || metadata.isPaused);
+  const checks = useLinkedPRChecks(link, reading && confirmed);
   const badge = {
     status: pr.status,
-    ci: checks.loaded ? checks.state : undefined,
-    checks: checks.checks,
-    checksPending: checks.unresolved,
+    ci: confirmed && checks.loaded ? checks.state : undefined,
+    checks: confirmed ? checks.checks : undefined,
+    checksPending: active && !lastKnown && (!confirmed || checks.unresolved),
   };
   return (
-    <a ref={ref} className={`oc-lineage-pr ${prStatusStyles.tone}`} data-pr-tone={prBadgeState(badge).tone}
+    <a ref={ref} className={`oc-lineage-pr ${prStatusStyles.tone}`} data-pr-tone={prBadgeState(badge, lastKnown).tone}
       href={pr.url} target="_blank" rel="noreferrer noopener"
       title={`${remote.repo}#${number} ${pr.title} (${pr.status})`}>
-      <PRStatusBadge {...badge} checkError={active && checks.error} mergeable={pr.mergeable} />#{number}
+      <PRStatusBadge {...badge} checkError={active && confirmed && checks.error}
+        mergeable={lastKnown ? undefined : pr.mergeable} verification={lastKnown ? 'status-unverified' : undefined} />#{number}
     </a>
   );
 }

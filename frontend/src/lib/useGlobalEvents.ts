@@ -1,3 +1,4 @@
+import { PR_METADATA_KEY } from './prMetadataKey';
 import { useEffect } from 'react';
 import { notifyPromptDismissed } from './useToastNotify';
 import { recheckNotifyData } from './useNotifyData';
@@ -230,7 +231,7 @@ export function onProjectsChanged(cb: () => void): () => void {
 // re-reads through the guarded route, which the backend now serves from cache.
 // Popup queries wait for an initial read still in flight, which may be the
 // stale one, and then read again; linked PR panes register below.
-const prMetadataRefresh = queryEventRefresh(queryClient, ['sidebar-session-preview-pr-metadata']);
+const prMetadataRefresh = queryEventRefresh(queryClient, [PR_METADATA_KEY]);
 const prMetadataListeners = new Set<() => void>();
 const prPaneRefresh = eventRefresh(async () => { for (const cb of prMetadataListeners) cb(); });
 

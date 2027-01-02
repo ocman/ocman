@@ -54,6 +54,8 @@ test('colors PR references like their status icon', async ({ mockedPage: page })
     const link = pane.getByRole('link', { name: new RegExp(`#${index + 1}$`) });
     const icon = link.getByRole('img', { name: `PR status: ${status}`, exact: false });
     await expect(icon).toBeVisible();
+    // Active PRs stay neutral until the forge confirms their head.
+    await expect(icon).not.toHaveAttribute('data-pr-tone', 'unverified');
     const color = await icon.evaluate(element => getComputedStyle(element).color);
     await expect(link).toHaveCSS('color', color);
     colors.push(color);
