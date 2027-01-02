@@ -43,10 +43,12 @@ const sweepCheckBatch = 500
 // the one its last check saw, in a few queries for all of them.
 //
 // Every sweep checks recent sessions, sessions whose stored version changed and
-// those the previous sweep could not finish, up to maxSessionFastRetries times
-// in a row. The first sweep and one every fullSessionSweepInterval also check
-// every session that is not proven settled at its current version. A session
+// those the previous sweep could not finish, or found running despite a stored
+// version, up to maxSessionFastRetries times in a row without a change. The
+// first sweep and one every fullSessionSweepInterval also check every session
+// that is not proven settled at its current version. A session
 // without a stored version, such as one on another machine, is never proven.
+// When the versions cannot be read, the sweep checks every session.
 func (m *Module) ReconcileSessionCompletions(ctx context.Context) {
 	if m.store == nil {
 		return
@@ -66,7 +68,7 @@ func (m *Module) ReconcileSessionCompletions(ctx context.Context) {
 	}
 	// Read before any check, so a change during the sweep differs from the
 	// version recorded here and is checked again.
-	stored := m.storedSessions(ctx, sessions)
+	stored, storedErr := m.storedSessions(ctx, sessions)
 	// The sweep is itself the periodic retry, so it schedules no backoff. Only
 	// sessions this sweep checked are kept, so the set never outgrows them.
 	retry := map[SessionKey]int{}
@@ -74,7 +76,7 @@ func (m *Module) ReconcileSessionCompletions(ctx context.Context) {
 	for _, s := range sessions {
 		current, known := stored[s.SessionKey]
 		changed := known && s.checked != current.Version
-		due := full && (!known || !s.settled)
+		due := storedErr != nil || full && (!known || !s.settled)
 		if !s.recent && !changed && !due && m.retrySessions[s.SessionKey] == 0 {
 			continue
 		}
@@ -82,9 +84,15 @@ func (m *Module) ReconcileSessionCompletions(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		if check.behind || err != nil {
-			if failures := m.retrySessions[s.SessionKey] + 1; failures <= maxSessionFastRetries {
-				retry[s.SessionKey] = failures
+		// Without a version, a running turn waits for its idle edge or the next
+		// full sweep: nothing suggests that its status is stale.
+		if check.behind || err != nil || known && check.running {
+			tries := m.retrySessions[s.SessionKey] + 1
+			if changed {
+				tries = 1
+			}
+			if tries <= maxSessionFastRetries {
+				retry[s.SessionKey] = tries
 			}
 		}
 		if !known {
@@ -107,10 +115,10 @@ func (m *Module) ReconcileSessionCompletions(ctx context.Context) {
 }
 
 // storedSessions returns the stored version of each session that has one. An
-// unreadable store proves nothing, so the sweep then falls back to checking.
-func (m *Module) storedSessions(ctx context.Context, sessions []linkedSession) map[SessionKey]StoredSession {
+// error means that no version is known, not that the sessions have none.
+func (m *Module) storedSessions(ctx context.Context, sessions []linkedSession) (map[SessionKey]StoredSession, error) {
 	if m.deps.StoredSessions == nil || len(sessions) == 0 {
-		return nil
+		return nil, nil
 	}
 	keys := make([]SessionKey, len(sessions))
 	for i, s := range sessions {
@@ -119,9 +127,8 @@ func (m *Module) storedSessions(ctx context.Context, sessions []linkedSession) m
 	stored, err := m.deps.StoredSessions(ctx, keys)
 	if err != nil {
 		log.WithError(err).Warn("reading stored sessions for completion reconciliation")
-		return nil
 	}
-	return stored
+	return stored, err
 }
 
 // recordSessionChecks is best effort: a lost result only repeats the check.

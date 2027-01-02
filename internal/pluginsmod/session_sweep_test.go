@@ -258,15 +258,64 @@ func TestFullSweepRepeatsUnprovenChecks(t *testing.T) {
 	}
 }
 
-// Without stored versions the sweep proves nothing and checks every session.
-func TestFullSweepChecksEverySessionWhenStoredHistoryIsUnreadable(t *testing.T) {
+// Without stored versions no sweep can tell which sessions changed, so each one
+// checks every session, not only the full one after a start.
+func TestSweepChecksEverySessionWhenStoredHistoryIsUnreadable(t *testing.T) {
 	w := newSweepWorld(t)
-	w.add("ses", "answer")
+	s := w.add("ses", "answer")
 	w.sweep(w.start())
 	w.age()
+	m := w.start()
 	w.storedErr = errors.New("history unavailable")
-	if reads := w.sweep(w.start()); reads["ses"] == 0 {
-		t.Fatal("skipped a session without knowing its stored version")
+	if reads := w.sweep(m); reads["ses"] == 0 {
+		t.Fatal("full sweep skipped a session without knowing its stored version")
+	}
+	s.turn(t, "m2", "second")
+	w.sweep(m)
+	wantTurns(t, m, "ses:m1|answer|", "ses:m2|second|")
+	w.age()
+	w.storedErr = nil
+	w.sweep(m)
+	if reads := w.sweep(m); len(reads) != 0 {
+		t.Fatalf("read settled sessions once versions were readable again: %v", reads)
+	}
+}
+
+// A provider can still report a turn as running after its end was imported, and
+// clear that without an idle edge or another stored change.
+func TestSweepRetriesChangedSessionStillReportedRunning(t *testing.T) {
+	w := newSweepWorld(t)
+	s := w.add("ses", "first")
+	w.sweep(w.start())
+	w.age()
+	m := w.start()
+	w.sweep(m)
+	s.status = db.StatusBusy
+	// Every change restarts the retries, so a long turn cannot use them up
+	// before its end is stored.
+	for i := 2; i < 4+maxSessionFastRetries; i++ {
+		s.turn(t, fmt.Sprint("m", i), fmt.Sprint("turn ", i))
+		w.sweep(m)
+	}
+	for range maxSessionFastRetries - 1 {
+		if reads := w.sweep(m); reads["ses"] == 0 {
+			t.Fatal("gave up on a running session before its retries were used")
+		}
+	}
+	wantTurns(t, m, "ses:m1|first|")
+	s.status = db.StatusDone
+	w.sweep(m)
+	wantTurns(t, m, "ses:m1|first|", "ses:m6|turn 6|")
+
+	// One that stays running leaves the frequent path until a full sweep.
+	w.age()
+	s.status = db.StatusBusy
+	s.turn(t, "m7", "turn 7")
+	for range 1 + maxSessionFastRetries {
+		w.sweep(m)
+	}
+	if reads := w.sweep(m); len(reads) != 0 {
+		t.Fatalf("kept reading a running session without a stored change: %v", reads)
 	}
 }
 

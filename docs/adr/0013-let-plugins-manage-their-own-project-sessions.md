@@ -25,12 +25,13 @@ A completed turn is normally recorded when its session goes idle. A sweep every 
 
 Checking a session reads its lifecycle and often its transcript. Installations have thousands of linked sessions, almost all finished, so the sweep does not check them one by one. Each session has a stored version: its active execution, the revision of its stored history and its recorded failures. After a check, ocman stores the version it read beforehand and whether the check proved that nothing is owed. The sweep reads all versions in a few queries and checks:
 
-- **Always:** sessions linked or given a receipt in the last 24 hours, sessions whose version changed since their last check, and for up to three sweeps those whose last check did not finish.
+- **Always:** sessions linked or given a receipt in the last 24 hours, sessions whose version changed since their last check, and for up to three sweeps those whose last check did not finish. For a session with a version that includes a check that still found a turn running, because the provider can report a stale status. A new version restarts those three.
 - **After a start and every six hours:** every other session that is not proven.
+- **When the versions cannot be read:** every session, because the sweep cannot tell which ones changed.
 
 A check proves nothing while a turn is running, while its history trails, when the newest stored activity is less than 24 hours old, or when it fails. Sessions without one local stored history, such as those on another machine, have no version and stay on the full check. The result is kept in `state.db`, so a restart does not repeat the proof.
 
-A turn that ended while ocman was down becomes visible to the sweep through its import. When that import lands after the sweep that follows a start, the turn is delivered on the next one.
+A turn that ended while ocman was down becomes visible to the sweep through its import. When that import lands after the sweep that follows a start, it changes the version, so the next sweep checks the session and records the turn for delivery once the provider reports it ended. A session without a version has no such signal. When it is also outside the 24 hours, it waits for the six-hourly sweep.
 
 ## Considered and left out
 

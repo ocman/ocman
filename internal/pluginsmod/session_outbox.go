@@ -77,6 +77,9 @@ type sessionCheck struct {
 	session string
 	// behind reports stored history that still trails a finished turn.
 	behind bool
+	// running reports a turn the provider does not show as ended. That can be a
+	// stale status, which clears without an idle edge or a stored change.
+	running bool
 	// settled reports an ended turn with nothing left to record: until the
 	// session's stored state changes, another check would find the same.
 	settled bool
@@ -107,7 +110,7 @@ func (m *Module) checkSessionCompletion(ctx context.Context, platformID, session
 		log.WithError(err).WithField("session_id", sessionID).Warn("checking session completion receipt")
 		return check, err
 	} else if !ready || recorded {
-		check.settled = ready
+		check.running, check.settled = !ready, ready
 		return check, nil
 	}
 	detail, behind, err := readCompletedTurn(ctx, adapter, sessionID, want)
@@ -130,6 +133,7 @@ func (m *Module) checkSessionCompletion(ctx context.Context, platformID, session
 	// A session.changed event can arrive before session.idle. It is a recovery
 	// path for a missed idle edge, never permission to publish a partial turn.
 	if detail.Session == nil || !conversationReplyReady(detail.Session.Status) {
+		check.running = true
 		return check, nil
 	}
 	reply := endedTurn{sessionTurn: sessionTurn{text: text}}
