@@ -58,11 +58,15 @@ function SessionLinks({ sessionId, platform, linksVersion, refreshVersion = 0, o
   const readSaved = useCallback((enrich = true, clearError = true) => {
     const version = ++loadVersion.current;
     const current = () => mounted.current && version === loadVersion.current;
+    const publishSaved = beginLinkedPRRead(client);
     return prWorkflowApi.links(sessionId, platform, false).then(({ pullRequests, snapshotStatus }) => {
       if (!current()) return;
       if (clearError && (!enrich || !explicit.current)) setError('');
       setSnapshotStatus(snapshotStatus);
-      if (snapshotStatus) return;
+      if (snapshotStatus) {
+        publishSaved(lastSaved.current ?? [], true);
+        return;
+      }
       const previous = lastSaved.current;
       const opening = openingMetadata.current;
       if (JSON.stringify(pullRequests) !== JSON.stringify(previous)) {
@@ -123,7 +127,11 @@ function SessionLinks({ sessionId, platform, linksVersion, refreshVersion = 0, o
     const publish = beginLinkedPRRead(client);
     const done: Promise<void> = prWorkflowApi.links(sessionId, platform, true).then(({ pullRequests, snapshotStatus }) => {
       if (!isCurrent()) return;
-      if (snapshotStatus) return reconcile(true);
+      if (snapshotStatus) {
+        publish(lastSaved.current ?? [], true);
+        recordResults(lastSaved.current ?? []);
+        return reconcile(true);
+      }
       const saved = lastSaved.current;
       if (saved === null) openingMetadata.current = pullRequests;
       publish(pullRequests);

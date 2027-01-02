@@ -284,32 +284,44 @@ describe('SessionLineagePane', () => {
       expect(checks.mock.calls.map(([link]) => link.pr.headSha)).toEqual(['new']);
     });
 
-    it('follows a later refresh by the Linked PRs panel, failed or not', async () => {
-      vi.spyOn(prWorkflowApi, 'checks').mockResolvedValue({ state: 'success', checks: [{ name: 'build', state: 'success' }] });
-      const links = vi.spyOn(prWorkflowApi, 'links').mockResolvedValue({ pullRequests: [old] });
-      const client = new QueryClient();
-      const view = (refreshVersion: number) => <QueryClientProvider client={client}><MemoryRouter>
-        <ConfirmContext.Provider value={vi.fn()}>
-          <div data-testid="lineage"><SessionLineagePane session={current} /></div>
-          <div data-testid="panel"><SessionPullRequests sessionId={current.id} platform={current.platform} refreshVersion={refreshVersion} /></div>
-        </ConfirmContext.Provider>
-      </MemoryRouter></QueryClientProvider>;
-      const bothShow = async (tone: string) => {
-        for (const pane of ['lineage', 'panel']) {
-          await waitFor(() => expect(within(screen.getByTestId(pane)).getByRole('img', { name: /^PR status/ })).toHaveAttribute('data-pr-tone', tone));
-        }
-      };
-      const { rerender } = render(view(0));
-      await bothShow('failure');
+    describe('next to the Linked PRs panel', () => {
+      const offline = () => Promise.reject(new Error('offline'));
+      const saved = () => Promise.resolve({ pullRequests: [old] });
+      const syncing = () => Promise.resolve({ pullRequests: [], snapshotStatus: 'pending' as const });
 
-      // A push replaces the head, but the panel cannot read it.
-      links.mockImplementation((_id, _platform, refresh) => refresh ? Promise.reject(new Error('offline')) : Promise.resolve({ pullRequests: [old] }));
-      rerender(view(1));
-      await bothShow('unverified');
+      it.each([
+        // What the panel's explicit refresh and its saved read answer.
+        ['an explicit refresh fails', offline, saved, true],
+        ['the owner is syncing during an explicit refresh', syncing, syncing, true],
+        ['the owner is syncing only for the explicit refresh', syncing, saved, true],
+        ['the owner is syncing during a regular reload', saved, syncing, false],
+      ])('shows the same badge when %s', async (_, refreshed, reloaded, explicit) => {
+        vi.spyOn(prWorkflowApi, 'checks').mockResolvedValue({ state: 'success', checks: [{ name: 'build', state: 'success' }] });
+        const links = vi.spyOn(prWorkflowApi, 'links').mockImplementation(saved);
+        const client = new QueryClient();
+        const view = (refreshVersion: number, linksVersion = 0) => <QueryClientProvider client={client}><MemoryRouter>
+          <ConfirmContext.Provider value={vi.fn()}>
+            <div data-testid="lineage"><SessionLineagePane session={current} /></div>
+            <div data-testid="panel"><SessionPullRequests sessionId={current.id} platform={current.platform} refreshVersion={refreshVersion} linksVersion={linksVersion} /></div>
+          </ConfirmContext.Provider>
+        </MemoryRouter></QueryClientProvider>;
+        const bothShow = async (tone: string) => {
+          for (const pane of ['lineage', 'panel']) {
+            await waitFor(() => expect(within(screen.getByTestId(pane)).getByRole('img', { name: /^PR status/ })).toHaveAttribute('data-pr-tone', tone));
+          }
+        };
+        const { rerender } = render(view(0));
+        await bothShow('failure');
 
-      links.mockResolvedValue({ pullRequests: [pushed] });
-      rerender(view(2));
-      await bothShow('open');
+        // A push replaces the head, but the panel cannot confirm it.
+        links.mockImplementation((_id, _platform, refresh) => refresh ? refreshed() : reloaded());
+        rerender(explicit ? view(1) : view(0, 1));
+        await bothShow('unverified');
+
+        links.mockResolvedValue({ pullRequests: [pushed] });
+        rerender(view(2, 1));
+        await bothShow('open');
+      });
     });
 
     it('confirms the head again when PR metadata changes', async () => {
