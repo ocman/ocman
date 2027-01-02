@@ -187,8 +187,11 @@ func TestCheckoutReadFailsClosedLikeTheFullRead(t *testing.T) {
 			if _, err := f.stored.Read(t.Context(), connected); (err != nil) != tc.fails {
 				t.Errorf("full read: %v", err)
 			}
-			if _, err := f.stored.ReadIn(t.Context(), connected, func(dir string) bool { return within(testPath, dir) }); (err != nil) != tc.fails {
-				t.Errorf("checkout read: %v", err)
+			// A checkout that nobody uses may not be trusted more easily.
+			for _, path := range []string{testPath, "/nobody/uses/this"} {
+				if _, err := f.stored.ReadIn(t.Context(), connected, func(dir string) bool { return within(path, dir) }); (err != nil) != tc.fails {
+					t.Errorf("checkout read of %s: %v", path, err)
+				}
 			}
 		})
 	}

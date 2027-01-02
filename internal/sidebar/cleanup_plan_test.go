@@ -16,7 +16,7 @@ func TestCleanupInventoryReadsOnlyWhatTheSweepNeeds(t *testing.T) {
 	}
 	copy(args, []any{`[{"Owner":"owner","Platform":"test","Source":"source","Generation":"g"}]`, "[]", time.Now().UnixMilli(), "owner"})
 	plan := strings.Join(queryPlan(t, r, selectCleanupInventory, args), "\n")
-	if !strings.Contains(plan, "SEARCH c ") || strings.Contains(plan, "SCAN c\n") {
+	if !strings.Contains(plan, "SEARCH entry USING INDEX sqlite_autoindex_session_catalog_1 (id=?)") {
 		t.Errorf("inventory walks the catalogue instead of looking sessions up:\n%s", plan)
 	}
 	for _, unused := range []string{"halted", "SEARCH a ", "SEARCH ap ", "SEARCH v ", "SEARCH pin ", "SEARCH b ", "SEARCH att ", "SEARCH lm ", "SEARCH bgc ", "SEARCH pc ", "ORDER BY"} {

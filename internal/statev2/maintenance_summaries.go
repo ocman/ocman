@@ -87,15 +87,17 @@ func (d *DB) MaintenanceSummariesIn(ctx context.Context, instance string, uses f
 	if err != nil {
 		return nil, err
 	}
-	var used []string
+	used := []string{}
 	for _, directory := range directories {
+		// uses may read the filesystem, which ignores the deadline.
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		if uses(directory) {
 			used = append(used, directory)
 		}
 	}
-	if len(used) == 0 {
-		return nil, nil
-	}
+	// Also without a match, so unreadable facts fail this read like the full one.
 	raw, err := json.Marshal(used)
 	if err != nil {
 		return nil, err

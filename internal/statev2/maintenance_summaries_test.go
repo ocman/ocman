@@ -1,6 +1,8 @@
 package statev2
 
 import (
+	"context"
+	"errors"
 	"maps"
 	"reflect"
 	"slices"
@@ -114,6 +116,14 @@ func TestMaintenanceSummariesInFailClosed(t *testing.T) {
 		t.Error("accepted missing scope")
 	}
 	commit(t, d, summaryBatch("first", "s", ""))
+	other := summaryBatch("first", "other", "")
+	other.Session.Directory = "/other"
+	commit(t, d, other)
+	ctx, cancel := context.WithCancel(t.Context())
+	asked := 0
+	if _, err := d.MaintenanceSummariesIn(ctx, "first", func(string) bool { asked++; cancel(); return false }); !errors.Is(err, context.Canceled) || asked != 1 {
+		t.Errorf("asked about %d directories after cancellation: %v", asked-1, err)
+	}
 	if _, err := d.db.Exec(`DELETE FROM session_sidebar`); err != nil {
 		t.Fatal(err)
 	}

@@ -99,14 +99,14 @@ const selectInventory = observationsCTE + haltsCTE + sessionColumns + `
 const selectCleanupInventory = observationsCTE + ` SELECT s.id,s.parent_id,s.title,s.directory,s.updated_at,
  s.inferred_status,s.last_role,s.last_finish,s.last_error,COALESCE(o.status,''),x.source_key IS NOT NULL,COALESCE(f.permission,0),COALESCE(f.question,0)
  FROM main.instance i CROSS JOIN main.session_sidebar s ON s.instance_id=i.id
- CROSS JOIN core.session_catalog c ON c.id=s.id AND c.owner_id=i.owner_id AND c.platform=i.platform AND c.source_key=i.source_key
- LEFT JOIN live o ON o.session_id=c.id AND o.source_key=c.source_key AND o.platform=c.platform
+ CROSS JOIN core.session_catalog entry ON entry.id=s.id AND entry.owner_id=i.owner_id AND entry.platform=i.platform AND entry.source_key=i.source_key
+ LEFT JOIN live o ON o.session_id=s.id AND o.source_key=i.source_key AND o.platform=i.platform
  LEFT JOIN connections x ON x.owner_id=i.owner_id AND x.platform=i.platform AND x.source_key=i.source_key
  LEFT JOIN flags f ON f.id=s.id
- WHERE ` + sessionScope + ` AND s.source_deleted=0 AND s.is_subagent=0`
+ WHERE ` + sourceScope + ` AND entry.creation_state='ready' AND entry.purged=0 AND s.source_deleted=0 AND s.is_subagent=0`
 
-// sessionScope keeps published sessions of the owner's requested sources.
-const sessionScope = `i.owner_id=? AND EXISTS(SELECT 1 FROM runtime r WHERE r.platform=i.platform AND (r.scoped=0 OR r.source=i.source_key OR i.source_key IN (SELECT value FROM json_each(r.sources)))) AND c.creation_state='ready' AND c.purged=0`
+// sourceScope keeps the owner's requested sources.
+const sourceScope = `i.owner_id=? AND EXISTS(SELECT 1 FROM runtime r WHERE r.platform=i.platform AND (r.scoped=0 OR r.source=i.source_key OR i.source_key IN (SELECT value FROM json_each(r.sources))))`
 
 // The history cutoff only excludes unchanged archived rows; unarchived and
 // potentially resurfaced sessions remain available as ordinary sidebar rows.
@@ -125,7 +125,7 @@ const sessionJoins = `
  LEFT JOIN core.archived_session a ON a.platform=i.platform AND a.session_id=s.id
  LEFT JOIN core.archived_project ap ON ap.remote_id='local' AND ap.project_root=COALESCE(NULLIF(s.project_directory,''),s.directory)
  LEFT JOIN core.seen_session v ON v.platform=i.platform AND v.session_id=s.id
- WHERE ` + sessionScope
+ WHERE ` + sourceScope + ` AND c.creation_state='ready' AND c.purged=0`
 
 const sessionFilters = sessionJoins + `
  AND (s.source_deleted=0 OR pin.session_id IS NOT NULL OR COALESCE(a.snoozed_until,0)>0 OR s.id IN requested)

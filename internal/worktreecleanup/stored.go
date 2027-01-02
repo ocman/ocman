@@ -245,15 +245,16 @@ func (r *StoredSessions) haltsIn(ctx context.Context, instance statev2.Instance,
 // rows must derive the same activity times as the adapters' stored reads:
 // a changed time restarts a session's grace period.
 func (r *StoredSessions) rows(ctx context.Context, instance statev2.Instance, sessions instanceSessions, connected bool) ([]db.Session, error) {
-	if len(sessions.summaries) == 0 {
-		return nil, nil
-	}
 	observations := map[string]statev2.SidebarObservation{}
 	if connected {
 		var err error
 		if observations, err = r.History.LastSidebarObservations(ctx, instance); err != nil {
 			return nil, err
 		}
+	}
+	// Only now, so unreadable observations fail a read without matches too.
+	if len(sessions.summaries) == 0 {
+		return nil, nil
 	}
 	permissions, questions := map[string]bool{}, map[string]bool{}
 	bubbling := slices.Collect(maps.Keys(sessions.halts))
