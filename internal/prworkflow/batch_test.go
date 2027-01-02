@@ -138,6 +138,8 @@ func TestLinkReadersResolvePlatformsInOneLookup(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// The overview starts a status refresh that would add its own lookups.
+	x.m.sidebar.workers.Close()
 	batches, singles := 0, 0
 	x.m.d.Platform = func(context.Context, string) (string, error) { singles++; return "opencode", nil }
 	x.m.d.Platforms = func(_ context.Context, ids []string) (map[string]string, error) {
