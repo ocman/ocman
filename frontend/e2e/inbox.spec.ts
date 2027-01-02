@@ -134,6 +134,22 @@ test('code copying reports denial and succeeds on retry', async ({ mockedPage: p
   expect(await page.evaluate(() => (window as Window & { copiedText?: string }).copiedText)).toBe('const answer = 42;\n');
 });
 
+test('an expanded diagram is centered in a full-screen viewer', async ({ mockedPage: page }) => {
+  await page.setViewportSize({ width: 1180, height: 820 });
+  await page.route('**/api/inbox**', (route) => route.fulfill({ json: {
+    items: [{ id: 'flow', remoteId: 'local', title: 'Release flow', body: '```mermaid\nflowchart LR\n  Build --> Publish\n```', createdAt: 1, readAt: 1 }], unreadTotal: 0,
+  } }));
+  await page.goto('/inbox?item=local%3Aflow');
+  await page.getByRole('button', { name: 'Expand Mermaid diagram' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Mermaid diagram' });
+  await expect(dialog).toBeVisible();
+  await expect.poll(() => dialog.boundingBox()).toEqual({ x: 12, y: 12, width: 1156, height: 796 });
+  await expect.poll(async () => {
+    const svg = await dialog.locator('svg').boundingBox();
+    return svg && Math.round(svg.x + svg.width / 2);
+  }).toBe(590);
+});
+
 test.describe('Inbox on a touch device', () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 1180, height: 820 } });
 

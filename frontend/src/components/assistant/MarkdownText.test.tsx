@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -75,7 +75,7 @@ describe('MarkdownText', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Expand Mermaid diagram' }));
     const dialog = await screen.findByRole('dialog', { name: 'Mermaid diagram' });
-    const diagram = dialog.querySelector<HTMLElement>('.oc-mermaid-modal-diagram');
+    const diagram = within(dialog).getByLabelText('diagram');
 
     expect(dialog.parentElement?.parentElement).toBe(document.body);
     expect(screen.getByLabelText('Mermaid diagram viewport')).toBeInTheDocument();

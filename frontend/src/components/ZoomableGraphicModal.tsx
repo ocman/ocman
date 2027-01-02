@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom';
 import { TransformComponent, TransformWrapper } from 'react-zoom-pan-pinch';
 import { Modal } from './Modal';
 import { IconButton } from './IconButton';
-import './ZoomableGraphicModal.css';
+import styles from './ZoomableGraphicModal.module.css';
 
 export function ZoomableGraphicModal({ label, closeLabel, maxScale = 4, onClose, children, navigation }: {
   label: string;
@@ -16,7 +16,7 @@ export function ZoomableGraphicModal({ label, closeLabel, maxScale = 4, onClose,
 }) {
   const [zoom, setZoom] = useState(1);
   return createPortal(
-    <Modal label={label} onClose={onClose} backdropClassName="oc-mermaid-modal-backdrop" dialogClassName="oc-mermaid-modal">
+    <Modal label={label} onClose={onClose} backdropClassName={styles.backdrop} dialogClassName={styles.dialog}>
       <TransformWrapper
         minScale={0.25}
         maxScale={maxScale}
@@ -32,7 +32,7 @@ export function ZoomableGraphicModal({ label, closeLabel, maxScale = 4, onClose,
       >
         {({ zoomIn, zoomOut, centerView }) => (
           <>
-            <div className="oc-mermaid-modal-toolbar">
+            <div className={styles.toolbar}>
               {navigation}
               <IconButton label="Zoom out" icon="bi-dash-lg" variant="ghost" onClick={() => zoomOut(0.25, 0)} />
               <span>{Math.round(zoom * 100)}%</span>
@@ -41,8 +41,8 @@ export function ZoomableGraphicModal({ label, closeLabel, maxScale = 4, onClose,
               <IconButton label={closeLabel} icon="bi-x-lg" variant="ghost" onClick={onClose} />
             </div>
             <TransformComponent
-              wrapperClass="oc-mermaid-modal-viewport"
-              contentClass="oc-mermaid-modal-content"
+              wrapperClass={styles.viewport}
+              contentClass={styles.content}
               wrapperStyle={{ width: '100%', height: '100%' }}
               contentStyle={{ width: '100%', height: '100%' }}
               wrapperProps={{ 'aria-label': `${label} viewport` }}

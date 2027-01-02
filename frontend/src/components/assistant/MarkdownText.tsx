@@ -28,6 +28,7 @@ import { LiveReasoningContext } from './liveReasoningContext';
 import { formatSeconds } from '../../lib/format';
 import { lazyModule, useLazyModule } from '../../lib/lazyModule';
 import { useIsPrinting } from '../../lib/useIsPrinting';
+import diagramStyles from './MermaidDiagram.module.css';
 import './MarkdownText.css';
 import './Reasoning.css';
 
@@ -111,7 +112,7 @@ function MermaidDiagram({ source }: { source: string }) {
       />
       {expanded && (
         <ZoomableGraphicModal label="Mermaid diagram" closeLabel="Close diagram" onClose={() => setExpanded(false)}>
-          <div className="oc-mermaid-modal-diagram" dangerouslySetInnerHTML={{ __html: result.svg }} />
+          <div className={diagramStyles.expanded} dangerouslySetInnerHTML={{ __html: result.svg }} />
         </ZoomableGraphicModal>
       )}
     </>

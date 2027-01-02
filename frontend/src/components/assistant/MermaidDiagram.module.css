@@ -1,0 +1,2 @@
+.expanded { width: 100%; min-width: 0; margin: auto; }
+.expanded svg { display: block; width: 100%; max-width: none; height: auto; margin: auto; }
