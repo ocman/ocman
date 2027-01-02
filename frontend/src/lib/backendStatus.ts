@@ -51,9 +51,12 @@ export function reportNetworkFailure(error: string): void {
 
 export function markBackendReachable(): void {
   networkFailures = 0;
+  failedProbes = 0;
+  const recovered = down;
   endOutage();
-  if (!useBackendStatus.getState().unreachable) return;
-  useBackendStatus.setState({ unreachable: false, since: null, error: null });
+  if (useBackendStatus.getState().unreachable) useBackendStatus.setState({ unreachable: false, since: null, error: null });
+  // Whichever answer ended the outage, streams may be waiting out a long backoff.
+  if (recovered) reportBackendRecovered();
 }
 
 // Liveness monitor. A failed request or a dropped event stream says little
@@ -63,21 +66,29 @@ export function markBackendReachable(): void {
 const PROBE_INTERVAL_MS = 2_000;
 const PROBE_TIMEOUT_MS = 5_000;
 
-type Outage = { recovered: Promise<void>; end: () => void };
 let monitors = 0;
-let outage: Outage | null = null;
+let down = false;
+let failedProbes = 0;
+const outageEndListeners = new Set<() => void>();
 let probing: Promise<boolean> | null = null;
 let probeTimer: ReturnType<typeof setTimeout> | undefined;
 
 function endOutage(): void {
   clearTimeout(probeTimer);
-  outage?.end();
-  outage = null;
+  if (!down) return;
+  down = false;
+  for (const cb of [...outageEndListeners]) cb();
 }
 
-/** Resolves when the current outage ends; null when there is none. */
-export function backendRecovery(): Promise<void> | null {
-  return outage?.recovered ?? null;
+/** Whether an outage is going on, so reads should wait for onOutageEnd. */
+export function isBackendDown(): boolean {
+  return down;
+}
+
+/** Calls back whenever an outage ends. Returns the unsubscribe function. */
+export function onOutageEnd(cb: () => void): () => void {
+  outageEndListeners.add(cb);
+  return () => { outageEndListeners.delete(cb); };
 }
 
 async function requestProbe(): Promise<string | null> {
@@ -99,19 +110,14 @@ export function probeBackend(): Promise<boolean> {
   probing ??= requestProbe().then((error) => {
     probing = null;
     if (error === null) {
-      const recovered = outage !== null;
       markBackendReachable();
-      // Streams may be waiting out a long reconnect backoff.
-      if (recovered) reportBackendRecovered();
       return true;
     }
     if (monitors > 0) {
-      if (!outage) {
-        let end = () => {};
-        const recovered = new Promise<void>((resolve) => { end = resolve; });
-        outage = { recovered, end };
-      }
-      reportNetworkFailure(error);
+      down = true;
+      // Unlike a failed request, a failed probe needs no grace after the page
+      // returns: the next one follows soon. A hidden page cannot judge at all.
+      if (document.visibilityState !== 'hidden' && ++failedProbes >= FAILURES_TO_FLAG) markBackendUnreachable(error);
       clearTimeout(probeTimer);
       probeTimer = setTimeout(() => void probeBackend(), PROBE_INTERVAL_MS);
     }
@@ -133,6 +139,9 @@ export function startBackendMonitor(): () => void {
     stopped = true;
     monitors -= 1;
     // Nothing probes any more, so let waiting requests fail or succeed by themselves.
-    if (monitors === 0) endOutage();
+    if (monitors === 0) {
+      failedProbes = 0;
+      endOutage();
+    }
   };
 }

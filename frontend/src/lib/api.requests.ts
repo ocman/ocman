@@ -1,5 +1,5 @@
 import { record as recordPerf, templatePath } from './perfRing';
-import { backendRecovery, isBackendMonitored, markBackendReachable, markBackendUnreachable, probeBackend, reportNetworkFailure } from './backendStatus';
+import { isBackendDown, isBackendMonitored, markBackendReachable, markBackendUnreachable, onOutageEnd, probeBackend, reportNetworkFailure } from './backendStatus';
 import { reportConnectionDrop } from './pageResume';
 import { messageBody, MessageTooLargeError } from './sendRefused';
 
@@ -58,15 +58,23 @@ function toBackendError(err: unknown, stage: 'connect' | 'response'): unknown {
   return err;
 }
 
-/** Waits for `done`, or rejects like fetch does when the request is cancelled first. */
-function waitOrAbort<T>(done: Promise<T>, signal?: AbortSignal | null): Promise<T> {
-  if (!signal) return done;
-  return new Promise<T>((resolve, reject) => {
-    const abort = () => reject(signal.reason as Error);
-    if (signal.aborted) return abort();
-    signal.addEventListener('abort', abort, { once: true });
-    void done.then(resolve, reject).finally(() => signal.removeEventListener('abort', abort));
+/** Runs until `start`'s callback is called, or rejects like fetch does on cancellation. `start` returns its cleanup. */
+function cancellable(signal: AbortSignal | null | undefined, start: (done: () => void) => () => void): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) return reject(signal.reason as Error);
+    const finish = () => {
+      signal?.removeEventListener('abort', abort);
+      stop();
+    };
+    const abort = () => { finish(); reject(signal!.reason as Error); };
+    const stop = start(() => { finish(); resolve(); });
+    signal?.addEventListener('abort', abort, { once: true });
   });
+}
+
+/** Waits for the current outage to end, if there is one. */
+async function outageEnd(signal?: AbortSignal | null): Promise<void> {
+  if (isBackendDown()) await cancellable(signal, onOutageEnd);
 }
 
 /**
@@ -77,9 +85,10 @@ function waitOrAbort<T>(done: Promise<T>, signal?: AbortSignal | null): Promise<
 async function waitOutOutage(isRead: boolean, signal?: AbortSignal | null): Promise<boolean> {
   if (!isBackendMonitored()) return false;
   const alive = probeBackend();
-  if (!isRead || await waitOrAbort(alive, signal)) return false;
-  const recovery = backendRecovery();
-  if (recovery) await waitOrAbort(recovery, signal);
+  // A probe is bounded, so a cancelled read may wait for its result.
+  if (!isRead || await alive) return false;
+  signal?.throwIfAborted();
+  await outageEnd(signal);
   return true;
 }
 
@@ -88,8 +97,8 @@ async function waitOutOutage(isRead: boolean, signal?: AbortSignal | null): Prom
 export async function fetchResponse(input: string, init?: RequestInit, reportGatewayStatus = false): Promise<Response> {
   const isRead = ['GET', 'HEAD'].includes(init?.method ?? 'GET');
   for (;;) {
-    const recovery = isRead ? backendRecovery() : null;
-    if (recovery) await waitOrAbort(recovery, init?.signal);
+    // Without an outage, send in the same tick: callers rely on it.
+    if (isRead && isBackendDown()) await outageEnd(init?.signal);
     let resp: Response;
     try {
       resp = await fetch(input, init);

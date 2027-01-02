@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { APIError, fetchJSON, postJSON } from './api.requests';
-import { backendRecovery, markBackendReachable, probeBackend, startBackendMonitor, useBackendStatus } from './backendStatus';
+import { isBackendDown, markBackendReachable, probeBackend, startBackendMonitor, useBackendStatus } from './backendStatus';
 import { withDeadline } from './coalescedRefresh';
 import { onPageResume } from './pageResume';
 
@@ -87,7 +87,7 @@ it('shows no notice for a single failed probe', async () => {
   down = false;
   await advance(2_000);
   expect(unreachable()).toBe(false);
-  expect(backendRecovery()).toBeNull();
+  expect(isBackendDown()).toBe(false);
 });
 
 it('counts a probe that never answers as a failure', async () => {
@@ -138,4 +138,47 @@ it('releases held reads when monitoring stops', async () => {
   stop();
   stop();
   await read;
+});
+
+it('gives a held read its full deadline again when the outage ends before it expires', async () => {
+  down = true;
+  await probeBackend();
+  let respond = (_: Response) => {};
+  const read = withDeadline(20_000, (signal) => fetchJSON('/api/slow', signal));
+  const settled = vi.fn();
+  void read.then(settled, settled);
+  await advance(17_500);
+  const answer = new Promise<Response>((resolve) => { respond = resolve; });
+  vi.stubGlobal('fetch', vi.fn((url: string) => url === PROBE ? Promise.resolve(new Response('{}')) : answer));
+  await advance(10_000); // past the original deadline
+  expect(settled).not.toHaveBeenCalled();
+  respond(new Response('{"ok":true}'));
+  await expect(read).resolves.toEqual({ ok: true });
+});
+
+it('wakes the streams once when another answer than the probe ends the outage', async () => {
+  const resumed = vi.fn();
+  const unsubscribe = onPageResume(resumed);
+  down = true;
+  await probeBackend();
+  markBackendReachable();
+  markBackendReachable();
+  expect(resumed).toHaveBeenCalledOnce();
+  await probeBackend();
+  stop(); // stopping the monitor is not a recovery
+  expect(resumed).toHaveBeenCalledOnce();
+  unsubscribe();
+});
+
+it('shows the notice after two failed probes, also just after the page returns', async () => {
+  const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+  down = true;
+  await probeBackend();
+  await advance(10_000);
+  expect(unreachable()).toBe(false);
+  visibility.mockReturnValue('visible');
+  document.dispatchEvent(new Event('visibilitychange'));
+  await advance(4_000);
+  expect(unreachable()).toBe(true);
+  visibility.mockRestore();
 });

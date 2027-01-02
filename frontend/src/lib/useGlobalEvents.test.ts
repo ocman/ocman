@@ -39,6 +39,7 @@ import {
   onSseConnect,
   useGlobalEvents,
 } from './useGlobalEvents';
+import { onPageResume } from './pageResume';
 import { KEEPALIVE_TIMEOUT_MS } from './sseKeepalive';
 import { queryClient } from './queryClient';
 
@@ -262,6 +263,32 @@ describe('useGlobalEvents connection', () => {
     expect(reconcile).toHaveBeenCalledOnce();
     unsubscribe();
     unmount();
+  });
+
+  it('probes the backend when a stream goes silent', async () => {
+    const fetch = vi.fn(async () => new Response('{}'));
+    vi.stubGlobal('fetch', fetch);
+    const { unmount } = renderHook(() => useGlobalEvents());
+    await act(() => vi.advanceTimersByTimeAsync(KEEPALIVE_TIMEOUT_MS));
+    expect(fetch).toHaveBeenCalledWith('/api/auth/me', expect.anything());
+    unmount();
+    vi.unstubAllGlobals();
+  });
+
+  it('keeps the stream whose opening ended an outage and wakes the others', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch'); }));
+    const resumed = vi.fn();
+    const { unmount } = renderHook(() => useGlobalEvents());
+    const unsubscribe = onPageResume(resumed);
+    act(() => FakeEventSource.instances[0].error());
+    await act(() => vi.advanceTimersByTimeAsync(1_500));
+    const count = FakeEventSource.instances.length;
+    act(() => FakeEventSource.instances.at(-1)!.open());
+    expect(resumed).toHaveBeenCalledOnce();
+    expect(FakeEventSource.instances).toHaveLength(count);
+    unsubscribe();
+    unmount();
+    vi.unstubAllGlobals();
   });
 
   it('reconnects at once on return instead of waiting out a long backoff', async () => {

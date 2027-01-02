@@ -47,6 +47,7 @@ let stopWatch = () => {};
 let refCount = 0;
 let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 let reconnectAttempt = 0;
+let justOpened = false;
 let stopMonitor: (() => void) | null = null;
 let unsubscribeResume: (() => void) | null = null;
 
@@ -342,7 +343,10 @@ function open(): void {
   const next = new EventSource('/api/events');
   source = next;
   attachLiveNavBadges(next);
-  stopWatch = watchKeepalive(next, recycle);
+  stopWatch = watchKeepalive(next, () => {
+    void probeBackend();
+    recycle();
+  });
   next.addEventListener('ocman.settings.changed', () => {
     clearSettingsCache();
   });
@@ -353,7 +357,10 @@ function open(): void {
     resetSessionEventOrder();
     clearSettingsCache();
     reconnectAttempt = 0;
+    // Ending an outage wakes the streams; this one just opened, so it stays.
+    justOpened = true;
     markBackendReachable();
+    justOpened = false;
     // Reconcile consumers after the first open and every replacement stream.
     for (const cb of connectListeners) cb();
     retryFailures();
@@ -424,6 +431,7 @@ function open(): void {
  * runs the connect listeners, which reconcile the gap.
  */
 function recycle(): void {
+  if (justOpened) return;
   close();
   open();
 }

@@ -1,4 +1,4 @@
-import { backendRecovery } from './backendStatus';
+import { isBackendDown, onOutageEnd } from './backendStatus';
 
 /**
  * Coalesces event-driven refreshes: a burst of `schedule()` calls within
@@ -52,26 +52,23 @@ export async function withDeadline<T>(ms: number, run: (signal: AbortSignal) => 
   if (parent?.aborted) abort();
   parent?.addEventListener('abort', abort, { once: true });
   let timer: ReturnType<typeof setTimeout>;
-  let settled = false;
+  let stopListening = () => {};
   const timeout = new Promise<never>((_, reject) => {
     const arm = () => {
-      if (settled) return;
+      clearTimeout(timer);
       timer = setTimeout(() => {
-        const recovery = backendRecovery();
-        if (recovery) {
-          void recovery.then(arm);
-          return;
-        }
+        if (isBackendDown()) return; // the end of the outage arms it again
         reject(new DOMException('Request timed out. Try again.', 'TimeoutError'));
         abort();
       }, ms);
     };
     arm();
+    stopListening = onOutageEnd(arm);
   });
   try {
     return await Promise.race([run(controller.signal), timeout]);
   } finally {
-    settled = true;
+    stopListening();
     clearTimeout(timer!);
     parent?.removeEventListener('abort', abort);
   }

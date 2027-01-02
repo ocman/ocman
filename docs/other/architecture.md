@@ -2140,6 +2140,27 @@ flowchart TD
     Comp <-->|image preview query, Back/Forward| Shell
 ```
 
+The API client and the live streams share one liveness check, which separates a
+backend outage from the failure of a single endpoint:
+
+```mermaid
+flowchart LR
+    Client[lib/ API client] -->|cannot connect or 5xx| Monitor[Liveness monitor<br/>backendStatus]
+    Events[Global SSE stream] -->|dropped or silent| Monitor
+    Monitor -->|probe /api/auth/me| Hub[ocman backend]
+    Monitor -->|outage: hold GET and HEAD| Client
+    Monitor -->|two failed probes| Notice[Offline notice]
+    Client -->|any answer ends the outage| Monitor
+    Events -->|stream opened ends the outage| Monitor
+    Monitor -->|outage ended: reconnect now| Streams[Global and conversation SSE]
+```
+
+- **Backend outages.** A failed request or stream triggers a probe. While probes
+  fail, `fetchResponse` holds reads and repeats them afterwards, and
+  `withDeadline` gives them their full time again. Writes fail at once and are
+  never repeated. The end of an outage wakes the streams through `pageResume`,
+  except a global stream that just opened. Reasons are in
+  [ADR 0105](https://github.com/ocman/ocman/blob/main/docs/adr/0105-wait-quietly-while-the-backend-is-unreachable.md).
 - **Diff syntax highlighting workers.** `DiffView` and `RawDiffView` wrap
   `@pierre/diffs` in `DiffWorkerPoolProvider`, which initializes a shared
   two-worker ES module pool (`worker: { format: 'es' }` in `vite.config.ts`) so
