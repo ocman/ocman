@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -289,21 +290,22 @@ func (m *Module) sweep(ctx context.Context) (deferred bool, err error) {
 		if ctx.Err() != nil {
 			return deferred, ctx.Err()
 		}
-		// Most checkouts were removed by an earlier sweep. Their receipts stay.
-		worktrees := worktreesOf(ctx, target, listed)
-		worktree, exists := worktrees[filepath.Clean(target.path)]
-		if worktrees != nil && !exists {
-			report.checkout(target.owner, target.path, false, nil)
-			progress.Completed = report.checked
-			_ = module.ReportProgress(ctx, progress)
-			continue
-		}
-		// Reject most of the others without blocking archive and session mutations.
-		// The snapshot only rules checkouts out and records nothing: clean
-		// repeats every check with current archives under the maintenance lease.
+		// Most checkouts were removed by an earlier sweep, so look for those before
+		// reading more. The archives come first, because listing a project's worktrees
+		// starts Git or asks another machine.
 		removed := false
-		_, err := m.eligible(ctx, target.owner, target.path, target.rows, archives, m.observed)
-		if err == nil && attempts == 0 {
+		var err error
+		gone := m.archivedLongAgo(target.rows, archives) && isGone(ctx, target, listed)
+		if !gone {
+			// Reject most of the others without blocking archive and session mutations.
+			// The snapshot only rules checkouts out and records nothing: clean
+			// repeats every check with current archives under the maintenance lease.
+			_, err = m.eligible(ctx, target.owner, target.path, target.rows, archives, m.observed)
+			gone = (err == nil || errors.Is(err, errUnobserved)) && isGone(ctx, target, listed)
+		}
+		if gone {
+			err = nil // removed already; retain recovery receipt
+		} else if err == nil && attempts == 0 {
 			err = errRemovalLimit
 		} else if err == nil || errors.Is(err, errUnobserved) {
 			// Checked before the lease, so waiting for a task pauses no session
@@ -312,6 +314,7 @@ func (m *Module) sweep(ctx context.Context) (deferred bool, err error) {
 				busy = m.d.Idle(ctx)
 				deferred = deferred || busy != nil
 			}
+			worktree, exists := worktreesOf(ctx, target, listed)[filepath.Clean(target.path)]
 			switch {
 			case target.owner == state.LocalRemoteID && busy != nil:
 				err = cleanupError("owner_busy", busy)
@@ -351,6 +354,22 @@ func worktreesOf(ctx context.Context, target sweepTarget, listed map[projectKey]
 	return worktrees
 }
 
+// isGone reports whether Git no longer lists a checkout.
+func isGone(ctx context.Context, target sweepTarget, listed map[projectKey]map[string]git.Worktree) bool {
+	worktrees := worktreesOf(ctx, target, listed)
+	_, exists := worktrees[filepath.Clean(target.path)]
+	return worktrees != nil && !exists
+}
+
+// archivedLongAgo reports whether the archives alone leave a checkout removable.
+func (m *Module) archivedLongAgo(rows []session, archives archiveIndex) bool {
+	parents := indexParents(rows)
+	return !slices.ContainsFunc(rows, func(s session) bool {
+		a, ok := archiveFor(s, parents, archives)
+		return !ok || a.ArchivedAt+retention.Milliseconds() > m.now().UnixMilli()
+	})
+}
+
 // preflight rules out a checkout that the owner would refuse anyway, before its
 // removal pauses work or uses an attempt. It never allows a removal: the owner
 // repeats these checks under the lease. An owner that cannot answer is left to clean.
@@ -376,7 +395,7 @@ func checkpointOf(path string, worktree git.Worktree) (hostsvc.WorktreeCheckpoin
 }
 
 // ownerCheckError names uncommitted changes apart, because only the user can
-// resolve those.
+// resolve those. A remote owner's refusal arrives as plain text and isn't recognized.
 func ownerCheckError(err error) error {
 	if err == nil {
 		return nil

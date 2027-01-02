@@ -45,7 +45,8 @@ Common retention codes are `session_not_archived`, `session_grace_period`,
 retained for `unsafe_worktree_identity`, `worktree_inventory_failed`,
 `eligibility_read_failed`, `receipt_write_failed`, `uncommitted_changes` or
 `owner_check_failed`. `uncommitted_changes` means you have to commit, stash or
-delete files before cleanup can remove the checkout.
+delete files before cleanup can remove the checkout. A dirty checkout on a remote
+machine is still reported as `owner_check_failed`.
 `owner_check_failed` includes owner-side filesystem, terminal and session
 rechecks. Raw error details remain at DEBUG level rather than exposing arbitrary
 owner or Git error text in INFO logs.
@@ -182,10 +183,16 @@ without an adapter. A hub reads a remote owner through that owner's adapters, an
 the owner repeats the checks against its own databases.
 
 Slow reads happen before the mutation fence, because work on the checkout waits for it.
-Connected platforms list their sessions once per ten minutes at most, and Git
-lists each project's worktrees once per sweep, so checkouts that are already gone
-never take the fence or need further checks. The Git and terminal checks also run once
-before the fence, and platforms are only asked when a checkout passed those. This holds for the machine that owns the worktrees. When a hub
+Connected platforms list their sessions once per ten minutes at most. A sweep lists the
+Git worktrees of a project at most once to find checkouts that are already gone, and
+only for projects with sessions archived at least seven days ago. Gone checkouts never
+take the fence.
+
+Before the fence, the sweep also runs the Git and terminal checks once, and asks the
+platforms only when a checkout passed those. These checks and the ones under the fence
+each read Git again instead of using the sweep's list. Two kinds of checkout skip the
+early checks: one with activity that isn't recorded yet, and one whose project could not
+be listed. This holds for the machine that owns the worktrees. When a hub
 cleans up a remote machine, the hub holds its own fence during the request, which
 can include the owner listing its sessions. That fence also covers only the one worktree. Under its own fence, the owner reads only its own database, repeats the
 Git checks and removes the files.

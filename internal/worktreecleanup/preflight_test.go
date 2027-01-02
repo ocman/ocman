@@ -20,6 +20,12 @@ type preflightHost struct {
 	refuse    map[string]error
 	preflight []string
 	attempted []string
+	listed    int
+}
+
+func (h *preflightHost) ListWorktrees(ctx context.Context, project string) ([]git.Worktree, error) {
+	h.listed++
+	return h.cleanupHost.ListWorktrees(ctx, project)
 }
 
 func (h *preflightHost) PreflightCleanup(_ context.Context, checkpoint hostsvc.WorktreeCheckpoint) error {
@@ -91,6 +97,31 @@ func TestDirtyCheckoutPausesNoWorkAndListsNoNativeSessions(t *testing.T) {
 		release()
 		<-done
 		t.Fatal("keeping a dirty checkout needed the exclusive lease")
+	}
+}
+
+// Listing a project starts Git, or asks another machine, so it waits until the
+// archive state leaves something to remove.
+func TestSweepListsNoWorktreesForProjectsInUse(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		prep func(*fixture, string)
+		want int
+	}{
+		{"not archived", func(f *fixture, id string) { _ = f.store.UnarchiveSession(t.Context(), "fake", id) }, 0},
+		{"archived recently", func(f *fixture, id string) { f.archive(t, id, f.now.Add(-time.Hour)) }, 0},
+		{"archived long ago", func(*fixture, string) {}, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFixture(t)
+			h := f.withCheckouts(t, 1, 0)
+			h.entries = nil
+			tc.prep(f, "extra-0")
+			f.sweep(t, 0)
+			if h.listed != tc.want {
+				t.Fatalf("listed worktrees %d times, want %d", h.listed, tc.want)
+			}
+		})
 	}
 }
 

@@ -114,12 +114,8 @@ func (p *untimedNative) SessionIdentityMetadata(ctx context.Context, id string) 
 
 func TestListedSessionWithoutCreationTimeIsBoundWithIt(t *testing.T) {
 	a, p, catalogue := fixture(t)
-	native := &untimedNative{maintenanceNative: &maintenanceNative{nativePlatform: p}, probeErr: errors.New("source is busy")}
+	native := &untimedNative{maintenanceNative: &maintenanceNative{nativePlatform: p}}
 	a.native = native
-	if _, err := a.GetSessionIdentities(t.Context()); !errors.Is(err, native.probeErr) {
-		t.Fatalf("bound a session without its creation time: %v", err)
-	}
-	native.probeErr = nil
 	for range 2 {
 		rows, err := a.GetSessionIdentities(t.Context())
 		if err != nil || len(rows) != 1 {
@@ -129,15 +125,19 @@ func TestListedSessionWithoutCreationTimeIsBoundWithIt(t *testing.T) {
 			t.Fatalf("bound creation time %+v: %v", bound, err)
 		}
 	}
-	if len(native.probed) != 2 { // the failed probe and the first binding
+	if len(native.probed) != 1 {
 		t.Fatalf("probed %v, want no probe for a known session", native.probed)
 	}
 }
 
-func TestListedSessionUnknownToTheProbeStillProtectsItsCheckout(t *testing.T) {
-	a, p, _ := fixture(t)
-	a.native = &untimedNative{maintenanceNative: &maintenanceNative{nativePlatform: p}, probeErr: platforms.ErrNotFound}
-	if rows, err := a.GetSessionIdentities(t.Context()); err != nil || len(rows) != 1 || rows[0].Directory != "/repo" {
-		t.Fatalf("listed session disappeared: %+v %v", rows, err)
+// Cleanup treats a failed list as a platform without a veto, so a failed lookup of
+// one creation time must not fail a list that was read.
+func TestFailedCreationTimeLookupKeepsListedSessions(t *testing.T) {
+	for _, probeErr := range []error{platforms.ErrNotFound, errors.New("history client is gone")} {
+		a, p, _ := fixture(t)
+		a.native = &untimedNative{maintenanceNative: &maintenanceNative{nativePlatform: p}, probeErr: probeErr}
+		if rows, err := a.GetSessionIdentities(t.Context()); err != nil || len(rows) != 1 || rows[0].Directory != "/repo" {
+			t.Fatalf("%v: listed session disappeared: %+v %v", probeErr, rows, err)
+		}
 	}
 }

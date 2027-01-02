@@ -34,11 +34,7 @@ func (a *Adapter) GetSessionIdentities(ctx context.Context) ([]db.Session, error
 	for _, row := range rows {
 		bound, ok := known[row.ID]
 		if !ok {
-			identity, err := a.withCreationTime(ctx, row)
-			if err != nil {
-				return nil, err
-			}
-			if err := a.importRows(ctx, []db.Session{identity}); err != nil {
+			if err := a.importRows(ctx, []db.Session{a.withCreationTime(ctx, row)}); err != nil {
 				return nil, err
 			}
 			bound, err = a.store.FindBinding(ctx, a.binding(row.ID))
@@ -62,21 +58,18 @@ func (a *Adapter) GetSessionIdentities(ctx context.Context) ([]db.Session, error
 }
 
 // withCreationTime completes a listed session before it is bound, because an agent
-// may leave the creation time out of its list. A session that the probe doesn't
-// find is still bound as listed, so it keeps protecting its checkout.
-func (a *Adapter) withCreationTime(ctx context.Context, row db.Session) (db.Session, error) {
+// may leave the creation time out of its list. The lookup is best effort. Failing it
+// would drop a list that was read, and cleanup would lose the platform's veto. The
+// catalogue takes a missing time as unknown, which never skips a pending creation.
+func (a *Adapter) withCreationTime(ctx context.Context, row db.Session) db.Session {
 	probe, ok := a.native.(platforms.SessionIdentityProbe)
 	if row.TimeCreated != 0 || !ok {
-		return row, nil
+		return row
 	}
-	metadata, err := probe.SessionIdentityMetadata(ctx, row.ID)
-	if err != nil && !errors.Is(err, platforms.ErrNotFound) {
-		return row, err
-	}
-	if err == nil && metadata != nil && metadata.ID == row.ID {
+	if metadata, err := probe.SessionIdentityMetadata(ctx, row.ID); err == nil && metadata != nil && metadata.ID == row.ID {
 		row.TimeCreated = metadata.TimeCreated
 	}
-	return row, nil
+	return row
 }
 
 // This is persisted evidence, not runtime execution. It remains readable during
