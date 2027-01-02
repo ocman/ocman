@@ -121,6 +121,9 @@ func (w *sweepWorld) start() *Module {
 			return w.failures[id], nil
 		},
 		StoredSessions: func(_ context.Context, keys []SessionKey) (map[SessionKey]StoredSession, error) {
+			if w.storedErr != nil {
+				return nil, w.storedErr
+			}
 			stored := map[SessionKey]StoredSession{}
 			for _, key := range keys {
 				id := resolve(key.Session)
@@ -128,7 +131,7 @@ func (w *sweepWorld) start() *Module {
 					stored[key] = StoredSession{Session: id, Version: fmt.Sprint(id, s.version, len(w.failures[id])), At: s.at}
 				}
 			}
-			return stored, w.storedErr
+			return stored, nil
 		}})
 }
 

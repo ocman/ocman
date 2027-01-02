@@ -31,7 +31,7 @@ Checking a session reads its lifecycle and often its transcript. Installations h
 
 A check proves nothing while a turn is running, while its history trails, when the newest stored activity is less than 24 hours old, or when it fails. Sessions without one local stored history, such as those on another machine, have no version and stay on the full check. The result is kept in `state.db`, so a restart does not repeat the proof.
 
-A turn that ended while ocman was down becomes visible to the sweep through its import. When that import lands after the sweep that follows a start, it changes the version, so the next sweep checks the session and records the turn for delivery once the provider reports it ended. A session without a version has no such signal. When it is also outside the 24 hours, it waits for the six-hourly sweep.
+A turn that ended while ocman was down becomes visible to the sweep through its import. When that import lands after the sweep that follows a start, it changes the version, so the next sweep checks the session and records the turn for delivery once the provider reports it ended. A session without a version has no such signal. Unless one of the other rules for every sweep applies, it waits for the six-hourly sweep.
 
 ## Considered and left out
 
