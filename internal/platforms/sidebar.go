@@ -21,7 +21,9 @@ type SidebarQuery struct {
 	// with application background work the owner's SQL cannot see. Unlike
 	// IncludeIDs they never bypass visibility filters.
 	StickyIDs []string `json:",omitempty"`
-	// CleanupInventory uses the local, unbounded inventory for idle cleanup.
+	// CleanupInventory uses the local, unbounded inventory for idle cleanup. It
+	// fills only ID, ParentID, Title, Directory, TimeUpdated and the live status
+	// fields, in no particular order, and cannot be combined with other filters.
 	// Browser visibility exceptions do not apply to this inventory.
 	CleanupInventory bool `json:"-"`
 }

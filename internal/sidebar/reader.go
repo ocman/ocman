@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"net/url"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"sync"
 	"time"
@@ -89,6 +90,9 @@ func (r *Reader) Sessions(ctx context.Context, scope Scope, q platforms.SidebarQ
 }
 
 func (r *Reader) SessionsFor(ctx context.Context, scopes []Scope, q platforms.SidebarQuery) ([]db.Session, error) {
+	if q.CleanupInventory {
+		return r.cleanupInventory(ctx, scopes, q)
+	}
 	rows, err := r.sessionsFor(ctx, scopes, q, sessionStatement(q))
 	if err != nil || !q.Sticky || q.Limit == 0 || q.Offset > 0 {
 		return rows, err
@@ -124,9 +128,6 @@ func mergeSticky(page, sticky []db.Session) []db.Session {
 
 func sessionStatement(q platforms.SidebarQuery) string {
 	if q.Limit == 0 {
-		if q.CleanupInventory {
-			return selectCleanupInventory
-		}
 		return selectInventory
 	}
 	if q.Directory != "" {
@@ -135,23 +136,32 @@ func sessionStatement(q platforms.SidebarQuery) string {
 	return selectSessions
 }
 
+// scopesJSON validates the scopes of one owner and encodes them for a query.
+func scopesJSON(scopes []Scope) (string, error) {
+	owner := scopes[0].Owner
+	for _, scope := range scopes {
+		if scope.Owner == "" || scope.Platform == "" {
+			return "", fmt.Errorf("sidebar: invalid scope")
+		}
+		if scope.Owner != owner {
+			return "", fmt.Errorf("sidebar: mixed owner scope")
+		}
+	}
+	if err := validateRoutingScopes(scopes); err != nil {
+		return "", err
+	}
+	raw, err := json.Marshal(scopes)
+	return string(raw), err
+}
+
 func (r *Reader) sessionsFor(ctx context.Context, scopes []Scope, q platforms.SidebarQuery, statement string) ([]db.Session, error) {
 	if len(scopes) == 0 {
 		return []db.Session{}, nil
 	}
-	scope := scopes[0]
-	if scope.Owner == "" || scope.Platform == "" || q.Limit < 0 || q.Offset < 0 {
-		return nil, fmt.Errorf("sidebar: invalid scope or page")
+	if q.Limit < 0 || q.Offset < 0 {
+		return nil, fmt.Errorf("sidebar: invalid page")
 	}
-	for _, other := range scopes {
-		if other.Owner != scope.Owner || other.Platform == "" {
-			return nil, fmt.Errorf("sidebar: mixed owner scope")
-		}
-	}
-	if err := validateRoutingScopes(scopes); err != nil {
-		return nil, err
-	}
-	raw, err := json.Marshal(scopes)
+	raw, err := scopesJSON(scopes)
 	if err != nil {
 		return nil, err
 	}
@@ -173,7 +183,7 @@ func (r *Reader) sessionsFor(ctx context.Context, scopes []Scope, q platforms.Si
 			effectiveMode = value
 		}
 	}
-	args := []any{string(raw), string(included), time.Now().UnixMilli(), scope.Owner,
+	args := []any{raw, string(included), time.Now().UnixMilli(), scopes[0].Owner,
 		q.Directory, q.Directory, q.Since, q.Since, q.Origin, q.Origin, q.OriginID, q.OriginID, limit, q.Offset}
 	if statement == selectSticky {
 		// The sticky CTE's parameter follows the observation CTE's.
@@ -203,19 +213,61 @@ func (r *Reader) sessionsFor(ctx context.Context, scopes []Scope, q platforms.Si
 			&row.BackgroundTaskCount, &row.BackgroundServiceCount, &row.PinnedAt, &hasArchive, &archiveAt, &row.SnoozedUntil, &projectArchiveAt, &row.SeenTimeUpdated, &hasSeen, &seenInterrupted, &mode); err != nil {
 			return nil, err
 		}
-		status := db.SessionStatus(inferred)
-		switch status {
-		case db.StatusBusy, db.StatusWaiting, db.StatusDone, db.StatusError, db.StatusInterrupted:
-		default:
-			status = db.InferStoredSessionStatus(role, finish, lastError)
-		}
-		row.Status = status
+		row.Status = storedStatus(inferred, role, finish, lastError)
 		platforms.OverlaySessionObservation(&row, &platforms.LiveState{Status: liveStatus, PendingPermission: row.PendingPermission, PendingQuestion: row.PendingQuestion, BackgroundTaskCount: row.BackgroundTaskCount, BackgroundServiceCount: row.BackgroundServiceCount}, row.LiveConnection)
 		if r.archiveMode != nil {
 			mode = effectiveMode
 		}
 		ApplyFlags(&row, Flags{Seen: hasSeen, SeenInterrupted: seenInterrupted, Archived: hasArchive, ArchivedAt: archiveAt, Mode: mode, ProjectArchivedAt: projectArchiveAt})
 		row.RemoteID, row.RemoteName = "local", "This machine"
+		out = append(out, row)
+	}
+	return out, rows.Err()
+}
+
+func storedStatus(inferred, role, finish, lastError string) db.SessionStatus {
+	switch status := db.SessionStatus(inferred); status {
+	case db.StatusBusy, db.StatusWaiting, db.StatusDone, db.StatusError, db.StatusInterrupted:
+		return status
+	default:
+		return db.InferStoredSessionStatus(role, finish, lastError)
+	}
+}
+
+// cleanupInventory fills only the fields that selectCleanupInventory documents.
+// It is never a page, so a filter that it would ignore is an error.
+func (r *Reader) cleanupInventory(ctx context.Context, scopes []Scope, q platforms.SidebarQuery) ([]db.Session, error) {
+	q.CleanupInventory = false
+	if !reflect.DeepEqual(q, platforms.SidebarQuery{}) {
+		return nil, fmt.Errorf("sidebar: a cleanup inventory cannot be filtered")
+	}
+	if len(scopes) == 0 {
+		return []db.Session{}, nil
+	}
+	raw, err := scopesJSON(scopes)
+	if err != nil {
+		return nil, err
+	}
+	query, args := r.liveQuery(selectCleanupInventory, []any{raw, "[]", time.Now().UnixMilli(), scopes[0].Owner})
+	rows, err := r.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []db.Session{}
+	// As above, scan into scratch values that are not allocated per row.
+	var row db.Session
+	var live platforms.LiveState
+	var connected bool
+	var inferred, role, finish, lastError string
+	for rows.Next() {
+		row = db.Session{}
+		if err := rows.Scan(&row.ID, &row.ParentID, &row.Title, &row.Directory, &row.TimeUpdated,
+			&inferred, &role, &finish, &lastError, &live.Status, &connected, &live.PendingPermission, &live.PendingQuestion); err != nil {
+			return nil, err
+		}
+		row.Status = storedStatus(inferred, role, finish, lastError)
+		platforms.OverlaySessionObservation(&row, &live, connected)
 		out = append(out, row)
 	}
 	return out, rows.Err()

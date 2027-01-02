@@ -11,7 +11,7 @@ The user can let ocman stop a project's supervisor after a chosen idle time. Thi
 - **Ocman checks again just before it stops anything,** with fresh data instead of the data from the first check.
 - **Nothing is lost.** Sessions, transcripts, branches and worktrees stay.
 - **It starts again when needed,** when a message is sent or a routine runs.
-- **Checking costs little.** When there are no sessions to look at, the time between checks grows from one to ten minutes.
+- **Checking costs little.** A check reads only the few stored fields that decide whether a project is idle, not everything the session list shows. When there are no sessions to look at, the time between checks grows from one to ten minutes.
 
 OpenCode is excluded because all projects share one server ([ADR 0046](0046-share-one-opencode-server-per-machine.md)). Ocman also leaves alone what it did not start.
 
