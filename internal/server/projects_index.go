@@ -27,7 +27,9 @@ type projectsIndexState struct {
 
 	// directories are the stored directories of the last refresh, before
 	// plugin association. A directory outside them skips the interval below.
-	// checkedVersion is the history version up to which reads have looked.
+	// checkedVersion is the history version up to which reads have looked for
+	// such a directory; checkMu lets one of them look at a time.
+	checkMu        sync.Mutex
 	directories    map[string]struct{}
 	checkedVersion int64
 	// startedAt is when the last refresh iteration began. New history starts
@@ -192,30 +194,43 @@ func (s *Server) driveProjectsRefresh(ctx context.Context, done chan struct{}) e
 // while an agent works. A new project still refreshes at once; anything else
 // waits until historyInterval after the previous refresh began.
 func (s *Server) refreshProjectsForHistory(ctx context.Context, version int64) {
-	st := &s.projects
-	st.mu.RLock()
-	known, since, checked := st.directories, st.historyVersion, max(st.historyVersion, st.checkedVersion)
-	st.mu.RUnlock()
-	if version <= since {
+	if s.hasNewProject(ctx, version) {
+		s.triggerProjectsIndexRefresh()
 		return
 	}
-	if known != nil && version > checked {
-		changed, err := s.historyAnalytics.Store.ChangedDirectories(ctx, s.historyOwner, checked)
-		if err == nil {
-			checked = version
-		} else if ctx.Err() == nil {
-			log.WithError(err).Warn("looking for new projects")
-		}
-		if slices.ContainsFunc(changed, func(dir string) bool { _, ok := known[dir]; return !ok }) {
-			s.triggerProjectsIndexRefresh()
-			return
-		}
-	}
+	st := &s.projects
 	st.mu.Lock()
 	defer st.mu.Unlock()
-	st.checkedVersion = max(st.checkedVersion, checked)
 	st.wantVersion = max(st.wantVersion, version)
 	s.refreshProjectsWhenDueLocked()
+}
+
+// hasNewProject reports whether commits up to version, which no earlier read
+// has looked at, are in a directory the snapshot does not have.
+func (s *Server) hasNewProject(ctx context.Context, version int64) bool {
+	st := &s.projects
+	st.checkMu.Lock()
+	defer st.checkMu.Unlock()
+	st.mu.RLock()
+	known, checked, snapshot := st.directories, st.checkedVersion, st.refreshedAt
+	st.mu.RUnlock()
+	if known == nil || version <= checked {
+		return false
+	}
+	changed, err := s.historyAnalytics.Store.ChangedDirectories(ctx, s.historyOwner, checked)
+	if err != nil {
+		if ctx.Err() == nil {
+			log.WithError(err).Warn("looking for new projects")
+		}
+		return false
+	}
+	st.mu.Lock()
+	// The result says nothing about a snapshot published in the meantime.
+	if st.refreshedAt.Equal(snapshot) {
+		st.checkedVersion = version
+	}
+	st.mu.Unlock()
+	return slices.ContainsFunc(changed, func(dir string) bool { _, ok := known[dir]; return !ok })
 }
 
 // refreshProjectsWhenDueLocked refreshes for wantVersion, or arms the trailing
@@ -293,6 +308,7 @@ func (s *Server) refreshProjectsIndexOnce(ctx context.Context) error {
 	s.projects.refreshedAt = refreshedAt
 	s.projects.historyVersion = version
 	s.projects.directories = directories
+	s.projects.checkedVersion = version
 	s.projects.mu.Unlock()
 
 	s.persistProjectsIndex(ctx, projects, refreshedAt)

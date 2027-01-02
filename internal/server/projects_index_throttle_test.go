@@ -214,6 +214,67 @@ func TestProjectsDirectoryLookupRunsOncePerVersion(t *testing.T) {
 	}
 }
 
+// A read that waited for another one's lookup must use its result.
+func TestProjectsConcurrentReadsShareDirectoryLookup(t *testing.T) {
+	srv, commit, refreshes := throttledProjects(t)
+	srv.projects.historyInterval = time.Hour
+	commit("first", "/repo")
+	readHostProjects(t, srv)
+	commit("second", "/repo")
+	srv.projects.checkMu.Lock()
+	done := make(chan error, 1)
+	go func() { _, err := srv.hostProjects(t.Context()); done <- err }()
+	time.Sleep(20 * time.Millisecond)
+	// The lookup in progress ends. Another one would now find a new project.
+	srv.projects.mu.Lock()
+	srv.projects.checkedVersion = 2
+	srv.projects.directories = map[string]struct{}{"/later": {}}
+	srv.projects.mu.Unlock()
+	srv.projects.checkMu.Unlock()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	waitProjectsIdle(t, srv)
+	if got := refreshes.Load(); got != 1 {
+		t.Fatalf("refreshes = %d, want 1: the waiting read looked again", got)
+	}
+}
+
+// A project that is known to the old snapshot but not to the one replacing it
+// is new again, even when a read looked at its commit in between.
+func TestProjectsDirectoryLookupIsRepeatedForANewSnapshot(t *testing.T) {
+	srv, commit, refreshes := throttledProjects(t)
+	srv.projects.historyInterval = time.Hour
+	commit("first", "/repo")
+	commit("old", "/back")
+	readHostProjects(t, srv)
+	if _, err := srv.historyAnalytics.Store.Commit(t.Context(), statev2.Batch{ExpectedRevision: 1, Session: statev2.Session{
+		Key: statev2.Key{InstanceID: "fixture", SessionID: "old"}, Directory: "/back", SourceDeleted: true}}); err != nil {
+		t.Fatal(err)
+	}
+	entered, release := make(chan struct{}), make(chan struct{})
+	srv.projects.mu.Lock()
+	srv.projects.enrich = func(context.Context, []db.ProjectStats) error {
+		if refreshes.Add(1) == 2 {
+			close(entered)
+			<-release
+		}
+		return nil
+	}
+	srv.projects.mu.Unlock()
+	srv.triggerProjectsIndexRefresh()
+	<-entered // The refresh has read the projects, without /back.
+	commit("new", "/back")
+	readHostProjects(t, srv)
+	close(release)
+	waitProjectsIdle(t, srv)
+	readHostProjects(t, srv)
+	waitProjectsIdle(t, srv)
+	if rows := readHostProjects(t, srv); len(rows) != 2 {
+		t.Fatalf("re-added project waited for the interval: %+v", rows)
+	}
+}
+
 func TestProjectsRefreshWhenChangedDirectoriesFail(t *testing.T) {
 	srv, commit, _ := throttledProjects(t)
 	commit("first", "/repo")
