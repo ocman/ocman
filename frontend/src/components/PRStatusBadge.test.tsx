@@ -17,13 +17,24 @@ it.each([
   expect(badge.querySelector('[data-slashed]') !== null).toBe(slashed);
 });
 
-it.each(['open', 'draft'] as const)('shows an unslashed yellow %s badge for failed checks while other checks run', (status) => {
-  render(<PRStatusBadge status={status} ci="failure" checks={[{ name: 'lint', state: 'failure' }, { name: 'build', state: 'pending' }]} />);
+const failedWithOneRunning = [{ name: 'lint', state: 'failure' }, { name: 'build', state: 'pending' }] as const;
+
+it('shows an unslashed yellow open badge for failed checks while other checks run', () => {
+  render(<PRStatusBadge status="open" ci="failure" checks={failedWithOneRunning} />);
 
   const badge = screen.getByRole('img', { name: /Checks running, Some checks failed/ });
   expect(badge).toHaveAttribute('data-pr-tone', 'pending');
-  expect(badge.querySelector('i')).toHaveClass(status === 'draft' ? 'bi-pencil' : 'bi-circle-half');
+  expect(badge.querySelector('i')).toHaveClass('bi-circle-half');
   expect(badge.querySelector('[data-slashed]')).toBeNull();
+});
+
+// Regression: a check that never reported back kept a failed draft "running" for weeks.
+it('does not show a draft with failed checks as running', () => {
+  render(<PRStatusBadge status="draft" ci="failure" checks={failedWithOneRunning} />);
+
+  const badge = screen.getByRole('img', { name: 'PR status: Draft, Some checks failed' });
+  expect(badge).toHaveAttribute('data-pr-tone', 'failure');
+  expect(badge.querySelector('i')).toHaveClass('bi-pencil');
 });
 
 it.each([

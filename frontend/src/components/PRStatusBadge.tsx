@@ -1,4 +1,5 @@
-import type { Check, CIState, PR } from '../lib/upstreamApi';
+import { prBadgeState, type PRBadgeInput } from '../lib/prBadgeState';
+import type { Check, CIState } from '../lib/upstreamApi';
 import { CI_LABEL } from '../lib/usePRChecks';
 import styles from './PRStatusBadge.module.css';
 
@@ -11,22 +12,12 @@ const STATUS = {
 
 const VERIFICATION_LABEL = { verified: undefined, 'status-unverified': 'Last known', 'checks-unverified': 'Checks unverified' } as const;
 
-function badgeChecks(active: boolean, showLabel: boolean, ci?: CIState, checks?: readonly Check[]) {
-  // The forge rolls up to failure as soon as any check fails, even while others run.
-  const state = ci === 'failure' && checks?.some(check => check.state === 'pending') ? 'pending' : ci;
+function checkLabel(state: CIState | undefined, ci?: CIState, checks?: readonly Check[]) {
   const failed = ci === 'failure' || checks?.some(check => check.state === 'failure') === true;
-  const alert = active && (state === 'pending' || state === 'failure') ? state : undefined;
-  const described = alert ?? (showLabel ? state : undefined);
-  const ciLabel = described === 'pending' && failed ? `${CI_LABEL.pending}, ${CI_LABEL.failure}` : described && CI_LABEL[described];
-  return { alert, ciLabel };
+  return state === 'pending' && failed ? `${CI_LABEL.pending}, ${CI_LABEL.failure}` : state && CI_LABEL[state];
 }
 
-export function PRStatusBadge({ status, ci, checks, checksPending = false, checkError, mergeable, approved, verification, showLabel = false, showCheckLabel = false, inline = false }: {
-  status: PR['status'];
-  ci?: CIState;
-  checks?: readonly Check[];
-  // The first check result is still outstanding, so a green tone would be a guess.
-  checksPending?: boolean;
+export function PRStatusBadge({ status, ci, checks, checksPending = false, checkError, mergeable, approved, verification, showLabel = false, showCheckLabel = false, inline = false }: PRBadgeInput & {
   checkError?: boolean;
   mergeable?: boolean | null;
   approved?: boolean | null;
@@ -36,19 +27,17 @@ export function PRStatusBadge({ status, ci, checks, checksPending = false, check
   showCheckLabel?: boolean;
   inline?: boolean;
 }) {
-  const active = status === 'open' || status === 'draft';
-  const { alert, ciLabel } = badgeChecks(active, showLabel, ci, checks);
+  const { active, state, alert, tone } = prBadgeState({ status, ci, checks, checksPending }, verification === 'status-unverified');
+  const ciLabel = checkLabel(alert ?? (showLabel ? state : undefined), ci, checks);
   const blocked = active && mergeable === false;
   const checkNotice = checkError ? ci ? 'Check refresh failed' : 'Could not load checks' : undefined;
   const visibleChecks = showCheckLabel ? [ciLabel, checkNotice].filter(Boolean).join(' · ') : checkNotice;
-  // Only merged and closed are safe to color before the live state is known.
-  const unsure = active && (checksPending || verification === 'status-unverified');
   const { label, icon } = STATUS[status];
   const glyph = status !== 'open' ? icon : alert === 'pending' ? 'bi-circle-half' : alert === 'failure' ? 'bi-x-circle' : icon;
   const flag = verification && VERIFICATION_LABEL[verification];
   const description = `PR status: ${[label, flag, active && checksPending && 'Loading checks', ciLabel, checkNotice, blocked && 'Not mergeable', approved === true && 'Approved'].filter(Boolean).join(', ')}`;
   return <span className={inline ? styles.inline : styles.badge} role="img" title={description} aria-label={description}
-    data-pr-tone={unsure ? 'unverified' : alert ?? status} data-reserve-marker={verification !== undefined || undefined}>
+    data-pr-tone={tone} data-reserve-marker={verification !== undefined || undefined}>
     <span className={styles.glyph} data-slashed={blocked || undefined} aria-hidden="true">
       <i className={`bi ${glyph}`} />
       {approved === true && <svg className={styles.approval} viewBox="0 0 12 12" aria-hidden="true">

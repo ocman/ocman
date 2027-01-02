@@ -1,14 +1,17 @@
-import { useMemo, useState, type CSSProperties } from 'react';
+import { useMemo, useRef, useState, type CSSProperties } from 'react';
 import { skipToken, useQueries, useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import type { Session } from '../lib/api';
 import { useDraftSessionIds } from '../lib/composerDraft';
 import { applyForgePRStatus, forgeStatusKey, type ForgeStatus } from '../lib/forgeItemStatus';
 import { useConfirmedPRMerges } from '../lib/linkedPRState';
-import { prWorkflowApi } from '../lib/prWorkflowApi';
+import { prBadgeState } from '../lib/prBadgeState';
+import { prWorkflowApi, type PRLink } from '../lib/prWorkflowApi';
 import { useSessions } from '../lib/queries';
 import { lineageKey, sessionLineage } from '../lib/sessionLineage';
 import { isTerminalStatus } from '../lib/sessionStatus';
+import { useLinkedPRChecks } from '../lib/useLinkedPRChecks';
+import { useVisibleIn } from '../lib/useVisibleIn';
 import { projectRootForDirectory } from '../lib/worktrees';
 import { Button } from './Control';
 import { EmptyState } from './EmptyState';
@@ -114,12 +117,7 @@ function LineageNode({ session, family, currentKey, promptPending, currentProjec
             <span className="oc-lineage-details">
               {otherProject && <ProjectLabel className="oc-lineage-project" path={project} />}
               {pullRequests.map(link => (
-                <a key={`${link.remote.host}/${link.remote.repo}/${link.number}`}
-                  className={`oc-lineage-pr ${prStatusStyles.tone}`} data-pr-tone={link.pr.status}
-                  href={link.pr.url} target="_blank" rel="noreferrer noopener"
-                  title={`${link.remote.repo}#${link.number} ${link.pr.title} (${link.pr.status})`}>
-                  <PRStatusBadge status={link.pr.status} mergeable={link.pr.mergeable} />#{link.number}
-                </a>
+                <LineagePR key={`${link.remote.host}/${link.remote.repo}/${link.number}`} link={link} />
               ))}
               {prQuery.isError && <IconButton variant="ghost" size="compact" className="oc-lineage-pr-retry"
                 icon="bi-exclamation-circle" label={`Could not load PRs for ${title}. Retry`}
@@ -135,5 +133,27 @@ function LineageNode({ session, family, currentKey, promptPending, currentProjec
         </ul>
       )}
     </li>
+  );
+}
+
+function LineagePR({ link }: { link: PRLink }) {
+  const ref = useRef<HTMLAnchorElement>(null);
+  const { pr, remote, number } = link;
+  const active = pr.status === 'open' || pr.status === 'draft';
+  // PRs scrolled out of view or in a hidden pane do not poll CI.
+  const visible = useVisibleIn(ref);
+  const checks = useLinkedPRChecks(link, active && visible);
+  const badge = {
+    status: pr.status,
+    ci: checks.loaded ? checks.state : undefined,
+    checks: checks.checks,
+    checksPending: checks.unresolved,
+  };
+  return (
+    <a ref={ref} className={`oc-lineage-pr ${prStatusStyles.tone}`} data-pr-tone={prBadgeState(badge).tone}
+      href={pr.url} target="_blank" rel="noreferrer noopener"
+      title={`${remote.repo}#${number} ${pr.title} (${pr.status})`}>
+      <PRStatusBadge {...badge} checkError={active && checks.error} mergeable={pr.mergeable} />#{number}
+    </a>
   );
 }

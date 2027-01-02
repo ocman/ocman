@@ -62,7 +62,9 @@ show lifecycle state without loading CI.
 A diagonal slash means the forge reports that the PR isn't mergeable, for
 example because of a merge conflict. Being a draft or failing a check does not
 add the slash on its own. If some checks have failed and others are still
-running, the badge stays yellow and its tooltip reports both.
+running, an open PR's badge stays yellow and its tooltip reports both. A draft's
+badge turns red instead, so a check that never reports back does not make an
+idle draft look busy.
 A small green checkmark in the icon's bottom-right corner marks confirmed
 review approval, even when the PR isn't mergeable.
 

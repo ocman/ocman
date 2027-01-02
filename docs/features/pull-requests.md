@@ -48,6 +48,9 @@ Hover or focus a session row in the sidebar to preview its linked PRs. The
 preview lists every link immediately and refreshes their status as needed. The
 list puts open PRs first and merged PRs last, scrolls past ten rows, and only rows
 in view poll CI checks.
+
+The **Lineage** pane shows the same status badge beside each related session's
+PRs, including running and failed checks. Only open and draft PRs in view poll.
 The preview and linked PR panel share status for the same PR on the same host
 and machine. A confirmed merge also updates matching links across machines in
 the open dashboard. Until the first live response, a row shows a loading placeholder

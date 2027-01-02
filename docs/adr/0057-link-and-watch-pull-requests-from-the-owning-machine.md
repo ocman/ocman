@@ -9,6 +9,8 @@ Ocman saves links between sessions and pull requests, and the machine that owns 
 - **Links are made automatically.** When a turn ends, ocman looks for pull requests that the agent or its subagents created and links them. It does not depend on the agent doing so. The forge's creation time decides, so a pull request that was only mentioned is not linked.
 - **Unlinking is final.** The automatic link does not come back.
 - **A link belongs to the ocman session,** not to a platform, because a conversation can move to another platform.
+- **A linked pull request looks the same everywhere.** The Linked PRs panel and the Lineage pane show one badge with the same check results. Without checks, a green badge in Lineage looked like passing checks next to a yellow one in the panel.
+- **A draft with failed checks shows as failed,** even while another check is pending. A check that never reported back otherwise kept an idle draft "running" for weeks. An open pull request still shows running checks first.
 - **Watching is a separate choice.** Most watches are started by an agent through MCP, when the user asks for it. Ocman asks for no extra confirmation there; the tool's instructions tell the agent not to watch unasked. The dashboard does ask, because follow-ups can use model credits. A link alone never starts an agent.
 - **A watch reports changes through the message queue** ([ADR 0041](0041-queue-follow-up-messages-on-the-server.md)): newly failing checks, all checks passed, new feedback and new merge conflicts. It does not interrupt a running turn.
 - **The owner polls,** with its own credentials, and continues while the hub is away. A disconnected owner is skipped; the hub does not take over.

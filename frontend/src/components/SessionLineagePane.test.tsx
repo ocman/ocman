@@ -7,6 +7,7 @@ import { api, type Session } from '../lib/api';
 import { beginLinkedPRRead } from '../lib/linkedPRState';
 import { beginForgeStatusRead, publishForgeStatus } from '../lib/forgeItemStatus';
 import { resetDraftTextsForTests, saveDraft } from '../lib/composerDraft';
+import { clearPRChecksCache } from '../lib/prChecksCache';
 import { queryClient } from '../lib/queryClient';
 import { patchSessionLists } from '../lib/sessionsCache';
 import { prWorkflowApi, type PRLink } from '../lib/prWorkflowApi';
@@ -198,4 +199,77 @@ describe('SessionLineagePane', () => {
     expect(pr).toContainElement(screen.getByRole('img', { name: 'PR status: Merged' }));
   });
 
+  const linked = (pr: Partial<PRLink['pr']>) => ({
+    sessionId: current.id, platform: current.platform, remoteId: 'local', number: 9,
+    remote: { host: 'forge.example', repo: 'acme/app' },
+    pr: { title: 'Fix', status: 'open', headSha: 'abc', url: 'https://forge.example/acme/app/pulls/9', ...pr },
+  } as PRLink);
+
+  it.each([
+    ['open', 'pending', 'pending', 'PR status: Open, Checks running'],
+    ['open', 'failure', 'failure', 'PR status: Open, Some checks failed'],
+    ['open', 'success', 'open', 'PR status: Open'],
+    ['draft', 'pending', 'pending', 'PR status: Draft, Checks running'],
+    ['draft', 'success', 'draft', 'PR status: Draft'],
+    ['draft', 'unknown', 'draft', 'PR status: Draft'],
+  ] as const)('shows the checks of an %s PR when they are %s', async (status, state, tone, name) => {
+    clearPRChecksCache();
+    vi.spyOn(api, 'sessions').mockResolvedValue([]);
+    const checks = vi.spyOn(prWorkflowApi, 'checks').mockResolvedValue({ state, checks: state === 'unknown' ? [] : [{ name: 'build', state }] });
+    vi.mocked(prWorkflowApi.background).mockResolvedValue({ pullRequests: [linked({ status })] });
+    show(current);
+    const badge = await screen.findByRole('img', { name });
+    expect(badge).toHaveAttribute('data-pr-tone', tone);
+    // The number shares the badge's color.
+    expect(screen.getByRole('link', { name: /#9/ })).toHaveAttribute('data-pr-tone', tone);
+    expect(checks).toHaveBeenCalled();
+  });
+
+  it('stays neutral while the first checks load', async () => {
+    clearPRChecksCache();
+    vi.spyOn(api, 'sessions').mockResolvedValue([]);
+    vi.spyOn(prWorkflowApi, 'checks').mockReturnValue(new Promise(() => {}));
+    vi.mocked(prWorkflowApi.background).mockResolvedValue({ pullRequests: [linked({})] });
+    show(current);
+    await screen.findByRole('img', { name: 'PR status: Open, Loading checks' });
+    expect(screen.getByRole('link', { name: /#9/ })).toHaveAttribute('data-pr-tone', 'unverified');
+  });
+
+  it.each(['merged', 'closed'] as const)('does not read the checks of a %s PR', async (status) => {
+    vi.spyOn(api, 'sessions').mockResolvedValue([]);
+    const checks = vi.spyOn(prWorkflowApi, 'checks');
+    vi.mocked(prWorkflowApi.background).mockResolvedValue({ pullRequests: [linked({ status })] });
+    show(current);
+    expect(await screen.findByRole('link', { name: /#9/ })).toHaveAttribute('data-pr-tone', status);
+    expect(checks).not.toHaveBeenCalled();
+  });
+
+  it('reads checks only while the PR is in view', async () => {
+    clearPRChecksCache();
+    let report: (visible: boolean) => void = () => {};
+    const roots: unknown[] = [];
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(callback: (entries: { isIntersecting: boolean }[]) => void, options: { root: unknown }) {
+        roots.push(options.root);
+        report = (isIntersecting) => callback([{ isIntersecting }]);
+      }
+      observe() {}
+      disconnect() {}
+    });
+    try {
+      vi.spyOn(api, 'sessions').mockResolvedValue([]);
+      const checks = vi.spyOn(prWorkflowApi, 'checks').mockResolvedValue({ state: 'success', checks: [{ name: 'build', state: 'success' }] });
+      vi.mocked(prWorkflowApi.background).mockResolvedValue({ pullRequests: [linked({})] });
+      show(current);
+      await screen.findByRole('link', { name: /#9/ });
+      expect(checks).not.toHaveBeenCalled();
+      // The viewport, which every scrolling ancestor clips.
+      expect(roots).toEqual([null]);
+      act(() => report(true));
+      expect(await screen.findByRole('img', { name: 'PR status: Open' })).toHaveAttribute('data-pr-tone', 'open');
+      expect(checks).toHaveBeenCalledOnce();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });
