@@ -67,7 +67,8 @@ SQLite allocates through `modernc.org/memory`, which Go profiles do not show. On
 macOS, compare the whole process with Go's own share to see how much is left:
 
 ```sh
-footprint -p <pid> | head -3
+pid=$(lsof -tnP -iTCP:6060 -sTCP:LISTEN)
+footprint -p "$pid" | head -3
 curl -fsS 'http://127.0.0.1:6060/debug/pprof/heap?debug=1' | grep -E '# (Sys|HeapReleased) ='
 ```
 
