@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom';
 import { TransformComponent, TransformWrapper } from 'react-zoom-pan-pinch';
 import { Modal } from './Modal';
 import { IconButton } from './IconButton';
+import './ZoomableGraphicModal.css';
 
 export function ZoomableGraphicModal({ label, closeLabel, maxScale = 4, onClose, children, navigation }: {
   label: string;

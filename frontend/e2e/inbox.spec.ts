@@ -134,6 +134,18 @@ test('code copying reports denial and succeeds on retry', async ({ mockedPage: p
   expect(await page.evaluate(() => (window as Window & { copiedText?: string }).copiedText)).toBe('const answer = 42;\n');
 });
 
+test.describe('Inbox on a touch device', () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 1180, height: 820 } });
+
+  test('shows Copy code without hovering', async ({ mockedPage: page }) => {
+    await page.route('**/api/inbox**', (route) => route.fulfill({ json: {
+      items: [{ id: 'code', remoteId: 'local', title: 'Copy example', body: '```ts\nconst answer = 42;\n```', createdAt: 1, readAt: 1 }], unreadTotal: 0,
+    } }));
+    await page.goto('/inbox?item=local%3Acode');
+    await expect(page.getByRole('button', { name: 'Copy code' })).toHaveCSS('opacity', '1');
+  });
+});
+
 test('mark unread updates navigation and survives reloading the inbox', async ({ mockedPage: page }) => {
   let readAt: number | undefined = Date.now();
   await page.route('**/api/inbox**', async (route) => {

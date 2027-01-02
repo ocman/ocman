@@ -28,6 +28,7 @@ import { LiveReasoningContext } from './liveReasoningContext';
 import { formatSeconds } from '../../lib/format';
 import { lazyModule, useLazyModule } from '../../lib/lazyModule';
 import { useIsPrinting } from '../../lib/useIsPrinting';
+import './MarkdownText.css';
 import './Reasoning.css';
 
 // react-zoom-pan-pinch loads when a diagram is expanded.

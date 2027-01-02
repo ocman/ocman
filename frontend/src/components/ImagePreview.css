@@ -7,3 +7,4 @@
   background: none;
   cursor: zoom-in;
 }
+.oc-image-modal-graphic { display: block; max-width: calc(100vw - 72px); max-height: calc(100vh - 100px); margin: auto; object-fit: contain; }

@@ -18,7 +18,6 @@ import { APIError, type InboxItem } from '../lib/api';
 import { fuzzyMatch } from '../lib/format';
 import { useClickOutside } from '../lib/useClickOutside';
 import { useShortcut } from '../lib/shortcutRegistry';
-import '../components/AssistantThread.css';
 import './Inbox.css';
 
 function sourceLabel(remoteId: string) {

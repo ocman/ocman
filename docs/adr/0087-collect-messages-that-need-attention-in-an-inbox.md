@@ -10,6 +10,7 @@ The Inbox shows them in one list for all connected machines.
 - **Every permission request becomes one message,** and the user can answer it there. It is archived when the request is answered anywhere, by the user or automatically.
 - **A failed answer keeps the message.** So does a machine that cannot be reached, because it is then unknown whether the request still exists.
 - **Agents can send messages but not pin them.** Pinning is the user's own order. Agents also cannot use the category for permission requests.
+- **Messages look like conversations.** The reader uses the same markdown styles, so tables, code and quotes look the same in both. Table headers keep their words whole in narrow columns, and the copy button on code stays visible on touch screens, which cannot hover.
 - **Archiving happens once,** so a later message never appears in the middle of the archive.
 - **No machine is skipped silently.** If one fails while older messages load, that batch fails and can be retried. A machine that is too old is named.
 
