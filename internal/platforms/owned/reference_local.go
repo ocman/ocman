@@ -12,8 +12,9 @@ import (
 func (s *ReferenceStore) restoreLocalState(ctx context.Context, core *state.DB, catalogue *sessioncatalog.Store, owner, scope string) error {
 	var cursor string
 	processed := 0
+	phase := "Resolving historical " + scope + " session references"
 	for {
-		startup.Report(ctx, "Resolving historical session references", processed, 0)
+		startup.Report(ctx, phase, processed, 0)
 		page, err := s.referencePage(ctx, scope, cursor)
 		if err != nil {
 			return err
@@ -24,7 +25,7 @@ func (s *ReferenceStore) restoreLocalState(ctx context.Context, core *state.DB, 
 		mapping := map[string]string{}
 		for _, ref := range page {
 			processed++
-			startup.Report(ctx, "Resolving historical session references", processed, 0)
+			startup.Report(ctx, phase, processed, 0)
 			id := ref.CanonicalID
 			if id == "" {
 				row, err := catalogue.FindLegacyBinding(ctx, owner, scope, ref.NativeID)

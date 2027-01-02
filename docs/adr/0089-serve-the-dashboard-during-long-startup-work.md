@@ -11,6 +11,7 @@ Ocman starts its web server first and does the long work behind it.
 - **The waiting has one gate.** Work with sessions starts only after the conversion succeeds.
 - **The work can be repeated,** so an interrupted start continues safely.
 - **Progress shows no private details,** such as paths, session names or raw errors.
+- **The log stays short.** While startup runs, it shows the current step every five seconds. When startup ends, one line gives the total time and the slowest steps. Every separate step is logged only at debug level, because work in batches repeats the same steps many times. A step that runs once per platform names the platform, both in its text and in the `platform` log field.
 - **A normal start has no gate.** It exists only while data still has to be converted.
 
 ## Consequences

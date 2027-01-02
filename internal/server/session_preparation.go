@@ -186,7 +186,6 @@ func reportPreparation(ctx context.Context, reporter *tasksvc.Reporter, work fun
 	}()
 	defer func() { close(updates); <-done }()
 	return work(startup.WithReporter(ctx, func(phase string, completed, total int) {
-		startup.Report(ctx, phase, completed, total)
 		progress := tasksvc.Progress{Phase: phase, Counters: map[string]int64{"processed": int64(completed), "phase-total": int64(total)}}
 		select {
 		case updates <- progress:

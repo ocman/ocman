@@ -26,6 +26,11 @@ func (s *Store) Reconcile(ctx context.Context, source Source, sessions []NativeS
 		}
 		seen[row.ID] = true
 	}
+	// Sources are reconciled one platform at a time, so each phase names its own.
+	ctx = startup.WithPlatform(ctx, source.Platform)
+	reconciling := "Reconciling " + source.Platform + " session identities"
+	linking := "Linking native " + source.Platform + " session parents"
+	validating := "Validating " + source.Platform + " session parent links"
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return result, err
@@ -37,15 +42,15 @@ func (s *Store) Reconcile(ctx context.Context, source Source, sessions []NativeS
 			return result, err
 		}
 		if unchanged {
-			startup.Report(ctx, "Reconciling session identities", len(sessions), len(sessions))
-			startup.Report(ctx, "Linking native session parents", len(sessions), len(sessions))
-			startup.Report(ctx, "Validating session parent links", len(sessions), len(sessions))
+			startup.Report(ctx, reconciling, len(sessions), len(sessions))
+			startup.Report(ctx, linking, len(sessions), len(sessions))
+			startup.Report(ctx, validating, len(sessions), len(sessions))
 			return result, tx.Commit()
 		}
 	}
 	now := time.Now().UnixMilli()
 	rows := make([]Session, 0, len(sessions))
-	startup.Report(ctx, "Reconciling session identities", 0, len(sessions))
+	startup.Report(ctx, reconciling, 0, len(sessions))
 	for i, metadata := range sessions {
 		row, created, deferred, err := reconcileRow(ctx, tx, source, metadata, now)
 		if err != nil {
@@ -53,28 +58,28 @@ func (s *Store) Reconcile(ctx context.Context, source Source, sessions []NativeS
 		}
 		if deferred {
 			result.Deferred++
-			startup.Report(ctx, "Reconciling session identities", i+1, len(sessions))
+			startup.Report(ctx, reconciling, i+1, len(sessions))
 			continue
 		}
 		if created {
 			result.Created++
 		}
 		rows = append(rows, row)
-		startup.Report(ctx, "Reconciling session identities", i+1, len(sessions))
+		startup.Report(ctx, reconciling, i+1, len(sessions))
 	}
-	startup.Report(ctx, "Linking native session parents", 0, len(rows))
+	startup.Report(ctx, linking, 0, len(rows))
 	for i, row := range rows {
 		if err := linkNativeParent(ctx, tx, row, now); err != nil {
 			return ReconcileResult{}, err
 		}
-		startup.Report(ctx, "Linking native session parents", i+1, len(rows))
+		startup.Report(ctx, linking, i+1, len(rows))
 	}
-	startup.Report(ctx, "Validating session parent links", 0, len(rows))
+	startup.Report(ctx, validating, 0, len(rows))
 	for i, row := range rows {
 		if err := checkParentChain(ctx, tx, row.ID); err != nil {
 			return ReconcileResult{}, err
 		}
-		startup.Report(ctx, "Validating session parent links", i+1, len(rows))
+		startup.Report(ctx, validating, i+1, len(rows))
 	}
 	if err := tx.Commit(); err != nil {
 		return ReconcileResult{}, err

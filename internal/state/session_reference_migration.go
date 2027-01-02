@@ -139,7 +139,8 @@ func (d *DB) rekeySessionReferences(ctx context.Context, platform string, identi
 	if !affected {
 		return nil
 	}
-	startup.Report(ctx, "Backing up session references", 0, 0)
+	ctx = startup.WithPlatform(ctx, platform)
+	startup.Report(ctx, "Backing up "+startup.PlatformLabel(platform)+" session references", 0, 0)
 	if err := d.backupSessionReferences(ctx, "canonical-session-keys"); err != nil {
 		return err
 	}
@@ -158,7 +159,7 @@ func (d *DB) rekeySessionReferences(ctx context.Context, platform string, identi
 	if err := rekeyReferenceTables(ctx, tx, platform, keys, identities); err != nil {
 		return err
 	}
-	startup.Report(ctx, "Committing session references", 0, 0)
+	startup.Report(ctx, "Committing "+startup.PlatformLabel(platform)+" session references", 0, 0)
 	if err := rekeyReplacementBaselines(ctx, tx, platform, identities); err != nil {
 		return err
 	}

@@ -114,7 +114,8 @@ func migrateCore(ctx context.Context, core *state.DB, history *statev2.DB, catal
 		return err
 	}
 	for _, scope := range scopes {
-		startup.Report(ctx, "Restoring owner-local session references", 0, 0)
+		ctx := startup.WithPlatform(ctx, scope)
+		startup.Report(ctx, "Restoring "+startup.PlatformLabel(scope)+" session references", 0, 0)
 		if err := references.QuarantineState(ctx, core, scope); err != nil {
 			return err
 		}
@@ -132,6 +133,7 @@ func migrateCore(ctx context.Context, core *state.DB, history *statev2.DB, catal
 }
 
 func (a *Adapter) inventoryLegacy(ctx context.Context, routines, factory map[state.Key]string) error {
+	ctx = startup.WithPlatform(ctx, string(a.ID()))
 	startup.Report(ctx, "Reading "+string(a.ID())+" session inventory", 0, 0)
 	// Identity migration needs scalar metadata, never transcript aggregates or
 	// live status. Reuse the uncached runtime identity inventory when available.

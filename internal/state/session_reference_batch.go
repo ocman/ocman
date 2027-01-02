@@ -23,15 +23,16 @@ func rekeyReferenceTables(ctx context.Context, tx *sql.Tx, platform string, keys
 		return err
 	}
 	defer stmt.Close()
+	label := startup.PlatformLabel(platform)
 	for i, old := range keys {
 		if _, err := stmt.ExecContext(ctx, old, mapping[old], sessionKey(platform, old), sessionKey(platform, mapping[old])); err != nil {
 			return err
 		}
-		startup.Report(ctx, "Preparing session reference mapping", i+1, len(keys))
+		startup.Report(ctx, "Preparing "+label+" session reference mapping", i+1, len(keys))
 	}
 	total, completed := len(sessionReferenceColumns)+len(sessionJSONReferences)+1, 0
 	report := func() {
-		startup.Report(ctx, "Rekeying reference tables", completed, total)
+		startup.Report(ctx, "Rekeying "+label+" reference tables", completed, total)
 		completed++
 	}
 	for _, ref := range sessionReferenceColumns {
@@ -63,7 +64,7 @@ func rekeyReferenceTables(ctx context.Context, tx *sql.Tx, platform string, keys
 			return err
 		}
 	}
-	startup.Report(ctx, "Rekeying reference tables", total, total)
+	startup.Report(ctx, "Rekeying "+label+" reference tables", total, total)
 	_, err = tx.ExecContext(ctx, `DROP TABLE session_rekey_map`)
 	return err
 }
