@@ -18,6 +18,7 @@ import { APIError, type InboxItem } from '../lib/api';
 import { fuzzyMatch } from '../lib/format';
 import { useClickOutside } from '../lib/useClickOutside';
 import { useShortcut } from '../lib/shortcutRegistry';
+import '../components/AssistantThread.css';
 import './Inbox.css';
 
 function sourceLabel(remoteId: string) {
@@ -341,7 +342,7 @@ export function Inbox() {
                 : <span>Originating session unavailable</span>}</div>
               <div className="inbox-meta"><span>{sourceLabel(activeItem.remoteId)}</span><time dateTime={new Date(activeItem.createdAt).toISOString()}>{new Date(activeItem.createdAt).toLocaleString()}</time></div>
             </div>
-            <div className="inbox-body"><MarkdownContent text={activeItem.body} preserveLineBreaks /></div>
+            <div className="inbox-body oc-md"><MarkdownContent text={activeItem.body} preserveLineBreaks /></div>
             {activeItem.permission && !activeItem.archivedAt && <InboxPermissionActions permission={activeItem.permission} />}
           </article>
         </> : linkOutdated

@@ -473,7 +473,8 @@
 .oc-md a:hover { text-decoration: underline; }
 .oc-md table { border-collapse: collapse; margin: 6px 0; width: 100%; }
 .oc-md th, .oc-md td { border: 1px solid var(--border); padding: 4px 8px; text-align: left; font-size: 12px; }
-.oc-md th { background: var(--bg-hover); }
+/* Containers that wrap "anywhere" would let a narrow column split its header per letter. */
+.oc-md th { background: var(--bg-hover); overflow-wrap: break-word; word-break: normal; }
 
 /* Tool calls - OpenCode card style */
 .oc-tool,

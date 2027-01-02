@@ -89,6 +89,26 @@ test.describe('Inbox at phone width', () => {
   });
 });
 
+test('a report table keeps its header words whole and its cells framed', async ({ mockedPage: page }) => {
+  await page.setViewportSize({ width: 1180, height: 820 });
+  const prose = 'Check the workflow handles the existing release before retrying the publish step. '.repeat(3);
+  const body = `| Rank | What to do | Why it matters |\n| ---: | --- | --- |\n| 1 | ${prose} | ${prose} |`;
+  await page.route('**/api/inbox**', (route) => route.fulfill({ json: {
+    items: [{ id: 'report', remoteId: 'local', title: 'Maintenance report', body, createdAt: 1, readAt: 1, category: 'routine' }], unreadTotal: 0,
+  } }));
+  await page.goto('/inbox?item=local%3Areport');
+  const header = page.getByRole('columnheader', { name: 'Rank' });
+  await expect(header).toBeVisible();
+  const lines = await header.evaluate((cell) => {
+    const range = document.createRange();
+    range.selectNodeContents(cell);
+    return range.getClientRects().length;
+  });
+  expect(lines).toBe(1);
+  await expect(header).toHaveCSS('border-top-width', '1px');
+  await expect(header).toHaveCSS('padding-left', '8px');
+});
+
 test('code copying reports denial and succeeds on retry', async ({ mockedPage: page }) => {
   await page.addInitScript(() => {
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
