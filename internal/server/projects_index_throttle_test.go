@@ -191,6 +191,29 @@ func TestProjectsTrailingRefreshStopsWithTheServer(t *testing.T) {
 	}
 }
 
+// Reads during the interval look for new projects only in commits that no
+// earlier read has looked at.
+func TestProjectsDirectoryLookupRunsOncePerVersion(t *testing.T) {
+	srv, commit, refreshes := throttledProjects(t)
+	srv.projects.historyInterval = time.Hour
+	commit("first", "/repo")
+	readHostProjects(t, srv)
+	commit("second", "/repo")
+	readHostProjects(t, srv)
+	// Any lookup over the commits already checked would now find a new project.
+	srv.projects.mu.Lock()
+	srv.projects.directories = map[string]struct{}{"/later": {}}
+	srv.projects.mu.Unlock()
+	readHostProjects(t, srv)
+	waitProjectsIdle(t, srv)
+	commit("third", "/later")
+	readHostProjects(t, srv)
+	waitProjectsIdle(t, srv)
+	if got := refreshes.Load(); got != 1 {
+		t.Fatalf("refreshes = %d, want 1: checked commits were read again", got)
+	}
+}
+
 func TestProjectsRefreshWhenChangedDirectoriesFail(t *testing.T) {
 	srv, commit, _ := throttledProjects(t)
 	commit("first", "/repo")
@@ -201,6 +224,9 @@ func TestProjectsRefreshWhenChangedDirectoriesFail(t *testing.T) {
 	defer srv.projects.mu.RUnlock()
 	if srv.projects.trailing == nil {
 		t.Fatal("failed lookup dropped the trailing refresh")
+	}
+	if srv.projects.checkedVersion >= 99 {
+		t.Fatal("failed lookup will not be retried")
 	}
 }
 

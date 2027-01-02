@@ -32,24 +32,17 @@ func BenchmarkProjects(b *testing.B) {
 	}
 	defer d.Close()
 	seedProjects(b, d)
-	b.Run("facts", func(b *testing.B) {
-		for b.Loop() {
-			rows, err := d.reader().QueryContext(b.Context(), factProjectsQuery, "owner")
-			if err != nil {
-				b.Fatal(err)
+	for _, query := range []struct{ name, text string }{{"facts", factProjectsQuery}, {"summaries", projectsQuery}} {
+		b.Run(query.name, func(b *testing.B) {
+			for b.Loop() {
+				rows, err := d.reader().QueryContext(b.Context(), query.text, "owner")
+				if err != nil {
+					b.Fatal(err)
+				}
+				if projects, err := scanProjects(rows); err != nil || len(projects) != 2000 {
+					b.Fatal(len(projects), err)
+				}
 			}
-			for rows.Next() {
-			}
-			if err := rows.Close(); err != nil {
-				b.Fatal(err)
-			}
-		}
-	})
-	b.Run("summaries", func(b *testing.B) {
-		for b.Loop() {
-			if projects, err := d.Projects(b.Context(), "owner"); err != nil || len(projects) != 2000 {
-				b.Fatal(len(projects), err)
-			}
-		}
-	})
+		})
+	}
 }

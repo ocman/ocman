@@ -420,11 +420,17 @@ TanStack Query refetches the authoritative list. Remote inventories and archive
 overlays remain live and are not stored in this cache.
 
 Every history commit makes the snapshot outdated, and every announced change
-makes the browser read again. A read that finds newer history therefore starts a
-refresh only when the previous one began at least 10 seconds ago; otherwise it
-arms one trailing refresh for the end of that interval. A commit in a directory
-that the snapshot does not have yet, a session created through ocman, the first
-load and callers that wait for a refresh all skip the interval.
+makes the browser read again. Commits do not start a refresh themselves; a read
+that finds newer history does, if the previous refresh began at least 10 seconds
+ago. Otherwise that read arms one trailing refresh for the end of the interval.
+If a refresh is still running then, the trailing one waits another interval and
+is dropped when the running one already covered the newer history.
+
+The first load, a session created through ocman and callers that wait for a
+refresh skip the interval. So does a read that finds a commit in a directory the
+snapshot does not have yet. It finds those commits in `change_outbox`, where
+pruning can remove the row first; the project then appears with the trailing
+refresh.
 
 Ocman owns routine state. The Routines page creates, edits, soft-deletes, and
 starts routines over REST. Manual and scheduled paths first claim an immutable

@@ -13,7 +13,7 @@ Ocman identifies a project by the address of its Git `origin`.
 - **Users can merge projects that ocman does not recognize as the same.** A merge changes only how this hub displays them. Sessions keep their directory and machine, and a merge survives a change of the Git remote.
 - **The backend works out the final list.** The frontend receives only the resulting projects and their totals.
 - **The list on each machine is refreshed in the background.** A reader gets the last known list at once. Totals add up one stored summary per session ([ADR 0053](0053-calculate-analytics-from-stored-history.md)), which includes its number of messages.
-- **New activity refreshes the list at most once every 10 seconds,** with a last refresh after the interval. Every stored message makes the list outdated, and every changed list makes open dashboards read it again, so without a limit the two kept each other going while an agent worked. New projects and refreshes that a caller waits for are not delayed.
+- **New activity refreshes the list at most once every 10 seconds.** Reading the list starts the refresh, or plans one for the end of the interval. If a refresh is still running then, the planned one waits another interval. Every stored message makes the list outdated, and every changed list makes open dashboards read it again, so without a limit the two kept each other going while an agent worked. Refreshes that a caller waits for are not delayed. New projects normally are not either, but one can wait for the planned refresh when the record of its first commit was already cleaned up.
 
 ## Considered and left out
 

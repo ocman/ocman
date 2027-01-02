@@ -51,6 +51,10 @@ func (d *DB) Projects(ctx context.Context, owner string) ([]ProjectSummary, erro
 	if err != nil {
 		return nil, err
 	}
+	return scanProjects(rows)
+}
+
+func scanProjects(rows *sql.Rows) ([]ProjectSummary, error) {
 	defer rows.Close()
 	out := []ProjectSummary{}
 	for rows.Next() {

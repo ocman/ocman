@@ -311,7 +311,8 @@ the browser read again and start the next refresh.
 Fixes:
 
 - Migration v37 stores the message count in `analytics_session`, next to the
-  other session totals. The query reads that table only. The migration changes
+  other session totals. The query takes its totals from those
+  rows, without reading message facts. The migration changes
   an existing table, so the first start after the upgrade backs up
   `state_conv.db` first.
 - A read that finds newer history starts a refresh at most every 10 seconds,
@@ -324,11 +325,13 @@ other work:
 
 | Query | Time |
 |---|---:|
-| Counts facts, joins `session` | 327–542 ms |
+| Counts facts, joins `session` | 194–542 ms |
 | Sums `analytics_hour` (not used) | 217–230 ms |
-| Reads `analytics_session` only | 23–26 ms |
+| Sums `analytics_session` | 23–26 ms |
 
-These are query timings, not a measured reduction of backend CPU.
+The old query varied a lot with the load on the machine. On the quietest run it
+took 194 ms against 23 ms, about 8 times as long. These are query timings, not a
+measured reduction of backend CPU.
 
 ```sh
 go test ./internal/server -run 'TestProjects(Refresh|Changed|Trailing|Interval)' -count=1

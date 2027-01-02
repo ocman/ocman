@@ -27,7 +27,9 @@ type projectsIndexState struct {
 
 	// directories are the stored directories of the last refresh, before
 	// plugin association. A directory outside them skips the interval below.
-	directories map[string]struct{}
+	// checkedVersion is the history version up to which reads have looked.
+	directories    map[string]struct{}
+	checkedVersion int64
 	// startedAt is when the last refresh iteration began. New history starts
 	// another one only historyInterval later; trailing is the timer that does
 	// so, and wantVersion the newest history version a reader has asked for.
@@ -192,14 +194,16 @@ func (s *Server) driveProjectsRefresh(ctx context.Context, done chan struct{}) e
 func (s *Server) refreshProjectsForHistory(ctx context.Context, version int64) {
 	st := &s.projects
 	st.mu.RLock()
-	known, since := st.directories, st.historyVersion
+	known, since, checked := st.directories, st.historyVersion, max(st.historyVersion, st.checkedVersion)
 	st.mu.RUnlock()
 	if version <= since {
 		return
 	}
-	if known != nil {
-		changed, err := s.historyAnalytics.Store.ChangedDirectories(ctx, s.historyOwner, since)
-		if err != nil && ctx.Err() == nil {
+	if known != nil && version > checked {
+		changed, err := s.historyAnalytics.Store.ChangedDirectories(ctx, s.historyOwner, checked)
+		if err == nil {
+			checked = version
+		} else if ctx.Err() == nil {
 			log.WithError(err).Warn("looking for new projects")
 		}
 		if slices.ContainsFunc(changed, func(dir string) bool { _, ok := known[dir]; return !ok }) {
@@ -209,6 +213,7 @@ func (s *Server) refreshProjectsForHistory(ctx context.Context, version int64) {
 	}
 	st.mu.Lock()
 	defer st.mu.Unlock()
+	st.checkedVersion = max(st.checkedVersion, checked)
 	st.wantVersion = max(st.wantVersion, version)
 	s.refreshProjectsWhenDueLocked()
 }

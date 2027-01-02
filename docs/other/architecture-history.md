@@ -380,7 +380,8 @@ concurrency and agent runtime. Each imported batch commits these derived tables
 in the same transaction as its history and checkpoint:
 
 - `analytics_session` contains compact metadata, the message count and session
-  accounting totals. The projects index reads only this table.
+  accounting totals. The projects index takes its totals from these rows without
+  reading message facts.
 - `analytics_hour` groups counts and tokens by source, session, UTC hour, role,
   provider/model, agent and stop reason, with outcome, timing and
   priced/unpriced token sums. Activity/model charts and the metrics dashboard
