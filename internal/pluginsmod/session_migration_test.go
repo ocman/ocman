@@ -73,12 +73,12 @@ func TestPluginSessionMigrationPreservesReceiptsOutboxAndUnknownOwners(t *testin
 	if plugin, linked, err := d.GetPluginSessionPlugin(t.Context(), "test", bound.ID); err != nil || !linked || plugin != "plugin" {
 		t.Fatalf("mapping: %q %v %v", plugin, linked, err)
 	}
-	sessions, err := d.ListPluginSessionSessions(t.Context())
+	sessions, err := d.linkedSessions(t.Context(), 0)
 	if err != nil || len(sessions) != 2 {
 		t.Fatalf("mapping count: %+v %v", sessions, err)
 	}
 	for _, session := range sessions {
-		if session.PlatformID == "r-other:test" && !identity.IsPendingReference(session.SessionID) {
+		if session.Platform == "r-other:test" && !identity.IsPendingReference(session.Session) {
 			t.Fatal("plugin migration minted remote identity")
 		}
 	}

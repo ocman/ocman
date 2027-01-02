@@ -131,14 +131,14 @@ func TestReconcileSessionCompletionsChecksOnlyRecentSessionsBetweenFullSweeps(t 
 	}
 }
 
-func TestListRecentPluginSessionSessionsReportsStoreErrors(t *testing.T) {
+func TestLinkedSessionsReportsStoreErrors(t *testing.T) {
 	store := openStore(t)
 	s := NewStore(store)
 	if err := store.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.ListRecentPluginSessionSessions(t.Context(), time.Now()); err == nil {
-		t.Fatal("closed store listed recent sessions")
+	if _, err := s.linkedSessions(t.Context(), 0); err == nil {
+		t.Fatal("closed store listed linked sessions")
 	}
 }
 

@@ -12,7 +12,7 @@ import (
 
 // Cache/archiving tests exercise scheduling and overlays with an injected
 // reference query. Production's stored project source has separate tests.
-func installProjectCacheFixture(t *testing.T, s *Server, reference *db.DB) {
+func installProjectCacheFixture(t testing.TB, s *Server, reference *db.DB) {
 	t.Helper()
 	history, err := statev2.Open(t.TempDir() + "/history.db")
 	if err != nil {
@@ -25,7 +25,7 @@ func installProjectCacheFixture(t *testing.T, s *Server, reference *db.DB) {
 }
 
 // Cache tests use mutable native fixtures, not the production analytics API.
-func fixtureProjects(t *testing.T, reference *db.DB) ([]db.ProjectStats, error) {
+func fixtureProjects(t testing.TB, reference *db.DB) ([]db.ProjectStats, error) {
 	entries, err := reference.HistoryInventory(t.Context())
 	if err != nil {
 		return nil, err

@@ -208,12 +208,16 @@ func (d *DB) WithPluginAuthorization(ctx context.Context, id string, use func(pl
 // approved conversation project, read from the same row under the same lock so
 // a reconfiguration cannot land between the grant check and the project check.
 // An unset or non-string setting yields an empty project, which fails closed.
+//
+// The row comes from the read pool, so the check does not queue behind other
+// users of the writer connection. That is not stale: every write to these
+// columns holds pluginMu until it has committed.
 func (d *DB) WithPluginConversation(ctx context.Context, id string, use func(plugins.Description, []string, plugins.Config) error) error {
 	d.pluginMu.Lock()
 	defer d.pluginMu.Unlock()
 	var description, grants, config string
 	var enabled, removed bool
-	err := d.db.QueryRowContext(ctx, `SELECT description_json, grants_json, config_json, enabled, removed FROM plugin_registration WHERE id=?`, id).
+	err := d.reader().QueryRowContext(ctx, `SELECT description_json, grants_json, config_json, enabled, removed FROM plugin_registration WHERE id=?`, id).
 		Scan(&description, &grants, &config, &enabled, &removed)
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && (!enabled || removed)) {
 		return plugins.ErrUnavailable

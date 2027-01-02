@@ -19,7 +19,22 @@ Two earlier additions follow the same rule that the host, not the plugin, fixes 
 - **Follow-ups.** `send` continues a plugin's own session after its latest completed turn, with the same model, agent, directory and rules. Starting another session would lose that context. Each completed turn accepts one follow-up, and an uncertain one is never sent again.
 - **Read-only sources.** With `session.source`, a plugin can prepare files in its private workspace and start a session that can only read them. The host denies everything else, and a permission profile cannot change that. This allows more material than fits in one prompt without giving access to a project.
 
+## Finding completions ocman missed
+
+A completed turn is normally recorded when its session goes idle. A sweep every five minutes finds the turns whose idle edge was missed, for example because they ended while ocman was down. It must find them in every session a plugin ever started, including old ones, sessions that never completed a turn, switched conversations and history that is imported later.
+
+Checking a session reads its lifecycle and often its transcript. Installations have thousands of linked sessions, almost all finished, so the sweep does not check them one by one. Each session has a stored version: its active execution, the revision of its stored history and its recorded failures. After a check, ocman stores the version it read beforehand and whether the check proved that nothing is owed. The sweep reads all versions in a few queries and checks:
+
+- **Always:** sessions linked or given a receipt in the last 24 hours, sessions whose version changed since their last check, and for up to three sweeps those whose last check did not finish.
+- **After a start and every six hours:** every other session that is not proven.
+
+A check proves nothing while a turn is running, while its history trails, when the newest stored activity is less than 24 hours old, or when it fails. Sessions without one local stored history, such as those on another machine, have no version and stay on the full check. The result is kept in `state.db`, so a restart does not repeat the proof.
+
+A turn that ended while ocman was down becomes visible to the sweep through its import. When that import lands after the sweep that follows a start, the turn is delivered on the next one.
+
 ## Considered and left out
+
+- **Deciding from receipts alone.** A session whose last turn was stopped has no receipt, and looks the same as one that is owed a completion. Those sessions would still need their transcript read on every full sweep.
 
 - **Forge access.** A plugin that needs to look up pull requests can use `gh`, `tea` or its own credentials, as PR review does. Brokering forge clients would add a second credential path for no new ability.
 - **Inbox entries and cards inside conversations.** Plugins have their own page, a navigation badge and notices. We can add extension points later if those prove insufficient.

@@ -27,6 +27,32 @@ func (d *DB) RecordTurnFailure(ctx context.Context, platform string, f sessionfa
 	return n != 0, err
 }
 
+// TurnFailureMark changes whenever a failure is recorded for a session.
+type TurnFailureMark struct {
+	Count  int
+	Latest int64 // newest occurrence, in Unix milliseconds
+}
+
+// TurnFailureMarks summarizes the recorded failures of every session that has
+// any, by session ID. IDs are unique across platforms or combine safely.
+func (d *DB) TurnFailureMarks(ctx context.Context) (map[string]TurnFailureMark, error) {
+	rows, err := d.reader().QueryContext(ctx, `SELECT session_id,COUNT(*),MAX(occurred_at) FROM session_turn_failure GROUP BY session_id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	marks := map[string]TurnFailureMark{}
+	for rows.Next() {
+		var id string
+		var mark TurnFailureMark
+		if err := rows.Scan(&id, &mark.Count, &mark.Latest); err != nil {
+			return nil, err
+		}
+		marks[id] = mark
+	}
+	return marks, rows.Err()
+}
+
 func (d *DB) TurnFailures(ctx context.Context, platform, id string, after int64) ([]sessionfailure.Failure, error) {
 	rows, err := d.reader().QueryContext(ctx, `SELECT event_id, occurred_at, name, message, status_code FROM session_turn_failure
 		WHERE platform=? AND session_id=? AND occurred_at>=? ORDER BY occurred_at,event_id`, platform, id, after)

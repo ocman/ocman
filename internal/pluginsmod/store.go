@@ -24,7 +24,7 @@ var Schema = state.ModuleSchema{
 			return err
 		}
 		return migratePluginSession(tx)
-	}, migratePluginSessionRuns, migratePluginSessionUsage, migratePluginSessionProjects, migratePluginSessionProjectReservations, migratePluginSessionOutboxSessionIndex, migratePluginSource, migratePluginSessionError},
+	}, migratePluginSessionRuns, migratePluginSessionUsage, migratePluginSessionProjects, migratePluginSessionProjectReservations, migratePluginSessionOutboxSessionIndex, migratePluginSource, migratePluginSessionError, migratePluginSessionChecks},
 }
 
 // sessionDoneRetention keeps delivered session receipts as long as the
@@ -32,7 +32,12 @@ var Schema = state.ModuleSchema{
 const sessionDoneRetention = 24 * time.Hour
 
 // Store is the repository for Schema's tables.
-type Store struct{ db *sql.DB }
+type Store struct {
+	db *sql.DB
+	// read is the pool of committed snapshots, for reads that must not wait for
+	// db's single writer connection.
+	read *sql.DB
+}
 
 // NewStore reads Schema's tables from an open state database.
-func NewStore(d *state.DB) *Store { return &Store{db: d.SQL()} }
+func NewStore(d *state.DB) *Store { return &Store{db: d.SQL(), read: d.ReadOnlySQL()} }

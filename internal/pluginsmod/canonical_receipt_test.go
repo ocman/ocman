@@ -34,7 +34,7 @@ func TestCanonicalPluginReceiptsKeepLegacyCompletionCorrelations(t *testing.T) {
 	if _, skip, err := m.conversationReplyAlreadyRecorded(t.Context(), p, key, "canonical"); err != nil || !skip {
 		t.Errorf("canonical replay lost conversation receipt: %v %v", skip, err)
 	}
-	if _, skip, err := m.sessionCompletionAlreadyRecorded(t.Context(), p, "plugin", "canonical"); err != nil || !skip {
-		t.Errorf("canonical replay lost session receipt: %v %v", skip, err)
+	if _, ready, recorded, err := m.sessionCompletionAlreadyRecorded(t.Context(), p, "plugin", "canonical"); err != nil || !ready || !recorded {
+		t.Errorf("canonical replay lost session receipt: %v %v %v", ready, recorded, err)
 	}
 }

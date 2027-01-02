@@ -95,7 +95,7 @@ func (d *Store) GetPluginSessionPlugin(ctx context.Context, platformID, sessionI
 		return "", false, state.ErrPluginInvalid
 	}
 	var pluginID string
-	err := d.db.QueryRowContext(ctx, `SELECT plugin_id FROM plugin_session WHERE platform_id=? AND session_id=?`, platformID, sessionID).Scan(&pluginID)
+	err := d.read.QueryRowContext(ctx, `SELECT plugin_id FROM plugin_session WHERE platform_id=? AND session_id=?`, platformID, sessionID).Scan(&pluginID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", false, nil
 	}
@@ -136,43 +136,6 @@ func (d *Store) pluginSessionPlatform(ctx context.Context, pluginID, sessionID s
 	return "", plugins.ErrUnavailable
 }
 
-// ListPluginSessionSessions returns the durable session identities that may owe
-// a completed turn after an event edge was missed or the host restarted.
-func (d *Store) ListPluginSessionSessions(ctx context.Context) ([]PluginSessionCompletion, error) {
-	return d.listPluginSessionSessions(ctx, `SELECT DISTINCT platform_id,session_id,plugin_id FROM plugin_session`)
-}
-
-// ListRecentPluginSessionSessions narrows ListPluginSessionSessions to
-// sessions linked, or given a receipt, at or after since: the sessions still
-// likely to take another turn. Older sessions wait for the next full sweep.
-func (d *Store) ListRecentPluginSessionSessions(ctx context.Context, since time.Time) ([]PluginSessionCompletion, error) {
-	return d.listPluginSessionSessions(ctx, `SELECT platform_id,session_id,plugin_id FROM plugin_session s
-		WHERE s.created_at>=?1 OR EXISTS (
-			SELECT 1 FROM plugin_session_outbox o
-			WHERE o.plugin_id=s.plugin_id AND o.platform_id=s.platform_id AND o.session_id=s.session_id
-			  AND o.updated_at>=?1)`, since.UnixMilli())
-}
-
-func (d *Store) listPluginSessionSessions(ctx context.Context, query string, args ...any) ([]PluginSessionCompletion, error) {
-	rows, err := d.db.QueryContext(ctx, query, args...)
-	if err != nil {
-		return nil, state.ErrPluginState
-	}
-	defer rows.Close()
-	var sessions []PluginSessionCompletion
-	for rows.Next() {
-		var s PluginSessionCompletion
-		if err := rows.Scan(&s.PlatformID, &s.SessionID, &s.PluginID); err != nil {
-			return nil, state.ErrPluginState
-		}
-		sessions = append(sessions, s)
-	}
-	if rows.Err() != nil {
-		return nil, state.ErrPluginState
-	}
-	return sessions, nil
-}
-
 // HasPluginSessionCompletion includes pending, dead and delivered receipts, so
 // recovery never re-reads a transcript whose turn is already durable.
 func (d *Store) HasPluginSessionCompletion(ctx context.Context, pluginID, operationID string) (bool, error) {
@@ -180,7 +143,7 @@ func (d *Store) HasPluginSessionCompletion(ctx context.Context, pluginID, operat
 		return false, state.ErrPluginInvalid
 	}
 	var exists bool
-	err := d.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM plugin_session_outbox WHERE plugin_id=? AND operation_id=?)`, pluginID, operationID).Scan(&exists)
+	err := d.read.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM plugin_session_outbox WHERE plugin_id=? AND operation_id=?)`, pluginID, operationID).Scan(&exists)
 	if err != nil {
 		return false, state.ErrPluginState
 	}
@@ -396,5 +359,13 @@ func (d *Store) PrunePluginSessionOutbox(ctx context.Context) error {
 func migratePluginSessionOutboxSessionIndex(tx *sql.Tx) error {
 	_, err := tx.Exec(`CREATE INDEX IF NOT EXISTS plugin_session_outbox_session
 		ON plugin_session_outbox(plugin_id, platform_id, session_id, id)`)
+	return err
+}
+
+// migratePluginSessionChecks adds what the last reconciliation check of each
+// session saw and proved, so that a restart does not check it again.
+func migratePluginSessionChecks(tx *sql.Tx) error {
+	_, err := tx.Exec(`ALTER TABLE plugin_session ADD COLUMN checked_state TEXT NOT NULL DEFAULT '';
+		ALTER TABLE plugin_session ADD COLUMN settled INTEGER NOT NULL DEFAULT 0 CHECK (settled IN (0,1))`)
 	return err
 }

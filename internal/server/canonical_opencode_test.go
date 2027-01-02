@@ -28,7 +28,7 @@ type nativeOpenCode struct {
 // canonicalOpenCodeRegistry composes a native OpenCode integration the way
 // startup does: core migration and a canonical adapter. The registry is not
 // enforced so tests can add fake platforms beside it.
-func canonicalOpenCodeRegistry(t *testing.T, database *db.DB, stateDB *state.DB) (*platforms.Registry, *statev2.DB) {
+func canonicalOpenCodeRegistry(t testing.TB, database *db.DB, stateDB *state.DB) (*platforms.Registry, *statev2.DB) {
 	t.Helper()
 	history := statev2test.Open(t)
 	catalogue, err := sessioncatalog.New(stateDB)

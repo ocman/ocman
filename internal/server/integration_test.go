@@ -852,7 +852,7 @@ func TestAutoArchiveRespectsRecentUnarchive(t *testing.T) {
 // testServerWithRawDB is like testServer but also returns a raw *sql.DB
 // handle to the same OpenCode database so tests can seed additional rows.
 // It also resets the process-wide OpenCode caches.
-func testServerWithRawDB(t *testing.T) (*Server, *sql.DB) {
+func testServerWithRawDB(t testing.TB) (*Server, *sql.DB) {
 	t.Helper()
 	// Process-wide OpenCode HTTP caches are keyed by port; start clean.
 	opencodeplatform.ResetCaches()
@@ -862,7 +862,7 @@ func testServerWithRawDB(t *testing.T) (*Server, *sql.DB) {
 // newOpenCodeTestServer builds the shared OpenCode test server, owned by the
 // test (see ownTestServer), and returns the writable connection used to
 // create the schema; the caller owns it.
-func newOpenCodeTestServer(t *testing.T) (*Server, *sql.DB) {
+func newOpenCodeTestServer(t testing.TB) (*Server, *sql.DB) {
 	t.Helper()
 	tmpDir := t.TempDir()
 

@@ -339,10 +339,11 @@ func (s *Server) pluginsModule() *pluginsmod.Module {
 			Enqueue: func(ctx context.Context, platform string, forceQueue bool, req platforms.SendMessageRequest) error {
 				return s.enqueueConversation(ctx, platform, forceQueue, req)
 			},
-			Binding:      s.pluginSessionBinding,
-			Adapter:      s.adapterForSession,
-			Continuation: s.turnContinuation,
-			TurnFailures: s.sessionTurnFailures,
+			Binding:        s.pluginSessionBinding,
+			Adapter:        s.adapterForSession,
+			StoredSessions: s.storedPluginSessions,
+			Continuation:   s.turnContinuation,
+			TurnFailures:   s.sessionTurnFailures,
 			Remotes: func() pluginsmod.Remotes {
 				if s.remotes == nil {
 					return nil // untyped: a nil *remote.Manager would pass the module's nil check

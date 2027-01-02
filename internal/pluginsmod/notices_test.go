@@ -142,6 +142,18 @@ func TestPluginNoticesFromBackendLifecycle(t *testing.T) {
 	// The project-placed action cannot run from a toast, so it is dropped.
 	send(recordingEvent)
 	want(recording)
+	// Startup work can hold state.db's only writer connection for longer than
+	// the request may take.
+	tx, err := db.SQL().BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if listed := read(); !reflect.DeepEqual(listed[id].Notices, []listedNotice{recording}) {
+		t.Fatalf("notices while a write is open = %+v", listed)
+	}
+	if err := tx.Rollback(); err != nil {
+		t.Fatal(err)
+	}
 	// The hub reading this owner remotely gets the notice without the action,
 	// which would otherwise run on the hub instead of here.
 	var remoteListed map[string]listedPluginNotices

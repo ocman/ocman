@@ -27,8 +27,8 @@ func TestPluginSessionLifecycle(t *testing.T) {
 	if _, linked, err := db.GetPluginSessionPlugin(ctx, "opencode", "missing"); err != nil || linked {
 		t.Fatalf("unlinked session reported: %v %v", linked, err)
 	}
-	sessions, err := db.ListPluginSessionSessions(ctx)
-	if err != nil || len(sessions) != 1 || sessions[0].SessionID != "ses-1" || sessions[0].PluginID != "org.example.run" {
+	sessions, err := db.linkedSessions(ctx, 0)
+	if err != nil || len(sessions) != 1 || sessions[0].Session != "ses-1" || !sessions[0].recent {
 		t.Fatalf("list: %+v %v", sessions, err)
 	}
 	if err := db.LinkPluginSession(ctx, "", "ses-2", "org.example.run"); !errors.Is(err, state.ErrPluginInvalid) {

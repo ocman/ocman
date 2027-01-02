@@ -63,39 +63,52 @@ func (m *Module) ReplyToSession(ctx context.Context, platformID, sessionID strin
 // replyToSession is one ReplyToSession attempt. It reports whether stored
 // history still trails a turn the live lifecycle reports finished.
 func (m *Module) replyToSession(ctx context.Context, platformID, sessionID string) bool {
-	behind, _ := m.checkSessionCompletion(ctx, platformID, sessionID)
-	return behind
+	check, _ := m.checkSessionCompletion(ctx, platformID, sessionID)
+	return check.behind
 }
 
 // errSessionAdapterUnavailable reports a linked session whose owner cannot be
 // reached, such as a disconnected remote; a later check may succeed.
 var errSessionAdapterUnavailable = errors.New("session adapter unavailable")
 
+// sessionCheck is the outcome of one completion check.
+type sessionCheck struct {
+	// session is the conversation's active execution, which the check read.
+	session string
+	// behind reports stored history that still trails a finished turn.
+	behind bool
+	// settled reports an ended turn with nothing left to record: until the
+	// session's stored state changes, another check would find the same.
+	settled bool
+}
+
 // checkSessionCompletion is replyToSession that also returns why a check could
 // not finish, so reconciliation can retry exactly the sessions it failed.
-func (m *Module) checkSessionCompletion(ctx context.Context, platformID, sessionID string) (bool, error) {
+func (m *Module) checkSessionCompletion(ctx context.Context, platformID, sessionID string) (check sessionCheck, err error) {
 	if m.store == nil || sessionID == "" {
-		return false, nil
+		return check, nil
 	}
 	b, err := m.binding(ctx, platformID, sessionID)
 	if err != nil {
-		return false, err
+		return check, err
 	}
+	check.session = b.Session
 	pluginID, linked, err := m.plugins.GetPluginSessionPlugin(ctx, b.PublicPlatform, b.PublicSession)
 	if err != nil || !linked {
-		return false, err
+		return check, err
 	}
 	platformID, sessionID = b.Platform, b.Session
 	adapter, ok := m.deps.Adapter(ctx, platformID, sessionID)
 	if !ok {
-		return false, errSessionAdapterUnavailable
+		return check, errSessionAdapterUnavailable
 	}
-	want, skip, err := m.sessionCompletionAlreadyRecorded(ctx, adapter, pluginID, sessionID)
+	want, ready, recorded, err := m.sessionCompletionAlreadyRecorded(ctx, adapter, pluginID, sessionID)
 	if err != nil {
 		log.WithError(err).WithField("session_id", sessionID).Warn("checking session completion receipt")
-		return false, err
-	} else if skip {
-		return false, nil
+		return check, err
+	} else if !ready || recorded {
+		check.settled = ready
+		return check, nil
 	}
 	detail, behind, err := readCompletedTurn(ctx, adapter, sessionID, want)
 	if err != nil || detail == nil {
@@ -103,20 +116,21 @@ func (m *Module) checkSessionCompletion(ctx context.Context, platformID, session
 		if err == nil {
 			err = errors.New("completed turn unavailable")
 		}
-		return false, err
+		return check, err
 	}
 	// A trailing transcript is still read: it may hold an unrecorded earlier
 	// turn. Only the retry decision depends on behind.
 	messageID, text := db.LatestAssistantTextVerbatim(detail.Messages, detail.Parts)
+	check.behind = behind
 	if behind && messageID == want {
-		return true, nil // the stored reply is still its streamed prefix
+		return check, nil // the stored reply is still its streamed prefix
 	}
 	trailing := behind
-	behind = behind || replyMissing(detail)
+	check.behind = behind || replyMissing(detail)
 	// A session.changed event can arrive before session.idle. It is a recovery
 	// path for a missed idle edge, never permission to publish a partial turn.
 	if detail.Session == nil || !conversationReplyReady(detail.Session.Status) {
-		return behind, nil
+		return check, nil
 	}
 	reply := endedTurn{sessionTurn: sessionTurn{text: text}}
 	for _, message := range detail.Messages {
@@ -130,7 +144,8 @@ func (m *Module) checkSessionCompletion(ctx context.Context, platformID, session
 		if continues {
 			// Another model is taking the turn over: neither its partial text nor
 			// its failure is the outcome, and the run still needs its tools.
-			return true, nil
+			check.behind = true
+			return check, nil
 		}
 	}
 	turns := []endedTurn{reply}
@@ -139,7 +154,7 @@ func (m *Module) checkSessionCompletion(ctx context.Context, platformID, session
 	}
 	superseded, err := m.replySuperseded(ctx, adapter, pluginID, sessionID, detail, messageID)
 	if err != nil {
-		return behind, err
+		return check, err
 	}
 	for _, turn := range turns {
 		if superseded && turn.message.ID == messageID {
@@ -147,7 +162,7 @@ func (m *Module) checkSessionCompletion(ctx context.Context, platformID, session
 		}
 		if turn.failure != "" {
 			if turn.message.ID == detail.Messages[len(detail.Messages)-1].ID {
-				behind = false
+				check.behind = false
 			}
 			// A failed turn can leave text the protocol rejects.
 			if (plugins.SessionCompleted{SessionID: "s", Text: turn.text}).Validate() != nil {
@@ -158,10 +173,11 @@ func (m *Module) checkSessionCompletion(ctx context.Context, platformID, session
 			continue
 		}
 		if err := m.recordSessionTurn(ctx, adapter, b, pluginID, detail, turn); err != nil {
-			return behind, err
+			return check, err
 		}
 	}
-	return behind, nil
+	check.settled = !check.behind
+	return check, nil
 }
 
 // recordSessionTurn ends the session's tools and appends one turn for delivery.
@@ -206,31 +222,32 @@ func replyMissing(detail *platforms.SessionDetail) bool {
 
 // sessionCompletionAlreadyRecorded reads only lifecycle and the durable receipt
 // before fetching a transcript, mirroring the conversation check. want is the
-// live finished turn's message ID, or empty when the lifecycle names none.
-func (m *Module) sessionCompletionAlreadyRecorded(ctx context.Context, adapter platforms.Platform, pluginID, sessionID string) (string, bool, error) {
+// live finished turn's message ID, or empty when the lifecycle names none. ready
+// is false while a turn is still running.
+func (m *Module) sessionCompletionAlreadyRecorded(ctx context.Context, adapter platforms.Platform, pluginID, sessionID string) (want string, ready, recorded bool, err error) {
 	reader, ok := adapter.(platforms.LifecycleReader)
 	if !ok {
-		return "", false, nil
+		return "", true, false, nil
 	}
 	lifecycle, err := reader.SessionLifecycle(ctx, sessionID)
 	if errors.Is(err, platforms.ErrUnsupported) {
-		return "", false, nil
+		return "", true, false, nil
 	}
 	if err != nil || lifecycle == nil {
-		return "", false, err
+		return "", true, false, err
 	}
 	if !conversationReplyReady(lifecycle.Status) {
-		return "", true, nil
+		return "", false, false, nil
 	}
 	if lifecycle.LatestMessageRole != "assistant" || lifecycle.LatestMessageID == "" {
-		return "", false, nil
+		return "", true, false, nil
 	}
 	prefix, err := pluginSessionReference(ctx, adapter, sessionID)
 	if err != nil {
-		return "", false, err
+		return "", false, false, err
 	}
-	recorded, err := m.plugins.HasPluginSessionCompletion(ctx, pluginID, prefix+":"+lifecycle.LatestMessageID)
-	return lifecycle.LatestMessageID, recorded, err
+	recorded, err = m.plugins.HasPluginSessionCompletion(ctx, pluginID, prefix+":"+lifecycle.LatestMessageID)
+	return lifecycle.LatestMessageID, true, recorded, err
 }
 
 // sessionDeliveryAllowed reports whether a plugin may be delivered to right
@@ -327,81 +344,11 @@ const (
 	// given a receipt this recently.
 	recentSessionWindow = 24 * time.Hour
 	// fullSessionSweepInterval caps how long a missed idle edge on an older
-	// session waits for recovery. The first sweep after start is always full.
+	// session waits for recovery when its stored state does not change. The
+	// first sweep after start is always full.
 	fullSessionSweepInterval = 6 * time.Hour
 	// maxSessionFastRetries is how many consecutive sweeps an unfinished
 	// session is carried into before it waits for the next full sweep, so a
 	// link whose owner is gone does not stay on the frequent path.
 	maxSessionFastRetries = 3
 )
-
-// ReconcileSessionCompletions records linked sessions' completed turns that
-// have no receipt yet. It checks every linked session on the first sweep and
-// every fullSessionSweepInterval. Other sweeps check recent sessions plus those
-// the previous sweep could not finish, up to maxSessionFastRetries times in a
-// row: each check reads the session's lifecycle, and checking thousands of
-// settled sessions every few minutes was most of the module's idle CPU.
-func (m *Module) ReconcileSessionCompletions(ctx context.Context) {
-	if m.store == nil {
-		return
-	}
-	m.sessionSweepMu.Lock()
-	defer m.sessionSweepMu.Unlock()
-	now := time.Now()
-	var sessions []PluginSessionCompletion
-	var err error
-	if m.lastFullSessionSweep.IsZero() || now.Sub(m.lastFullSessionSweep) >= fullSessionSweepInterval {
-		sessions, err = m.plugins.ListPluginSessionSessions(ctx)
-		if err == nil {
-			m.lastFullSessionSweep = now
-		}
-	} else {
-		sessions, err = m.plugins.ListRecentPluginSessionSessions(ctx, now.Add(-recentSessionWindow))
-		sessions = withRetrySessions(sessions, m.retrySessions)
-	}
-	if err != nil {
-		log.WithError(err).Warn("listing plugin sessions for completion reconciliation")
-		return
-	}
-	// The sweep is itself the periodic retry, so it schedules no backoff. A
-	// session it could not finish, or whose history still trails, is checked
-	// again next sweep even when it is too old for the recent window. Only
-	// sessions this sweep checked are kept, so the set never outgrows them.
-	retry := map[linkedSessionKey]sessionRetry{}
-	for _, session := range sessions {
-		behind, err := m.checkSessionCompletion(ctx, session.PlatformID, session.SessionID)
-		if !behind && err == nil {
-			continue
-		}
-		key := linkedSessionKey{platform: session.PlatformID, session: session.SessionID}
-		if failures := m.retrySessions[key].failures + 1; failures <= maxSessionFastRetries {
-			retry[key] = sessionRetry{session: session, failures: failures}
-		}
-	}
-	m.retrySessions = retry
-}
-
-// withRetrySessions adds the previous sweep's unfinished sessions that the
-// recent listing did not already include.
-func withRetrySessions(sessions []PluginSessionCompletion, retry map[linkedSessionKey]sessionRetry) []PluginSessionCompletion {
-	listed := make(map[linkedSessionKey]bool, len(sessions))
-	for _, s := range sessions {
-		listed[linkedSessionKey{platform: s.PlatformID, session: s.SessionID}] = true
-	}
-	for key, r := range retry {
-		if !listed[key] {
-			sessions = append(sessions, r.session)
-		}
-	}
-	return sessions
-}
-
-// sessionRetry is an unfinished session carried into the next sweep, with
-// the number of consecutive sweeps that could not finish it.
-type sessionRetry struct {
-	session  PluginSessionCompletion
-	failures int
-}
-
-// linkedSessionKey identifies a plugin-linked session across sweeps.
-type linkedSessionKey struct{ platform, session string }

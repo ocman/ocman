@@ -73,6 +73,11 @@ type Deps struct {
 	Binding func(ctx context.Context, platformID, sessionID string) (SessionBinding, error)
 	// Adapter resolves the platform that owns a session.
 	Adapter func(ctx context.Context, platformID, sessionID string) (platforms.Platform, bool)
+	// StoredSessions returns what this machine has stored about each public
+	// session, leaving out sessions whose stored history cannot prove that no
+	// completion is owed, such as those on another machine. It must not wait
+	// for a provider. nil knows none.
+	StoredSessions func(ctx context.Context, sessions []SessionKey) (map[SessionKey]StoredSession, error)
 	// Continuation reports whether the turn that ended with message is being
 	// continued on another model, so it is not final, and whether a provider
 	// quota ended it, which an aborted message alone does not show; nil means
@@ -147,10 +152,11 @@ type Module struct {
 	sessionTools      sync.Map // random bearer token -> *sessionToolBinding; never restored after restart
 	// sessionSweepMu serializes completion sweeps and guards
 	// lastFullSessionSweep, the last sweep that checked every linked session,
-	// and retrySessions, the sessions the last sweep could not finish.
+	// and retrySessions, the sessions the last sweep could not finish with the
+	// number of consecutive sweeps that could not.
 	sessionSweepMu       sync.Mutex
 	lastFullSessionSweep time.Time
-	retrySessions        map[linkedSessionKey]sessionRetry
+	retrySessions        map[SessionKey]int
 	turnMu               sync.Mutex
 	turnRetries          map[completedTurnKey]*completedTurnRetry // guarded by turnMu; pending while stored history trails a finished turn
 

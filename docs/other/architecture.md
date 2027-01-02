@@ -2789,6 +2789,10 @@ sequenceDiagram
   mapping and AUTOINCREMENT outbox ID survive reopen. Pending deliveries replay
   after a crash, including one after the consumer's effect but before host ack.
   Consumers must durably deduplicate the stable operation ID.
+- `internal/pluginsmod/session_sweep.go` recovers completions whose idle edge was
+  missed. It compares the stored version of every linked session, read from
+  `state_conv.db` and `state.db` by `server.storedPluginSessions`, with the one
+  its last check saw, and skips sessions proven settled.
 - `internal/pluginsmod/session_partial.go` watches the owned session's event
   stream for runs and follow-ups that negotiate session 1.8 and request `stream`.
   It ignores initial state frames, keeps only the latest text snapshot,

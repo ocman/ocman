@@ -8,7 +8,7 @@ import (
 // Handler tests do not call Start, but handlers still admit queue jobs,
 // idle-edge subscribers and shared project scans. Give them the same lifetime
 // and join-before-database-close ordering as a running server.
-func ownTestServer(t *testing.T, srv *Server) {
+func ownTestServer(t testing.TB, srv *Server) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
 	srv.lifetimeCtx = ctx
